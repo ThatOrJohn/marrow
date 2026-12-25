@@ -221,7 +221,7 @@ pub struct State {
     priv undo_take: bool = false
     /// Record knobs into their lanes when they move while the song plays.
     pub write: bool = false
-    /// The last knob pressed. `State.lane` works out which one's lane is on show.
+    /// The last knob pressed, or `engine.TEMPO`. `State.lane` works out which one's lane is on show.
     pub knob: u64 = 0
     /// The engine knows a hand is on the knob.
     pub touching: bool = false
@@ -480,6 +480,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .PatternAll(n) => for t in 0..engine.TRACKS { choose_pattern(mut s, t, n) }
         .Track(t) => {
             s.track = t
+            // The tempo belongs to no track, so choosing one goes back to its knobs.
+            if s.knob == engine.TEMPO { s.knob = 0 }
             s.picking = .None
         }
         .Ask(what) => s.picking = if s.picking == .Some(what) { .None } else { .Some(what) }
@@ -538,6 +540,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .TempoDown => {
             open_step(mut s)
+            s.knob = engine.TEMPO
             s.gesture = .Tempo { from: s.song.tempo }
         }
         .DragTo(up) => match s.gesture {
@@ -549,7 +552,9 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
                     turn(mut s, p, from, engine.clamp(v, 0.0, 1.0))
                 }
             }
-            .Tempo { from } => edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), 40.0, 240.0)))
+            .Tempo { from } => if s.song.tempo_moves() && s.follow {
+                s.notice = "The tempo follows its lane. Change it on the Automate page, or clear the lane there."
+            } else { edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), engine.SLOWEST, engine.FASTEST))) }
             .Gain { r, from } => {
                 // A tenth of a decibel each half point, in half decibels.
                 let v = (from.to_f32() + up * 2.0) / 5.0

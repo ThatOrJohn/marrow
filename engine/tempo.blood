@@ -1,0 +1,149 @@
+/// Tempo along the song, and what turns ticks into frames and back.
+///
+/// The tempo has a lane like a knob's, in the slot after the last knob's. While it is empty the whole
+/// song runs at `Project.tempo`, and so do patterns that loop. Otherwise every sixteenth has one
+/// tempo, the lane's halfway through it, so that the engine and the window place everything alike.
+/// `paces` and `starts` hold the sums, because the engine can't afford to add up a song in a block.
+namespace engine
+
+/// The tempo's lane, and how many lanes there are with it.
+pub const TEMPO: u64 = 680
+pub const LANES: u64 = 681
+pub const SLOWEST: f32 = 40.0
+pub const FASTEST: f32 = 240.0
+/// One BPM in a point's value, counting from `SLOWEST`. Whole tempos are whole numbers this way.
+pub const BPM: u64 = 327
+/// Sixteenths in the longest song.
+const SONG_STEPS: u64 = 1024
+/// How much of a sixteenth full swing takes from the off-beat one.
+const SWING: f64 = 0.34
+
+/// Where `bpm` is in the tempo's lane, `0..1`.
+@budget(max_heap_allocs: 0)
+pub fn tempo_value(bpm: f32) -> f32 { (clamp(bpm, SLOWEST, FASTEST) - SLOWEST) * BPM.to_f32() / FULL.to_f32() }
+
+/// The tempo that value `v` of the lane stands for.
+@budget(max_heap_allocs: 0)
+pub fn tempo_of(v: f32) -> f32 {
+    // To a hundredth, so that rounding on the way can't make 120 anything else.
+    let x = SLOWEST + v * FULL.to_f32() / BPM.to_f32()
+    clamp(std.f32.floor(x * 100.0 + 0.5) / 100.0, SLOWEST, FASTEST)
+}
+
+/// How many frames a sixteenth lasts, before swing.
+@budget(max_heap_allocs: 0)
+fn pace_of(tempo: f32) -> f64 { SR.to_f64() * 15.0 / tempo.to_f64() }
+
+/// How many frames into the song `tick` is, at one tempo and swing.
+@budget(max_heap_allocs: 0)
+pub fn frame_of(tempo: f32, swing: f32, tick: f64) -> f64 {
+    let base = pace_of(tempo)
+    let s = swing.to_f64() * SWING
+    let pair = std.f64.floor(tick / 480.0)
+    let x = tick / 240.0 - pair * 2.0
+    pair * 2.0 * base + if x < 1.0 { x * base * (1.0 + s) } else { base * (1.0 + s) + (x - 1.0) * base * (1.0 - s) }
+}
+
+/// The other way around: how many ticks into the song `frame` is.
+@budget(max_heap_allocs: 0)
+pub fn tick_of(tempo: f32, swing: f32, frame: f64) -> f64 {
+    let base = pace_of(tempo)
+    let long = base * (1.0 + swing.to_f64() * SWING)
+    let pair = std.f64.floor(frame / (2.0 * base))
+    let x = frame - pair * 2.0 * base
+    pair * 480.0 + if x < long { x / long * 240.0 } else { 240.0 + (x - long) / (2.0 * base - long) * 240.0 }
+}
+
+/// Whether the tempo has a lane.
+@budget(max_heap_allocs: 0)
+pub fn Project.tempo_moves(p: Project) -> bool { !p.lanes[TEMPO].is_empty() }
+
+/// The tempo `spot` ticks into the song, or of patterns that loop if that is less than 0.
+@budget(max_heap_allocs: 0)
+pub fn Project.tempo_at(p: Project, spot: f64) -> f32 {
+    if spot < 0.0 || !p.tempo_moves() { return p.tempo }
+    let step = std.num.min((spot / STEP.to_f64()).to_u64(), SONG_STEPS - 1)
+    (SR.to_f64() * 15.0 / p.paces[step]).to_f32()
+}
+
+/// How long the two sixteenths of pair `k` last, swung. Swing moves the line between them and leaves
+/// their sum alone, whatever their tempos.
+@budget(max_heap_allocs: 0)
+fn Project.pair(p: Project, swing: f32, k: u64) -> (f64, f64) {
+    let i = std.num.min(k * 2, SONG_STEPS - 2)
+    let (a, b) = (p.paces[i], p.paces[i + 1])
+    let d = std.num.min(a, b) * swing.to_f64() * SWING
+    (a + d, b - d)
+}
+
+/// How many frames into the song `tick` is, with this much swing.
+@budget(max_heap_allocs: 0)
+fn Project.frame_with(p: Project, swing: f32, tick: f64) -> f64 {
+    if !p.tempo_moves() { return frame_of(p.tempo, swing, tick) }
+    if tick < 0.0 { return tick / STEP.to_f64() * p.paces[0] }
+    let end = SONG_TICKS.to_f64()
+    if tick >= end { return p.starts[SONG_STEPS] + (tick - end) / STEP.to_f64() * p.paces[SONG_STEPS - 1] }
+    let k = (tick / 480.0).to_u64()
+    let x = tick / 240.0 - (k * 2).to_f64()
+    let (a, b) = p.pair(swing, k)
+    p.starts[k * 2] + if x < 1.0 { x * a } else { a + (x - 1.0) * b }
+}
+
+@budget(max_heap_allocs: 0)
+fn Project.tick_with(p: Project, swing: f32, frame: f64) -> f64 {
+    if !p.tempo_moves() { return tick_of(p.tempo, swing, frame) }
+    if frame < 0.0 { return frame / p.paces[0] * STEP.to_f64() }
+    let end = p.starts[SONG_STEPS]
+    if frame >= end { return SONG_TICKS.to_f64() + (frame - end) / p.paces[SONG_STEPS - 1] * STEP.to_f64() }
+    // The last pair that starts by then.
+    let lo: u64 = 0
+    let hi = SONG_STEPS / 2
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if p.starts[mid * 2] <= frame { lo = mid } else { hi = mid }
+    }
+    let x = frame - p.starts[lo * 2]
+    let (a, b) = p.pair(swing, lo)
+    (lo * 480).to_f64() + if x < a { x / a * 240.0 } else { 240.0 + (x - a) / b * 240.0 }
+}
+
+/// Where `tick` is in the song as it stands, in frames, and back again.
+@budget(max_heap_allocs: 0)
+pub fn Project.frame_at(p: Project, tick: f64) -> f64 { p.frame_with(p.params[param(MASTER, 0, 1)], tick) }
+
+@budget(max_heap_allocs: 0)
+pub fn Project.tick_at(p: Project, frame: f64) -> f64 { p.tick_with(p.params[param(MASTER, 0, 1)], frame) }
+
+/// Works out `paces` and `starts` from nothing. `apply` keeps them up to date from then on, so this is
+/// only for a song that was just read. Allocates, unless `make_room` has been here.
+pub fn Project.retime(mut p: Project) {
+    p.paces.clear()
+    p.starts.clear()
+    if !p.tempo_moves() { return }
+    for _ in 0..SONG_STEPS {
+        p.paces.push(0.0)
+        p.starts.push(0.0)
+    }
+    p.starts.push(0.0)
+    p.repace(0, SONG_STEPS)
+}
+
+/// The same after the point at `at` came, went or changed: only what lies between its neighbours has
+/// another tempo, but everything after it moves.
+fn Project.retime_near(mut p: Project, at: u64) {
+    if p.starts.is_empty() || !p.tempo_moves() {
+        p.retime()
+        return
+    }
+    let (i, there) = find_point(p.lanes[TEMPO], at)
+    let next = if there { i + 1 } else { i }
+    let from = if i == 0 { 0 } else { p.lanes[TEMPO][i - 1].at / STEP }
+    let to = if next == p.lanes[TEMPO].len() { SONG_STEPS } else { p.lanes[TEMPO][next].at / STEP + 1 }
+    p.repace(from, std.num.min(to, SONG_STEPS))
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Project.repace(mut p: Project, from: u64, to: u64) {
+    for i in from..to { p.paces[i] = pace_of(tempo_of(value_at(p.lanes[TEMPO], (i * STEP + STEP / 2).to_f64()))) }
+    for i in from..SONG_STEPS { p.starts[i + 1] = p.starts[i] + p.paces[i] }
+}

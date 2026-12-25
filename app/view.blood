@@ -140,14 +140,16 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
     let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
     let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
     let big = v.style(words(18.0, ui.FACE_TABULAR_MONO, TEXT))
+    let moves = v.style(words(12.0, ui.FACE_REGULAR, 0x4FC3A1))
     v.row("transport", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         v.text("title", "Blood DAW", title)
         chip(mut v, "play", if s.playing { "Stop" } else { "Play" }, 58.0, if s.playing { .Some(0x4FC3A1) } else { .None }, .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
         chip(mut v, "record", if s.recording && left > 0 { "In $left" } else { "Record" }, 66.0, if s.recording { .Some(0xF25555) } else { .None }, .Record)
         v.row("tempo", ui.Box { w: .Fixed(80.0), gap: 5.0, align: .Baseline }) { mut v =>
-            v.text("bpm", "${s.song.tempo.to_u32()}", big)
-            v.text("unit", "BPM", dim)
+            v.text("bpm", "${(s.bpm() + 0.5).to_u32()}", big)
+            // Green: the tempo has a lane.
+            v.text("unit", "BPM", if s.song.tempo_moves() { moves } else { dim })
         }
         v.on_drag { ev => match ev.kind {
             .Start => .Some(.TempoDown)

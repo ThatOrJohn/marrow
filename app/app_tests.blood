@@ -756,10 +756,15 @@ test "the sampler's waveform fits on its card" {
     }
 }
 
-test "files from versions 3 and 4 open" {
+test "files from versions 3 to 5 open" {
     provide { std.sys.MemFs } {
         // Before audio, then before automation too.
-        let text = std.json.encode(one_bass()).replace("\"version\":5", "\"version\":4")
+        let was = one_bass()
+        let _ = was.lanes.pop()?
+        let five = std.json.encode(was).replace("\"version\":6", "\"version\":5")
+        std.sys.write_text("5.json", five)?
+        assert load("5.json") == .Some(one_bass())
+        let text = five.replace("\"version\":5", "\"version\":4")
         let old = "${text[0..text.find(",\"regions\"")?]}}"
         std.sys.write_text("4.json", old)?
         assert load("4.json") == .Some(one_bass())
@@ -768,5 +773,51 @@ test "files from versions 3 and 4 open" {
         let to = old.find("\"shape\"")?
         std.sys.write_text("3.json", "${old[0..from]}${old[to..old.len()]}")?
         assert load("3.json") == .Some(one_bass())
+    }
+}
+
+test "pressing the tempo shows its lane, which takes whole tempos, saves and undoes" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.daw")
+        let bar = engine.BAR
+        send_all(mut s, [.Show(.Automate), .TempoDown, .DragTo(30.0), .Release])
+        assert s.lane() == engine.TEMPO && s.song.tempo == 130.0 && s.bpm() == 130.0
+        // A click at the start, then one eight bars on, which can be moved a BPM at a time.
+        send_all(mut s, [
+            .LaneDown { at: 0, v: engine.tempo_value(120.3), grab: 100, how: .Plain }, .Release,
+            .LaneDown { at: 8 * bar, v: engine.tempo_value(149.8), grab: 100, how: .Plain }, .Release,
+            .LaneDown { at: 8 * bar, v: engine.tempo_value(150.0), grab: 100, how: .Plain }, .Release, .Nudge { dt: 0, dr: 1 },
+        ])
+        assert s.song.tempo_at(0.0) > 120.0 && s.song.tempo_at((9 * bar).to_f64()) == 151.0
+        assert lane_reads(engine.TEMPO, s.song.lanes[engine.TEMPO][1].value()) == "151 BPM"
+        s.tel[engine.TEL_SPOT] = (4 * bar).to_f32()
+        assert (s.bpm() - 135.5).abs() < 0.02
+        // The lane wins over the number at the top, except for patterns on a loop.
+        send_all(mut s, [.TempoDown, .DragTo(30.0)])
+        assert s.song.tempo == 130.0 && s.notice.len() > 0
+        send_all(mut s, [.Release, .Follow(false), .TempoDown, .DragTo(-30.0), .Release])
+        assert s.song.tempo == 120.0 && s.bpm() == 120.0
+        send_all(mut s, [.Save])
+        assert load("s.daw/song.json") == .Some(s.song.clone())
+        assert !std.sys.Fs.read_text("s.daw/song.json")?.contains("\"starts\"")
+        assert engine_copy(one_bass()) == s.song
+        send_all(mut s, [.ClearLane, .Undo])
+        assert s.song.tempo_moves()
+        send_all(mut s, [.Track(0)])
+        assert s.lane() != engine.TEMPO
+    }
+}
+
+test "a level line shift-dragged over some bars changes the tempo of those bars alone" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.daw")
+        let bar = engine.BAR
+        send_all(mut s, [
+            .Show(.Automate), .TempoDown, .Release,
+            .LaneDown { at: 0, v: engine.tempo_value(120.0), grab: 100, how: .Plain }, .Release,
+            .LaneDown { at: 4 * bar + 90, v: engine.tempo_value(60.0), grab: 100, how: .Extend }, .LaneMove { at: 8 * bar - 90, v: engine.tempo_value(60.0), grab: 100 }, .Release,
+        ])
+        // Four bars at 120, four at 60, and 120 again from the ninth.
+        for (at, frame) in [(4u64, 384000.0f64), (8, 384000.0 * 3.0), (9, 384000.0 * 3.0 + 96000.0)] { assert (s.song.frame_at((at * bar).to_f64()) - frame).abs() < 0.01 }
     }
 }

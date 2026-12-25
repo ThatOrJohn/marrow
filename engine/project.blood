@@ -66,7 +66,8 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 5
+    pub version: u64 = 6
+    /// The whole song's tempo, or only looping patterns' if the tempo has a lane.
     pub tempo: f32 = 120.0
     pub key: u64 = 0
     pub scale: u64 = 0
@@ -77,8 +78,14 @@ pub struct Project {
     /// `depth[m * PARAMS + p]`: how far modulator `m` pushes control `p`, `-1..1`.
     pub depth: Vec<f32>
     /// `lanes[p]`: the automation of control `p`, ordered by time. While the timeline plays it stands in
-    /// for `params[p]`, and modulation adds to it.
+    /// for `params[p]`, and modulation adds to it. After the knobs' lanes comes the tempo's, `TEMPO`.
     pub lanes: Vec<Vec<Point>>
+    /// Worked out from the tempo's lane, and empty when that is: how many frames each sixteenth of the
+    /// song lasts, and how many come before it, without swing. Saved songs leave these out.
+    @std.Json(omit_empty: true)
+    pub paces: Vec<f64> = []
+    @std.Json(omit_empty: true)
+    pub starts: Vec<f64> = []
     /// Per modulator: index into `SHAPE_NAMES` and `RATE_NAMES`.
     pub shape: Vec<u64>
     pub rate: Vec<u64>
@@ -120,9 +127,9 @@ pub enum Cmd {
     /// Put a device in a rack slot, or `0` to empty it. Leaves the slot's knobs alone.
     Device { strip: u64, slot: u64, kind: u64 }
     Clip { t: u64, bar: u64, v: u64 }
-    /// Put a point in control `p`'s lane, `at` ticks into the song, replacing one already there.
+    /// Put a point in lane `p`, a control's or the tempo's, `at` ticks into the song, replacing one already there.
     Point { p: u64, at: u64, v: u64 }
-    /// Take the point at `at` out of control `p`'s lane.
+    /// Take the point at `at` out of lane `p`.
     Unpoint { p: u64, at: u64 }
     /// Change one field of region `r`.
     Region { r: u64, part: Part, v: u64 }
@@ -254,7 +261,7 @@ pub fn Project.empty() -> Project {
     let notes: Vec<Vec<Note>> = []
     for _ in 0..CLIPS { notes.push([]) }
     let lanes: Vec<Vec<Point>> = []
-    for _ in 0..PARAMS { lanes.push([]) }
+    for _ in 0..LANES { lanes.push([]) }
     Project {
         devices: Vec.filled(STRIPS * SLOTS, 0)
         params
@@ -330,10 +337,12 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 5 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
-    if !(p.tempo >= 40.0 && p.tempo <= 240.0) { return false }
+    if p.version != 6 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
-    if p.lanes.len() != PARAMS { return false }
+    if p.lanes.len() != LANES { return false }
+    let steps: u64 = if p.tempo_moves() { SONG_STEPS } else { 0 }
+    if p.paces.len() != steps || p.starts.len() != (if steps > 0 { steps + 1 } else { 0 }) { return false }
     if p.notes.len() != CLIPS || p.bars.len() != CLIPS { return false }
     if p.devices.len() != STRIPS * SLOTS || p.timeline.len() != TRACKS * BARS { return false }
     if p.shape.len() != MODS || p.rate.len() != MODS { return false }
@@ -360,7 +369,7 @@ pub fn Project.valid(p: Project) -> bool {
         }
     }
     for x in p.timeline { if x > PATTERNS { return false } }
-    for at in 0..PARAMS {
+    for at in 0..LANES {
         let count = p.lanes[at].len()
         if count > POINTS { return false }
         for i in 0..count {
@@ -394,13 +403,14 @@ priv fn Project.put(mut p: Project, at: u64, n: Note) {
 
 /// Sets one point of a lane. A full lane takes no more.
 priv fn Project.pin(mut p: Project, at: u64, x: Point) {
-    if at >= PARAMS || !x.sound() { return }
+    if at >= LANES || !x.sound() { return }
     let (i, there) = find_point(p.lanes[at], x.at)
     if there {
         p.lanes[at][i] = x
     } else if p.lanes[at].len() < POINTS {
         p.lanes[at].insert_copy(i, x) ?? ()
     }
+    if at == TEMPO { p.retime_near(x.at) }
 }
 
 /// Applies an edit. Out-of-range edits and transport commands leave the song alone. Only a new note
@@ -411,7 +421,7 @@ pub fn Project.apply(mut p: Project, c: Cmd) {
         .Depth { m, p: at, v } => if m < MODS && at < PARAMS { p.depth[m * PARAMS + at] = clamp(v, -1.0, 1.0) }
         .Note { at, n } => p.put(at, n)
         .Length { at, bars } => if at < CLIPS && bars > 0 && bars <= MAX_BARS { p.bars[at] = bars }
-        .Tempo(v) => p.tempo = clamp(v, 40.0, 240.0)
+        .Tempo(v) => p.tempo = clamp(v, SLOWEST, FASTEST)
         .Key(v) => if v < 12 { p.key = v }
         .Scale(v) => if v < 4 { p.scale = v }
         .Shape { m, v } => if m < MODS && v < 6 { p.shape[m] = v }
@@ -421,9 +431,10 @@ pub fn Project.apply(mut p: Project, c: Cmd) {
         .Device { strip, slot, kind } => if device_fits(strip, slot, kind) { p.devices[strip * SLOTS + slot] = kind }
         .Clip { t, bar, v } => if t < TRACKS && bar < BARS && v <= PATTERNS { p.timeline[t * BARS + bar] = v }
         .Point { p: to, at, v } => p.pin(to, Point { at, v })
-        .Unpoint { p: from, at } => if from < PARAMS {
+        .Unpoint { p: from, at } => if from < LANES {
             let (i, there) = find_point(p.lanes[from], at)
             if there { let _ = p.lanes[from].try_remove(i) }
+            if there && from == TEMPO { p.retime_near(at) }
         }
         .Region { r, part, v } => if r < REGIONS && v <= part.top() { p.regions[r].set(part, v) }
         .Sample { t, v } => if t < TRACKS && v <= SOUNDS { p.samples[t] = v }
@@ -437,10 +448,13 @@ pub fn Project.make_room(mut p: Project) {
         let spare = NOTES - p.notes[at].len()
         p.notes[at].reserve(spare)
     }
-    for at in 0..PARAMS {
+    for at in 0..LANES {
         let spare = POINTS - p.lanes[at].len()
         p.lanes[at].reserve(spare)
     }
+    let spare = SONG_STEPS + 1 - p.starts.len()
+    p.starts.reserve(spare)
+    p.paces.reserve(spare)
 }
 
 /// The edit that puts back what `c` is about to replace, or `.None` if `c` isn't an edit or
@@ -466,13 +480,13 @@ pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
         .Device { strip, slot, .. } => if strip < STRIPS && slot < SLOTS { .Some(.Device { strip, slot, kind: p.device(strip, slot) }) } else { .None }
         .Clip { t, bar, .. } => if t < TRACKS && bar < BARS { .Some(.Clip { t, bar, v: p.timeline[t * BARS + bar] }) } else { .None }
         .Point { p: to, at, v } => {
-            if to >= PARAMS || !(Point { at, v }).sound() { return .None }
+            if to >= LANES || !(Point { at, v }).sound() { return .None }
             let (i, there) = find_point(p.lanes[to], at)
             if there { return .Some(.Point { p: to, at, v: p.lanes[to][i].v }) }
             if p.lanes[to].len() >= POINTS { .None } else { .Some(.Unpoint { p: to, at }) }
         }
         .Unpoint { p: from, at } => {
-            if from >= PARAMS { return .None }
+            if from >= LANES { return .None }
             let (i, there) = find_point(p.lanes[from], at)
             if there { .Some(.Point { p: from, at, v: p.lanes[from][i].v }) } else { .Some(c) }
         }

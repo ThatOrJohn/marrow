@@ -1,0 +1,248 @@
+namespace engine
+
+priv fn bpm(bar: u64, x: f32) -> Cmd { .Point { p: TEMPO, at: bar * BAR, v: Point.new(0.0, tempo_value(x)).v } }
+
+/// The demo, with a slow stretch, a jump and a long push.
+priv fn winding() -> Project {
+    let p = Project.demo()
+    for c in [bpm(0, 122.0), bpm(3, 90.0), bpm(6, 90.0), bpm(12, 171.0)] { p.apply(c) }
+    p.apply(.Point { p: TEMPO, at: 6 * BAR + 1, v: Point.new(0.0, tempo_value(140.0)).v })
+    p
+}
+
+/// `p` without anything from bar `end` on, because bouncing takes a while.
+priv fn first_bars(p: Project, end: u64) -> Project {
+    let q = p.clone()
+    for t in 0..TRACKS { for bar in end..BARS { q.apply(.Clip { t, bar, v: 0 }) } }
+    q
+}
+
+priv fn hear(mut e: Engine, lanes: Lanes, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    e.render(lanes, mut out)
+    out
+}
+
+priv fn top_of(xs: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for x in xs { top = std.num.max(top, x.abs()) }
+    top
+}
+
+/// The biggest step from one frame to the next, on the left.
+priv fn jolt(xs: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for i in 1..xs.len() / 2 { top = std.num.max(top, (xs[i * 2] - xs[i * 2 - 2]).abs()) }
+    top
+}
+
+test "whole tempos survive their lane exactly" {
+    for x in 40..241u64 { assert tempo_of(Point.new(0.0, tempo_value(x.to_f32())).value()) == x.to_f32() }
+    assert tempo_of(1.0) == 240.0
+}
+
+test "a level tempo lane sounds the same as no lane" {
+    let p = first_bars(Project.demo(), 3)
+    let q = p.clone()
+    q.apply(bpm(0, 122.0))
+    q.apply(.Tempo(60.0))
+    assert q.valid() && bounce(p).samples == bounce(q).samples
+}
+
+test "a ramp takes as long as it should, and a jump lands on its bar line" {
+    let p = Project.empty()
+    p.apply(bpm(0, 60.0))
+    p.apply(bpm(4, 180.0))
+    // Sixteen beats while the tempo triples in a straight line: 16 * 60 / 120 * ln 3 seconds.
+    assert (p.frame_at((4 * BAR).to_f64()) / 48000.0 - 8.788898).abs() < 0.002
+    // A stretch at half speed, drawn as `redrawn` leaves it: old, new, new, old.
+    let q = Project.empty()
+    for (at, x) in [(0u64, 120.0f32), (BAR - 1, 120.0), (BAR, 60.0), (2 * BAR, 60.0), (2 * BAR + 1, 120.0)] {
+        q.apply(.Point { p: TEMPO, at, v: Point.new(0.0, tempo_value(x)).v })
+    }
+    for (bar, frame) in [(1u64, 96000.0f64), (2, 288000.0), (3, 384000.0)] { assert (q.frame_at((bar * BAR).to_f64()) - frame).abs() < 0.001 }
+}
+
+test "with a tempo lane, ticks and frames convert both ways, past the end too" {
+    let p = winding()
+    for swing in [0.0f32, 0.6, 1.0] {
+        let was = -1.0
+        for i in 0..2700u64 {
+            let tick = i.to_f64() * 97.0
+            let frame = p.frame_with(swing, tick)
+            assert frame > was && (p.tick_with(swing, frame) - tick).abs() < 0.0001
+            was = frame
+        }
+        // Swing never moves an eighth.
+        assert (p.frame_with(swing, 9600.0) - p.frame_with(0.0, 9600.0)).abs() < 0.001
+    }
+}
+
+test "editing the tempo lane adds up to the same as working it out afresh" {
+    let p = Project.demo()
+    for i in 0..400u64 {
+        let at = i * 7919 % 1000 * 245
+        p.apply(if i % 3 == 2 && !p.lanes[TEMPO].is_empty() { .Unpoint { p: TEMPO, at: p.lanes[TEMPO][i % p.lanes[TEMPO].len()].at } } else { .Point { p: TEMPO, at, v: i * 5113 % 65400 } })
+        let q = p.clone()
+        q.retime()
+        assert p == q && p.valid()
+    }
+    while !p.lanes[TEMPO].is_empty() { p.apply(.Unpoint { p: TEMPO, at: p.lanes[TEMPO][p.lanes[TEMPO].len() / 2].at }) }
+    assert p == Project.demo()
+}
+
+test "the engine keeps to the map, swing and all, for the whole song" {
+    let p = winding()
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 0.8 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Play(true))
+    let blocks = (p.frame_at((16 * BAR).to_f64()) / 64.0).to_u64()
+    for i in 0..blocks {
+        // Where it is now, and what was heard 9000 frames ago, over bar lines and tempo jumps.
+        let now = (i * 64).to_f64()
+        assert (e.tick_at(0.0) - p.tick_at(now)).abs() < 0.001
+        if now > 9000.0 { assert (e.tick_at(9000.0) - p.tick_at(now - 9000.0)).abs() < 0.001 }
+        e.prepare(lanes, 64)
+        e.pending.clear()
+    }
+    lanes.close()
+}
+
+test "looping patterns keep their own tempo, and a count-in takes the one it leads into" {
+    let p = Project.empty()
+    for c in p.add_track(1, AUDIO) { p.apply(c) }
+    for c in p.add_track(2, 3) { p.apply(c) }
+    for c in [bpm(0, 240.0), bpm(5, 240.0), bpm(6, 60.0)] { p.apply(c) }
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Play(true))
+    let _ = hear(mut e, lanes, 24000)
+    assert e.clock == BEAT && e.tempo == 120.0
+    e.apply(lanes, .Play(false))
+    // From bar 7, at 60: a bar of clicks, then the take.
+    e.apply(lanes, .Seek(6))
+    e.apply(lanes, .Record { t: 1, on: true })
+    let at: i64 = -1
+    for i in 0..3010u64 {
+        let _ = hear(mut e, lanes, 64)
+        if e.mark >= 0 {
+            at = i.to_i64() * 64 + e.mark
+            e.mark = -1
+        }
+    }
+    assert at == 192000 && e.tempo == 60.0
+    lanes.close()
+}
+
+test "coming in partway through a clip is in time, whatever the tempo did before" {
+    let p = Project.empty()
+    for c in p.add_track(1, AUDIO) { p.apply(c) }
+    p.sounds = ["a.wav"]
+    for c in [bpm(0, 200.0), bpm(2, 80.0), bpm(4, 130.0)] { p.apply(c) }
+    for c in p.reshape(0, Region { track: 1, at: BEAT, len: 900000 }) { p.apply(c) }
+    // Every frame of this sound has its own value.
+    let sound: Vec<f32> = []
+    for i in 0..900000u64 {
+        sound.push(i.to_f32() / 1000000.0)
+        sound.push(i.to_f32() / 1000000.0)
+    }
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    lanes.put(0, move sound)
+    e.apply(lanes, .Seek(3))
+    e.apply(lanes, .Play(true))
+    let _ = hear(mut e, lanes, 64)
+    let want = p.frame_at((3 * BAR).to_f64()) - p.frame_at(BEAT.to_f64())
+    assert ((e.now - 64 - e.begun[0]).to_f64() - want).abs() <= 1.0
+    // Cutting it there gives the same frame.
+    let (a, b) = p.cut(p.regions[0], 3 * BAR)
+    assert (a.len.to_f64() - want).abs() <= 1.0 && a.len + b.len == 900000
+    lanes.close()
+}
+
+test "a song that changes tempo bounces as it plays, to its last bar" {
+    // Over the slowing down and the jump.
+    let p = first_bars(winding(), 7)
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Play(true))
+    let buf = bounce(p)
+    let song = buf.frames() - 96000
+    assert (song.to_f64() - p.frame_at((7 * BAR).to_f64())).abs() <= 1.0
+    let live = hear(mut e, lanes, song)
+    assert live.view_of() == buf.samples[0..live.len()]
+    assert top_of(live) > 0.05
+    lanes.close()
+}
+
+test "the echo is the library's while its time holds, and fades when that changes" {
+    let a = audio.PingPongDelay.new(200.0, 0.6)
+    let b = Repeats.new()
+    b.set_params(200.0, 0.6)
+    // Let the first fade pass, in silence.
+    for _ in 0..1000u64 {
+        let _ = a.step(0.0, 0.0)
+        let _ = b.step(0.0, 0.0)
+    }
+    let old: Vec<f32> = []
+    let new: Vec<f32> = []
+    for i in 0..96000u64 {
+        // At 1 kHz, where its filters let the most through.
+        let x = std.f32.sin((i % 48000).to_f32() * 0.1308997) * 0.5
+        // A gliding tempo, a little faster every sixteenth.
+        if i >= 48000 && i % 6000 == 0 {
+            let ms = 200.0 - ((i - 42000) / 6000).to_f32() * 3.27
+            a.set_params(ms, 0.6)
+            b.set_params(ms, 0.6)
+        }
+        let (l, r) = a.step(x, x)
+        let (m, n) = b.step(x, x)
+        if i < 48000 { assert l == m && r == n }
+        old.push(l)
+        old.push(r)
+        new.push(m)
+        new.push(n)
+    }
+    let calm = jolt(new[20000..96000])
+    assert jolt(new[96000..192000]) < calm * 1.15
+    // The one it replaces fails this, or there would be no point.
+    assert jolt(old[96000..192000]) > calm * 1.15
+}
+
+test "editing the tempo never allocates in the engine" {
+    let e = Engine.new(Project.demo())
+    let lanes = Lanes.new(e.project)
+    let out: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    e.apply(lanes, .Play(true))
+    e.render(lanes, mut out)
+    let before = std.perf.heap_allocs()
+    for i in 0..POINTS + 10 {
+        e.apply(lanes, .Point { p: TEMPO, at: i * 239, v: i * 4001 % 65400 })
+        if i % 16 == 0 { e.render(lanes, mut out) }
+    }
+    for i in 0..POINTS { e.apply(lanes, .Unpoint { p: TEMPO, at: i * 239 }) }
+    e.render(lanes, mut out)
+    assert e.project.lanes[TEMPO].is_empty() && std.perf.heap_allocs() == before
+    lanes.close()
+}
+
+test "a version 5 song opens unchanged, and a wrong tempo map is refused" {
+    let d = Project.demo()
+    let knobs = d.lanes.clone()
+    let _ = knobs.pop()?
+    let old = ProjectV5 {
+        version: 5, tempo: d.tempo, key: d.key, scale: d.scale, devices: d.devices.clone(), params: d.params.clone(), depth: d.depth.clone(), lanes: move knobs
+        shape: d.shape.clone(), rate: d.rate.clone(), notes: d.notes.clone(), bars: d.bars.clone(), timeline: d.timeline.clone()
+        mute: d.mute.clone(), solo: d.solo.clone(), regions: d.regions.clone(), samples: d.samples.clone(), sounds: d.sounds.clone()
+    }
+    assert Project.from_v5(old) == .Some(d)
+    old.bars.push(1)
+    assert Project.from_v5(old) is .None
+    let p = winding()
+    p.starts.clear()
+    assert !p.valid()
+    p.retime()
+    assert p.valid() && p == winding()
+}

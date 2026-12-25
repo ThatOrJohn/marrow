@@ -12,9 +12,12 @@ const KNOB: u64 = 88
 /// The track it records audio on.
 const TAPE: u64 = 15
 
-/// Every track in use, on every bar, with three effects and eight full lanes each.
+/// Every track in use, on every bar, with three effects and eight full lanes each, and a full lane
+/// for the tempo. That one stays level, because the checks below count on the demo's tempo.
 priv fn full_song() -> engine.Project {
     let p = engine.Project.demo()
+    let level = engine.Point.new(0.0, engine.tempo_value(p.tempo)).v
+    for i in 0..engine.POINTS { p.apply(.Point { p: engine.TEMPO, at: i * engine.STEP, v: level }) }
     for t in 6..engine.TRACKS {
         for c in p.add_track(t, 2 + t % 5) { p.apply(c) }
         for row in 0..4u64 { p.apply(.Note { at: engine.clip_slot(t, 0), n: engine.Note { start: row * engine.BEAT, len: 2 * engine.BEAT, pitch: 48 + row * 4, vel: 100 } }) }

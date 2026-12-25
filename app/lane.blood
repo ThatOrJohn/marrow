@@ -9,8 +9,9 @@ namespace app
 const NEAR: f32 = 0.03
 
 /// The knob whose lane is on show: the last one pressed, if it is on the selected strip, or the
-/// first there with a lane, or the strip's level.
+/// first there with a lane, or the strip's level. Pressing the tempo shows `engine.TEMPO`.
 pub fn State.lane(s: State) -> u64 {
+    if s.knob == engine.TEMPO { return engine.TEMPO }
     let first = engine.param(s.track, 0, 0)
     let end = first + engine.SLOTS * engine.KNOBS
     if s.knob >= first && s.knob < end && s.lane_name(s.knob).len() > 0 { return s.knob }
@@ -27,6 +28,7 @@ priv fn State.lane_name(s: State, p: u64) -> str {
 
 /// The device and knob that control `p` is.
 pub fn State.lane_title(s: State, p: u64) -> str {
+    if p == engine.TEMPO { return "Tempo" }
     let strip = p / engine.KNOBS / engine.SLOTS
     let slot = p / engine.KNOBS % engine.SLOTS
     let kind = s.song.device(strip, slot)
@@ -44,6 +46,23 @@ pub fn State.reads(s: State, p: u64) -> f32 {
     if s.song.lanes[p].is_empty() || spot < 0.0 { return s.song.params[p] }
     if s.gesture is .Knob { p: held, .. } { if held == p && s.touching { return s.song.params[p] } }
     engine.value_at(s.song.lanes[p], spot.to_f64())
+}
+
+/// The tempo now, where the song is.
+pub fn State.bpm(s: State) -> f32 {
+    let spot = s.tel[engine.TEL_SPOT]
+    if !s.follow || !s.song.tempo_moves() { s.song.tempo } else { engine.tempo_of(engine.value_at(s.song.lanes[engine.TEMPO], spot.to_f64())) }
+}
+
+/// Where lane `p` runs while it is empty.
+pub fn State.rests(s: State, p: u64) -> f32 { if p == engine.TEMPO { engine.tempo_value(s.song.tempo) } else { s.song.params[p] } }
+
+/// How value `v` of lane `p` reads.
+pub fn lane_reads(p: u64, v: f32) -> str { if p == engine.TEMPO { "${(engine.tempo_of(v) + 0.5).to_u32()} BPM" } else { percent(v) } }
+
+/// The value a press at `v` means: a hand can only choose whole tempos.
+priv fn State.lane_value(s: State, v: f32) -> f32 {
+    if s.lane() == engine.TEMPO { engine.tempo_value(std.f32.floor(engine.tempo_of(v) + 0.5)) } else { v }
 }
 
 pub fn State.in_lane(s: State) -> bool {
@@ -266,12 +285,12 @@ priv fn erase_points(mut s: State) needs { device.Sys } {
     s.psel.clear()
 }
 
-/// Moves the selected points by grid lines and hundredths of the knob, if all of them can go that far.
+/// Moves the selected points by grid lines and hundredths of the knob, or single BPM, if all of them can go that far.
 priv fn nudge_points(mut s: State, dt: i64, dv: i64) needs { device.Sys } {
     let held = s.picked_points()
     if s.sweeping || held.is_empty() { return }
     let by = dt * (if s.grid == 0 { 10 } else { s.lane_grid().to_i64() })
-    let rise = dv * engine.FULL.to_i64() / 100
+    let rise = if s.lane() == engine.TEMPO { dv * engine.BPM.to_i64() } else { dv * engine.FULL.to_i64() / 100 }
     if s.fit_points(held, by, rise, false) != (by, rise) { return }
     let from = held[0]
     let to = engine.Point { at: (from.at.to_i64() + by).to_u64(), v: (from.v.to_i64() + rise).to_u64() }
@@ -329,7 +348,8 @@ priv fn lane_down(mut s: State, at: u64, v: f32, grab: u64, how: Press) needs { 
         lane_move(mut s, at, v, grab)
         return
     }
-    let here = engine.Point.new(s.lane_snap(at).to_f64(), v)
+    let to = s.lane_value(v)
+    let here = engine.Point.new(s.lane_snap(at).to_f64(), to)
     if how == .Extend {
         s.psel.clear()
         s.gesture = .Ramp { from: here, to: here }
@@ -338,13 +358,13 @@ priv fn lane_down(mut s: State, at: u64, v: f32, grab: u64, how: Press) needs { 
         s.gesture = .Pin { from: x, to: x, copy: how == .Copy }
     } else {
         s.psel.clear()
-        s.stroke.push(engine.Point.new(at.to_f64(), v))
+        s.stroke.push(engine.Point.new(at.to_f64(), to))
         s.gesture = .Curve { last: s.stroke[0] }
     }
 }
 
 priv fn lane_move(mut s: State, at: u64, v: f32, grab: u64) needs { device.Sys } {
-    let here = engine.Point.new(at.to_f64(), v)
+    let here = engine.Point.new(at.to_f64(), if s.gesture is .Lasso { .. } { v } else { s.lane_value(v) })
     match s.gesture {
         .Curve { last } => {
             if last == here { return }

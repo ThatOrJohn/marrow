@@ -139,12 +139,21 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         }
         some.notice = ""
         let m = shoot("${args[0]}/points.png", move some)
+        // The tempo's lane: steady, a slower stretch, then a long push to the end.
+        let tempo = mid_song(1, .Automate)
+        tempo.knob = engine.TEMPO
+        tempo.span = 16
+        for (bar, bpm) in [(0u64, 122.0f32), (4, 122.0), (5, 96.0), (8, 96.0), (16, 150.0)] {
+            tempo.song.apply(.Point { p: engine.TEMPO, at: bar * engine.BAR, v: engine.Point.new(0.0, engine.tempo_value(bpm)).v })
+        }
+        tempo.tel[engine.TEL_SPOT] = 13.375 * 3840.0
+        let o = shoot("${args[0]}/tempo.png", move tempo)
         let leaving = mid_song(1, .Arrange)
         leaving.asking = true
         let n = shoot("${args[0]}/close.png", move leaving)
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f && g && h && i && j && k && l && m && n { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

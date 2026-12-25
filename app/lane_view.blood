@@ -20,6 +20,9 @@ fn lane_tick(s: State, ratio: f32) -> u64 {
 /// Where a value is down the lane, leaving room for a point at either end.
 priv fn lane_y(v: f32) -> f32 { 5.0 + (1.0 - v) * (LANE_H - 10.0) }
 
+/// The tempo isn't any track's, so it has the master's color.
+priv fn lane_ink(s: State) -> u32 { if s.lane() == engine.TEMPO { MASTER_INK } else { strip_ink(s.track) } }
+
 /// Lines behind the curve: the grid, and quarters of the knob's range.
 priv fn lane_paper(s: State, mut out: Vec<ui.engine.TriInst>) {
     lane_lines(s, LANE_H, mut out)
@@ -42,7 +45,7 @@ fn lane_lines(s: State, h: f32, mut out: Vec<ui.engine.TriInst>) {
 
 priv fn lane_tools(mut v: ui.View<Msg>, s: State) {
     let p = s.lane()
-    let title = v.style(words(13.0, ui.FACE_SEMIBOLD, strip_ink(s.track)))
+    let title = v.style(words(13.0, ui.FACE_SEMIBOLD, lane_ink(s)))
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
     let grid: u64 = 0
     while GRIDS[grid] != s.grid { grid += 1 }
@@ -60,9 +63,11 @@ priv fn lane_tools(mut v: ui.View<Msg>, s: State) {
         }
         let picked = s.picked_points().len()
         let note = if held is .Some(x) {
-            "${percent(x.value())} at bar ${x.at / engine.BAR + 1}, beat ${x.at % engine.BAR / engine.BEAT + 1}"
+            "${lane_reads(p, x.value())} at bar ${x.at / engine.BAR + 1}, beat ${x.at % engine.BAR / engine.BEAT + 1}"
         } else if picked > 0 {
             "$picked selected"
+        } else if p == engine.TEMPO {
+            if s.song.tempo_moves() { "Patterns on a loop stay at ${s.song.tempo.to_u32()} BPM." } else { "${s.song.tempo.to_u32()} BPM throughout. Draw here to change it along the song." }
         } else if s.song.lanes[p].is_empty() && !s.sweeping {
             "Nothing here yet. Press another knob to see its lane."
         } else {
@@ -72,11 +77,19 @@ priv fn lane_tools(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+/// What the lines across the tempo's lane stand for. The bottom one, 40, has no room under it.
+priv fn tempo_scale(mut v: ui.View<Msg>) {
+    let small = v.style(words(10.5, ui.FACE_TABULAR_MONO, DIM))
+    v.col("scale", ui.Box { w: .Fixed(LANE_W), pad: ui.Insets.xy(4.0, 7.0) }) { mut v =>
+        for i in 0..4u64 { v.row("s$i", ui.Box { h: .Fixed((LANE_H - 10.0) / 4.0) }) { mut v => v.text("n", "${240 - i * 50}", small) } }
+    }
+}
+
 /// The curve, as straight lines from edge to edge.
 priv fn paint_lane(s: State, points: Vec<engine.Point>, mut c: ui.canvas.Ctx) {
-    let rgb = strip_ink(s.track)
+    let rgb = lane_ink(s)
     if points.is_empty() {
-        let y = lane_y(s.song.params[s.lane()])
+        let y = lane_y(s.rests(s.lane()))
         c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(LANE_W, y), ui.canvas.StrokeStyle { width: 2.0, ink: ink(DIM) })
         return
     }
@@ -106,7 +119,7 @@ priv fn paint_points(s: State, points: Vec<engine.Point>, mut out: Vec<ui.engine
         let r: f32 = if on { 5.0 } else { 3.5 }
         let at = lane_x(s, x.at.to_f32())
         if at < -r || at > LANE_W + r { continue }
-        slab_in(mut out, LANE_W, at - r, lane_y(x.value()) - r, r * 2.0, r * 2.0, if on { ink(TEXT) } else { ui.Color.mix_srgb(ink(strip_ink(s.track)), ink(0xFFFFFF), 0.4) })
+        slab_in(mut out, LANE_W, at - r, lane_y(x.value()) - r, r * 2.0, r * 2.0, if on { ink(TEXT) } else { ui.Color.mix_srgb(ink(lane_ink(s)), ink(0xFFFFFF), 0.4) })
     }
 }
 
@@ -125,6 +138,7 @@ fn lane_editor(mut v: ui.View<Msg>, s: State) {
             lane_paper(s, mut back)
             paint_points(s, points, mut back)
             v.tris(back)
+            if s.lane() == engine.TEMPO { tempo_scale(mut v) }
             v.canvas("curve", ui.Size { w: LANE_W, h: LANE_H }) { mut c, _ =>
                 paint_lane(s, points, mut c)
                 let spot = s.tel[engine.TEL_SPOT]

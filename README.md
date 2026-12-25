@@ -19,6 +19,7 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 - A 64-bar timeline of patterns. A long pattern plays through the bars you lay it over, then repeats. **Song** plays it; **Pattern** loops each track's current pattern instead.
 - Four modulators (LFOs, random, kick follower). Press **Assign**, then drag any knob to set how far it moves.
 - Automation for any knob, with a lane along the song. Record it by moving the knob while the song plays, or draw it. Select several points to move, copy or erase them together. Bounces include it.
+- Tempo changes along the song: jumps, or gradual speeding up and slowing down. Notes, clips, echoes, modulators and the metronome all follow.
 - Audio tracks: import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. None of that changes the recording itself.
 - A sampler that plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
@@ -79,6 +80,13 @@ On the Automate page, press a knob to see its lane. A mark under a knob means it
 | Shift-drag | Draw a straight line |
 | Right-drag | Erase points |
 | Scroll | See other bars, when zoomed in |
+
+The tempo has a lane too: press the **BPM** number to see it, between 40 and 240. BPM turns green once the lane has points, and the number then shows the tempo where the song is.
+
+- To speed up or slow down gradually, click a point where the change starts and another where it ends.
+- To change at once, click a point at bar 1 first, to hold the tempo the song has now. Then shift-drag a level line over the bars that should differ. The tempo jumps at both ends of it.
+
+Press a track's name to go back to its knobs. Audio clips move with the tempo but don't stretch, so a recording made at one tempo drifts from the beat at another. Patterns that loop keep the tempo you set by dragging the number.
 
 A copy takes the place of whatever was in the stretch it lands on. Lanes play with **Song**, not **Pattern**. Moving a knob without recording it overrides its lane until you let go.
 

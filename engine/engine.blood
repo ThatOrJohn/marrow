@@ -127,7 +127,7 @@ pub struct Engine {
     pub project: Project
     /// `project.params` with automation and modulation, refreshed every block.
     priv eff: Vec<f32>
-    priv delay: audio.PingPongDelay
+    priv delay: Repeats
     priv reverb: audio.HouseholderFdnReverb
     priv duck: audio.SidechainDucker
     priv glue: audio.GlueCompressor
@@ -195,6 +195,8 @@ pub struct Engine {
     /// How many frames behind this block the speakers are.
     pub lag: f64 = 0.0
     priv beats: f64 = 0.0
+    /// The tempo in this block.
+    priv tempo: f32 = 120.0
     priv kick_env: f32 = 0.0
     /// The track a MIDI keyboard plays, or `MASTER` for none.
     pub focus: u64
@@ -213,6 +215,7 @@ pub struct Engine {
 pub fn Engine.new(project: Project) -> Engine {
     let song = project.clone()
     song.make_room()
+    song.retime()
     let e = Engine {
         project: move song
         takes: Vec.with_capacity(TAKES)
@@ -220,7 +223,7 @@ pub fn Engine.new(project: Project) -> Engine {
         taken: Vec.with_capacity(TAKEN)
         sweep: Sweep.new(0.0, 0.0)
         eff: project.params.clone()
-        delay: audio.PingPongDelay.new(375.0, 0.35)
+        delay: Repeats.new()
         reverb: audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45)
         duck: audio.SidechainDucker.new(0.0)
         glue: audio.GlueCompressor.new(-14.0, 4.0, 0.0, 0.5)
@@ -382,7 +385,7 @@ priv fn Engine.locate(mut e: Engine, i: u64) {
     let at = e.project.regions[i].at.to_f64()
     if at >= e.bar_spot + (e.clock - e.bar_clock).to_f64() { return }
     let swing = e.eff[param(MASTER, 0, 1)]
-    let gap = frame_of(e.project.tempo, swing, e.bar_spot) - frame_of(e.project.tempo, swing, at)
+    let gap = e.project.frame_with(swing, e.bar_spot) - e.project.frame_with(swing, at)
     e.begun[i] = e.bar_frame - std.f64.floor(gap + 0.5).to_i64()
 }
 
@@ -425,18 +428,28 @@ priv fn Engine.let_go(mut e: Engine) {
 }
 
 /// How long step `i` lasts, in frames. Swing lengthens on-beat sixteenths and shortens the ones
-/// after them.
+/// after them. Only this bar, the one before and the first step of the next can be asked for.
 @budget(max_heap_allocs: 0)
 priv fn Engine.length_of(e: Engine, i: u64) -> f64 {
-    let base = SR.to_f64() * 15.0 / e.project.tempo.to_f64()
-    let swing = e.eff[param(MASTER, 0, 1)].to_f64() * 0.34
+    let base = pace_of(e.project.tempo)
+    let spot = if e.project.tempo_moves() { e.spot_at((i * STEP).to_f64()) } else { -1.0 }
+    if spot >= 0.0 {
+        let step = std.num.min(spot.to_u64() / STEP, SONG_STEPS - 1)
+        if i * STEP >= e.begin {
+            let (a, b) = e.project.pair(e.eff[param(MASTER, 0, 1)], step / 2)
+            return if step % 2 == 0 { a } else { b }
+        }
+        // The count-in goes at the tempo it leads into.
+        base = e.project.paces[step]
+    }
+    let swing = e.eff[param(MASTER, 0, 1)].to_f64() * SWING
     if i % 2 == 0 { base * (1.0 + swing) } else { base * (1.0 - swing) }
 }
 
 /// The tick that was playing `lag` frames before this block. Undoes swing, so what is recorded
 /// there plays back at the same moment.
 @budget(max_heap_allocs: 0)
-priv fn Engine.tick_at(e: Engine, lag: f64) -> f64 {
+fn Engine.tick_at(e: Engine, lag: f64) -> f64 {
     let i = e.clock / STEP
     let len = if e.clock % STEP == 0 { e.length_of(i) } else { e.step_len }
     let x = -e.step_at - lag
@@ -478,7 +491,7 @@ priv fn Engine.hand_over(mut e: Engine, c: Cmd) {
 @budget(max_heap_allocs: 0)
 priv fn Engine.catch_hit(mut e: Engine, pitch: u64) {
     if e.place(pitch, 114, e.lag) is .Some(x) {
-        let len = if e.project.device(e.rec, 1) == DRUMS { STEP } else { (PREVIEW.to_f64() / e.length_of(0) * STEP.to_f64()).to_u64() }
+        let len = if e.project.device(e.rec, 1) == DRUMS { STEP } else { (PREVIEW.to_f64() / e.length_of(e.clock / STEP / 2 * 2) * STEP.to_f64()).to_u64() }
         e.hand_over(.Note { at: x.at, n: Note { len, ..x.note } })
     }
 }
@@ -780,9 +793,10 @@ pub fn mod_value(shape: u64, cycle_beats: f32, beats: f64, kick: f32, seed: u64)
 /// Refreshes automation, modulation and the master's own settings, `frames` further on.
 @budget(max_heap_allocs: 0)
 priv fn Engine.control(mut e: Engine, frames: u64) {
-    if !e.playing || e.clock >= e.begin { e.beats += frames.to_f64() * e.project.tempo.to_f64() / (60.0 * SR.to_f64()) }
-    e.kick_env *= 0.9905
     if e.playing { e.spot = e.spot_at(e.tick_at(0.0)) }
+    e.tempo = e.project.tempo_at(e.spot)
+    if !e.playing || e.clock >= e.begin { e.beats += frames.to_f64() * e.tempo.to_f64() / (60.0 * SR.to_f64()) }
+    e.kick_env *= 0.9905
     for p in 0..PARAMS {
         let own = e.spot < 0.0 || p == e.touched || e.project.lanes[p].is_empty()
         e.eff[p] = if own { e.project.params[p] } else { value_at(e.project.lanes[p], e.spot) }
@@ -794,7 +808,7 @@ priv fn Engine.control(mut e: Engine, frames: u64) {
     }
     for p in 0..PARAMS { e.eff[p] = clamp(e.eff[p], 0.0, 1.0) }
     let m = param(MASTER, 0, 0)
-    e.delay.set_params(45000.0 / e.project.tempo, e.eff[m + 6] * 0.8)
+    e.delay.set_params(45000.0 / e.tempo, e.eff[m + 6] * 0.8)
     let space = (e.eff[m + 4], e.eff[m + 5])
     if (space.0 - e.space.0).abs() > 0.002 || (space.1 - e.space.1).abs() > 0.002 {
         e.space = space
@@ -859,7 +873,7 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
             if s < TRACKS { l[0].sample = e.project.samples[s] }
             for v in e.voices { if v.what.track == s && l[0].voices.len() < VOICES { l[0].voices.push(v) } }
             for k in 0..SLOTS * KNOBS { l[0].p[k] = e.eff[s * SLOTS * KNOBS + k] }
-            l[0].tempo = e.project.tempo
+            l[0].tempo = e.tempo
             l[0].audible = s == MASTER || e.project.audible(s)
             for x in e.pending { if x.track == s && l[0].events.len() < EVENTS { l[0].events.push(x.ev) } }
         }
@@ -980,8 +994,8 @@ pub fn bounce_with(project: Project, move sounds: Vec<Vec<f32>>) -> audio.Buffer
     let e = Engine.new(project)
     let lanes = Lanes.new(project)
     for i in 0..sounds.len() { lanes.put(i, std.mem.take(mut sounds[i])) }
-    let bar = SR.to_f64() * 240.0 / project.tempo.to_f64()
-    let song = (bar * project.length().to_f64()).to_u64()
+    // A song that lasts a whole number of frames shouldn't lose one to rounding.
+    let song = (e.project.frame_at((e.project.length() * BAR).to_f64()) + 0.000001).to_u64()
     let frames = song + SR.to_u64() * 2
     let buf = audio.Buffer.silent(SR.to_u32(), frames)
     e.apply(lanes, .Follow(true))

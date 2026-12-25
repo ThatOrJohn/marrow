@@ -7,9 +7,20 @@ pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
     let text: str = try { std.sys.Fs.read_text(path)? } catch { _ => return .None }
     let now: Option<engine.Project> = try { .Some(std.json.decode<engine.Project>(text)?) } catch { _ => .None }
     if now is .Some(p) {
-        if !p.valid() { return .None }
-        p.tidy()
-        return .Some(p)
+        if p.version == 6 {
+            // Whatever the file says about these, the lane decides.
+            p.retime()
+            if !p.valid() { return .None }
+            p.tidy()
+            return .Some(p)
+        }
+    }
+    let v5: Option<engine.ProjectV5> = try { .Some(std.json.decode<engine.ProjectV5>(text)?) } catch { _ => .None }
+    if v5 is .Some(old) {
+        let .Some(p) = engine.Project.from_v5(old) else { return .None }
+        let q = p.clone()
+        q.tidy()
+        return .Some(q)
     }
     let v4: Option<engine.ProjectV4> = try { .Some(std.json.decode<engine.ProjectV4>(text)?) } catch { _ => .None }
     if v4 is .Some(old) { return engine.Project.from_v4(old) }
@@ -24,7 +35,10 @@ pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
 /// Saves the song into `folder`, replacing the file in one step, so a crash can't leave half a song.
 pub fn save(folder: str, p: engine.Project) -> bool needs { std.sys.Fs } {
     try {
-        let text = std.json.encode(p)
+        let bare = p.clone()
+        bare.paces.clear()
+        bare.starts.clear()
+        let text = std.json.encode(bare)
         std.sys.Fs.make_dir_all(folder)?
         std.sys.Fs.write_atomic("$folder/song.json", text)?
         true
