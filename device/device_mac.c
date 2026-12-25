@@ -7,7 +7,8 @@
 //   UI thread <--recorded notes-- engine thread
 //   UI thread <--input ring-- AudioQueue thread
 //
-// The callback only copies from the ring: no locks, no allocation, no Blood code. Every queue has
+// The callback copies from the ring, and mixes in the input if the player asked to hear it (hear_mac.c):
+// no locks, no allocation, no Blood code. Every queue has
 // one producer and one consumer.
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/HostTime.h>
@@ -61,16 +62,19 @@ static dispatch_semaphore_t job_ready, jobs_done;
 static dispatch_once_t jobs_once;
 static uint64_t span_ns = 10 * NSEC_PER_MSEC;
 
+void daw_hear_mix(float *out, uint32_t n, int64_t out_ns); // hear_mac.c
+
 static OSStatus pull(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts,
                      UInt32 bus, UInt32 n, AudioBufferList *io) {
   (void)ctx; (void)flags; (void)bus;
   float *out = (float *)io->mBuffers[0].mData;
   uint64_t r = atomic_load_explicit(&ring_r, memory_order_relaxed);
-  if (ts->mFlags & kAudioTimeStampHostTimeValid)
-    atomic_store_explicit(&heard_from,
-                          (int64_t)AudioConvertHostTimeToNanos(ts->mHostTime) - (int64_t)((double)r * 1e9 / rate) +
-                              atomic_load_explicit(&output_ns, memory_order_relaxed),
-                          memory_order_relaxed);
+  // When the first of these frames will be heard.
+  int64_t ns = 0;
+  if (ts->mFlags & kAudioTimeStampHostTimeValid) {
+    ns = (int64_t)AudioConvertHostTimeToNanos(ts->mHostTime) + atomic_load_explicit(&output_ns, memory_order_relaxed);
+    atomic_store_explicit(&heard_from, ns - (int64_t)((double)r * 1e9 / rate), memory_order_relaxed);
+  }
   uint64_t have = atomic_load_explicit(&ring_w, memory_order_acquire) - r;
   uint32_t take = have < n ? (uint32_t)have : n;
   for (uint32_t i = 0; i < take; i++) {
@@ -84,6 +88,7 @@ static OSStatus pull(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTi
   }
   atomic_store_explicit(&ring_r, r + take, memory_order_release);
   dispatch_semaphore_signal(room);
+  daw_hear_mix(out, n, ns);
   return noErr;
 }
 
@@ -159,8 +164,9 @@ int32_t daw_audio_start(uint32_t sample_rate, uint32_t latency_frames) {
   f.mChannelsPerFrame = 2;
   f.mBitsPerChannel = 32;
   AURenderCallbackStruct cb = {pull, NULL};
-  // A smaller hardware buffer is a preference: keep going if the device refuses it.
-  UInt32 hw = latency_frames / 2;
+  // A smaller hardware buffer is a preference: keep going if the device refuses it. It doesn't cut into what
+  // is queued for the engine's sake, but whoever listens to themselves waits for it twice.
+  UInt32 hw = latency_frames / 4;
   AudioUnitSetProperty(unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &hw, sizeof hw);
   e = AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
   if (!e) e = AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
@@ -484,6 +490,27 @@ void daw_in_stop(void) {
   in_queue = NULL;
 }
 
+// How long an input takes to hand over sound, in nanoseconds, on top of what its timestamps say. Also
+// whether to take one channel from it or two, and its own rate, which is left alone if it can't be read.
+int64_t daw_input_facts(AudioDeviceID dev, uint32_t *channels, double *hz) {
+  AudioObjectPropertyAddress at = {kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain};
+  AudioStreamID stream = 0;
+  UInt32 size = sizeof stream;
+  uint32_t frames = device_frames(dev, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeInput);
+  *channels = 1;
+  if (AudioObjectGetPropertyData(dev, &at, 0, NULL, &size, &stream) || !size) return 0;
+  frames += device_frames(stream, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal);
+  AudioStreamBasicDescription own = {0};
+  at = (AudioObjectPropertyAddress){kAudioStreamPropertyVirtualFormat, kAudioObjectPropertyScopeGlobal,
+                                    kAudioObjectPropertyElementMain};
+  size = sizeof own;
+  if (AudioObjectGetPropertyData(stream, &at, 0, NULL, &size, &own)) return 0;
+  if (own.mChannelsPerFrame > 1) *channels = 2;
+  if (own.mSampleRate <= 0) return 0;
+  *hz = own.mSampleRate;
+  return (int64_t)(frames * 1e9 / own.mSampleRate);
+}
+
 // UI thread. Starts listening to the default input, afresh. Returns 0, or 1 = no input, 2 = the user hasn't
 // allowed it, 3 = the system is asking them now, or a failing OSStatus.
 int32_t daw_in_start(void) {
@@ -502,23 +529,8 @@ int32_t daw_in_start(void) {
   int32_t allowed = daw_mic_allowed();
   if (allowed) return allowed;
 
-  at = (AudioObjectPropertyAddress){kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput,
-                                    kAudioObjectPropertyElementMain};
-  AudioStreamID stream = 0;
-  size = sizeof stream;
-  uint32_t frames = device_frames(dev, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeInput);
-  in_channels = 1;
-  if (!AudioObjectGetPropertyData(dev, &at, 0, NULL, &size, &stream) && size) {
-    frames += device_frames(stream, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal);
-    AudioStreamBasicDescription own = {0};
-    at = (AudioObjectPropertyAddress){kAudioStreamPropertyVirtualFormat, kAudioObjectPropertyScopeGlobal,
-                                      kAudioObjectPropertyElementMain};
-    size = sizeof own;
-    if (!AudioObjectGetPropertyData(stream, &at, 0, NULL, &size, &own)) {
-      if (own.mChannelsPerFrame > 1) in_channels = 2;
-      if (own.mSampleRate > 0) input_ns = (int64_t)(frames * 1e9 / own.mSampleRate);
-    }
-  }
+  double hz = 0;
+  input_ns = daw_input_facts(dev, &in_channels, &hz);
   AudioStreamBasicDescription f = {0};
   f.mSampleRate = rate;
   f.mFormatID = kAudioFormatLinearPCM;

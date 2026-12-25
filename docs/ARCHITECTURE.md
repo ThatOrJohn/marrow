@@ -15,13 +15,14 @@ CoreMIDI ──notes──> engine thread
 window <──recorded notes and knob moves── engine thread
 window ──sounds──> engine thread
 audio input ──ring──> window
+audio input ──ring──> CoreAudio callback
 ```
 
 - **Window:** draws the song and turns gestures into `Cmd`s. `update` in `app/state.blood` is the only place that edits its copy.
 - **Engine thread:** applies commands between blocks of 64 frames, decides which notes start when, shares out the tracks, and mixes.
 - **Helpers:** render tracks. Tracks share nothing, so the result is the same samples whichever thread renders what.
 - **CoreMIDI:** calls us on its own thread, which only queues notes, the pedal and all-notes-off. The engine thread reads them itself, so the window can't delay a note. Changes to what is plugged in are only reported while the main thread runs its run loop, so `midi_start` belongs there.
-- **CoreAudio callback:** copies finished audio. It is C only.
+- **CoreAudio callback:** copies finished audio, and mixes in the input when the player asked to hear it. It is C only.
 
 ## Rules
 
@@ -62,7 +63,9 @@ Recording audio takes this path:
 3. The window drains the input every tick. `Sys.in_lead` says how many frames came in before the marked one was heard, so the take lines up with what the player heard, not with when the engine rendered it.
 4. When the engine sends back `Record` off, the window writes the WAV file and adds the region, as one undo step. The count-in stays in the file, before `from`, so trimming the start outwards can bring back an early breath.
 
-Tests call `Sys.in_pretend` and feed samples in, so they never open a microphone.
+Hearing the input is separate, in `device/hear_mac.c`, and can't change a take. It opens the input a second time, in chunks of 128 frames, and the output callback mixes it in after the engine's queue, which would add 11 ms. The input and output have clocks of their own, often at different rates, so the callback resamples, and plays up to 0.2% fast or slow to hold its small buffer steady. If that runs dry it fades, then keeps more in hand. `mind_input` in `app/sounds.blood` switches it on and off, and starts it again when the input changes. It is silenced on CoreAudio's own thread when the output becomes a loudspeaker, without waiting for the window.
+
+Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they never open a microphone.
 
 ## Automation
 

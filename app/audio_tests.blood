@@ -301,3 +301,36 @@ test "real presses reach the clips, on their own page and on the timeline" {
         while device.Sys.cmd_pop() != 0 {}
     }
 }
+
+test "hearing the input follows the audio track, and never goes through speakers" {
+    provide { device.Sys, std.sys.MemFs } {
+        device.Sys.in_pretend()
+        device.Sys.hear_pretend(0)
+        let s = State.new(beat(), "song.daw")
+        s.track = 1
+        act(mut s, [.ToggleHear])
+        assert s.hearing && !s.recording && !s.dirty
+        // Only an audio track uses the input. Coming back to one carries on.
+        act(mut s, [.Track(0)])
+        assert s.hear && !s.hearing
+        act(mut s, [.Track(1)])
+        assert s.hearing
+        // Recording doesn't switch it off, or on.
+        act(mut s, [.Record])
+        assert s.hearing && s.taping
+        act(mut s, [.Record, .ToggleHear])
+        assert !s.hearing && !s.hear
+        // The headphones come out: it stops, says why, and stays off when they go back in.
+        act(mut s, [.ToggleHear])
+        device.Sys.hear_pretend(1)
+        act(mut s, [.Tick])
+        assert !s.hearing && !s.hear && s.notice.len() > 0
+        device.Sys.hear_pretend(0)
+        act(mut s, [.Tick])
+        assert !s.hearing
+        device.Sys.hear_pretend(1)
+        act(mut s, [.ToggleHear])
+        assert !s.hearing && !s.hear && s.notice.len() > 0
+        device.Sys.hear_pretend(0)
+    }
+}

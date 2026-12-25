@@ -108,6 +108,8 @@ pub enum Msg {
     Import
     /// Record another of the input's channels.
     NextInput
+    /// Hear the input, or don't.
+    ToggleHear
     /// Record knobs as they are moved, or don't.
     ToggleWrite
     /// Show more or less of the song in the lane.
@@ -182,6 +184,11 @@ pub struct State {
     pub clip: Option<u64> = .None
     /// Which of `INPUT_NAMES` to record.
     pub input: u64 = 0
+    /// Play the input through the headphones while an audio track is selected.
+    pub hear: bool = false
+    /// That is happening now, and how many milliseconds late it is, or less than 0 if that isn't known.
+    pub hearing: bool = false
+    pub delay: f32 = -1.0
     /// Audio is coming in for `tape_track`: from pressing Record until the engine says it is over.
     pub taping: bool = false
     pub tape_track: u64 = 0
@@ -557,7 +564,11 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.gesture = .Gain { r, from: s.song.regions[r].gain }
         }
         .Import => ask_for_sound(mut s)
-        .NextInput => s.input = (s.input + 1) % INPUT_NAMES.len()
+        .NextInput => {
+            s.input = (s.input + 1) % INPUT_NAMES.len()
+            device.Sys.hear_pick(s.input.to_u32())
+        }
+        .ToggleHear => s.hear = !s.hear
         .RollDown { tick, row, grab, how } => if is_track { roll_down(mut s, tick, row, grab, how) }
         .RollMove { tick, row } => if is_track { roll_move(mut s, tick, row) }
         .VelocityDown { tick, vel, grab } => if is_track { vel_down(mut s, tick, vel, grab) }
@@ -653,7 +664,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             listen_in(mut s)
             collect(mut s)
             let loud = listen(mut s)
-            s.quiet_ticks = if s.playing || s.taking || s.sweeping || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            mind_input(mut s)
+            s.quiet_ticks = if s.hearing || s.playing || s.taking || s.sweeping || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)
             } else {
@@ -675,6 +687,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         s.touching = false
         send(mut s, .Untouch)
     }
+    mind_input(mut s)
     if s.track != s.focus {
         s.focus = s.track
         send(mut s, .Focus(s.track))
