@@ -50,9 +50,11 @@ const EFFECT_START: [f32; 72] = [
 ]
 /// The drum each key of an octave plays. In the octave from MIDI note 36 this follows General MIDI,
 /// where pads send, with claps for snares and rims for toms; the others repeat it.
-const DRUM_KEYS: [u64; 12] = [0, 4, 1, 1, 1, 4, 2, 4, 2, 4, 3, 0]
-/// The lowest note of each instrument's grid, before the song's key.
-const BASE_NOTE: [f32; 7] = [48.0, 36.0, 36.0, 48.0, 60.0, 60.0, 48.0]
+pub const DRUM_KEYS: [u64; 12] = [0, 4, 1, 1, 1, 4, 2, 4, 2, 4, 3, 0]
+/// The note patterns store for each drum.
+pub const DRUM_PITCH: [u64; 5] = [36, 39, 42, 46, 37]
+/// The lowest note the computer's keys play on each instrument, before the song's key.
+const BASE_NOTE: [u64; 7] = [48, 36, 36, 48, 60, 60, 48]
 
 pub const TRACK_KNOBS: [str; 8] = ["Level", "Pan", "Reverb", "Delay", "", "", "", ""]
 pub const MASTER_KNOBS: [str; 8] = ["Level", "Swing", "Width", "Pump", "Space", "Damp", "Echo", "Glue"]

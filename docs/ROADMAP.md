@@ -10,10 +10,10 @@ Milestones are in order, without dates. Each should leave something you can play
 |---|---|---|
 | Reason | One instrument and three reorderable effects per track | Longer chains with parallel branches |
 | Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards | Audio tracks, automation |
-| FL Studio | Eight 16-step patterns per track, drum and note grids | Longer patterns, per-note velocity |
+| FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording | Per-note pan and slides, sliced audio |
 | Bitwig | Four song-wide modulators that can move any knob | Per-device modulators, clip launching |
 
-Known limits: 16 tracks, 64 bars, 4/4 only, notes locked to the song's scale, a fixed window size, and macOS on Apple Silicon only.
+Known limits: 16 tracks, 64 bars, 4/4 only, a fixed window size, and macOS on Apple Silicon only.
 
 ## Next
 
@@ -29,13 +29,16 @@ Built on 2026-12-24 and tested with a virtual keyboard. Still to do: play it on 
 
 ### 2. Real notes, and recording them
 
-Today's grid stores one cell per step, in the song's scale. It can't hold what someone plays, so the format changes first and recording follows.
-
 - Any pitch, start, length and velocity, and patterns longer than one bar.
 - Record from a keyboard into the current pattern, with a count-in and optional quantize.
 - A piano roll with select, move and copy.
 
 **Done when** a recorded take keeps its timing and dynamics, can be edited note by note, and undoes in one step.
+
+Built on 2026-12-25 and tested with simulated keys through the live engine. Still to do: record a take on a real keyboard, and check that it feels in time, over Bluetooth headphones too. Two things to know:
+
+- Changing the key or scale no longer transposes the song, because notes now have pitches of their own. Select all and use the arrow keys instead.
+- The computer's keys can be recorded too, but every note comes out the same length and loudness.
 
 ### 3. Automation
 

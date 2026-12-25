@@ -1,0 +1,366 @@
+/// Editing notes: what the piano roll shows, and what each gesture on it does.
+///
+/// The roll has a row per pitch, or per drum. While notes are dragged the song stays as it was and
+/// `State.preview_notes` shows where they would go, so passing over other notes can't harm them. Letting go
+/// makes the edit, as one undo step.
+namespace app
+
+/// Pitches the roll shows at once.
+pub const ROLL_ROWS: u64 = 24
+pub const GRIDS: [u64; 7] = [960, 480, 320, 240, 160, 120, 0]
+pub const GRID_NAMES: [str; 7] = ["1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "Off"]
+/// How hard a drawn note plays.
+const DRAWN: u64 = 100
+
+/// What a press on the roll asks for.
+@derive(Copy, Eq)
+pub enum Press {
+    /// Select and move, or write a note where there is none.
+    Plain
+    /// Add to the selection, or select everything in a box.
+    Extend
+    /// Drag off a copy.
+    Copy
+    Erase
+}
+
+pub fn State.drums(s: State) -> bool { s.track < engine.TRACKS && s.song.device(s.track, 1) == engine.DRUMS }
+
+/// The pattern on show. Only for a track, never the master.
+pub fn State.slot(s: State) -> u64 { engine.clip_slot(s.track, s.pattern[s.track]) }
+
+pub fn State.pattern_ticks(s: State) -> u64 { s.song.bars[s.slot()] * engine.BAR }
+
+/// How much of the pattern fits across the roll.
+pub fn State.roll_ticks(s: State) -> u64 {
+    if s.zoom == 0 { s.pattern_ticks() } else { std.num.min(s.zoom * engine.BAR, s.pattern_ticks()) }
+}
+
+/// The first tick on show.
+pub fn State.roll_left(s: State) -> u64 { std.num.min(s.left, s.pattern_ticks() - s.roll_ticks()) }
+
+pub fn State.roll_rows(s: State) -> u64 { if s.drums() { engine.DRUM_NAMES.len() } else { ROLL_ROWS } }
+
+/// The row `n` is on: its pitch, or which drum it plays.
+pub fn State.row_of(s: State, n: engine.Note) -> u64 { if s.drums() { engine.DRUM_KEYS[n.pitch % 12] } else { n.pitch } }
+
+priv fn State.pitch_on(s: State, row: u64) -> u64 { if s.drums() { engine.DRUM_PITCH[row] } else { row } }
+
+/// The row at a height in the roll, `0..1` from the top. Pitches rise upwards; drums read downwards.
+pub fn State.row_at(s: State, ratio: f32) -> u64 {
+    let n = s.roll_rows()
+    let i = std.num.min((engine.clamp(ratio, 0.0, 1.0) * n.to_f32()).to_u64(), n - 1)
+    if s.drums() { i } else { s.low + n - 1 - i }
+}
+
+pub fn State.tick_at(s: State, ratio: f32) -> u64 {
+    let x = (engine.clamp(ratio, 0.0, 1.0) * s.roll_ticks().to_f32()).to_u64()
+    std.num.min(s.roll_left() + x, s.pattern_ticks() - 1)
+}
+
+/// The note on `row` that covers `tick`: the one drawn on top, if there are several.
+pub fn State.note_under(s: State, tick: u64, row: u64) -> Option<engine.Note> {
+    let got: Option<engine.Note> = .None
+    for n in s.song.notes[s.slot()] {
+        if n.start > tick { break }
+        if tick < n.start + n.len && s.row_of(n) == row { got = .Some(n) }
+    }
+    got
+}
+
+priv fn holds(notes: Vec<engine.Note>, n: engine.Note) -> bool {
+    for x in notes { if x.start == n.start && x.pitch == n.pitch { return true } }
+    false
+}
+
+pub fn State.selected(s: State, n: engine.Note) -> bool { holds(s.sel, n) }
+
+/// The selected notes that still exist, as they are now.
+pub fn State.picked(s: State) -> Vec<engine.Note> {
+    let out: Vec<engine.Note> = []
+    if s.track == engine.MASTER || s.sel.is_empty() { return out }
+    for n in s.song.notes[s.slot()] { if s.selected(n) { out.push(n) } }
+    out
+}
+
+/// `n` moved by `dt` ticks and `dr` rows. The caller has made sure it fits.
+priv fn State.moved(s: State, n: engine.Note, dt: i64, dr: i64) -> engine.Note {
+    let start = (n.start.to_i64() + dt).to_u64()
+    let pitch = if dr == 0 { n.pitch } else { s.pitch_on((s.row_of(n).to_i64() + dr).to_u64()) }
+    engine.Note { start, pitch, ..n }
+}
+
+/// The nearest move to `(dt, dr)` that keeps every one of `notes` in the pattern and on a row.
+priv fn State.fit(s: State, notes: Vec<engine.Note>, dt: i64, dr: i64) -> (i64, i64) {
+    let end = s.pattern_ticks().to_i64()
+    let rows: i64 = if s.drums() { engine.DRUM_NAMES.len().to_i64() } else { 128 }
+    let (t, r) = (dt, dr)
+    for n in notes {
+        let start = n.start.to_i64()
+        // Notes past the end of a shortened pattern may stay there.
+        t = std.num.max(std.num.min(t, std.num.max(end - 1 - start, 0)), -start)
+        let row = s.row_of(n).to_i64()
+        r = std.num.max(std.num.min(r, rows - 1 - row), -row)
+    }
+    (t, r)
+}
+
+priv fn State.stretched(_s: State, n: engine.Note, dl: i64) -> engine.Note {
+    engine.Note { len: std.num.clamp(n.len.to_i64() + dl, 30, engine.MAX_TICKS.to_i64()).to_u64(), ..n }
+}
+
+/// The pattern's notes as the drag in progress would leave them, and whether each is selected.
+pub fn State.preview_notes(s: State) -> Vec<(engine.Note, bool)> {
+    let out: Vec<(engine.Note, bool)> = []
+    for n in s.song.notes[s.slot()] {
+        let on = !s.sel.is_empty() && s.selected(n)
+        if !on {
+            out.push((n, false))
+            continue
+        }
+        match s.gesture {
+            .Move { dt, dr, copy, .. } => {
+                if copy { out.push((n, false)) }
+                out.push((s.moved(n, dt, dr), true))
+            }
+            .Resize { dl, .. } => out.push((s.stretched(n, dl), true))
+            _ => out.push((n, true))
+        }
+    }
+    if s.gesture is .Draw { note } { out.push((note, true)) }
+    out
+}
+
+/// Replaces `old` with `new` as one undo step, and selects `new`.
+priv fn swap_notes(mut s: State, old: Vec<engine.Note>, new: Vec<engine.Note>) needs { device.Sys } {
+    let at = s.slot()
+    open_step(mut s)
+    for n in old { if !holds(new, n) { edit(mut s, .Note { at, n: n.gone() }) } }
+    for n in new { edit(mut s, .Note { at, n }) }
+    s.sel = new.clone()
+}
+
+/// Lets the player hear a note they are placing, unless the song is playing.
+priv fn sound(mut s: State, pitch: u64) needs { device.Sys } {
+    if !s.playing { send(mut s, .Preview { t: s.track, pitch }) }
+}
+
+/// The nearest line of the grid to `tick`.
+priv fn State.snap(s: State, tick: i64) -> i64 {
+    let g = std.num.max(s.grid, 1).to_i64()
+    let x = tick + g / 2
+    (if x < 0 { x - (g - 1) } else { x }) / g * g
+}
+
+priv fn roll_down(mut s: State, tick: u64, row: u64, grab: u64, how: Press) needs { device.Sys } {
+    let under = s.note_under(tick, row)
+    let at = s.slot()
+    if how == .Erase {
+        open_step(mut s)
+        s.gesture = .Erase
+        if under is .Some(n) { edit(mut s, .Note { at, n: n.gone() }) }
+        return
+    }
+    if under is .Some(n) {
+        if how == .Extend {
+            if s.selected(n) { s.sel.retain { x => x.start != n.start || x.pitch != n.pitch } } else { s.sel.push(n) }
+            return
+        }
+        if !s.selected(n) { s.sel = [n] }
+        sound(mut s, n.pitch)
+        // Drums have no length to change.
+        let edge = !s.drums() && how == .Plain && tick + std.num.min(grab, n.len / 3) >= n.start + n.len
+        s.gesture = if edge { .Resize { note: n, dl: 0 } } else { .Move { note: n, tick, row, dt: 0, dr: 0, copy: how == .Copy } }
+        return
+    }
+    s.sel.clear()
+    if how == .Extend {
+        s.gesture = .Box { tick, row, to_tick: tick, to_row: row }
+        return
+    }
+    let g = std.num.max(s.grid, 1)
+    let note = engine.Note { start: tick / g * g, len: if s.grid == 0 { engine.STEP } else { g }, pitch: s.pitch_on(row), vel: DRAWN }
+    sound(mut s, note.pitch)
+    if s.drums() {
+        open_step(mut s)
+        edit(mut s, .Note { at, n: note })
+        s.gesture = .Paint { row }
+    } else {
+        s.gesture = .Draw { note }
+    }
+}
+
+priv fn roll_move(mut s: State, tick: u64, row: u64) needs { device.Sys } {
+    let at = s.slot()
+    match s.gesture {
+        .Erase => if s.note_under(tick, row) is .Some(n) { edit(mut s, .Note { at, n: n.gone() }) }
+        .Paint { row: from } => if s.note_under(tick, from) is .None {
+            let g = std.num.max(s.grid, 1)
+            edit(mut s, .Note { at, n: engine.Note { start: tick / g * g, len: if s.grid == 0 { engine.STEP } else { g }, pitch: s.pitch_on(from), vel: DRAWN } })
+        }
+        .Draw { note } => {
+            // Out to the grid line past the pointer, but never over the next note of this pitch.
+            let g = std.num.max(s.grid, 1)
+            let end = std.num.max(tick / g * g + g, note.start + std.num.max(s.grid, 30))
+            for n in s.song.notes[at] { if n.pitch == note.pitch && n.start > note.start { end = std.num.min(end, n.start) } }
+            s.gesture = .Draw { note: engine.Note { len: end - note.start, ..note } }
+        }
+        .Move { note, tick: from, row: from_row, dr: was, copy, .. } => {
+            let (dt, dr) = s.fit(s.picked(), s.snap(tick.to_i64() - from.to_i64()), row.to_i64() - from_row.to_i64())
+            if dr != was { sound(mut s, s.moved(note, 0, dr).pitch) }
+            s.gesture = .Move { note, tick: from, row: from_row, dt, dr, copy }
+        }
+        .Resize { note, .. } => {
+            let end = (note.start + note.len).to_i64()
+            s.gesture = .Resize { note, dl: s.snap(tick.to_i64()) - end }
+        }
+        .Box { tick: from, row: from_row, .. } => {
+            s.gesture = .Box { tick: from, row: from_row, to_tick: tick, to_row: row }
+            let (a, b) = (std.num.min(from, tick), std.num.max(from, tick))
+            let (lo, hi) = (std.num.min(from_row, row), std.num.max(from_row, row))
+            s.sel.clear()
+            for n in s.song.notes[at] {
+                let r = s.row_of(n)
+                if n.start <= b && n.start + n.len > a && r >= lo && r <= hi { s.sel.push(n) }
+            }
+        }
+        _ => ()
+    }
+}
+
+/// Makes the edit that the finished drag was showing.
+priv fn roll_up(mut s: State) needs { device.Sys } {
+    let was = s.gesture
+    s.gesture = .None
+    match was {
+        .Draw { note } => swap_notes(mut s, [], [note])
+        .Move { note, dt, dr, copy, .. } => {
+            if dt == 0 && dr == 0 {
+                if copy { return }
+                // A click on a drum clears it, like a step sequencer. Any other picks out one note.
+                if s.drums() { swap_notes(mut s, [note], []) } else { s.sel = [note] }
+                return
+            }
+            let old = s.picked()
+            let new = old.map { n => s.moved(n, dt, dr) }
+            swap_notes(mut s, if copy { [] } else { old }, new)
+        }
+        .Resize { dl, .. } => if dl != 0 {
+            let old = s.picked()
+            let new = old.map { n => s.stretched(n, dl) }
+            swap_notes(mut s, old, new)
+        }
+        _ => ()
+    }
+}
+
+/// Moves the selection by the arrow keys, if all of it can go that far.
+priv fn nudge(mut s: State, dt: i64, dr: i64) needs { device.Sys } {
+    let old = s.picked()
+    if old.is_empty() { return }
+    let by = dt * (if s.grid == 0 { 10 } else { s.grid.to_i64() })
+    if s.fit(old, by, dr) != (by, dr) { return }
+    let new = old.map { n => s.moved(n, by, dr) }
+    swap_notes(mut s, old, new)
+    if dr != 0 {
+        sound(mut s, new[0].pitch)
+        show_pitch(mut s, if dr > 0 { new[new.len() - 1].pitch } else { new[0].pitch })
+    }
+}
+
+/// Pulls the selected notes to the grid, or every note if none are selected.
+priv fn quantize(mut s: State) needs { device.Sys } {
+    if s.grid == 0 {
+        s.notice = "Choose a grid to quantize to first"
+        return
+    }
+    let all = s.song.notes[s.slot()].clone()
+    let old = if s.picked().is_empty() { move all } else { s.picked() }
+    let end = s.pattern_ticks()
+    let new = old.map { n =>
+        let to = s.snap(n.start.to_i64()).to_u64()
+        // The last line of the pattern is the first line of its next pass.
+        engine.Note { start: if n.start < end && to >= end { 0 } else { std.num.min(to, engine.MAX_TICKS - 1) }, ..n }
+    }
+    swap_notes(mut s, old, new)
+}
+
+/// Pastes at the same place in another pattern, or straight after the copied notes in the same one.
+priv fn paste(mut s: State) needs { device.Sys } {
+    if s.clipboard.is_empty() { return }
+    let shift: u64 = 0
+    if s.copied_from == s.slot() {
+        let from = s.clipboard[0].start / engine.BEAT * engine.BEAT
+        let to: u64 = 0
+        for n in s.clipboard { to = std.num.max(to, n.start + n.len) }
+        shift = (to - from + engine.BEAT - 1) / engine.BEAT * engine.BEAT
+    }
+    let end = s.pattern_ticks()
+    let new: Vec<engine.Note> = []
+    for n in s.clipboard { if n.start + shift < end { new.push(engine.Note { start: n.start + shift, ..n }) } }
+    if new.is_empty() {
+        s.notice = "No room to paste: make the pattern longer"
+        return
+    }
+    swap_notes(mut s, [], new)
+    // So that pasting again carries on from here.
+    s.clipboard = move new
+    s.copied_from = s.slot()
+}
+
+/// Takes hold of the note whose velocity bar is nearest, and of the rest of the selection if it is in it.
+priv fn vel_down(mut s: State, tick: u64, vel: u64, grab: u64) needs { device.Sys } {
+    let best: Option<engine.Note> = .None
+    let near = grab + 1
+    for n in s.song.notes[s.slot()] {
+        let gap = if n.start > tick { n.start - tick } else { tick - n.start }
+        // Notes of a chord share a place, so the selected one wins.
+        if gap < near || (gap == near && best is .Some(_) && s.selected(n)) {
+            near = gap
+            best = .Some(n)
+        }
+    }
+    if best is .Some(n) {
+        if !s.selected(n) { s.sel = [n] }
+        s.grabbed = s.picked()
+        open_step(mut s)
+        s.gesture = .Velocity { from: n.vel }
+        vel_move(mut s, vel)
+    }
+}
+
+priv fn vel_move(mut s: State, vel: u64) needs { device.Sys } {
+    if s.gesture is .Velocity { from } {
+        let at = s.slot()
+        let by = vel.to_i64() - from.to_i64()
+        for n in s.grabbed.clone() { edit(mut s, .Note { at, n: engine.Note { vel: std.num.clamp(n.vel.to_i64() + by, 1, 127).to_u64(), ..n } }) }
+    }
+}
+
+/// Scrolls so that the pattern's notes are on show, or the instrument's usual range if it has none.
+pub fn show_notes(mut s: State) {
+    if s.track == engine.MASTER || !s.song.used(s.track) { return }
+    let (lo, hi): (u64, u64) = (127, 0)
+    for n in s.song.notes[s.slot()] {
+        lo = std.num.min(lo, n.pitch)
+        hi = std.num.max(hi, n.pitch)
+    }
+    let mid = if lo > hi { s.song.note(s.track, 0) + ROLL_ROWS / 2 } else { (lo + hi + 1) / 2 }
+    s.low = std.num.clamp(mid.to_i64() - (ROLL_ROWS / 2).to_i64(), 0, (128 - ROLL_ROWS).to_i64()).to_u64()
+}
+
+/// Scrolls just far enough to show `pitch`.
+priv fn show_pitch(mut s: State, pitch: u64) {
+    if pitch < s.low { s.low = pitch } else if pitch >= s.low + ROLL_ROWS { s.low = pitch + 1 - ROLL_ROWS }
+}
+
+/// Scrolls by `dx` of the roll's width and `dy` rows.
+priv fn scroll(mut s: State, dx: f32, dy: f32) {
+    // Trackpads move in fractions of a row, so keep what is left over.
+    let y = s.scrolled + dy
+    let rows = y.to_i64()
+    s.scrolled = y - rows.to_f32()
+    s.low = std.num.clamp(s.low.to_i64() - rows, 0, (128 - ROLL_ROWS).to_i64()).to_u64()
+    let most = (s.pattern_ticks() - s.roll_ticks()).to_f32()
+    s.left = engine.clamp(s.roll_left().to_f32() + dx * s.roll_ticks().to_f32(), 0.0, most).to_u64()
+}

@@ -23,6 +23,7 @@ priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
 priv fn mid_song(track: u64, arrange: bool) -> app.State {
     let s = app.State.new(engine.Project.demo(), "song.json")
     s.track = track
+    app.show_notes(mut s)
     s.arrange = arrange
     s.playing = true
     s.metronome = true
@@ -52,10 +53,23 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let keys = mid_song(2, false)
         keys.armed = .Some(0)
         let b = shoot("${args[0]}/notes.png", move keys)
+        // A long, uneven take over a drag in progress, and the drum rows.
+        let take = mid_song(5, false)
+        take.song.apply(.Length { at: take.slot(), bars: 4 })
+        for i in 0..60u64 {
+            let vel = 30 + i * 37 % 97
+            take.song.apply(.Note { at: take.slot(), n: engine.Note { start: i * 251 + i * i % 90, len: 90 + i * 53 % 400, pitch: 53 + i * 7 % 23, vel } })
+        }
+        app.show_notes(mut take)
+        take.gesture = .Box { tick: 3000, row: 58, to_tick: 7000, to_row: 70 }
+        take.recording = true
+        take.tel[engine.TEL_PART + 5] = 2.0
+        let e = shoot("${args[0]}/take.png", move take)
+        let f = shoot("${args[0]}/drums.png", mid_song(0, false))
         let c = shoot("${args[0]}/master.png", mid_song(engine.MASTER, true))
         let pick = mid_song(engine.MASTER, true)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

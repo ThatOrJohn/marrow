@@ -6,6 +6,8 @@ pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
     let text: str = try { std.sys.Fs.read_text(path)? } catch { _ => return .None }
     let now: Option<engine.Project> = try { .Some(std.json.decode<engine.Project>(text)?) } catch { _ => .None }
     if now is .Some(p) { return if p.valid() { .Some(p) } else { .None } }
+    let v2: Option<engine.ProjectV2> = try { .Some(std.json.decode<engine.ProjectV2>(text)?) } catch { _ => .None }
+    if v2 is .Some(old) { return engine.Project.from_v2(old) }
     let v1: Option<engine.ProjectV1> = try { .Some(std.json.decode<engine.ProjectV1>(text)?) } catch { _ => .None }
     if v1 is .Some(old) { engine.Project.from_v1(old) } else { .None }
 }

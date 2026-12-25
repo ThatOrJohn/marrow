@@ -4,10 +4,12 @@
 //   UI thread <--telemetry (relaxed atomics)-- engine thread
 //   engine thread <--jobs--> helper threads
 //   CoreMIDI thread --notes--> engine thread
+//   UI thread <--recorded notes-- engine thread
 //
 // The callback only copies from the ring: no locks, no allocation, no Blood code. Every queue has
 // one producer and one consumer.
 #include <AudioToolbox/AudioToolbox.h>
+#include <CoreAudio/HostTime.h>
 #include <CoreMIDI/CoreMIDI.h>
 #include <dispatch/dispatch.h>
 #include <mach/mach.h>
@@ -28,12 +30,22 @@ static float ring[RING_FRAMES * 2];
 static _Atomic uint64_t ring_w, ring_r;
 static uint64_t target_frames = 512;
 
-static uint64_t cmds[CMD_CAP];
-static _Atomic uint64_t cmd_w, cmd_r;
+typedef struct {
+  uint64_t words[CMD_CAP];
+  _Atomic uint64_t w, r;
+} Lane;
+static Lane cmds, takes;
 
 static _Atomic uint32_t tel[TEL_SLOTS];
 static _Atomic uint64_t underruns;
 static _Atomic int stopping;
+
+// When frame 0 of the ring was heard, or would have been, in nanoseconds of host time. The callback
+// keeps it right as the device's clock drifts. 0 until sound is running.
+static _Atomic int64_t heard_from;
+// How long the device takes to turn a frame into sound, on top of the time CoreAudio gives us.
+static _Atomic int64_t output_ns;
+static double rate = 48000;
 
 static AudioUnit unit;
 static dispatch_semaphore_t room;
@@ -50,9 +62,14 @@ static uint64_t span_ns = 10 * NSEC_PER_MSEC;
 
 static OSStatus pull(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts,
                      UInt32 bus, UInt32 n, AudioBufferList *io) {
-  (void)ctx; (void)flags; (void)ts; (void)bus;
+  (void)ctx; (void)flags; (void)bus;
   float *out = (float *)io->mBuffers[0].mData;
   uint64_t r = atomic_load_explicit(&ring_r, memory_order_relaxed);
+  if (ts->mFlags & kAudioTimeStampHostTimeValid)
+    atomic_store_explicit(&heard_from,
+                          (int64_t)AudioConvertHostTimeToNanos(ts->mHostTime) - (int64_t)((double)r * 1e9 / rate) +
+                              atomic_load_explicit(&output_ns, memory_order_relaxed),
+                          memory_order_relaxed);
   uint64_t have = atomic_load_explicit(&ring_w, memory_order_acquire) - r;
   uint32_t take = have < n ? (uint32_t)have : n;
   for (uint32_t i = 0; i < take; i++) {
@@ -84,6 +101,34 @@ static void go_realtime(uint64_t work_ns, uint64_t within_ns) {
                     (thread_policy_t)&p, THREAD_TIME_CONSTRAINT_POLICY_COUNT);
 }
 
+static uint32_t device_frames(AudioObjectID id, AudioObjectPropertySelector what, AudioObjectPropertyScope scope) {
+  AudioObjectPropertyAddress at = {what, scope, kAudioObjectPropertyElementMain};
+  UInt32 v = 0, size = sizeof v;
+  return AudioObjectGetPropertyData(id, &at, 0, NULL, &size, &v) ? 0 : v;
+}
+
+// Runs once at the start, and again whenever the output moves to another device.
+static void measure_output(void *ctx, AudioUnit u, AudioUnitPropertyID prop, AudioUnitScope scope, AudioUnitElement el) {
+  (void)ctx; (void)prop; (void)scope; (void)el;
+  AudioDeviceID dev = 0;
+  UInt32 size = sizeof dev;
+  if (AudioUnitGetProperty(u, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &dev, &size)) return;
+  AudioObjectPropertyAddress at = {kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
+                                   kAudioObjectPropertyElementMain};
+  Float64 hz = 0;
+  size = sizeof hz;
+  if (AudioObjectGetPropertyData(dev, &at, 0, NULL, &size, &hz) || hz <= 0) return;
+  uint32_t frames = device_frames(dev, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput);
+  AudioStreamID stream = 0;
+  at = (AudioObjectPropertyAddress){kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput,
+                                    kAudioObjectPropertyElementMain};
+  size = sizeof stream;
+  // Room for one stream only; the first is the one we play through.
+  if (!AudioObjectGetPropertyData(dev, &at, 0, NULL, &size, &stream) && size)
+    frames += device_frames(stream, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal);
+  atomic_store(&output_ns, (int64_t)(frames * 1e9 / hz));
+}
+
 // Call on the engine thread: it also gives that thread real-time priority.
 // Returns 0, or the failing OSStatus.
 int32_t daw_audio_start(uint32_t sample_rate, uint32_t latency_frames) {
@@ -91,6 +136,7 @@ int32_t daw_audio_start(uint32_t sample_rate, uint32_t latency_frames) {
   if (latency_frames < 128) latency_frames = 128;
   if (latency_frames > RING_FRAMES / 2) latency_frames = RING_FRAMES / 2;
   target_frames = latency_frames;
+  rate = sample_rate;
   span_ns = (uint64_t)latency_frames * NSEC_PER_SEC / sample_rate;
   go_realtime(span_ns / 2, span_ns);
   room = dispatch_semaphore_create(0);
@@ -118,6 +164,10 @@ int32_t daw_audio_start(uint32_t sample_rate, uint32_t latency_frames) {
   e = AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
   if (!e) e = AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
   if (!e) e = AudioUnitInitialize(unit);
+  if (!e) {
+    AudioUnitAddPropertyListener(unit, kAudioOutputUnitProperty_CurrentDevice, measure_output, NULL);
+    measure_output(NULL, unit, 0, 0, 0);
+  }
   if (!e) e = AudioOutputUnitStart(unit);
   if (e) { AudioComponentInstanceDispose(unit); unit = NULL; }
   return e;
@@ -209,23 +259,39 @@ void daw_audio_write(const float *lr, size_t samples) {
   atomic_store_explicit(&ring_w, w + n, memory_order_release);
 }
 
-// UI thread. 1 = queued, 0 = full.
-int32_t daw_cmd_push(uint64_t word) {
-  uint64_t w = atomic_load_explicit(&cmd_w, memory_order_relaxed);
-  if (w - atomic_load_explicit(&cmd_r, memory_order_acquire) >= CMD_CAP) return 0;
-  cmds[w & (CMD_CAP - 1)] = word;
-  atomic_store_explicit(&cmd_w, w + 1, memory_order_release);
+static int32_t lane_push(Lane *l, uint64_t word) {
+  uint64_t w = atomic_load_explicit(&l->w, memory_order_relaxed);
+  if (w - atomic_load_explicit(&l->r, memory_order_acquire) >= CMD_CAP) return 0;
+  l->words[w & (CMD_CAP - 1)] = word;
+  atomic_store_explicit(&l->w, w + 1, memory_order_release);
   return 1;
 }
 
-// Engine thread. 0 = empty (no valid command encodes to 0).
-uint64_t daw_cmd_pop(void) {
-  uint64_t r = atomic_load_explicit(&cmd_r, memory_order_relaxed);
-  if (r == atomic_load_explicit(&cmd_w, memory_order_acquire)) return 0;
-  uint64_t word = cmds[r & (CMD_CAP - 1)];
-  atomic_store_explicit(&cmd_r, r + 1, memory_order_release);
+static uint64_t lane_pop(Lane *l) {
+  uint64_t r = atomic_load_explicit(&l->r, memory_order_relaxed);
+  if (r == atomic_load_explicit(&l->w, memory_order_acquire)) return 0;
+  uint64_t word = l->words[r & (CMD_CAP - 1)];
+  atomic_store_explicit(&l->r, r + 1, memory_order_release);
   return word;
 }
+
+// Commands go from the UI thread to the engine thread, and recorded notes come back the same way.
+// A push returns 1 = queued, 0 = full. A pop returns 0 when empty: no valid command encodes to 0.
+int32_t daw_cmd_push(uint64_t word) { return lane_push(&cmds, word); }
+uint64_t daw_cmd_pop(void) { return lane_pop(&cmds); }
+int32_t daw_take_push(uint64_t word) { return lane_push(&takes, word); }
+uint64_t daw_take_pop(void) { return lane_pop(&takes); }
+
+// Engine thread. How many frames before the next one written the speakers were at host time `ns`.
+static uint32_t lag_at(int64_t ns) {
+  int64_t from = atomic_load_explicit(&heard_from, memory_order_relaxed);
+  if (!from) return 0;
+  double lag = (double)atomic_load_explicit(&ring_w, memory_order_relaxed) - (double)(ns - from) * rate / 1e9;
+  // Two seconds is more than any device; past that, a timestamp is wrong.
+  return lag < 0 ? 0 : lag > 2 * rate ? 0 : (uint32_t)lag;
+}
+
+uint32_t daw_lag(void) { return lag_at((int64_t)AudioConvertHostTimeToNanos(AudioGetCurrentHostTime())); }
 
 void daw_tel_set(uint32_t slot, float v) {
   uint32_t bits;
@@ -243,7 +309,7 @@ float daw_tel_get(uint32_t slot) {
 uint64_t daw_underruns(void) { return atomic_load_explicit(&underruns, memory_order_relaxed); }
 
 // MIDI messages as 0xSSAABB: status, then two data bytes. Written by CoreMIDI's one receiving thread.
-static uint32_t notes[MIDI_CAP];
+static struct { uint32_t msg; int64_t ns; } notes[MIDI_CAP];
 static _Atomic uint64_t note_w, note_r;
 // Set when a message was dropped or a source went away: a note-off may never come.
 static _Atomic int notes_lost;
@@ -256,8 +322,10 @@ static MIDIEndpointRef sources[SOURCES_MAX];
 static _Atomic uint32_t source_count;
 
 // CoreMIDI's receiving thread. Queues the messages the engine uses from a run of Universal MIDI
-// Packets, and drops the rest, so a keyboard's clock can't crowd out its notes.
-void daw_midi_feed(const uint32_t *ump, size_t n) {
+// Packets, and drops the rest, so a keyboard's clock can't crowd out its notes. `when` is the host
+// time they were played.
+static void midi_take(const uint32_t *ump, size_t n, uint64_t when) {
+  int64_t ns = (int64_t)AudioConvertHostTimeToNanos(when);
   // Words in a packet, by its type: the top four bits.
   static const uint8_t LEN[16] = {1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4};
   for (size_t i = 0; i < n; i += LEN[ump[i] >> 28]) {
@@ -270,19 +338,24 @@ void daw_midi_feed(const uint32_t *ump, size_t n) {
       atomic_store_explicit(&notes_lost, 1, memory_order_release);
       continue;
     }
-    notes[w & (MIDI_CAP - 1)] = msg;
+    notes[w & (MIDI_CAP - 1)].msg = msg;
+    notes[w & (MIDI_CAP - 1)].ns = ns;
     atomic_store_explicit(&note_w, w + 1, memory_order_release);
   }
 }
 
-// Engine thread. 0 = empty (every message has a nonzero status).
-uint32_t daw_midi_pop(void) {
+// Stands in for a keyboard, played right now.
+void daw_midi_feed(const uint32_t *ump, size_t n) { midi_take(ump, n, AudioGetCurrentHostTime()); }
+
+// Engine thread. The message, below how many frames ago the player was hearing when they played it:
+// `lag << 32 | message`. 0 = empty (every message has a nonzero status).
+uint64_t daw_midi_pop(void) {
   uint64_t r = atomic_load_explicit(&note_r, memory_order_relaxed);
   if (r == atomic_load_explicit(&note_w, memory_order_acquire)) {
     if (!atomic_load_explicit(&notes_lost, memory_order_relaxed)) return 0;
     return atomic_exchange_explicit(&notes_lost, 0, memory_order_acq_rel) ? MIDI_ALL_OFF : 0;
   }
-  uint32_t msg = notes[r & (MIDI_CAP - 1)];
+  uint64_t msg = notes[r & (MIDI_CAP - 1)].msg | (uint64_t)lag_at(notes[r & (MIDI_CAP - 1)].ns) << 32;
   atomic_store_explicit(&note_r, r + 1, memory_order_release);
   return msg;
 }
@@ -330,7 +403,8 @@ int32_t daw_midi_start(void) {
     (void)src;
     const MIDIEventPacket *p = &list->packet[0];
     for (UInt32 i = 0; i < list->numPackets; i++) {
-      daw_midi_feed(p->words, p->wordCount);
+      // A source may leave the time out, meaning now.
+      midi_take(p->words, p->wordCount, p->timeStamp ? p->timeStamp : AudioGetCurrentHostTime());
       p = MIDIEventPacketNext(p);
     }
   });

@@ -1,6 +1,7 @@
-/// Checks live audio on this machine without making a sound: plays the demo at zero volume for five
+/// Checks live audio on this machine without making a sound: plays the demo at zero volume for seven
 /// seconds, or all sixteen tracks with full racks, and reports engine load and dropouts. Before
-/// that it presses a MIDI key, and checks that the first track answers.
+/// that it presses a MIDI key, and checks that the first track answers. After it, it records a key
+/// held for a fifth of a second, and checks that the take comes back that long.
 /// `blood run --release app.probe.main -- [full]`
 namespace app.probe
 
@@ -9,7 +10,7 @@ priv fn full_song() -> engine.Project {
     let p = engine.Project.demo()
     for t in 6..engine.TRACKS {
         for c in p.add_track(t, 2 + t % 5) { p.apply(c) }
-        for row in 0..4u64 { p.apply(.Cell { at: engine.cell(t, 0, row * 2, row * 4), v: 8 }) }
+        for row in 0..4u64 { p.apply(.Note { at: engine.clip_slot(t, 0), n: engine.Note { start: row * engine.BEAT, len: 2 * engine.BEAT, pitch: 48 + row * 4, vel: 100 } }) }
     }
     for t in 0..engine.TRACKS {
         for slot in 2..engine.SLOTS { for c in p.install(t, slot, 1 + (t + slot) % 8) { p.apply(c) } }
@@ -30,9 +31,15 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let first = (engine.TEL_PEAK + song.first_track()).to_u32()
         let quiet = false
         let heard = false
+        let lag: u32 = 0
         scope {
             let audio_thread = fork { app.run_engine(song) }
-            for i in 0..110u64 {
+            // The first launch after a build can take a while to get sound going.
+            for _ in 0..100u64 {
+                if device.Sys.tel_get(engine.TEL_LOAD.to_u32()) != 0.0 { break }
+                std.tasks.sleep(std.time.millis(50)) ?? ()
+            }
+            for i in 0..140u64 {
                 std.tasks.sleep(std.time.millis(50)) ?? ()
                 // The first quarter second covers the device starting up.
                 if i == 4 {
@@ -45,14 +52,37 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
                     device.Sys.midi_feed([0x20802400])
                     let _ = device.Sys.cmd_push(engine.Cmd.Play(true).encode())
                 }
+                if i == 100 {
+                    let _ = device.Sys.cmd_push(engine.Cmd.Focus(2).encode())
+                    let _ = device.Sys.cmd_push(engine.Cmd.Follow(false).encode())
+                }
+                // The patterns are looping by now, so this starts without the clicks of a count-in.
+                if i == 118 { let _ = device.Sys.cmd_push(engine.Cmd.Record { t: 2, on: true }.encode()) }
+                if i == 120 { device.Sys.midi_feed([0x20903C55]) }
+                if i == 124 {
+                    device.Sys.midi_feed([0x20803C00])
+                    lag = device.Sys.lag()
+                }
+                if i == 128 { let _ = device.Sys.cmd_push(engine.Cmd.Record { t: 2, on: false }.encode()) }
                 peak_load = std.num.max(peak_load, device.Sys.tel_get(engine.TEL_LOAD.to_u32()))
                 if device.Sys.tel_get(engine.TEL_STEP.to_u32()) > 0.0 { moved = true }
             }
             device.Sys.stop()
             std.tasks.Task.join_ok(move audio_thread)
         }
+        let take: Vec<engine.Note> = []
+        let ended = false
+        while engine.Cmd.decode(device.Sys.take_pop()) is .Some(c) {
+            match c {
+                .Note { n, .. } => take.push(n)
+                .Record { .. } => ended = true
+                _ => ()
+            }
+        }
+        // 390 ticks at the demo's tempo, and sleeping is never exact.
+        let kept = ended && take.len() == 1 && take[0].vel == 0x55 && take[0].len > 330 && take[0].len < 520
         let late = device.Sys.underruns() - early
-        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
-        if quiet && heard && moved && late == 0 { 0 } else { 1 }
+        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        if quiet && heard && moved && kept && late == 0 { 0 } else { 1 }
     }
 }
