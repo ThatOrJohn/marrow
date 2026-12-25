@@ -7,12 +7,12 @@ const LANE_H: f32 = 352.0
 const LANE_GRAB: f32 = 7.0
 
 /// Where `tick` is across the lane, which may be off either side.
-priv fn lane_x(s: State, tick: f32) -> f32 {
+fn lane_x(s: State, tick: f32) -> f32 {
     (tick - (s.lane_left * engine.BAR).to_f32()) * LANE_W / (s.span * engine.BAR).to_f32()
 }
 
 /// The tick `ratio` of the way across the lane.
-priv fn lane_tick(s: State, ratio: f32) -> u64 {
+fn lane_tick(s: State, ratio: f32) -> u64 {
     let x = (engine.clamp(ratio, 0.0, 1.0) * (s.span * engine.BAR).to_f32()).to_u64()
     std.num.min(s.lane_left * engine.BAR + x, engine.SONG_TICKS - 1)
 }
@@ -22,15 +22,20 @@ priv fn lane_y(v: f32) -> f32 { 5.0 + (1.0 - v) * (LANE_H - 10.0) }
 
 /// Lines behind the curve: the grid, and quarters of the knob's range.
 priv fn lane_paper(s: State, mut out: Vec<ui.engine.TriInst>) {
-    slab_in(mut out, LANE_W, 0.0, 0.0, LANE_W, LANE_H, ink(0x212329))
+    lane_lines(s, LANE_H, mut out)
     for i in 0..5u64 { slab_in(mut out, LANE_W, 0.0, lane_y(i.to_f32() / 4.0), LANE_W, 1.0, ink(if i == 2 { 0x4A4F5B } else { LINE })) }
+}
+
+/// The background and the grid, `h` high.
+fn lane_lines(s: State, h: f32, mut out: Vec<ui.engine.TriInst>) {
+    slab_in(mut out, LANE_W, 0.0, 0.0, LANE_W, h, ink(0x212329))
     let g = std.num.max(if s.grid == 0 { engine.BEAT } else { s.lane_grid() }, 1)
     while LANE_W * g.to_f32() / (s.span * engine.BAR).to_f32() < 9.0 { g *= 2 }
     let tick = s.lane_left * engine.BAR
     let end = tick + s.span * engine.BAR
     while tick <= end {
         let look: u32 = if tick % (4 * engine.BAR) == 0 || (s.span < 64 && tick % engine.BAR == 0) { 0x6B7180 } else if tick % engine.BEAT == 0 && s.span < 64 { 0x4A4F5B } else { LINE }
-        slab_in(mut out, LANE_W, lane_x(s, tick.to_f32()), 0.0, 1.0, LANE_H, ink(look))
+        slab_in(mut out, LANE_W, lane_x(s, tick.to_f32()), 0.0, 1.0, h, ink(look))
         tick += g
     }
 }
@@ -104,7 +109,7 @@ fn lane_editor(mut v: ui.View<Msg>, s: State) {
         lane_tools(mut v, s)
         ruler(mut v, s, s.lane_left, s.span)
         // The master has no clips of its own, but the lane stays where it was.
-        if s.track == engine.MASTER { v.spacer("clips", .Fixed(LANE_W), .Fixed(LINE_H)) } else { clip_row(mut v, s, s.track, s.lane_left, s.span) }
+        if s.track == engine.MASTER { v.spacer("clips", .Fixed(LANE_W), .Fixed(LINE_H)) } else if s.tape() { tape_row(mut v, s, s.track, s.lane_left, s.span) } else { clip_row(mut v, s, s.track, s.lane_left, s.span) }
         v.spacer("gap", .Fixed(1.0), .Fixed(6.0))
         v.stack("lane", ui.Box { w: .Fixed(LANE_W), h: .Fixed(LANE_H) }) { mut v =>
             let back: Vec<ui.engine.TriInst> = Vec.with_capacity(256)

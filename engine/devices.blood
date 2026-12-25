@@ -3,12 +3,15 @@
 namespace engine
 
 pub const DRUMS: u64 = 1
-pub const INSTRUMENT_NAMES: [str; 7] = ["None", "Drums", "Bass", "Strings", "Lead", "Bells", "Pluck"]
+/// Plays the regions on its track instead of notes.
+pub const AUDIO: u64 = 7
+pub const SAMPLER: u64 = 8
+pub const INSTRUMENT_NAMES: [str; 9] = ["None", "Drums", "Bass", "Strings", "Lead", "Bells", "Pluck", "Audio", "Sampler"]
 pub const DRUM_NAMES: [str; 5] = ["Kick", "Clap", "Hat", "Open hat", "Rim"]
 pub const EFFECT_NAMES: [str; 9] = ["Empty", "Filter", "Drive", "Chorus", "Echo", "Reverb", "Squeeze", "Crush", "Duck"]
 
 /// Eight per kind; an empty name is a knob the device doesn't have.
-const INSTRUMENT_KNOBS: [str; 56] = [
+const INSTRUMENT_KNOBS: [str; 72] = [
     "", "", "", "", "", "", "", "",
     "Tune", "Punch", "Tight", "Bright", "", "", "", "",
     "Cutoff", "Reso", "Env", "Release", "Attack", "Detune", "Sub", "Drive",
@@ -16,8 +19,10 @@ const INSTRUMENT_KNOBS: [str; 56] = [
     "Cutoff", "Reso", "Env", "Release", "Attack", "Detune", "Sub", "Drive",
     "Tone", "Ratio", "Decay", "Release", "Sustain", "Growl", "", "",
     "Damp", "Pick", "Bright", "", "", "", "", "",
+    "", "", "", "", "", "", "", "",
+    "Start", "End", "Tune", "Attack", "Release", "Cutoff", "", "",
 ]
-const INSTRUMENT_START: [f32; 56] = [
+const INSTRUMENT_START: [f32; 72] = [
     0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.5, 0.60, 0.40, 0.30, 0.0, 0.0, 0.0, 0.0,
     0.38, 0.45, 0.45, 0.30, 0.10, 0.18, 0.54, 0.48,
@@ -25,6 +30,8 @@ const INSTRUMENT_START: [f32; 56] = [
     0.55, 0.30, 0.55, 0.35, 0.10, 0.18, 0.10, 0.48,
     0.35, 0.30, 0.55, 0.40, 0.10, 0.10, 0.0, 0.0,
     0.35, 0.30, 0.55, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 1.0, 0.5, 0.0, 0.3, 1.0, 0.0, 0.0,
 ]
 const EFFECT_KNOBS: [str; 72] = [
     "", "", "", "", "", "", "", "",
@@ -54,7 +61,7 @@ pub const DRUM_KEYS: [u64; 12] = [0, 4, 1, 1, 1, 4, 2, 4, 2, 4, 3, 0]
 /// The note patterns store for each drum.
 pub const DRUM_PITCH: [u64; 5] = [36, 39, 42, 46, 37]
 /// The lowest note the computer's keys play on each instrument, before the song's key.
-const BASE_NOTE: [u64; 7] = [48, 36, 36, 48, 60, 60, 48]
+const BASE_NOTE: [u64; 9] = [48, 36, 36, 48, 60, 60, 48, 48, 60]
 
 pub const TRACK_KNOBS: [str; 8] = ["Level", "Pan", "Reverb", "Delay", "", "", "", ""]
 pub const MASTER_KNOBS: [str; 8] = ["Level", "Swing", "Width", "Pump", "Space", "Damp", "Echo", "Glue"]

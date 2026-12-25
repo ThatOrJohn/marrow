@@ -56,6 +56,26 @@ pub struct ProjectV3 {
     pub solo: Vec<bool>
 }
 
+/// Version 4: before audio.
+@derive(std.Json)
+pub struct ProjectV4 {
+    pub version: u64
+    pub tempo: f32
+    pub key: u64
+    pub scale: u64
+    pub devices: Vec<u64>
+    pub params: Vec<f32>
+    pub depth: Vec<f32>
+    pub lanes: Vec<Vec<Point>>
+    pub shape: Vec<u64>
+    pub rate: Vec<u64>
+    pub notes: Vec<Vec<Note>>
+    pub bars: Vec<u64>
+    pub timeline: Vec<u64>
+    pub mute: Vec<bool>
+    pub solo: Vec<bool>
+}
+
 const V2_ROWS: u64 = 14
 const V2_STEPS: u64 = 16
 const V2_CELLS: u64 = 28672
@@ -83,6 +103,18 @@ priv fn Project.take_cells(mut p: Project, cells: [u64]) {
             }
         }
     }
+}
+
+/// The same song in the current format, or `.None` if it isn't a sound version 4 song.
+pub fn Project.from_v4(old: ProjectV4) -> Option<Project> {
+    if old.version != 4 { return .None }
+    let p = Project {
+        tempo: old.tempo, key: old.key, scale: old.scale, devices: old.devices.clone(), params: old.params.clone()
+        depth: old.depth.clone(), lanes: old.lanes.clone(), shape: old.shape.clone(), rate: old.rate.clone(), notes: old.notes.clone()
+        bars: old.bars.clone(), timeline: old.timeline.clone(), mute: old.mute.clone(), solo: old.solo.clone()
+        ..Project.empty()
+    }
+    if p.valid() { .Some(p) } else { .None }
 }
 
 /// The same song in the current format, or `.None` if it isn't a sound version 3 song.

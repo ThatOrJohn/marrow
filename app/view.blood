@@ -155,7 +155,7 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         chip(mut v, "scale", engine.SCALE_NAMES[s.song.scale], 78.0, .None, .Edit(.Scale((s.song.scale + 1) % 4)))
         v.spacer("s1", .Fixed(2.0), .Fixed(1.0))
         chip(mut v, "arrange", "Arrange", 72.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
-        chip(mut v, "notes", "Notes", 62.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
+        chip(mut v, "notes", if s.tape() { "Audio" } else { "Notes" }, 62.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
         // Red from any page while knobs are being recorded.
         chip(mut v, "automate", "Automate", 80.0, if s.write { .Some(0xF25555) } else if s.page == .Automate { .Some(MASTER_INK) } else { .None }, .Show(.Automate))
         v.spacer("s2", .Fixed(2.0), .Fixed(1.0))
@@ -289,7 +289,7 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
             v.col("rows", ui.Box { w: .Fixed(w) }) { mut v =>
                 for t in 0..engine.TRACKS {
                     if !s.song.used(t) { continue }
-                    clip_row(mut v, s, t, 0, engine.BARS)
+                    if s.song.device(t, 1) == engine.AUDIO { tape_row(mut v, s, t, 0, engine.BARS) } else { clip_row(mut v, s, t, 0, engine.BARS) }
                 }
             }
             v.canvas("head", ui.Size { w, h }) { mut c, _ =>
@@ -301,10 +301,15 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
             v.on_input { move e =>
                 let (bar, i) = clip_at(e.x, e.y)
                 let t = track_on_row(s.song, i)
+                let tick = std.num.min((std.num.max(e.x, 0.0) / BAR_W * engine.BAR.to_f32()).to_u64(), engine.SONG_TICKS - 1)
                 match e.kind {
-                    .Down { button: .Left, .. } => if t is .Some(t) { .Send(.ClipDown { t, bar }) } else { .Pass }
+                    .Down { button, .. } => if t is .Some(t) {
+                        if s.song.device(t, 1) == engine.AUDIO {
+                            if button == .Left || button == .Right { .Send(.TapeDown { t, tick, y: 0.5, grab: 0, how: how(e.mods, button) }) } else { .Pass }
+                        } else if button == .Left { .Send(.ClipDown { t, bar }) } else { .Pass }
+                    } else { .Pass }
                     // The drag keeps to its own track, however far the pointer strays.
-                    .Move => if s.gesture is .Clips { .. } { .Send(.ClipMove { t: s.track, bar }) } else { .Pass }
+                    .Move => if s.gesture is .Tape { .. } { .Send(.TapeMove(tick)) } else if s.gesture is .Clips { .. } { .Send(.ClipMove { t: s.track, bar }) } else { .Pass }
                     .Up { .. } | .Cancel => .Send(.Release)
                     _ => .Pass
                 }
@@ -346,6 +351,12 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                 let name = if slot == 1 { engine.INSTRUMENT_NAMES[kind].clone() } else { engine.EFFECT_NAMES[kind].clone() }
                 dot(mut v, "name", name, 74.0, if s.picking == .Some(here) || kind > 0 { .Some(rgb) } else { .None }, .Ask(here))
                 v.space()
+                if slot == 1 && s.samples() {
+                    let n = s.song.samples[s.track]
+                    let name = if n == 0 { "Import WAV" } else { s.song.sounds[n - 1].clone() }
+                    if name.len() > 24 { name = "${name[0..name.floor_char_boundary(22)]}..." }
+                    dot(mut v, "sound", name, 160.0, .None, .Import)
+                }
                 if slot == 1 { dot(mut v, "remove", "Remove track", 84.0, .None, .RemoveTrack) }
                 if slot > 2 && (kind > 0 || s.song.device(s.track, slot - 1) > 0) { dot(mut v, "back", "<", 20.0, .None, .MoveBack { slot }) }
             }
@@ -420,8 +431,14 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'c' }, NONE, .ToggleMetronome)
         v.key(.Char { ch: 'r' }, NONE, .Record)
         v.key(.Char { ch: 'w' }, NONE, .ToggleWrite)
+        v.key(.Char { ch: 'i' }, NONE, .Import)
         v.key(.Escape, NONE, .Escape)
-        if s.page == .Notes && s.track != engine.MASTER {
+        if s.tape() && s.page != .Automate {
+            v.key(.Backspace, NONE, .EraseSelected)
+            v.key(.Delete, NONE, .EraseSelected)
+            v.key(.Left, NONE, .Nudge { dt: -1, dr: 0 })
+            v.key(.Right, NONE, .Nudge { dt: 1, dr: 0 })
+        } else if s.page == .Notes && s.track != engine.MASTER {
             v.key(.Char { ch: 'q' }, NONE, .Quantize)
             v.key(.Char { ch: 'a' }, cmd, .SelectAll)
             v.key(.Char { ch: 'c' }, cmd, .Copy)
@@ -453,6 +470,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 lane_editor(mut v, s)
             } else if s.page == .Arrange || s.track == engine.MASTER {
                 timeline(mut v, s)
+            } else if s.tape() {
+                tape_editor(mut v, s)
             } else {
                 roll(mut v, s)
             }
@@ -466,6 +485,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             "Drag any knob to set how far this modulator moves it. Click Done when you're finished."
         } else if s.page == .Automate {
             "Drag to draw, or click to add a point. Drag a point to move it. Shift-drag draws a straight line, right-drag erases. W records knobs as you move them."
+        } else if s.tape() && s.page == .Arrange {
+            "Drag a clip to move it by bars, shift-click splits it, option-drag copies, right-click erases. The Audio page has trims and fades. R records."
+        } else if s.tape() {
+            "Drag a clip to move it, its ends to trim it, its top corners to fade it. Shift-click splits, option-drag copies, right-click erases. R records, I imports."
         } else if s.page == .Arrange {
             "Drag along a track to lay down its pattern, or over the same pattern to clear it. 1-8 choose the pattern. Click a bar number to play from there."
         } else {

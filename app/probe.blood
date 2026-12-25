@@ -2,12 +2,15 @@
 /// seconds, or all sixteen tracks with full racks, and reports engine load and dropouts. Before
 /// that it presses a MIDI key, and checks that the first track answers. After it, it records a key
 /// held for a fifth of a second, and checks that the take comes back that long. In between it moves a
-/// knob for a second, and checks that the move comes back too.
+/// knob for a second, and checks that the move comes back too. Last, it records a made-up input onto an
+/// audio track, and checks that the take is lined up with what was heard. It never opens the microphone.
 /// `blood run --release app.probe.main -- [full]`
 namespace app.probe
 
 /// The knob the probe moves.
 const KNOB: u64 = 88
+/// The track it records audio on.
+const TAPE: u64 = 15
 
 /// Every track in use, on every bar, with three effects and eight full lanes each.
 priv fn full_song() -> engine.Project {
@@ -29,6 +32,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
     provide { device.Sys, std.tasks.PoolTasks } {
         let song = if args.len() > 0 && args[0] == "full" { full_song() } else { engine.Project.demo() }
         song.apply(.Param { p: engine.param(engine.MASTER, 0, 0), v: 0.0 })
+        for c in song.add_track(TAPE, engine.AUDIO) { song.apply(c) }
         let _ = device.Sys.cmd_push(engine.Cmd.Seek(12).encode())
         let peak_load: f32 = 0.0
         let moved = false
@@ -37,14 +41,17 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let quiet = false
         let heard = false
         let lag: u32 = 0
+        let fed_at: u64 = 0
+        let lead: i64 = 0
+        let lanes = engine.Lanes.new(song)
         scope {
-            let audio_thread = fork { app.run_engine(song) }
+            let audio_thread = fork { app.run_engine(song, lanes) }
             // The first launch after a build can take a while to get sound going.
             for _ in 0..100u64 {
                 if device.Sys.tel_get(engine.TEL_LOAD.to_u32()) != 0.0 { break }
                 std.tasks.sleep(std.time.millis(50)) ?? ()
             }
-            for i in 0..140u64 {
+            for i in 0..190u64 {
                 std.tasks.sleep(std.time.millis(50)) ?? ()
                 // The first quarter second covers the device starting up.
                 if i == 4 {
@@ -73,22 +80,42 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
                     lag = device.Sys.lag()
                 }
                 if i == 128 { let _ = device.Sys.cmd_push(engine.Cmd.Record { t: 2, on: false }.encode()) }
+                // From here on, silence comes in as fast as a real input would send it.
+                if i == 134 {
+                    device.Sys.in_pretend()
+                    let _ = device.Sys.in_start()
+                    fed_at = std.perf.now_ns()
+                    let _ = device.Sys.cmd_push(engine.Cmd.Record { t: TAPE, on: true }.encode())
+                }
+                if i > 134 {
+                    let now = std.perf.now_ns()
+                    let hush: Vec<f32> = Vec.filled((now - fed_at) * 48 / 1000000 * 2, 0.0)
+                    fed_at = now
+                    device.Sys.in_feed(hush, -1)
+                }
+                if i == 184 {
+                    lead = device.Sys.in_lead()
+                    let _ = device.Sys.cmd_push(engine.Cmd.Record { t: TAPE, on: false }.encode())
+                }
                 peak_load = std.num.max(peak_load, device.Sys.tel_get(engine.TEL_LOAD.to_u32()))
                 if device.Sys.tel_get(engine.TEL_STEP.to_u32()) > 0.0 { moved = true }
             }
             device.Sys.stop()
             std.tasks.Task.join_ok(move audio_thread)
         }
+        lanes.close()
         let take: Vec<engine.Note> = []
         let ended = false
         let points: Vec<engine.Point> = []
         let let_go = false
+        let taped = false
         while engine.Cmd.decode(device.Sys.take_pop()) is .Some(c) {
             match c {
                 .Note { n, .. } => take.push(n)
                 .Record { .. } => ended = true
                 .Point { at, v, .. } => points.push(engine.Point { at, v })
                 .Untouch => let_go = true
+                .Began(bar) => taped = bar == 12
                 _ => ()
             }
         }
@@ -98,8 +125,12 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let n = points.len()
         let moves = let_go && n > 1 && n < 40 && points[0].at > 12 * engine.BAR && points[n - 1].v == engine.FULL
             && points[n - 1].at > points[0].at + 1700 && points[n - 1].at < points[0].at + 2700
+        // A bar of count-in, which starts within a block of asking and is heard some 11 ms later.
+        let want = (engine.SR * 240.0 / song.tempo).to_i64()
+        let off = lead - want
+        let lined_up = taped && off > 0 && off < 4800
         let late = device.Sys.underruns() - early
-        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
-        if quiet && heard && moved && kept && moves && late == 0 { 0 } else { 1 }
+        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), audio take lined up: $lined_up (${off / 48} ms after a bar), highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        if quiet && heard && moved && kept && moves && lined_up && late == 0 { 0 } else { 1 }
     }
 }

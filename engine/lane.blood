@@ -7,6 +7,8 @@ pub const BLOCK: u64 = 64
 const FM_VOICES: u64 = 8
 const PLUCK_VOICES: u64 = 6
 const EVENTS: u64 = 512
+/// Regions sounding at once on one track.
+const VOICES: u64 = 64
 
 @derive(Copy)
 pub enum EventKind {
@@ -44,6 +46,14 @@ pub struct Lane {
     priv fm: Vec<audio.FmVoice> = []
     priv fm_note: [f32; 8] = [0.0; 8]
     priv pluck: Vec<audio.PluckVoice> = []
+    priv grains: [Grain; 8] = [Grain {}; 8]
+    priv tone_l: audio.CytomicSvf = audio.CytomicSvf {}
+    priv tone_r: audio.CytomicSvf = audio.CytomicSvf {}
+    /// The sampler's sound plus one, or zero, set before each block, and how many frames it has.
+    pub sample: u64 = 0
+    priv sample_len: u64 = 0
+    /// The regions sounding in this block.
+    pub voices: Vec<Voice>
     priv fx: Vec<Effect> = [Effect {}, Effect {}, Effect {}]
     priv seed: u64 = 1
     priv hits: u64 = 0
@@ -60,7 +70,7 @@ pub struct Lane {
 }
 
 pub fn Lane.new(seed: u64) -> Lane {
-    Lane { seed, events: Vec.with_capacity(EVENTS), out: Vec.filled(BLOCK * 2, 0.0) }
+    Lane { seed, events: Vec.with_capacity(EVENTS), voices: Vec.with_capacity(VOICES), out: Vec.filled(BLOCK * 2, 0.0) }
 }
 
 /// Puts a device in rack `slot` (1 is the instrument), fresh. Allocates.
@@ -88,6 +98,7 @@ pub fn Lane.install(mut l: Lane, slot: u64, kind: u64) {
     l.drums.clear()
     l.fm.clear()
     l.pluck.clear()
+    l.grains = [Grain {}; 8]
     match kind {
         1 => l.drums.push(audio.HybridDrumRack.new())
         2 | 3 | 4 => {
@@ -106,7 +117,7 @@ pub fn Lane.install(mut l: Lane, slot: u64, kind: u64) {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn knob(l: Lane, slot: u64, k: u64) -> f32 { l.p[slot * KNOBS + k] }
+fn knob(l: Lane, slot: u64, k: u64) -> f32 { l.p[slot * KNOBS + k] }
 
 @budget(max_heap_allocs: 0)
 priv fn fm_patch(l: Lane) -> audio.FmPatch {
@@ -132,6 +143,7 @@ priv fn Lane.handle(mut l: Lane, kind: EventKind) {
         .Off { midi } => {
             if !l.synth.is_empty() { l.synth[0].note_off_midi(midi) }
             for i in 0..l.fm.len() { if l.fm_note[i] == midi && l.fm[i].gate { l.fm[i].release() } }
+            for i in 0..SAMPLER_VOICES { if l.grains[i].midi == midi { l.grains[i].held = false } }
         }
         .On { row, midi, vel } => {
             l.hits = l.hits.wrapping_add(1)
@@ -152,6 +164,7 @@ priv fn Lane.handle(mut l: Lane, kind: EventKind) {
                     l.pluck[i].trigger(440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel, 0.0, damp, pick, bright, 0.0, l.hits)
                 }
                 2 | 3 | 4 => l.synth[0].note_on_midi(midi, vel)
+                8 => l.sample_on(midi, vel, l.sample_len)
                 _ => ()
             }
         }
@@ -174,6 +187,11 @@ priv fn Lane.configure(mut l: Lane) {
         l.patch[0].sub_level = knob(l, 1, 6)
         l.patch[0].lpf_drive = 0.7 + knob(l, 1, 7) * 3.0
         l.synth[0].set_patch(l.patch[0])
+    }
+    if l.instrument == SAMPLER {
+        let hz = 60.0 * audio.fast_exp2(knob(l, 1, 5) * 8.2)
+        l.tone_l.set_params(hz, 0.7)
+        l.tone_r.set_params(hz, 0.7)
     }
     for i in 0..3u64 {
         let (x, y, z) = (knob(l, i + 2, 0), knob(l, i + 2, 1), knob(l, i + 2, 2))
@@ -267,8 +285,13 @@ priv fn Lane.effects(mut l: Lane, frames: u64) {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn Lane.play(mut l: Lane, from: u64, to: u64) {
-    if from >= to { return }
+priv fn Lane.play(mut l: Lane, sound: [f32], from: u64, to: u64) {
+    // An audio track's regions are in `out` already.
+    if from >= to || l.instrument == AUDIO { return }
+    if l.instrument == SAMPLER {
+        l.play_samples(sound, from, to)
+        return
+    }
     if !l.synth.is_empty() {
         l.synth[0].render_stereo_add(mut l.out[from * 2..to * 2], to - from)
         return
@@ -298,10 +321,15 @@ priv fn Lane.play(mut l: Lane, from: u64, to: u64) {
     }
 }
 
-/// Renders the next `frames` into `out`, starting and ending notes on their exact frames.
+/// Empties `out` for the next block.
 @budget(max_heap_allocs: 0)
-pub fn Lane.render(mut l: Lane, frames: u64) {
-    for i in 0..frames * 2 { l.out[i] = 0.0 }
+fn Lane.clear(mut l: Lane, frames: u64) { for i in 0..frames * 2 { l.out[i] = 0.0 } }
+
+/// Renders the next `frames` into `out`, starting and ending notes on their exact frames. `clear` comes
+/// first, then any regions. `sound` is the sampler's, as interleaved stereo.
+@budget(max_heap_allocs: 0)
+fn Lane.render(mut l: Lane, sound: [f32], frames: u64) {
+    l.sample_len = sound.len() / 2
     if l.instrument == 0 {
         l.events.clear()
         l.peak = 0.0
@@ -311,11 +339,11 @@ pub fn Lane.render(mut l: Lane, frames: u64) {
     let done: u64 = 0
     for i in 0..l.events.len() {
         let ev = l.events[i]
-        l.play(done, ev.at)
+        l.play(sound, done, ev.at)
         done = std.num.max(done, ev.at)
         l.handle(ev.kind)
     }
-    l.play(done, frames)
+    l.play(sound, done, frames)
     l.events.clear()
     l.effects(frames)
 

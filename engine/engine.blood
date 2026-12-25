@@ -8,6 +8,10 @@ const HELD: u64 = 256
 /// Notes being recorded at once, and recorded notes waiting to be collected.
 const TAKES: u64 = 128
 const TAKEN: u64 = 1024
+/// A region that isn't playing.
+const NEVER: i64 = -4611686018427387904
+/// Regions fading out after a jump or an edit.
+const TAILS: u64 = 64
 /// How far ahead of the first beat a note can be and still count as being on it.
 const EARLY: f64 = 480.0
 /// A preview's length in frames: a quarter of a second.
@@ -59,10 +63,20 @@ struct Take { at: u64, note: Note, on: f64, key: bool = true }
 @derive(Copy)
 struct Skip { at: u64, pitch: u64, clock: u64 }
 
-/// The lanes, one per strip. Each sits behind its own lock, which is only ever contended if two
+/// A region that was cut off, as it was, fading out.
+@derive(Copy)
+struct Tail { what: Region, begun: i64, rise: i64, fall: i64 }
+
+/// The lanes, one per strip, and the sounds they play. Each sits behind its own lock, which is only ever contended if two
 /// threads ask for the same lane. The `Vec` holds exactly one lane: locking moves the value in and
 /// out, and this keeps that to three words.
-pub struct Lanes { priv all: Vec<std.sync.Mutex<Vec<Lane>>> }
+///
+/// A sound is put in place once and never changes, so its lock is held for no longer than a block
+/// takes, or a move of three words. Only the window puts them there, before anything plays them.
+pub struct Lanes {
+    priv all: Vec<std.sync.Mutex<Vec<Lane>>>
+    priv sounds: Vec<std.sync.Mutex<Vec<f32>>>
+}
 
 pub fn Lanes.new(p: Project) -> Lanes {
     let all: Vec<std.sync.Mutex<Vec<Lane>>> = Vec.new_linear()
@@ -73,17 +87,40 @@ pub fn Lanes.new(p: Project) -> Lanes {
         one.push(move l)
         all.push_linear(std.sync.Mutex.new(move one))
     }
-    Lanes { all: move all }
+    let sounds: Vec<std.sync.Mutex<Vec<f32>>> = Vec.new_linear()
+    for _ in 0..SOUNDS {
+        let none: Vec<f32> = []
+        sounds.push_linear(std.sync.Mutex.new(move none))
+    }
+    Lanes { all: move all, sounds: move sounds }
+}
+
+/// Hands over sound `i`, as interleaved stereo at 48 kHz. Safe from any thread at any time.
+pub fn Lanes.put(x: Lanes, i: u64, move samples: Vec<f32>) {
+    x.sounds[i].with { mut s => std.mem.swap(mut s, mut samples) }
 }
 
 pub fn Lanes.close(move x: Lanes) {
-    let Lanes { all } = move x
+    let Lanes { all, sounds } = move x
+    sounds.drain_with { move m => { let _ = std.sync.Mutex.into_inner(move m) } }
     all.drain_with { move m => { let _ = std.sync.Mutex.into_inner(move m) } }
 }
 
 /// Renders one track's next block. Safe from any thread between `prepare` and `mix`.
 pub fn render_lane(lanes: Lanes, track: u64, frames: u64) {
-    lanes.all[track].with { mut l => l[0].render(frames) }
+    lanes.all[track].with { mut l =>
+        l[0].clear(frames)
+        for i in 0..l[0].voices.len() {
+            let v = l[0].voices[i]
+            lanes.sounds[v.what.sound].with { mut s => v.play(s, mut l[0].out, frames) }
+        }
+        l[0].voices.clear()
+        if l[0].instrument == SAMPLER && l[0].sample > 0 {
+            lanes.sounds[l[0].sample - 1].with { mut s => l[0].render(s, frames) }
+        } else {
+            l[0].render([], frames)
+        }
+    }
 }
 
 pub struct Engine {
@@ -135,6 +172,18 @@ pub struct Engine {
     /// Frames from the start of this block to the start of the step `clock` is in, and that step's length.
     priv step_at: f64 = 0.0
     priv step_len: f64 = 0.0
+    /// Frames since the engine started, at the start of this block, and when this bar began.
+    priv now: i64 = 0
+    priv bar_frame: i64 = 0
+    /// Per region: the frame its first one plays on, or `NEVER`, and the frame playback came in on.
+    /// Set when it starts, so that a change of tempo leaves what is sounding alone.
+    priv begun: Vec<i64>
+    priv entered: Vec<i64>
+    priv tails: Vec<Tail>
+    priv voices: Vec<Voice>
+    /// Audio is being recorded, past the count-in. Its first frame in this block, or -1.
+    pub taping: bool = false
+    pub mark: i64 = -1
     /// The track being recorded, or `MASTER` for none.
     pub rec: u64 = 16
     priv quantize: u64 = 0
@@ -180,6 +229,10 @@ pub fn Engine.new(project: Project) -> Engine {
         kicks: Vec.with_capacity(64)
         clicks: Vec.with_capacity(64)
         focus: project.first_track()
+        begun: Vec.filled(REGIONS, NEVER)
+        entered: Vec.filled(REGIONS, 0)
+        tails: Vec.with_capacity(TAILS)
+        voices: Vec.with_capacity(EVENTS)
         space: (-1.0, -1.0)
         master: 0.0
     }
@@ -245,7 +298,7 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
         .Launch { t, v } => if t < TRACKS && v <= PATTERNS { e.launched[t] = v }
         .Preview { t, pitch } => if t < TRACKS && e.project.used(t) && pitch < 128 {
             e.start(0, t, pitch, 0.9, 0, PREVIEW)
-            if e.rec == t { e.catch_hit(pitch) }
+            if e.rec == t && !e.on_tape() { e.catch_hit(pitch) }
         }
         .Metronome(on) => e.metronome = on
         .Focus(t) => if t < STRIPS { e.focus = t }
@@ -253,10 +306,11 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
         .Record { t, on } => {
             e.end_take()
             if on && t < TRACKS && e.project.used(t) {
-                if !e.playing || e.follow {
+                let tape = e.project.device(t, 1) == AUDIO
+                if !e.playing || e.follow != tape {
                     e.silence()
                     e.end_sweep()
-                    e.follow = false
+                    e.follow = tape
                     e.rewind(BAR)
                     e.playing = true
                 }
@@ -282,8 +336,54 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             }
             e.project.apply(c)
         }
+        .Region { r, part, .. } => if r < REGIONS {
+            // What was sounding fades out as the new version fades in.
+            e.cut_region(r, e.now)
+            e.project.apply(c)
+            if part == .At { e.locate(r) }
+            e.entered[r] = e.now
+        }
         _ => e.project.apply(c)
     }
+}
+
+/// Whether what is being recorded is audio rather than notes.
+@budget(max_heap_allocs: 0)
+priv fn Engine.on_tape(e: Engine) -> bool { e.rec < TRACKS && e.project.device(e.rec, 1) == AUDIO }
+
+/// Whether region `r` can be heard. What a recording is about to replace can't.
+@budget(max_heap_allocs: 0)
+priv fn Engine.plays(e: Engine, r: Region) -> bool {
+    r.len > 0 && e.project.device(r.track, 1) == AUDIO && !(e.taping && r.track == e.rec)
+}
+
+/// Fades out region `i` from `frame` if it is sounding.
+@budget(max_heap_allocs: 0)
+priv fn Engine.cut_region(mut e: Engine, i: u64, frame: i64) {
+    let r = e.project.regions[i]
+    let x = frame - e.begun[i]
+    if e.begun[i] == NEVER || x <= 0 || x >= (r.len + EDGE).to_i64() || e.entered[i] >= frame || !e.plays(r) { return }
+    if e.tails.len() < TAILS { e.tails.push(Tail { what: r, begun: e.begun[i], rise: e.entered[i] - e.begun[i], fall: x }) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.cut_regions(mut e: Engine, frame: i64) {
+    for i in 0..REGIONS {
+        e.cut_region(i, frame)
+        e.begun[i] = NEVER
+    }
+}
+
+/// Works out when region `i` would have started, if the song is past that point.
+@budget(max_heap_allocs: 0)
+priv fn Engine.locate(mut e: Engine, i: u64) {
+    e.begun[i] = NEVER
+    if !e.playing || e.bar_spot < 0.0 { return }
+    let at = e.project.regions[i].at.to_f64()
+    if at >= e.bar_spot + (e.clock - e.bar_clock).to_f64() { return }
+    let swing = e.eff[param(MASTER, 0, 1)]
+    let gap = frame_of(e.project.tempo, swing, e.bar_spot) - frame_of(e.project.tempo, swing, at)
+    e.begun[i] = e.bar_frame - std.f64.floor(gap + 0.5).to_i64()
 }
 
 @budget(max_heap_allocs: 0)
@@ -304,6 +404,7 @@ priv fn Engine.settle(mut e: Engine, i: u64, at: u64) {
 /// Ends every note the sequencer or a preview started. Keys held down keep sounding.
 @budget(max_heap_allocs: 0)
 priv fn Engine.silence(mut e: Engine) {
+    e.cut_regions(e.now)
     for i in 0..HELD {
         e.held[i].ticks = 0
         e.held[i].frames = 0
@@ -418,6 +519,8 @@ priv fn Engine.end_take(mut e: Engine) {
     // The window waits for this one, so make sure it fits.
     if e.taken.len() == TAKEN { e.taken.truncate(TAKEN - 1) }
     e.taken.push(.Record { t: e.rec, on: false })
+    if e.taping { for i in 0..REGIONS { if e.project.regions[i].track == e.rec { e.entered[i] = e.now } } }
+    e.taping = false
     e.rec = MASTER
 }
 
@@ -496,7 +599,7 @@ pub fn Engine.midi(mut e: Engine, msg: u32, lag: f64) {
         } else {
             e.sound(0, vel, Held { on: true, track: e.focus, midi: a.to_f32(), key: true })
         }
-        if e.rec == e.focus { e.catch_key(a, b.to_u64(), lag) }
+        if e.rec == e.focus && !e.on_tape() { e.catch_key(a, b.to_u64(), lag) }
     } else if op == 8 || op == 9 {
         for i in 0..HELD {
             if e.held[i].key && e.held[i].midi == a.to_f32() {
@@ -574,12 +677,32 @@ priv fn Engine.sound(mut e: Engine, at: u64, vel: f32, h: Held) {
 
 /// Starts a bar: works out what each track plays in it, and from where.
 @budget(max_heap_allocs: 0)
-priv fn Engine.start_bar(mut e: Engine) {
+priv fn Engine.start_bar(mut e: Engine, at: u64) {
     e.was_spot = e.bar_spot
     e.bar_spot = e.next_spot()
     e.bar_clock = e.clock
     e.bar = e.next_bar
-    let end = std.num.max(e.project.length(), 1)
+    e.bar_frame = e.now + at.to_i64()
+    let jumped = e.bar_spot < 0.0 || e.bar_spot != e.was_spot + BAR.to_f64()
+    if jumped {
+        e.cut_regions(e.bar_frame)
+        for i in 0..REGIONS {
+            e.locate(i)
+            e.entered[i] = e.bar_frame
+        }
+    }
+    let tape = e.on_tape()
+    if tape && e.taping && jumped {
+        // The song ran out, or the cue moved.
+        e.end_take()
+    } else if tape && !e.taping && e.follow {
+        for i in 0..REGIONS { if e.project.regions[i].track == e.rec { e.cut_region(i, e.bar_frame) } }
+        e.taping = true
+        e.mark = at.to_i64()
+        e.hand_over(.Began(e.bar))
+    }
+    // A recording carries on past what the song has so far.
+    let end = if tape { BARS } else { std.num.max(e.project.length(), 1) }
     e.next_bar = if e.bar + 1 >= (if e.follow { end } else { BARS }) { 0 } else { e.bar + 1 }
     for t in 0..TRACKS {
         let was = e.clip[t]
@@ -603,7 +726,16 @@ priv fn Engine.tick(mut e: Engine, at: u64) {
     let counting = e.clock < e.begin
     if (counting || e.metronome) && pos % BEAT == 0 && e.clicks.len() < 64 { e.clicks.push((at, pos == 0)) }
     if counting { return }
-    if pos == 0 { e.start_bar() }
+    if pos == 0 { e.start_bar(at) }
+    if e.bar_spot >= 0.0 {
+        let here = e.bar_spot.to_u64() + pos
+        for i in 0..REGIONS {
+            if e.project.regions[i].at == here {
+                e.begun[i] = e.now + at.to_i64()
+                e.entered[i] = e.begun[i]
+            }
+        }
+    }
     for i in 0..HELD {
         if e.held[i].on && e.held[i].ticks > 0 {
             e.held[i].ticks -= 1
@@ -679,6 +811,29 @@ priv fn Engine.control(mut e: Engine, frames: u64) {
     }
 }
 
+/// Gathers the regions that sound in this block, and the ones fading out.
+@budget(max_heap_allocs: 0)
+priv fn Engine.gather(mut e: Engine, frames: u64) {
+    for i in 0..REGIONS {
+        let r = e.project.regions[i]
+        if r.len == 0 || e.begun[i] == NEVER || !e.plays(r) { continue }
+        let local = e.now - e.begun[i]
+        if local >= (r.len + EDGE).to_i64() || e.voices.len() == EVENTS { continue }
+        e.voices.push(Voice { what: r, local, rise: e.entered[i] - e.begun[i], fall: SOUND_FRAMES.to_i64() * 2 })
+    }
+    let kept: u64 = 0
+    for i in 0..e.tails.len() {
+        let x = e.tails[i]
+        let local = e.now - x.begun
+        if e.voices.len() < EVENTS { e.voices.push(Voice { what: x.what, local, rise: x.rise, fall: x.fall }) }
+        if local + frames.to_i64() < x.fall + EDGE.to_i64() {
+            e.tails[kept] = x
+            kept += 1
+        }
+    }
+    e.tails.truncate(kept)
+}
+
 /// Works out the next `frames` (at most `BLOCK`) and hands every lane its notes and knobs.
 @budget(max_heap_allocs: 0)
 pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
@@ -697,8 +852,12 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
         }
         e.step_at -= frames.to_f64()
     }
+    e.gather(frames)
+    e.now += frames.to_i64()
     for s in 0..STRIPS {
         lanes.all[s].with { mut l =>
+            if s < TRACKS { l[0].sample = e.project.samples[s] }
+            for v in e.voices { if v.what.track == s && l[0].voices.len() < VOICES { l[0].voices.push(v) } }
             for k in 0..SLOTS * KNOBS { l[0].p[k] = e.eff[s * SLOTS * KNOBS + k] }
             l[0].tempo = e.project.tempo
             l[0].audible = s == MASTER || e.project.audible(s)
@@ -706,6 +865,7 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
         }
     }
     e.pending.clear()
+    e.voices.clear()
 }
 
 /// Transparent up to about -3 dBFS, then bends so the output never passes full scale.
@@ -813,9 +973,13 @@ pub fn Engine.render(mut e: Engine, lanes: Lanes, mut out: [f32]) {
 }
 
 /// Renders the timeline once through, plus two seconds of tail, as 48 kHz stereo.
-pub fn bounce(project: Project) -> audio.Buffer {
+pub fn bounce(project: Project) -> audio.Buffer { bounce_with(project, []) }
+
+/// The same, for a song with sounds: one for each of `project.sounds`, as interleaved stereo at 48 kHz.
+pub fn bounce_with(project: Project, move sounds: Vec<Vec<f32>>) -> audio.Buffer {
     let e = Engine.new(project)
     let lanes = Lanes.new(project)
+    for i in 0..sounds.len() { lanes.put(i, std.mem.take(mut sounds[i])) }
     let bar = SR.to_f64() * 240.0 / project.tempo.to_f64()
     let song = (bar * project.length().to_f64()).to_u64()
     let frames = song + SR.to_u64() * 2

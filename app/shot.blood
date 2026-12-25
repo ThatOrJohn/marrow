@@ -42,6 +42,34 @@ priv fn mid_song(track: u64, page: app.Page) -> app.State {
     s
 }
 
+/// `s` with an audio track of clips on track 6, and a take under way.
+priv fn with_audio(move s: app.State) -> app.State {
+    for c in s.song.add_track(6, engine.AUDIO) { s.song.apply(c) }
+    // Bursts that swell and die, like phrases.
+    let voice: Vec<f32> = []
+    for i in 0..48000 * 16u64 {
+        let x = i.to_f32() / 48000.0
+        let phrase = std.num.max(std.f32.sin(x * 1.7), 0.0) * (0.55 + 0.45 * std.f32.sin(x * 23.0)) * (0.7 + 0.3 * std.f32.sin(x * 71.0))
+        voice.push(phrase * 0.8)
+        voice.push(phrase * 0.8)
+    }
+    s.song.sounds.push("Vocal take.wav")
+    s.waves.push(app.Wave.of(voice))
+    let a = engine.Region { track: 6, at: engine.BAR, len: 48000 * 5, fade_in: 48000 }
+    let b = engine.Region { track: 6, at: 4 * engine.BAR, from: 48000 * 6, len: 48000 * 6, fade_out: 60000, gain: 635 }
+    for c in s.song.reshape(0, a) { s.song.apply(c) }
+    for c in s.song.reshape(1, b) { s.song.apply(c) }
+    s.clip = .Some(1)
+    s.span = 16
+    s.taping = true
+    s.recording = true
+    s.tape_track = 6
+    s.began = .Some(10)
+    s.live = app.Wave.of(voice[0..48000 * 14])
+    s.tel[engine.TEL_SPOT] = 13.375 * 3840.0
+    move s
+}
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     if args.len() != 1 {
@@ -84,9 +112,19 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         close.span = 4
         close.lane_left = 12
         let h = shoot("${args[0]}/lane.png", move close)
+        // An audio track: a split vocal with fades, one clip selected, and a take coming in.
+        let i = shoot("${args[0]}/audio.png", with_audio(mid_song(6, .Notes)))
+        let j = shoot("${args[0]}/arrange_audio.png", with_audio(mid_song(6, .Arrange)))
+        let empty = mid_song(6, .Notes)
+        for c in empty.song.add_track(6, engine.AUDIO) { empty.song.apply(c) }
+        let k = shoot("${args[0]}/audio_empty.png", move empty)
+        let sampler = with_audio(mid_song(7, .Notes))
+        for c in sampler.song.add_track(7, engine.SAMPLER) { sampler.song.apply(c) }
+        sampler.song.apply(.Sample { t: 7, v: 1 })
+        let l = shoot("${args[0]}/sampler.png", move sampler)
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f && g && h { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h && i && j && k && l { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

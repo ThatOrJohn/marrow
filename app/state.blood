@@ -31,6 +31,10 @@ pub enum Gesture {
     Pin { from: engine.Point, to: engine.Point }
     /// Taking away every point crossed.
     Unpin { last: u64 }
+    /// Dragging clip `r` by one of its parts from `tick`. It would become `now`.
+    Tape { r: u64, hold: Hold, tick: u64, now: engine.Region }
+    /// Changing a clip's gain.
+    Gain { r: u64, from: u64 }
 }
 
 /// What the middle of the window shows.
@@ -38,7 +42,7 @@ pub enum Gesture {
 pub enum Page {
     /// The timeline.
     Arrange
-    /// The selected track's pattern.
+    /// The selected track's pattern, or its clips if it plays audio.
     Notes
     /// One knob's automation.
     Automate
@@ -93,6 +97,14 @@ pub enum Msg {
     LaneDown { at: u64, v: f32, grab: u64, how: Press }
     LaneMove { at: u64, v: f32, grab: u64 }
     ClearLane
+    /// A press on track `t`'s clips, `y` of the way down.
+    TapeDown { t: u64, tick: u64, y: f32, grab: u64, how: Press }
+    TapeMove(u64)
+    GainDown
+    /// Ask for a WAV file for the selected track.
+    Import
+    /// Record another of the input's channels.
+    NextInput
     /// Record knobs as they are moved, or don't.
     ToggleWrite
     /// Show more or less of the song in the lane.
@@ -127,8 +139,15 @@ pub enum Msg {
     Look
 }
 
+/// A sound on its way to the engine.
+pub struct Arrival { pub slot: u64, pub samples: Vec<f32> }
+
+/// A sound whose file couldn't be written yet.
+pub struct Unwritten { pub name: str, pub bytes: Vec<u8> }
+
 pub struct State {
     pub song: engine.Project
+    /// The song's folder.
     pub path: str
     /// The selected strip: a track, or `engine.MASTER`.
     pub track: u64
@@ -147,6 +166,22 @@ pub struct State {
     pub playing: bool = false
     pub armed: Option<u64> = .None
     pub gesture: Gesture = .None
+    /// One for each of the song's sounds.
+    pub waves: Vec<Wave> = []
+    pub arrivals: Vec<Arrival> = []
+    pub unwritten: Vec<Unwritten> = []
+    /// The selected clip. Look through `State.picked_region`, because it may be gone.
+    pub clip: Option<u64> = .None
+    /// Which of `INPUT_NAMES` to record.
+    pub input: u64 = 0
+    /// Audio is coming in for `tape_track`: from pressing Record until the engine says it is over.
+    pub taping: bool = false
+    pub tape_track: u64 = 0
+    /// The bar where the take began, and how many frames came in before that.
+    pub began: Option<u64> = .None
+    pub lead: i64 = 0
+    pub captured: Vec<f32> = []
+    pub live: Wave = Wave {}
     pub status: str = ""
     pub dirty: bool = false
     /// Each undo step is the edits that take the song back, newest last.
@@ -272,18 +307,19 @@ priv fn start_recording(mut s: State) needs { device.Sys } {
         s.notice = "Recording needs an audio output to keep time with"
         return
     }
+    if s.tape() && !open_tape(mut s) { return }
     s.recording = true
     s.taking = true
     s.page = .Notes
     s.sel.clear()
-    // The engine does the same: it counts in unless the patterns are looping already.
+    // The engine does the same: it counts in unless the patterns, or for audio the song, are playing already.
     s.playing = true
-    s.follow = false
+    s.follow = s.taping
     send(mut s, .Record { t: s.track, on: true })
 }
 
 /// Adds what the engine has recorded to the song. Each recording becomes one undo step at its end.
-priv fn collect(mut s: State) needs { device.Sys } {
+priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
     while engine.Cmd.decode(device.Sys.take_pop()) is .Some(c) {
         match c {
             .Note { n, .. } => {
@@ -292,8 +328,12 @@ priv fn collect(mut s: State) needs { device.Sys } {
             }
             .Point { p, at, v } => sweep_on(mut s, p, engine.Point { at, v })
             .Untouch => sweep_over(mut s)
+            .Began(bar) => s.began = .Some(bar)
             _ => if s.taking {
                 s.taking = false
+                // The engine ends it by itself when the song runs out of bars.
+                s.recording = false
+                if s.taping { finish_tape(mut s) }
                 if !s.take.is_empty() { s.undo.push(std.mem.replace(mut s.take, [])) }
             }
         }
@@ -309,6 +349,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .RemoveTrack => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
+        .TapeDown { .. } | .Import | .NextInput | .GainDown => true
         .Quantize | .EraseSelected | .Paste | .Undo | .Redo => true
         _ => false
     }
@@ -412,6 +453,9 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
                         edit_all(mut s, s.song.add_track(t, kind))
                         choose_pattern(mut s, t, 0)
                         s.track = t
+                        // Everything to do with a new audio track is on its own page.
+                        if kind == engine.AUDIO { s.page = .Notes }
+                        if kind == engine.SAMPLER { s.notice = "Press I to choose a WAV file for the sampler to play" }
                         break
                     }
                 }
@@ -464,8 +508,21 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
                 }
             }
             .Tempo { from } => edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), 40.0, 240.0)))
+            .Gain { r, from } => {
+                // A tenth of a decibel each half point, in half decibels.
+                let v = (from.to_f32() + up * 2.0) / 5.0
+                edit(mut s, .Region { r, part: .Gain, v: (engine.clamp(v, 0.0, engine.GAIN_TOP.to_f32() / 5.0) + 0.5).to_u64() * 5 })
+            }
             _ => ()
         }
+        .TapeDown { t, tick, y, grab, how } => tape_down(mut s, t, tick, y, grab, how)
+        .TapeMove(tick) => tape_move(mut s, tick)
+        .GainDown => if s.picked_region() is .Some(r) {
+            open_step(mut s)
+            s.gesture = .Gain { r, from: s.song.regions[r].gain }
+        }
+        .Import => ask_for_sound(mut s)
+        .NextInput => s.input = (s.input + 1) % INPUT_NAMES.len()
         .RollDown { tick, row, grab, how } => if is_track { roll_down(mut s, tick, row, grab, how) }
         .RollMove { tick, row } => if is_track { roll_move(mut s, tick, row) }
         .VelocityDown { tick, vel, grab } => if is_track { vel_down(mut s, tick, vel, grab) }
@@ -490,7 +547,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.lane_scrolled = x - bars.to_f32()
             s.lane_left = std.num.clamp(s.lane_left.to_i64() + bars, 0, (engine.BARS - s.span).to_i64()).to_u64()
         }
-        .Release => if s.in_lane() { lane_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
+        .Release => if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
         .Hit(row) => if is_track && row < s.song.rows(s.track) { send(mut s, .Preview { t: s.track, pitch: s.song.note(s.track, row) }) }
         .Record => if s.recording {
             stop_recording(mut s)
@@ -521,13 +578,15 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.sel.clear()
             s.picking = .None
         }
-        .EraseSelected => if is_track { swap_notes(mut s, s.picked(), []) }
+        .EraseSelected => if s.tape() {
+            if s.picked_region() is .Some(r) { edit_all(mut s, [.Region { r, part: .Len, v: 0 }]) }
+        } else if is_track { swap_notes(mut s, s.picked(), []) }
         .Copy => if is_track && !s.picked().is_empty() {
             s.clipboard = s.picked()
             s.copied_from = s.slot()
         }
         .Paste => if is_track { paste(mut s) }
-        .Nudge { dt, dr } => if is_track { nudge(mut s, dt, dr) }
+        .Nudge { dt, dr } => if s.tape() { tape_nudge(mut s, dt) } else if is_track { nudge(mut s, dt, dr) }
         // A recording that is still coming in is the newest step, so wait for the end of it.
         .Undo => if s.taking || s.sweeping {
             s.undo_take = true
@@ -537,12 +596,13 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .Redo => if !s.taking && !s.sweeping { travel(mut s, false) }
         .Save => {
-            let ok = save(s.path, s.song)
+            let ok = write_rest(mut s) && save(s.path, s.song)
             if ok { s.dirty = false }
             s.status = if ok { "Saved ${s.path}" } else { "Couldn't save ${s.path}" }
         }
         .Tick => {
             flush(mut s)
+            listen_in(mut s)
             collect(mut s)
             let loud = listen(mut s)
             s.quiet_ticks = if s.playing || s.taking || s.sweeping || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
@@ -557,7 +617,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
     }
     if s.on_show() != shown {
         s.sel.clear()
-        s.gesture = if s.gesture is .Clips { .. } { s.gesture } else { .None }
+        s.gesture = if s.gesture is .Clips { .. } || s.gesture is .Tape { .. } { s.gesture } else { .None }
         s.left = 0
         show_notes(mut s)
     }

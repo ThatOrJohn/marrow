@@ -232,12 +232,12 @@ test "the keyboard follows the selected track, and only when it changes" {
 
 test "saving writes a song that loads back" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(engine.Project.demo(), "s.json")
+        let s = State.new(engine.Project.demo(), "s.daw")
         send_all(mut s, [.Edit(.Tempo(99.0))])
         assert s.dirty
         send_all(mut s, [.Save])
         assert !s.dirty
-        assert load("s.json") == .Some(s.song)
+        assert load("s.daw/song.json") == .Some(s.song)
         let _ = engine_copy(engine.Project.demo())
     }
 }
@@ -378,7 +378,7 @@ test "a filter sweep recorded from the screen plays back and bounces identically
         p.apply(.Note { at: 0, n: engine.Note { start: 0, len: engine.BAR, pitch: 40, vel: 110 } })
         for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
         let cut = engine.param(0, 2, 0)
-        let s = State.new(p.clone(), "sweep.json")
+        let s = State.new(p.clone(), "sweep.daw")
         let e = engine.Engine.new(p)
         let lanes = engine.Lanes.new(p)
         send_all(mut s, [.ToggleWrite, .TogglePlay])
@@ -402,7 +402,7 @@ test "a filter sweep recorded from the screen plays back and bounces identically
         assert e.project.lanes[cut] == lane && e.project.params == s.song.params
 
         // From disk, through the live path and through a bounce.
-        let .Some(saved) = load("sweep.json") else { assert false; return }
+        let .Some(saved) = load("sweep.daw/song.json") else { assert false; return }
         assert saved == s.song
         let s2 = State.new(saved.clone(), "again.json")
         let e2 = engine.Engine.new(saved)
@@ -547,12 +547,17 @@ test "real presses reach the lane and its ruler, close up and scrolled" {
     }
 }
 
-test "a version 3 file opens" {
+test "files from versions 3 and 4 open" {
     provide { std.sys.MemFs } {
-        let text = std.json.encode(one_bass()).replace("\"version\":4", "\"version\":3")
-        let from = text.find("\"lanes\"")?
-        let to = text.find("\"shape\"")?
-        std.sys.write_text("old.json", "${text[0..from]}${text[to..text.len()]}")?
-        assert load("old.json") == .Some(one_bass())
+        // Before audio, then before automation too.
+        let text = std.json.encode(one_bass()).replace("\"version\":5", "\"version\":4")
+        let old = "${text[0..text.find(",\"regions\"")?]}}"
+        std.sys.write_text("4.json", old)?
+        assert load("4.json") == .Some(one_bass())
+        old = old.replace("\"version\":4", "\"version\":3")
+        let from = old.find("\"lanes\"")?
+        let to = old.find("\"shape\"")?
+        std.sys.write_text("3.json", "${old[0..from]}${old[to..old.len()]}")?
+        assert load("3.json") == .Some(one_bass())
     }
 }
