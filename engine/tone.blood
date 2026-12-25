@@ -1,0 +1,130 @@
+/// What a slide does to an instrument's voices. A slide is a note that makes no sound of its own: it
+/// carries one that is already sounding to its pitch, evenly over its length.
+///
+/// `Unit.tones` has one of these per voice, whatever the instrument. A voice that has never slid is
+/// played exactly as the instrument would play it by itself.
+namespace engine
+
+/// The most voices an instrument here has.
+const TONES: u64 = 8
+/// How often the synths' pitch moves on during a slide, in frames. They glide between.
+const GLIDE: u64 = 16
+
+@derive(Copy)
+struct Tone {
+    /// The key that started it, which is also what ends it, wherever it has slid to since.
+    midi: f32 = -1.0
+    /// Which of the unit's notes it is, counting up.
+    born: u64 = 0
+    /// Semitones from `midi` now, and where the slide started and is going.
+    bend: f32 = 0.0
+    from: f32 = 0.0
+    to: f32 = 0.0
+    /// Frames since the slide started, and how many it takes.
+    at: u64 = 0
+    len: u64 = 0
+}
+
+@budget(max_heap_allocs: 0)
+fn Tone.sliding(t: Tone) -> bool { t.at < t.len }
+
+/// Moves a slide `frames` further on.
+@budget(max_heap_allocs: 0)
+fn Tone.advance(mut t: Tone, frames: u64) {
+    t.at = std.num.min(t.at + frames, t.len)
+    t.bend = if t.at == t.len { t.to } else { t.from + (t.to - t.from) * (t.at.to_f64() / t.len.to_f64()).to_f32() }
+}
+
+/// How much faster than its own pitch it vibrates now.
+@budget(max_heap_allocs: 0)
+fn Tone.ratio(t: Tone) -> f32 { audio.fast_exp2(t.bend / 12.0) }
+
+/// Voice `i` starts note `midi`.
+@budget(max_heap_allocs: 0)
+fn Unit.begin(mut u: Unit, i: u64, midi: f32) { u.tones[i] = Tone { midi, born: u.hits } }
+
+/// Slides the newest note `midi` to pitch `to`, from wherever it is.
+@budget(max_heap_allocs: 0)
+fn Unit.slide(mut u: Unit, midi: f32, to: f32, frames: u64) {
+    let best = TONES
+    for i in 0..TONES { if u.tones[i].midi == midi && (best == TONES || u.tones[i].born > u.tones[best].born) { best = i } }
+    if best == TONES { return }
+    let t = u.tones[best]
+    u.tones[best] = Tone { from: t.bend, to: to - midi, at: 0, len: std.num.max(frames, 1), ..t }
+}
+
+/// The synths' part of `Unit.play`.
+@budget(max_heap_allocs: 0)
+fn Unit.play_synth(mut u: Unit, mut out: [f32], from: u64, to: u64) {
+    let at = from
+    while at < to {
+        let any = false
+        for i in 0..TONES { if u.tones[i].sliding() { any = true } }
+        let n = if any { std.num.min(to - at, GLIDE) } else { to - at }
+        for i in 0..(if any { TONES } else { 0 }) {
+            if !u.tones[i].sliding() { continue }
+            u.tones[i].advance(n)
+            let pitch = u.tones[i].midi + u.tones[i].bend
+            // The filter follows the pitch too.
+            u.synth[0].voices[i].note_midi = pitch
+            u.synth[0].voices[i].target_oct = std.f32.log2(440.0) + (pitch - 69.0) / 12.0
+            u.synth[0].voices[i].glide_c = 1.0 / GLIDE.to_f32()
+        }
+        u.synth[0].render_stereo_add(mut out[at * 2..(at + n) * 2], n)
+        at += n
+    }
+}
+
+/// Bells voice `i`'s next frame.
+@budget(max_heap_allocs: 0)
+fn Unit.step_bell(mut u: Unit, i: u64) -> (f32, f32) {
+    if u.tones[i].sliding() {
+        u.tones[i].advance(1)
+        // The voice takes this up at its next two half-steps, keeping what would alias quiet.
+        u.fm[i].glide_ratio = u.tones[i].ratio().to_f64()
+        u.fm[i].glide_step_2x = 1.0
+        u.fm[i].glide_rem_2x = 2
+    }
+    u.fm[i].step()
+}
+
+/// A plucked string can't be tuned once it rings, so a slide plays it faster or slower instead: this
+/// is the last four frames it gave, and how far between the middle two we are.
+@derive(Copy)
+struct Pull {
+    l: [f32; 4] = [0.0; 4]
+    r: [f32; 4] = [0.0; 4]
+    on: bool = false
+    pos: f32 = 0.0
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Unit.pull(mut u: Unit, i: u64) -> (f32, f32) {
+    let (a, b) = u.pluck[i].step()
+    let p = u.pulls[i]
+    p.l = [p.l[1], p.l[2], p.l[3], a]
+    p.r = [p.r[1], p.r[2], p.r[3], b]
+    u.pulls[i] = p
+    (a, b)
+}
+
+/// Pluck voice `i`'s next frame.
+@budget(max_heap_allocs: 0)
+fn Unit.step_string(mut u: Unit, i: u64) -> (f32, f32) {
+    if !u.pulls[i].on {
+        if !u.tones[i].sliding() { return u.pull(i) }
+        // Two frames ahead, which puts the last one heard at the start of the middle two.
+        let _ = u.pull(i)
+        let _ = u.pull(i)
+        u.pulls[i].on = true
+        u.pulls[i].pos = 0.0
+    }
+    if u.tones[i].sliding() { u.tones[i].advance(1) }
+    u.pulls[i].pos += u.tones[i].ratio()
+    while u.pulls[i].pos >= 1.0 {
+        u.pulls[i].pos -= 1.0
+        let _ = u.pull(i)
+    }
+    let p = u.pulls[i]
+    (cubic(p.l[0], p.l[1], p.l[2], p.l[3], p.pos), cubic(p.r[0], p.r[1], p.r[2], p.r[3], p.pos))
+}

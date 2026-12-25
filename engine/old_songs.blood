@@ -135,6 +135,16 @@ priv fn with_tempo(old: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
     out
 }
 
+/// The same song in the current format, or `.None` if it isn't a sound version 6 song. Its notes had
+/// no `pan` or `slide`, and reading them fills in what those start as, for every version. Nothing else
+/// about the file was different, so it has no struct of its own.
+pub fn Project.from_v6(old: Project) -> Option<Project> {
+    if old.version != 6 { return .None }
+    let p = Project { version: 7, ..old.clone() }
+    p.retime()
+    if p.valid() { .Some(p) } else { .None }
+}
+
 /// The same song in the current format, or `.None` if it isn't a sound version 5 song.
 pub fn Project.from_v5(old: ProjectV5) -> Option<Project> {
     if old.version != 5 { return .None }

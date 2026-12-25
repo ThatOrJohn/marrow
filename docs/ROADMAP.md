@@ -30,7 +30,7 @@ A Sonnet task should be started with: the item below, `docs/ARCHITECTURE.md`, an
 |---|---|---|
 | Reason | One instrument and three reorderable effects per track | Longer chains with parallel branches |
 | Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation, audio tracks | Buses, EQ, comping takes |
-| FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Per-note pan and slides, sliced audio |
+| FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Sliced audio |
 | Bitwig | Four song-wide modulators that can move any knob | Per-device modulators, clip launching |
 
 Known limits: 16 tracks, 64 bars, 4/4 only, a fixed window size, and macOS on Apple Silicon only.
@@ -92,7 +92,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 ### Loose ends from milestones 1 to 4
 
 - New devices are built by the window and handed over, and each fades into the next, so swapping one can't click or hold up the music. Built on 2026-12-25 and tested with a steady tone. Still to do: swap effects while a song plays, and listen.
-- **[Opus]** Per-note pan and slides. `Note` commands have no spare bits, so this needs a new way to send them.
+- Notes have a pan of their own, and can be slides, which bend a sounding note to another pitch. Built on 2026-12-25 and tested by measuring pitch before, during and after a slide on every instrument. Still to do: listen, above all to Pluck, where a slide speeds the string up or slows it down, so it also dies away sooner or later.
 
 ## Later
 
@@ -104,7 +104,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - **[Sonnet]** Saving, loading and browsing presets, once the file is settled. Pattern: `app/song_file.blood`.
 - **[Sonnet]** More devices, one at a time. "Adding a device" in the architecture notes is the recipe, and the engine tests loop over every device. Someone still has to listen to each.
 
-**Done when** a track can run two effect branches side by side, a preset of it loads into another song, and every version 5 song still sounds the same.
+**Done when** a track can run two effect branches side by side, a preset of it loads into another song, and every version 7 song still sounds the same.
 
 ### 6. Plugins
 

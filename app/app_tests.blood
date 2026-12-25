@@ -176,6 +176,39 @@ test "quantizing moves notes to the grid, and velocities move together" {
     }
 }
 
+test "notes turn into slides and back, and pans move together, sticking to the middle" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.json")
+        send_all(mut s, [.ToggleSlide])
+        assert s.notice.len() > 0 && !s.can_undo()
+        send_all(mut s, drag(0, 40, 3, 40, .Plain))
+        send_all(mut s, drag(2, 45, 3, 45, .Plain))
+        let plain = s.song.clone()
+        // What was just drawn is selected. With a note among them, all of them become slides.
+        send_all(mut s, [.ToggleSlide])
+        let slide = engine.Note { slide: true, ..note(2, 2, 45) }
+        assert s.song.notes[0] == [note(0, 4, 40), slide] && s.all_slides()
+        send_all(mut s, [.SelectAll, .ToggleSlide])
+        assert s.song.notes[0][0].slide && s.song.notes[0][1].slide
+        send_all(mut s, [.ToggleSlide])
+        assert s.song == plain
+        send_all(mut s, [.Undo, .Undo])
+        assert s.song.notes[0] == [note(0, 4, 40), slide]
+        // Moving and copying keep it, and dragging a pan moves the whole selection.
+        send_all(mut s, [.TogglePans, .SelectAll, .VelocityDown { tick: 480, vel: 80, grab: 20 }, .VelocityMove(90), .Release, .Nudge { dt: 1, dr: 0 }])
+        assert s.song.notes[0].map { n => (n.start, n.pan, n.slide, n.vel) } == [(240, 90, false, 100), (720, 90, true, 100)]
+        send_all(mut s, [.VelocityDown { tick: 720, vel: 52, grab: 20 }, .Release])
+        assert s.song.notes[0].map { n => n.pan } == [50, 50]
+        send_all(mut s, [.VelocityDown { tick: 720, vel: 0, grab: 20 }, .VelocityMove(100), .VelocityMove(0), .Release, .TogglePans])
+        assert s.song.notes[0].map { n => n.pan } == [0, 0]
+        send_all(mut s, [.VelocityDown { tick: 720, vel: 30, grab: 20 }, .Release])
+        assert s.song.notes[0].map { n => (n.pan, n.vel) } == [(0, 30), (0, 30)]
+        assert engine_copy(one_bass()) == s.song
+        // Saved and opened, they are still there.
+        assert save("s.daw", s.song) && load("s.daw/song.json") == .Some(s.song.clone())
+    }
+}
+
 /// Hands the window what the engine would have recorded.
 priv fn recorded(mut s: State, cmds: Vec<engine.Cmd>) needs { device.Sys, std.sys.Fs } {
     for c in cmds { let _ = device.Sys.take_push(c.encode()) }
@@ -789,23 +822,35 @@ test "the sampler's waveform fits on its card" {
     }
 }
 
-test "files from versions 3 to 5 open" {
+test "files from versions 3 to 6 open" {
     provide { std.sys.MemFs } {
-        // Before audio, then before automation too.
-        let was = one_bass()
+        let now = one_bass()
+        now.apply(.Note { at: 0, n: note(2, 3, 40) })
+        // Before notes had a pan, with a tempo lane, whose map isn't saved.
+        let six = now.clone()
+        six.apply(.Point { p: engine.TEMPO, at: 0, v: 9 })
+        let bare = six.clone()
+        bare.paces.clear()
+        bare.starts.clear()
+        let plain = std.json.encode(bare).replace(",\"pan\":50,\"slide\":false", "").replace("\"version\":7", "\"version\":6")
+        assert !plain.contains("slide")
+        std.sys.write_text("6.json", plain)?
+        assert load("6.json") == .Some(six)
+        // Before the tempo had a lane, then before audio, then before automation too.
+        let was = now.clone()
         let _ = was.lanes.pop()?
-        let five = std.json.encode(was).replace("\"version\":6", "\"version\":5")
+        let five = std.json.encode(was).replace(",\"pan\":50,\"slide\":false", "").replace("\"version\":7", "\"version\":5")
         std.sys.write_text("5.json", five)?
-        assert load("5.json") == .Some(one_bass())
+        assert load("5.json") == .Some(now.clone())
         let text = five.replace("\"version\":5", "\"version\":4")
         let old = "${text[0..text.find(",\"regions\"")?]}}"
         std.sys.write_text("4.json", old)?
-        assert load("4.json") == .Some(one_bass())
+        assert load("4.json") == .Some(now.clone())
         old = old.replace("\"version\":4", "\"version\":3")
         let from = old.find("\"lanes\"")?
         let to = old.find("\"shape\"")?
         std.sys.write_text("3.json", "${old[0..from]}${old[to..old.len()]}")?
-        assert load("3.json") == .Some(one_bass())
+        assert load("3.json") == .Some(now)
     }
 }
 

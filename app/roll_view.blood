@@ -40,6 +40,7 @@ priv fn tools(mut v: ui.View<Msg>, s: State) {
         if bars > 1 { dot(mut v, "zoom", if s.zoom == 0 || s.zoom >= bars { "Show all" } else if s.zoom == 1 { "Show 1 bar" } else { "Show ${s.zoom} bars" }, 84.0, .None, .NextZoom) }
         dot(mut v, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
         dot(mut v, "quantize", "Quantize", 70.0, .None, .Quantize)
+        if !s.drums() { dot(mut v, "slide", "Slide", 46.0, if s.all_slides() { .Some(strip_ink(s.track)) } else { .None }, .ToggleSlide) }
         dot(mut v, "auto", "Quantize as I record", 138.0, if s.auto_quantize { .Some(0x4FC3A1) } else { .None }, .ToggleAutoQuantize)
         v.space()
         let n = s.picked().len()
@@ -73,6 +74,17 @@ priv fn note_ink(rgb: u32, vel: u64, on: bool) -> ui.Color {
     ui.Color.mix_srgb(ink(PANEL), ink(rgb), 0.35 + 0.65 * vel.to_f32() / 127.0)
 }
 
+/// A slide: a wedge that opens to the right over a faint bar, cut to the roll's width.
+priv fn wedge(mut out: Vec<ui.engine.TriInst>, x: f32, y: f32, w: f32, h: f32, shade: ui.Color) {
+    slab(mut out, x, y, w, h, ui.Color.mix_srgb(ink(PANEL), shade, 0.3))
+    let (a, b) = (engine.clamp(x, 0.0, ROLL_W), engine.clamp(x + w, 0.0, ROLL_W))
+    if b <= a { return }
+    let base = y + h
+    let (p, q) = (base - h * (a - x) / w, base - h * (b - x) / w)
+    out.push(ui.engine.tri_solid(a, p, b, q, b, base, shade, 1.0, ui.engine.NO_CLIP, ui.engine.TRI_SHARP_CA))
+    out.push(ui.engine.tri_solid(a, p, b, base, a, base, shade, 1.0, ui.engine.NO_CLIP, ui.engine.TRI_SHARP_AB))
+}
+
 priv fn paint_notes(s: State, notes: Vec<(engine.Note, bool)>, mut out: Vec<ui.engine.TriInst>) {
     let rows = s.roll_rows()
     let row_h = ROLL_H / rows.to_f32()
@@ -87,7 +99,8 @@ priv fn paint_notes(s: State, notes: Vec<(engine.Note, bool)>, mut out: Vec<ui.e
         } else if down >= rows.to_f32() {
             slab(mut out, x, ROLL_H - 3.0, w, 2.0, note_ink(rgb, n.vel, on))
         } else {
-            slab(mut out, x + 1.0, down * row_h + 0.5, w, row_h - 2.0, note_ink(rgb, n.vel, on))
+            let (top, tall) = (down * row_h + 0.5, row_h - 2.0)
+            if n.slide && !s.drums() { wedge(mut out, x + 1.0, top, w, tall, note_ink(rgb, n.vel, on)) } else { slab(mut out, x + 1.0, top, w, tall, note_ink(rgb, n.vel, on)) }
         }
     }
     if s.gesture is .Box { tick, row, to_tick, to_row } {
@@ -159,18 +172,26 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
         }
         v.spacer("gap", .Fixed(1.0), .Fixed(6.0))
         v.row("dynamics", ui.Box { h: .Fixed(VELOCITY_H) }) { mut v =>
-            v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => v.text("t", "Velocity", small) }
+            v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => dot(mut v, "which", if s.pans { "Pan" } else { "Velocity" }, 58.0, .None, .TogglePans) }
             v.stack("velocity", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(VELOCITY_H) }) { mut v =>
                 let bars: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
                 slab(mut bars, 0.0, 0.0, ROLL_W, VELOCITY_H, ink(0x212329))
+                let mid = VELOCITY_H / 2.0
+                if s.pans { slab(mut bars, 0.0, mid, ROLL_W, 1.0, ink(0x4A4F5B)) }
                 for (n, on) in notes {
+                    if s.pans {
+                        // Up is right and down is left, from the line in the middle.
+                        let up = (n.pan.to_f32() / engine.PAN_MID.to_f32() - 1.0) * mid
+                        slab(mut bars, roll_x(s, n.start) + 1.0, mid - std.num.max(up, 1.0), 4.0, std.num.max(up.abs(), 1.0) + 1.0, note_ink(strip_ink(s.track), 127, on))
+                        continue
+                    }
                     let h = VELOCITY_H * n.vel.to_f32() / 127.0
                     slab(mut bars, roll_x(s, n.start) + 1.0, VELOCITY_H - h, 4.0, h, note_ink(strip_ink(s.track), n.vel, on))
                 }
                 v.tris(bars)
             }
             v.on_input { move e =>
-                let vel = (engine.clamp(1.0 - e.y / e.rect.h, 0.0, 1.0) * 127.0 + 0.5).to_u64()
+                let vel = (engine.clamp(1.0 - e.y / e.rect.h, 0.0, 1.0) * s.dynamic_top().to_f32() + 0.5).to_u64()
                 match e.kind {
                     .Down { button: .Left, .. } => .Send(.VelocityDown { tick: s.tick_at(e.x / e.rect.w), vel, grab })
                     .Move => if s.gesture is .Velocity { .. } { .Send(.VelocityMove(vel)) } else { .Pass }

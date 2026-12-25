@@ -22,8 +22,12 @@ pub struct Unit {
     priv patch: Vec<audio.AnalogPatch> = []
     priv drums: Vec<audio.HybridDrumRack> = []
     priv fm: Vec<audio.FmVoice> = []
-    priv fm_note: [f32; 8] = [0.0; 8]
     priv pluck: Vec<audio.PluckVoice> = []
+    priv pulls: [Pull; 6] = [Pull {}; 6]
+    /// Where each of the synth's voices sits by itself.
+    priv seat: [f32; 8] = [0.0; 8]
+    /// What each voice is playing, whichever instrument this is.
+    priv tones: [Tone; 8] = [Tone {}; 8]
     priv grains: [Grain; 8] = [Grain {}; 8]
     priv hits: u64 = 0
     // Effects.
@@ -67,6 +71,7 @@ pub fn Unit.new(strip: u64, slot: u64, kind: u64) -> Unit {
             }
             u.synth.push(audio.AnalogPolySynth.with_config(patch, 8, SR, 0xDA0 + strip))
             u.patch.push(patch)
+            for i in 0..TONES { u.seat[i] = u.synth[0].voices[i].pan_base }
         }
         5 => for _ in 0..FM_VOICES { u.fm.push(audio.FmVoice.new()) }
         6 => for _ in 0..PLUCK_VOICES { u.pluck.push(audio.PluckVoice.new()) }
@@ -99,29 +104,42 @@ fn Unit.handle(mut u: Unit, kind: EventKind, sample_len: u64) {
         .Kick { vel } => if !u.duck.is_empty() { u.duck[0].trigger_kick(vel) }
         .Off { midi } => {
             if !u.synth.is_empty() { u.synth[0].note_off_midi(midi) }
-            for i in 0..u.fm.len() { if u.fm_note[i] == midi && u.fm[i].gate { u.fm[i].release() } }
+            for i in 0..u.fm.len() { if u.tones[i].midi == midi && u.fm[i].gate { u.fm[i].release() } }
             for i in 0..SAMPLER_VOICES { if u.grains[i].midi == midi { u.grains[i].held = false } }
         }
-        .On { row, midi, vel } => {
+        .Slide { midi, to, frames } => u.slide(midi, to, frames)
+        .On { row, midi, vel, pan } => {
             u.hits = u.hits.wrapping_add(1)
             match u.kind {
                 1 => {
                     let role: audio.PadRole = match row { 0 => .Kick, 1 => .Clap, 2 => .ClosedHat, 3 => .OpenHat, _ => .Rim }
+                    // Each drum has a place of its own, and `pan` moves it from there.
+                    let place: Option<f32> = if pan == 0.0 { .None } else { .Some(clamp(DRUM_PLACE[row] + pan, -1.0, 1.0)) }
                     let (tune, punch, tight, bright) = (u.p[0], u.p[1], u.p[2], u.p[3])
-                    u.drums[0].trigger(role, [], [], vel, (tune - 0.5) * 24.0, .None, tight, punch, bright, 0.0, u.hits)
+                    u.drums[0].trigger(role, [], [], vel, (tune - 0.5) * 24.0, place, tight, punch, bright, 0.0, u.hits)
                 }
                 5 => {
                     let i = audio.pick_fm_voice(u.fm)
-                    u.fm[i].trigger_custom(fm_patch(u.p), 440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel * 0.6, 0.0)
-                    u.fm_note[i] = midi
+                    u.fm[i].trigger_custom(fm_patch(u.p), 440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel * 0.6, pan)
+                    u.begin(i, midi)
                 }
                 6 => {
                     let i = u.hits % PLUCK_VOICES
                     let (damp, pick, bright) = (u.p[0], u.p[1], u.p[2])
-                    u.pluck[i].trigger(440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel, 0.0, damp, pick, bright, 0.0, u.hits)
+                    u.pluck[i].trigger(440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel, pan, damp, pick, bright, 0.0, u.hits)
+                    u.pulls[i] = Pull {}
+                    u.begin(i, midi)
                 }
-                2 | 3 | 4 => u.synth[0].note_on_midi(midi, vel)
-                8 => u.sample_on(midi, vel, sample_len)
+                2 | 3 | 4 => {
+                    u.synth[0].note_on_midi(midi, vel)
+                    for i in 0..TONES {
+                        if u.synth[0].voices[i].note_seq != u.synth[0].seq { continue }
+                        // The patch scales this down, and the voice is only placed by it.
+                        u.synth[0].voices[i].pan_base = u.seat[i] + pan / u.patch[0].pan_spread
+                        u.begin(i, midi)
+                    }
+                }
+                8 => u.sample_on(midi, vel, pan, sample_len)
                 _ => ()
             }
         }
@@ -225,7 +243,7 @@ fn Unit.play(mut u: Unit, mut out: [f32], sound: [f32], from: u64, to: u64) {
         return
     }
     if !u.synth.is_empty() {
-        u.synth[0].render_stereo_add(mut out[from * 2..to * 2], to - from)
+        u.play_synth(mut out, from, to)
         return
     }
     for n in from..to {
@@ -238,13 +256,13 @@ fn Unit.play(mut u: Unit, mut out: [f32], sound: [f32], from: u64, to: u64) {
         }
         for i in 0..u.fm.len() {
             if u.fm[i].active {
-                let (x, y) = u.fm[i].step()
+                let (x, y) = u.step_bell(i)
                 a += x
                 b += y
             }
         }
         for i in 0..u.pluck.len() {
-            let (x, y) = u.pluck[i].step()
+            let (x, y) = u.step_string(i)
             a += x
             b += y
         }

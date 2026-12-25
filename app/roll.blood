@@ -310,7 +310,33 @@ priv fn paste(mut s: State) needs { device.Sys } {
     s.copied_from = s.slot()
 }
 
-/// Takes hold of the note whose velocity bar is nearest, and of the rest of the selection if it is in it.
+/// Turns the selected notes into slides, or back into notes if they all are already.
+priv fn toggle_slide(mut s: State) needs { device.Sys } {
+    let old = s.picked()
+    if s.drums() || old.is_empty() {
+        s.notice = if s.drums() { "Drums can't slide" } else { "Select the notes to turn into slides first" }
+        return
+    }
+    let slide = !s.all_slides()
+    let new = old.map { n => engine.Note { slide, ..n } }
+    swap_notes(mut s, old, new)
+    if slide { s.notice = "A slide makes no sound of its own: it bends a note that is still playing to its pitch" }
+}
+
+/// Whether every selected note is a slide.
+pub fn State.all_slides(s: State) -> bool {
+    let all = s.picked()
+    for n in all { if !n.slide { return false } }
+    !all.is_empty()
+}
+
+/// What the lane under the roll shows of `n`: how hard it plays, or where from left to right.
+pub fn State.dynamic(s: State, n: engine.Note) -> u64 { if s.pans { n.pan } else { n.vel } }
+
+/// The most that can be.
+pub fn State.dynamic_top(s: State) -> u64 { if s.pans { engine.PAN_TOP } else { 127 } }
+
+/// Takes hold of the note whose bar in the lane under the roll is nearest, and of the rest of the selection if it is in it.
 priv fn vel_down(mut s: State, tick: u64, vel: u64, grab: u64) needs { device.Sys } {
     let best: Option<engine.Note> = .None
     let near = grab + 1
@@ -326,7 +352,7 @@ priv fn vel_down(mut s: State, tick: u64, vel: u64, grab: u64) needs { device.Sy
         if !s.selected(n) { s.sel = [n] }
         s.grabbed = s.picked()
         open_step(mut s)
-        s.gesture = .Velocity { from: n.vel }
+        s.gesture = .Velocity { from: s.dynamic(n) }
         vel_move(mut s, vel)
     }
 }
@@ -334,8 +360,17 @@ priv fn vel_down(mut s: State, tick: u64, vel: u64, grab: u64) needs { device.Sy
 priv fn vel_move(mut s: State, vel: u64) needs { device.Sys } {
     if s.gesture is .Velocity { from } {
         let at = s.slot()
-        let by = vel.to_i64() - from.to_i64()
-        for n in s.grabbed.clone() { edit(mut s, .Note { at, n: engine.Note { vel: std.num.clamp(n.vel.to_i64() + by, 1, 127).to_u64(), ..n } }) }
+        // The middle is easy to miss, so the pointer sticks to it a little.
+        let to = if s.pans && vel + 3 >= engine.PAN_MID && vel <= engine.PAN_MID + 3 { engine.PAN_MID } else { vel }
+        let by = to.to_i64() - from.to_i64()
+        for n in s.grabbed.clone() {
+            let now = if s.pans {
+                engine.Note { pan: std.num.clamp(n.pan.to_i64() + by, 0, engine.PAN_TOP.to_i64()).to_u64(), ..n }
+            } else {
+                engine.Note { vel: std.num.clamp(n.vel.to_i64() + by, 1, 127).to_u64(), ..n }
+            }
+            edit(mut s, .Note { at, n: now })
+        }
     }
 }
 

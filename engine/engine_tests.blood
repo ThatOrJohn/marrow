@@ -32,6 +32,7 @@ test "commands survive the queue encoding" {
     let all: Vec<Cmd> = [
         .Param { p: PARAMS - 1, v: 0.375 }, .Depth { m: 3, p: PARAMS - 1, v: -0.5 }, 
         .Note { at: CLIPS - 1, n: Note { start: MAX_TICKS - 1, len: MAX_TICKS, pitch: 127, vel: 127 } }, .Note { at: 0, n: Note { start: 0, len: 0, pitch: 0, vel: 0 } },
+        .Note { at: CLIPS - 1, n: Note { start: MAX_TICKS - 1, len: MAX_TICKS, pitch: 127, vel: 127, pan: PAN_TOP, slide: true } }, .Note { at: 0, n: Note { start: 0, len: 1, pitch: 0, vel: 1, pan: 0 } },
         .Length { at: CLIPS - 1, bars: 8 }, .Record { t: 15, on: true }, .Record { t: 0, on: false }, .Quantize(BAR),
         .Tempo(133.5), .Key(11), .Scale(3), .Shape { m: 2, v: 5 }, .Rate { m: 1, v: 6 },
         .Mute { t: 15, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
@@ -53,6 +54,7 @@ test "undoing an edit restores the song exactly" {
         .Param { p: 3, v: 0.9 }, .Depth { m: 1, p: 5, v: 0.4 }, .Note { at: 9, n: Note { start: 100, len: 3, pitch: 60, vel: 1 } }, .Length { at: 9, bars: 4 },
         // The demo has a kick here already: change it, then erase it.
         .Note { at: 0, n: Note { start: 0, len: 9, pitch: 36, vel: 9 } }, .Note { at: 0, n: Note { start: 0, len: 0, pitch: 36, vel: 0 } }, .Tempo(99.0),
+        .Note { at: 9, n: Note { start: 100, len: 3, pitch: 60, vel: 1, pan: 0, slide: true } },
         .Key(2), .Scale(1), .Shape { m: 0, v: 3 }, .Rate { m: 0, v: 1 }, .Mute { t: 1, on: true },
         .Solo { t: 2, on: true }, .Device { strip: 1, slot: 1, kind: 5 }, .Device { strip: MASTER, slot: 2, kind: 1 },
         .Clip { t: 0, bar: 20, v: 2 }, .Point { p: 9, at: 77, v: 5 }, .Point { p: TEMPO, at: 77, v: 5 },
@@ -73,6 +75,7 @@ test "out-of-range edits are ignored" {
     let bad: Vec<Cmd> = [
         .Param { p: 9999, v: 1.0 }, .Note { at: CLIPS, n: Note { start: 0, len: 1, pitch: 1, vel: 1 } }, .Length { at: 0, bars: 9 }, .Length { at: 0, bars: 0 },
         .Note { at: 0, n: Note { start: MAX_TICKS, len: 1, pitch: 1, vel: 1 } }, .Note { at: 0, n: Note { start: 0, len: 1, pitch: 128, vel: 1 } },
+        .Note { at: 0, n: Note { start: 0, len: 1, pitch: 1, vel: 1, pan: PAN_TOP + 1 } },
         .Note { at: 0, n: Note { start: 0, len: 0, pitch: 1, vel: 1 } }, .Note { at: 0, n: Note { start: 5, len: 0, pitch: 1, vel: 0 } }, .Key(12),
         .Mute { t: 200, on: true }, .Device { strip: MASTER, slot: 1, kind: 1 }, .Device { strip: 0, slot: 0, kind: 1 },
         .Point { p: LANES, at: 0, v: 0 }, .Point { p: 0, at: SONG_TICKS, v: 0 }, .Point { p: 0, at: 0, v: FULL + 1 },

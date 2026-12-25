@@ -46,6 +46,8 @@ struct Held {
     on: bool = false
     track: u64 = 0
     midi: f32 = 0.0
+    /// Where it has slid to, or is on the way to.
+    to: f32 = 0.0
     ticks: u64 = 0
     frames: u64 = 0
     key: bool = false
@@ -348,7 +350,7 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
         }
         .Launch { t, v } => if t < TRACKS && v <= PATTERNS { e.launched[t] = v }
         .Preview { t, pitch } => if t < TRACKS && e.project.used(t) && pitch < 128 {
-            e.start(0, t, pitch, 0.9, 0, PREVIEW)
+            e.start(0, t, Note { start: 0, len: 0, pitch, vel: 0 }, 0.9, PREVIEW)
             if e.rec == t && !e.on_tape() { e.catch_hit(pitch) }
         }
         .Metronome(on) => e.metronome = on
@@ -668,9 +670,9 @@ pub fn Engine.midi(mut e: Engine, msg: u32, lag: f64) {
         if e.focus == MASTER || !e.project.used(e.focus) { return }
         let vel = b.to_f32() / 127.0
         if e.project.device(e.focus, 1) == DRUMS {
-            e.hit(0, e.focus, DRUM_KEYS[a % 12], vel)
+            e.hit(0, e.focus, DRUM_KEYS[a % 12], vel, 0.0)
         } else {
-            e.sound(0, vel, Held { on: true, track: e.focus, midi: a.to_f32(), key: true })
+            e.sound(0, vel, 0.0, Held { on: true, track: e.focus, midi: a.to_f32(), key: true })
         }
         if e.rec == e.focus && !e.on_tape() { e.catch_key(a, b.to_u64(), lag) }
     } else if op == 8 || op == 9 {
@@ -704,8 +706,8 @@ pub fn Engine.midi(mut e: Engine, msg: u32, lag: f64) {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn Engine.hit(mut e: Engine, at: u64, track: u64, row: u64, vel: f32) {
-    e.send(at, track, .On { row, midi: 0.0, vel })
+priv fn Engine.hit(mut e: Engine, at: u64, track: u64, row: u64, vel: f32, pan: f32) {
+    e.send(at, track, .On { row, midi: 0.0, vel, pan })
     if row == 0 && e.project.audible(track) {
         e.kick_env = 1.0
         if e.kicks.len() < 64 { e.kicks.push((at, vel)) }
@@ -713,19 +715,21 @@ priv fn Engine.hit(mut e: Engine, at: u64, track: u64, row: u64, vel: f32) {
     }
 }
 
+/// Starts `n` on `track`, for its length, or for `frames` if that is none.
 @budget(max_heap_allocs: 0)
-priv fn Engine.start(mut e: Engine, at: u64, track: u64, pitch: u64, vel: f32, ticks: u64, frames: u64) {
+priv fn Engine.start(mut e: Engine, at: u64, track: u64, n: Note, vel: f32, frames: u64) {
+    let pan = (n.pan.to_f32() - PAN_MID.to_f32()) / PAN_MID.to_f32()
     if e.project.device(track, 1) == DRUMS {
-        e.hit(at, track, DRUM_KEYS[pitch % 12], vel)
+        e.hit(at, track, DRUM_KEYS[n.pitch % 12], vel, pan)
     } else {
-        e.sound(at, vel, Held { on: true, track, midi: pitch.to_f32(), ticks, frames })
+        e.sound(at, vel, pan, Held { on: true, track, midi: n.pitch.to_f32(), ticks: n.len, frames })
     }
 }
 
 /// Starts a pitched note. If its track already sounds that pitch it starts again, and whatever
 /// kept the old one going still counts, so a pattern can't cut off a key that is held down.
 @budget(max_heap_allocs: 0)
-priv fn Engine.sound(mut e: Engine, at: u64, vel: f32, h: Held) {
+priv fn Engine.sound(mut e: Engine, at: u64, vel: f32, pan: f32, h: Held) {
     let slot: u64 = 0
     let again = for i in 0..HELD {
         if !e.held[i].on { slot = i }
@@ -738,13 +742,67 @@ priv fn Engine.sound(mut e: Engine, at: u64, vel: f32, h: Held) {
     }
     let was = e.held[slot]
     if was.on { e.send(at, was.track, .Off { midi: was.midi }) }
-    e.send(at, h.track, .On { row: 0, midi: h.midi, vel })
-    e.held[slot] = h
+    e.send(at, h.track, .On { row: 0, midi: h.midi, vel, pan })
+    e.held[slot] = Held { to: h.midi, ..h }
     if again {
         if h.ticks == 0 { e.held[slot].ticks = was.ticks }
         if h.frames == 0 { e.held[slot].frames = was.frames }
         e.held[slot].key = h.key || was.key
         e.held[slot].pedal = was.pedal
+    }
+}
+
+/// How many frames the next `ticks` last.
+@budget(max_heap_allocs: 0)
+priv fn Engine.frames_over(e: Engine, ticks: u64) -> f64 {
+    let swing = e.eff[param(MASTER, 0, 1)]
+    let pos = (e.clock % BAR).to_f64()
+    let end = pos + ticks.to_f64()
+    if e.bar_spot < 0.0 { return frame_of(e.project.tempo, swing, end) - frame_of(e.project.tempo, swing, pos) }
+    e.project.frame_with(swing, e.bar_spot + end) - e.project.frame_with(swing, e.bar_spot + pos)
+}
+
+/// Starts the slides that pattern `slot` has at `want`. Each carries the note nearest to it that the
+/// pattern has going. Several at once keep their order, so that a chord slides to a chord without
+/// its voices crossing.
+@budget(max_heap_allocs: 0)
+priv fn Engine.start_slides(mut e: Engine, at: u64, t: u64, slot: u64, want: u64) {
+    let (first, _) = e.project.find(slot, want, 0)
+    let left: u64 = 0
+    let i = first
+    while i < e.project.notes[slot].len() && e.project.notes[slot][i].start == want {
+        if e.project.notes[slot][i].slide { left += 1 }
+        i += 1
+    }
+    if left == 0 { return }
+    // What can slide, from low to high.
+    let going: [u64; 32] = [0; 32]
+    let count: u64 = 0
+    for h in 0..HELD {
+        if !e.held[h].on || e.held[h].track != t || e.held[h].ticks == 0 || count == 32 { continue }
+        let k = count
+        while k > 0 && e.held[going[k - 1]].to > e.held[h].to {
+            going[k] = going[k - 1]
+            k -= 1
+        }
+        going[k] = h
+        count += 1
+    }
+    let next: u64 = 0
+    for j in first..i {
+        let n = e.project.notes[slot][j]
+        if !n.slide || next == count { continue }
+        // Leaves one for each slide still to come, as far as they go.
+        let last = std.num.max(if count > left { count - left } else { 0 }, next)
+        let best = next
+        for k in next..=last {
+            if (e.held[going[k]].to - n.pitch.to_f32()).abs() < (e.held[going[best]].to - n.pitch.to_f32()).abs() { best = k }
+        }
+        let h = going[best]
+        e.held[h].to = n.pitch.to_f32()
+        e.send(at, t, .Slide { midi: e.held[h].midi, to: e.held[h].to, frames: (e.frames_over(n.len) + 0.5).to_u64() })
+        next = best + 1
+        left -= 1
     }
 }
 
@@ -823,10 +881,13 @@ priv fn Engine.tick(mut e: Engine, at: u64) {
         while i < e.project.notes[slot].len() && e.project.notes[slot][i].start == want {
             let n = e.project.notes[slot][i]
             i += 1
+            if n.slide && e.project.device(t, 1) != DRUMS { continue }
             let heard = false
             for x in e.skips { if x.clock == e.clock && x.at == slot && x.pitch == n.pitch { heard = true } }
-            if !heard { e.start(at, t, n.pitch, n.vel.to_f32() / 127.0, n.len, 0) }
+            if !heard { e.start(at, t, n, n.vel.to_f32() / 127.0, 0) }
         }
+        // After the notes, so that one can slide from its very start.
+        if e.project.device(t, 1) != DRUMS { e.start_slides(at, t, slot, want) }
     }
     while !e.skips.is_empty() && e.skips[e.skips.len() - 1].clock <= e.clock { e.skips.truncate(e.skips.len() - 1) }
 }

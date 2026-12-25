@@ -55,6 +55,18 @@ A quantized note can land ahead of where playback is. The engine skips it once, 
 
 While notes are dragged in the piano roll, only the drawing changes. Letting go makes the edit.
 
+## Slides
+
+A slide is a `Note` with `slide` set. It makes no sound; it moves a note that the same pattern has going.
+
+1. After a tick's notes have started, `Engine.start_slides` picks a note for each slide: the nearest, but in order, so voices never cross. `Held.to` is where a note is going. `Held.midi` stays the key that started it, which is how it is found to be ended.
+2. The instrument gets a `Slide` event, with its length already in frames, so swing and tempo changes are accounted for.
+3. `Unit.tones` has a `Tone` for each voice, whatever the instrument, and works out its bend. How that reaches the sound differs, and is in `engine/tone.blood`. A voice that has never slid takes the same path as before slides existed, so old songs keep their exact samples.
+
+`Note.pan` goes along with the `On` event. In the middle, each instrument puts the note where it always did.
+
+A `Note` command fills most of its 64 bits: it is marked by `NOTE_BIT` instead of a number, and has four bits to spare.
+
 ## Audio
 
 `Project.regions` holds the clips on audio tracks. Each `Region` plays `len` frames of a sound, starting `from` frames into it, at tick `at`. Editing one never changes the sound. Its slot number never moves, and `len` 0 means the slot is free. A region's place is in ticks and its length in frames, so changing the tempo moves clips but doesn't stretch them.
@@ -106,6 +118,6 @@ When the format changes, raise the version, keep a copy of the old struct in `en
 
 1. In `engine/devices.blood`, add its name to the end of `INSTRUMENT_NAMES` or `EFFECT_NAMES`, and eight knob names and starting values to the matching tables. An instrument also needs a `BASE_NOTE`. Update the array lengths.
 2. In `engine/unit.blood`, create it in `Unit.new` and turn its knobs into settings in `Unit.configure`.
-3. For an effect, process a frame in `Unit.step`. For an instrument, start and stop notes in `Unit.handle` and render in `Unit.play`.
+3. For an effect, process a frame in `Unit.step`. For an instrument, start and stop notes in `Unit.handle` and render in `Unit.play`. Call `Unit.begin` for each note, follow the voice's `Tone` as it bends, and use `pan`. Add it to `PITCHED` in `engine/tone_tests.blood`.
 
 The window picks it up from the tables, but an effect card only has room for three knobs. The engine tests already loop over every device, checking that instruments make a sound and that effects change the sound without passing full scale.
