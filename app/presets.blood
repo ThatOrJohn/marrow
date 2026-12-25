@@ -1,0 +1,200 @@
+/// Presets on disk, and what the window does with them. Each is a folder, `NAME.dawpreset`, holding
+/// `preset.json` and, for a sampler, its sound in `audio`. They are kept outside any song, so every song can
+/// use them, and copying the folder to another Mac copies all of a preset.
+namespace app
+
+const PRESET_END: str = ".dawpreset"
+/// How many are on show at once while choosing.
+pub const SHELF: u64 = 4
+
+/// A preset that can be chosen.
+pub struct Shelved {
+    pub name: str
+    pub what: engine.Preset
+}
+
+/// The presets in `folder`, by name. Whatever isn't a sound one is left out.
+pub fn browse(folder: str) -> Vec<Shelved> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    if folder.len() == 0 { return [] }
+    let found: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(folder)? } catch { _ => [] }
+    for x in found {
+        if x.name.ends_with(PRESET_END) && !x.name.starts_with(".") { names.push(x.name[0..x.name.len() - PRESET_END.len()].clone()) }
+    }
+    names.sort_by { (a: str, b: str) -> Ordering => std.text.ascii_lower_str(a).cmp(std.text.ascii_lower_str(b)) }
+    let out: Vec<Shelved> = []
+    for name in names {
+        let got: Option<engine.Preset> = try { .Some(std.json.decode<engine.Preset>(std.sys.Fs.read_text("$folder/$name$PRESET_END/preset.json")?)?) } catch { _ => .None }
+        if got is .Some(what) { if what.valid() { out.push(Shelved { name: name.clone(), what: what.clone() }) } }
+    }
+    out
+}
+
+/// Saves a preset under `name`, in place of one that has it. `sound` is the file of the sound it plays.
+pub fn shelve(folder: str, name: str, x: engine.Preset, sound: Vec<u8>) -> bool needs { std.sys.Fs } {
+    let home = "$folder/$name$PRESET_END"
+    try {
+        std.sys.Fs.make_dir_all(home)?
+        if x.sound.len() > 0 {
+            std.sys.Fs.make_dir_all("$home/audio")?
+            std.sys.Fs.write("$home/audio/${x.sound}", sound)?
+        }
+        // Last, and in one step: without it the folder isn't a preset.
+        std.sys.Fs.write_atomic("$home/preset.json", std.json.encode(x))?
+        true
+    } catch { _ => false }
+}
+
+/// The slot being chosen for, if a preset could come from or go there.
+priv fn State.picked_slot(s: State) -> Option<(u64, u64)> {
+    if s.picking is .Some(.Slot { strip, slot }) { .Some((strip, slot)) } else { .None }
+}
+
+/// The presets that fit what is being chosen, as places in `shelf`: whole racks for a track, or effects.
+pub fn State.on_shelf(s: State) -> Vec<u64> {
+    let rack = match s.picking {
+        .Some(.NewTrack) => true
+        .Some(.Slot { slot, .. }) => slot == 1
+        .None => return []
+    }
+    let out: Vec<u64> = []
+    for i in 0..s.shelf.len() { if s.shelf[i].what.instrument == rack { out.push(i) } }
+    out
+}
+
+/// Reads the presets again, because the player may have moved some about.
+fn look_on_shelf(mut s: State) needs { std.sys.Fs } {
+    s.shelf = browse(s.presets)
+    s.shelf_page = 0
+}
+
+/// Whether saving now would replace a preset. Most Macs can't tell capitals apart.
+pub fn State.name_taken(s: State) -> bool {
+    let name = s.preset_name()
+    for x in s.shelf { if std.text.eq_ignore_ascii_case(x.name, name) { return true } }
+    false
+}
+
+/// What the preset being saved is called if nothing is typed: its track, or its effects.
+pub fn State.usual_name(s: State) -> str {
+    let .Some((strip, slot)) = s.picked_slot() else { return "" }
+    if slot == 1 { return strip_name(s.song, strip) }
+    let name = ""
+    if s.song.preset_of(strip, slot) is .Some(x) {
+        for d in x.devices { if d.kind > 0 { name = if name.len() == 0 { engine.EFFECT_NAMES[d.kind].clone() } else { "$name, ${engine.EFFECT_NAMES[d.kind]}" } } }
+    }
+    name
+}
+
+/// The name it would be saved under now.
+priv fn State.preset_name(s: State) -> str {
+    let typed = s.naming ?? ""
+    plain_name(if typed.trim().len() == 0 { s.usual_name() } else { typed })
+}
+
+/// Asks what to call a preset of what is in the slot being chosen for.
+fn name_preset(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let .Some((strip, slot)) = s.picked_slot() else { return }
+    if s.song.preset_of(strip, slot) is .None {
+        s.notice = "There is nothing here to save"
+        return
+    }
+    s.naming = .Some("")
+    cmds.focus(ui.key("root").child("ask").child("name"))
+}
+
+/// Saves the preset under the name in `naming`.
+fn save_preset(mut s: State) needs { std.sys.Fs } {
+    if s.naming is .None { return }
+    let name = s.preset_name()
+    // One that is there already keeps its capitals, or two names would mean one folder.
+    for x in s.shelf { if std.text.eq_ignore_ascii_case(x.name, name) { name = x.name.clone() } }
+    let .Some((strip, slot)) = s.picked_slot() else { return }
+    let .Some(x) = s.song.preset_of(strip, slot) else { return }
+    let sound: Vec<u8> = []
+    if x.sound.len() > 0 {
+        sound = s.sound_file(x.sound)
+        if sound.is_empty() {
+            s.notice = "Couldn't read ${x.sound}, which this sampler plays"
+            return
+        }
+    }
+    if s.presets.len() == 0 || !shelve(s.presets, name, x, sound) {
+        s.notice = "Couldn't write to ${if s.presets.len() == 0 { "the presets folder" } else { s.presets.clone() }}"
+        return
+    }
+    s.naming = .None
+    look_on_shelf(mut s)
+    s.notice = "Saved $name. It is under Presets in every song."
+}
+
+/// The WAV file of one of the song's sounds, or nothing if it can't be read.
+priv fn State.sound_file(s: State, name: str) -> Vec<u8> needs { std.sys.Fs } {
+    for x in s.unwritten { if x.name == name { return x.bytes.clone() } }
+    try { std.sys.Fs.read("${s.path}/audio/$name")? } catch { _ => [] }
+}
+
+/// Brings a preset's sound into the song, and returns its number plus one, or 0 if that can't be done. Trying
+/// a preset again finds the copy that is already there.
+priv fn bring_sound(mut s: State, i: u64) -> u64 needs { std.sys.Fs } {
+    let file = s.shelf[i].what.sound.clone()
+    if file.len() == 0 { return 0 }
+    let bytes: Vec<u8> = try { std.sys.Fs.read("${s.presets}/${s.shelf[i].name}$PRESET_END/audio/$file")? } catch { _ => [] }
+    let stem = if std.text.ascii_lower_str(file).ends_with(".wav") { file[0..file.len() - 4].clone() } else { file.clone() }
+    let samples = decode_sound(bytes) ?? []
+    if samples.is_empty() {
+        s.notice = "The preset's sound, $file, is missing or damaged, so the sampler is silent"
+        return 0
+    }
+    for n in 0..s.song.sounds.len() {
+        if s.song.sounds[n].starts_with(stem) && s.sound_file(s.song.sounds[n]) == bytes { return n + 1 }
+    }
+    if s.song.sounds.len() >= engine.SOUNDS {
+        s.notice = "This song can't hold any more sounds, so the sampler is silent"
+        return 0
+    }
+    add_sound(mut s, stem, move bytes, move samples) + 1
+}
+
+/// Puts preset `i` of the shelf where the player is choosing. The choice stays open, so that they can try
+/// one after another.
+fn use_preset(mut s: State, i: u64) needs { device.Sys, std.sys.Fs } {
+    if i >= s.shelf.len() || !s.on_shelf().contains(i) { return }
+    let .Some(pick) = s.picking else { return }
+    let what = s.shelf[i].what.clone()
+    let to: u64 = 0
+    match pick {
+        .Slot { strip, slot } => if slot > 1 {
+            let grouped = s.song.group_of(strip, slot) > 0
+            let .Some((cmds, at)) = s.song.use_effects(strip, slot, what) else {
+                s.notice = if what.splits() && !grouped && s.song.branch_of(strip, slot) > 0 {
+                    "This preset has branches of its own, and a branch can't be split again. Put it on the main chain."
+                } else {
+                    "This rack is too full for that preset. Take an effect out to make room."
+                }
+                return
+            }
+            edit_all(mut s, cmds)
+            close_inside(mut s)
+            show_slot(mut s, at)
+            s.picking = .Some(.Slot { strip, slot: at })
+            s.notice = "This is ${s.shelf[i].name}. Press another to hear that instead, or Close to keep it."
+            return
+        } else { to = strip }
+        .NewTrack => {
+            let .Some(t) = s.free_track() else { return }
+            to = t
+        }
+    }
+    let sample = bring_sound(mut s, i)
+    if pick == .NewTrack {
+        start_track(mut s, to, what.devices[0].kind)
+    } else {
+        open_step(mut s)
+    }
+    for c in s.song.use_rack(to, what, sample) { edit(mut s, c) }
+    close_inside(mut s)
+    s.rack_left = 2
+    s.picking = .Some(.Slot { strip: to, slot: 1 })
+    if s.notice.len() == 0 { s.notice = "This is ${s.shelf[i].name}. Press another to hear that instead, or Close to keep it." }
+}

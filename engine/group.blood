@@ -1,0 +1,155 @@
+/// Groups: neighboring effects that move, leave and are saved as one. A group is only a mark on rack slots,
+/// so the engine never looks at it, and grouping can't change the sound.
+///
+/// Neighbors with the same number are a group. It has at least two slots, and holds splits whole: one that
+/// held half a split couldn't be moved or saved without changing what the rest hears. Every edit to a rack
+/// ends with `regroup`, which keeps that true.
+namespace engine
+
+/// Whether `slot` can be in group `v`. Only effects can.
+@budget(max_heap_allocs: 0)
+pub fn group_fits(strip: u64, slot: u64, v: u64) -> bool {
+    strip < STRIPS && slot < SLOTS && (v == 0 || (slot >= 2 && v <= EFFECTS))
+}
+
+/// The group `slot` is in, or `0`.
+@budget(max_heap_allocs: 0)
+pub fn Project.group_of(p: Project, strip: u64, slot: u64) -> u64 { p.group[strip * SLOTS + slot] }
+
+/// The first and last slot of the group that `slot` is in, or only itself if it isn't in one.
+@budget(max_heap_allocs: 0)
+pub fn Project.group_span(p: Project, strip: u64, slot: u64) -> (u64, u64) {
+    let v = p.group_of(strip, slot)
+    let (a, b) = (slot, slot)
+    if v == 0 { return (a, b) }
+    while a > 2 && p.group_of(strip, a - 1) == v { a -= 1 }
+    while b + 1 < SLOTS && p.group_of(strip, b + 1) == v { b += 1 }
+    (a, b)
+}
+
+/// What can't be parted from `slot` when something goes past it: its group, or its split, or only itself.
+@budget(max_heap_allocs: 0)
+priv fn Project.block(p: Project, strip: u64, slot: u64) -> (u64, u64) {
+    let (a, b) = p.group_span(strip, slot)
+    if p.group_of(strip, slot) > 0 || p.branch_of(strip, slot) == 0 { return (a, b) }
+    while a > 2 && p.branch_of(strip, a - 1) > 0 { a -= 1 }
+    while b + 1 < SLOTS && p.branch_of(strip, b + 1) > 0 { b += 1 }
+    (a, b)
+}
+
+/// A number that no group on the strip has.
+@budget(max_heap_allocs: 0)
+fn Project.free_group(p: Project, strip: u64) -> u64 {
+    let v: u64 = 1
+    while v < EFFECTS {
+        let taken = false
+        for slot in 2..SLOTS { if p.group_of(strip, slot) == v { taken = true } }
+        if !taken { break }
+        v += 1
+    }
+    v
+}
+
+/// The groups a rack should have, given what is in it and how its slots are marked.
+priv fn settled(kind: [u64; 14], branch: [u64; 14], group: [u64; 14]) -> [u64; 14] {
+    let out = group
+    let last: u64 = 1
+    for i in 2..SLOTS { if kind[i] > 0 || branch[i] > 0 { last = i } }
+    for i in last + 1..SLOTS { out[i] = 0 }
+    // A split goes along with its first effect.
+    for i in 3..SLOTS { if branch[i] > 0 && branch[i - 1] > 0 { out[i] = out[i - 1] } }
+    // What was put between two parts of a group is in it too.
+    for i in 3..SLOTS {
+        if out[i] > 0 || out[i - 1] == 0 { continue }
+        for j in i + 1..SLOTS {
+            if out[j] == 0 { continue }
+            if out[j] == out[i - 1] { out[i] = out[i - 1] }
+            break
+        }
+    }
+    for i in 2..SLOTS {
+        if out[i] != out[i - 1] && (i + 1 == SLOTS || out[i + 1] != out[i]) { out[i] = 0 }
+    }
+    out
+}
+
+/// Adds to `cmds`, which are about to be applied to `strip`, whatever its groups need to stay sound.
+fn Project.regroup(p: Project, strip: u64, mut cmds: Vec<Cmd>) {
+    let kind: [u64; 14] = [0; 14]
+    let branch = p.branches(strip)
+    let group: [u64; 14] = [0; 14]
+    for slot in 0..SLOTS {
+        kind[slot] = p.device(strip, slot)
+        group[slot] = p.group_of(strip, slot)
+    }
+    for c in cmds {
+        match c {
+            .Device { slot, kind: v, .. } => kind[slot] = v
+            .Branch { slot, v, .. } => branch[slot] = v
+            .Group { slot, v, .. } => group[slot] = v
+            _ => ()
+        }
+    }
+    let want = settled(kind, branch, group)
+    for slot in 2..SLOTS { if want[slot] != group[slot] { cmds.push(.Group { strip, slot, v: want[slot] }) } }
+}
+
+/// The edits that put `slot` in one group with the effect before it, and with whatever either of them is
+/// already grouped or split with.
+pub fn Project.group_back(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
+    if slot <= 2 || slot > p.last_effect(strip) { return [] }
+    let (a, _) = p.block(strip, slot - 1)
+    let (_, b) = p.block(strip, slot)
+    let v = p.group_of(strip, slot - 1)
+    if v == 0 { v = p.group_of(strip, slot) }
+    if v == 0 { v = p.free_group(strip) }
+    let out: Vec<Cmd> = []
+    for i in a..b + 1 { out.push(.Group { strip, slot: i, v }) }
+    p.regroup(strip, mut out)
+    out
+}
+
+/// The edits that leave the effects in `slot`'s group where they are, but in no group.
+pub fn Project.ungroup(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
+    let (a, b) = p.group_span(strip, slot)
+    let out: Vec<Cmd> = []
+    for i in a..b + 1 { out.push(.Group { strip, slot: i, v: 0 }) }
+    out
+}
+
+/// How many splits a rack has.
+priv fn count_splits(branch: [u64; 14]) -> u64 {
+    let n: u64 = 0
+    for i in 2..SLOTS { if branch[i] > 0 && branch[i - 1] == 0 { n += 1 } }
+    n
+}
+
+/// Moving `slot` towards the start, as the slot that each one's contents would come from. Within a group, or
+/// where there are none, it changes places with the effect before it. Otherwise groups stay whole: a group
+/// moves as one, and what moves past a group goes past all of it. `.None` if there is nowhere to go, or two
+/// splits would touch and become one.
+pub fn Project.move_back(p: Project, strip: u64, slot: u64) -> Option<[u64; 14]> {
+    if slot <= 2 || slot >= SLOTS { return .None }
+    let from: [u64; 14] = [0; 14]
+    for i in 0..SLOTS { from[i] = i }
+    if p.group_of(strip, slot) == p.group_of(strip, slot - 1) {
+        from[slot] = slot - 1
+        from[slot - 1] = slot
+        return .Some(from)
+    }
+    let (a, _) = p.block(strip, slot - 1)
+    let (mid, b) = p.block(strip, slot)
+    for i in a..b + 1 { from[i] = if i - a < b + 1 - mid { mid + i - a } else { i - (b + 1 - mid) } }
+    let was = p.branches(strip)
+    let now = was
+    for i in 0..SLOTS { now[i] = was[from[i]] }
+    if count_splits(now) < count_splits(was) { .None } else { .Some(from) }
+}
+
+/// The edits that give every effect slot what is in the one that `from` names for it.
+pub fn Project.rearrange(p: Project, strip: u64, from: [u64; 14]) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for to in 2..SLOTS { if from[to] != to { out.append_copy(p.copy_slot(strip, to, from[to])) } }
+    p.regroup(strip, mut out)
+    out
+}

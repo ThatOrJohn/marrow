@@ -170,7 +170,8 @@ priv fn Project.widen(mut p: Project) -> bool {
     p.depth = new.depth.clone()
     p.lanes = new.lanes.clone()
     p.bare_inners()
-    p.version = 9
+    p.version = 10
+    p.group = new.group.clone()
     p.retime()
     true
 }
@@ -181,6 +182,7 @@ pub fn Project.as_v7(p: Project) -> Project {
     old.version = 7
     old.devices.clear()
     old.branch.clear()
+    old.group.clear()
     old.params.clear()
     old.depth.clear()
     old.lanes.clear()
@@ -209,6 +211,7 @@ pub fn Project.as_v7(p: Project) -> Project {
 pub fn Project.as_v8(p: Project) -> Project {
     let old = p.clone()
     old.version = 8
+    old.group.clear()
     old.paces.clear()
     old.starts.clear()
     old.inner_depth.clear()
@@ -217,13 +220,24 @@ pub fn Project.as_v8(p: Project) -> Project {
     old
 }
 
-/// The same song in the current format, or `.None` if it isn't a sound version 8 song. Those only lack
-/// what is inside devices.
-pub fn Project.from_v8(old: Project) -> Option<Project> {
-    if old.version != 8 { return .None }
+/// The same song as version 9 stored it, before effects could be grouped, for testing.
+pub fn Project.as_v9(p: Project) -> Project {
+    let old = p.clone()
+    old.version = 9
+    old.group.clear()
+    old.paces.clear()
+    old.starts.clear()
+    old
+}
+
+/// The same song in the current format, or `.None` if it isn't a sound version 8 or 9 song. Version 8
+/// lacks what is inside devices, and both lack groups.
+pub fn Project.from_v9(old: Project) -> Option<Project> {
+    if old.version != 8 && old.version != 9 { return .None }
     let p = old.clone()
-    p.bare_inners()
-    p.version = 9
+    if p.version == 8 { p.bare_inners() }
+    p.group = Vec.filled(STRIPS * SLOTS, 0)
+    p.version = 10
     // Whatever the file says about these, the lane decides. It has to be there first.
     if p.lanes.len() != LANES { return .None }
     p.retime()

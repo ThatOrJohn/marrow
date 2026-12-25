@@ -84,7 +84,7 @@ pub enum Pick {
     Slot { strip: u64, slot: u64 }
 }
 
-@derive(Copy, Eq)
+@derive(Eq)
 pub enum Msg {
     Edit(engine.Cmd)
     TogglePlay
@@ -108,6 +108,19 @@ pub enum Msg {
     Reroute { slot: u64 }
     /// Take an effect out of the rack and close the gap.
     TakeOut { slot: u64 }
+    /// Put an effect in one group with the one before it.
+    GroupBack { slot: u64 }
+    /// Leave the effects of a group where they are, or take all of them out.
+    Ungroup { slot: u64 }
+    TakeOutGroup { slot: u64 }
+    /// Put a preset, by its place in `State.shelf`, where the player is choosing.
+    UsePreset(u64)
+    MorePresets
+    /// Ask what to call a preset of what is there, take in what is typed, then save it or don't.
+    NamePreset
+    Typed(str)
+    SavePreset
+    StopNaming
     /// Scroll the rack so that this effect is on show.
     ShowSlot(u64)
     RemoveTrack
@@ -208,6 +221,13 @@ pub struct State {
     /// The bar playback starts from.
     pub cue: u64 = 0
     pub picking: Option<Pick> = .None
+    /// Where presets are kept, or nothing if there is no such place.
+    pub presets: str = ""
+    /// The presets there were when the player last began to choose something, and which of them are on show.
+    pub shelf: Vec<Shelved> = []
+    pub shelf_page: u64 = 0
+    /// What the preset being saved would be called. Nothing else can be done until that is settled.
+    pub naming: Option<str> = .None
     /// The first effect slot on show in the rack.
     pub rack_left: u64 = 2
     pub playing: bool = false
@@ -340,7 +360,7 @@ priv fn send(mut s: State, c: engine.Cmd) needs { device.Sys } {
 }
 
 /// Starts an undo step. Edits until the next one undo together.
-priv fn open_step(mut s: State) { s.undo.push([]) }
+fn open_step(mut s: State) { s.undo.push([]) }
 
 /// Makes an edit here and in the engine. Returns what takes it back, or `.None` if nothing changed.
 priv fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.Sys } {
@@ -357,7 +377,7 @@ priv fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.S
     .Some(back)
 }
 
-priv fn edit(mut s: State, c: engine.Cmd) needs { device.Sys } {
+fn edit(mut s: State, c: engine.Cmd) needs { device.Sys } {
     if make(mut s, c) is .Some(back) {
         if s.undo.is_empty() { open_step(mut s) }
         let top = s.undo.len() - 1
@@ -417,7 +437,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
 /// Whether `msg` would get in a recording's way, so that it has to end first.
 priv fn ends_recording(msg: Msg) -> bool {
     match msg {
-        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .RemoveTrack => true
+        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .UsePreset(_) | .RemoveTrack => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close => true
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
@@ -451,7 +471,7 @@ priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
 }
 
 /// One undo step made of several edits.
-priv fn edit_all(mut s: State, cmds: Vec<engine.Cmd>) needs { device.Sys } {
+fn edit_all(mut s: State, cmds: Vec<engine.Cmd>) needs { device.Sys } {
     open_step(mut s)
     for c in cmds { edit(mut s, c) }
 }
@@ -496,22 +516,56 @@ priv fn State.on_show(s: State) -> (u64, u64) {
     if s.track == engine.MASTER { (engine.CLIPS, 0) } else { (s.slot(), s.song.device(s.track, 1)) }
 }
 
-/// Keeps the modulators on show with their device: they leave with it, and follow it along the rack.
+/// The first track with nothing on it.
+fn State.free_track(s: State) -> Option<u64> {
+    for t in 0..engine.TRACKS { if !s.song.used(t) { return .Some(t) } }
+    .None
+}
+
+/// Makes a blank track of `t`, as a new undo step, and selects it.
+fn start_track(mut s: State, t: u64, kind: u64) needs { device.Sys } {
+    edit_all(mut s, s.song.add_track(t, kind))
+    choose_pattern(mut s, t, 0)
+    s.track = t
+    // Everything to do with a new audio track is on its own page.
+    if kind == engine.AUDIO { s.page = .Notes }
+}
+
+/// Goes back to the song's modulators.
+fn close_inside(mut s: State) {
+    s.inside = .None
+    if s.armed is .Some(.Inner(_)) { s.armed = .None }
+}
+
+/// Moves an effect or its group towards the start, and the modulators on show along with their device.
+priv fn move_back(mut s: State, slot: u64) needs { device.Sys } {
+    let .Some(from) = s.song.move_back(s.track, slot) else {
+        if slot > 2 { s.notice = "Moving it would make one split of the two beside it" }
+        return
+    }
+    edit_all(mut s, s.song.rearrange(s.track, from))
+    let was = s.inside
+    for to in 2..engine.SLOTS {
+        if from[to] == slot { show_slot(mut s, to) }
+        if was != .Some(from[to]) || to == from[to] { continue }
+        // An armed modulator would be left pointing at the slot that its device was in.
+        close_inside(mut s)
+        s.inside = .Some(to)
+    }
+}
+
+/// Keeps the modulators on show with their device when one is taken out.
 priv fn mind_inside(mut s: State, was_on: u64, msg: Msg) {
     let .Some(slot) = s.inside else { return }
     let to: Option<u64> = .Some(slot)
     match msg {
-        .MoveBack { slot: moved } => if moved > 2 && moved < engine.SLOTS {
-            if slot == moved { to = .Some(slot - 1) } else if slot + 1 == moved { to = .Some(moved) }
-        }
         .TakeOut { slot: gone } => if slot == gone { to = .None } else if slot > gone { to = .Some(slot - 1) }
         _ => ()
     }
     if to is .Some(at) { if s.track != was_on || !s.has_inside(at) { to = .None } }
     if to == .Some(slot) { return }
+    close_inside(mut s)
     s.inside = to
-    // An armed modulator would be left pointing at the slot that its device was in.
-    if s.armed is .Some(.Inner(_)) { s.armed = .None }
 }
 
 /// Whether there is something in `slot` of the selected strip for modulators to be inside of. A dry
@@ -558,24 +612,19 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             if s.knob == engine.TEMPO { s.knob = 0 }
             s.picking = .None
         }
-        .Ask(what) => s.picking = if s.picking == .Some(what) { .None } else { .Some(what) }
+        .Ask(what) => {
+            s.picking = if s.picking == .Some(what) { .None } else { .Some(what) }
+            if s.picking is .Some(_) { look_on_shelf(mut s) }
+        }
         .Cancel => {
             s.picking = .None
             s.asking = false
         }
         .Choose(kind) => {
             match s.picking {
-                .Some(.NewTrack) => {
-                    for t in 0..engine.TRACKS {
-                        if s.song.used(t) { continue }
-                        edit_all(mut s, s.song.add_track(t, kind))
-                        choose_pattern(mut s, t, 0)
-                        s.track = t
-                        // Everything to do with a new audio track is on its own page.
-                        if kind == engine.AUDIO { s.page = .Notes }
-                        if kind == engine.SAMPLER { s.notice = "Press I to choose a WAV file for the sampler to play" }
-                        break
-                    }
+                .Some(.NewTrack) => if s.free_track() is .Some(t) {
+                    start_track(mut s, t, kind)
+                    if kind == engine.SAMPLER { s.notice = "Press I to choose a WAV file for the sampler to play" }
                 }
                 .Some(.Slot { strip, slot }) => {
                     edit_all(mut s, s.song.install(strip, slot, kind))
@@ -585,10 +634,20 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             }
             s.picking = .None
         }
-        .MoveBack { slot } => if slot > 2 && slot < engine.SLOTS {
-            edit_all(mut s, s.song.swap_effects(s.track, slot - 1, slot))
-            show_slot(mut s, slot - 1)
+        .MoveBack { slot } => move_back(mut s, slot)
+        .GroupBack { slot } => edit_all(mut s, s.song.group_back(s.track, slot))
+        .Ungroup { slot } => edit_all(mut s, s.song.ungroup(s.track, slot))
+        .TakeOutGroup { slot } => {
+            edit_all(mut s, s.song.take_out_group(s.track, slot))
+            close_inside(mut s)
+            s.picking = .None
         }
+        .UsePreset(i) => use_preset(mut s, i)
+        .MorePresets => s.shelf_page = if (s.shelf_page + 1) * SHELF < s.on_shelf().len() { s.shelf_page + 1 } else { 0 }
+        .NamePreset => name_preset(mut s, mut cmds)
+        .Typed(name) => if s.naming is .Some(_) { s.naming = .Some(name.clone()) }
+        .SavePreset => save_preset(mut s)
+        .StopNaming => s.naming = .None
         .Reroute { slot } => if s.song.reroute(s.track, slot) is .Some(cmds) {
             let was = s.song.branch_of(s.track, slot)
             edit_all(mut s, cmds)
@@ -766,6 +825,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             // Whatever a drag was doing is dropped, and a take still coming in counts as unsaved.
             s.gesture = .None
             s.picking = .None
+            s.naming = .None
             if s.dirty || s.taking || s.sweeping { s.asking = true } else { close(mut s, mut cmds) }
         }
         .SaveAndClose => if s.taking || s.sweeping {

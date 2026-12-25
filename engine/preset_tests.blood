@@ -1,0 +1,276 @@
+namespace engine
+
+/// The first track's groups, up to its last effect.
+priv fn groups(p: Project) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for slot in 2..p.last_effect(0) + 1 { out.push(p.group_of(0, slot)) }
+    out
+}
+
+/// The kinds of the first track's effects.
+priv fn kinds(p: Project) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for (kind, _) in layout(p) { out.push(kind) }
+    out
+}
+
+priv fn moved(mut p: Project, slot: u64) {
+    let .Some(from) = p.move_back(0, slot) else { assert false; return }
+    both_ways(mut p, p.rearrange(0, from))
+}
+
+/// Whether every group on the first track has two slots or more, and no split is partly in one.
+priv fn sound_groups(p: Project) -> bool {
+    for slot in 2..SLOTS {
+        let v = p.group_of(0, slot)
+        let (a, b) = p.group_span(0, slot)
+        if v > 0 && (a == b || b > p.last_effect(0)) { return false }
+        // The same number nowhere else.
+        for i in 2..SLOTS { if v > 0 && (i < a || i > b) && p.group_of(0, i) == v { return false } }
+        if slot > 2 && p.branch_of(0, slot) > 0 && p.branch_of(0, slot - 1) > 0 && p.group_of(0, slot - 1) != v { return false }
+    }
+    true
+}
+
+/// Two bars of a bass, whose rack has a filter, a drive beside a dry branch, and an echo.
+priv fn wired() -> Project {
+    let p = Project.empty()
+    for c in p.add_track(0, 2) { p.apply(c) }
+    for (slot, kind) in [(2u64, 1u64), (3, 2), (4, 4)] { for c in p.install(0, slot, kind) { p.apply(c) } }
+    for c in p.reroute(0, 3) ?? [] { p.apply(c) }
+    p.apply(.Param { p: param(0, 1, 0), v: 0.6 })
+    p.apply(.Param { p: param(0, 2, 0), v: 0.45 })
+    p.apply(.Param { p: param(0, 4, LEVEL), v: 0.2 })
+    p.apply(.InnerDepth { n: inner(0, 2, 0), k: 0, v: 0.4 })
+    p.apply(.InnerShape { n: inner(0, 2, 1), v: PER_NOTE })
+    p.apply(.InnerRate { n: inner(0, 2, 1), v: 6 })
+    p.apply(.InnerDepth { n: inner(0, 1, 2), k: 1, v: -0.3 })
+    for i in 0..4u64 { p.apply(.Note { at: 0, n: Note { start: i * BEAT, len: BEAT / 2, pitch: 36 + i * 5, vel: 100 } }) }
+    for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    p
+}
+
+test "effects group with what is before them, splits stay whole, and one alone isn't a group" {
+    let p = wired()
+    assert layout(p) == [(1, 0), (2, 1), (0, 2), (4, 0)]
+    // The dry branch takes the rest of its split along.
+    both_ways(mut p, p.group_back(0, 5))
+    assert groups(p) == [0, 1, 1, 1] && p.group_span(0, 4) == (3, 5) && p.group_span(0, 2) == (2, 2)
+    both_ways(mut p, p.group_back(0, 3))
+    assert groups(p) == [1, 1, 1, 1]
+    // An effect that joins or leaves a split in a group stays in the group.
+    both_ways(mut p, p.reroute(0, 5) ?? [])
+    assert p.branch_of(0, 5) == 2 && groups(p) == [1, 1, 1, 1]
+    both_ways(mut p, p.reroute(0, 2) ?? [])
+    assert layout(p) == [(1, 1), (0, 2), (0, 0), (2, 1), (0, 2), (4, 2)] && groups(p) == [1, 1, 1, 1, 1, 1]
+    both_ways(mut p, p.ungroup(0, 4))
+    assert groups(p) == [0, 0, 0, 0, 0, 0]
+    // Down to one, and then to none past the end.
+    let q = rack_of([(1, 0, 0.0), (2, 0, 0.0), (3, 0, 0.0)])
+    both_ways(mut q, q.group_back(0, 4))
+    assert groups(q) == [0, 1, 1]
+    both_ways(mut q, q.take_out(0, 4))
+    assert groups(q) == [0, 0]
+    assert q.group_back(0, 2).is_empty() && q.group_back(0, 9).is_empty()
+    for c in q.group_back(0, 3) { q.apply(c) }
+    for c in q.add_track(0, 2) { q.apply(c) }
+    assert q.group_of(0, 2) == 0
+}
+
+test "a group moves as one, and others go past all of it" {
+    let p = rack_of([(1, 0, 0.0), (2, 0, 0.0), (3, 0, 0.0), (4, 0, 0.0), (5, 0, 0.0)])
+    p.apply(.Param { p: param(0, 4, 1), v: 0.77 })
+    p.apply(.Point { p: param(0, 4, 1), at: 5, v: 6 })
+    for c in p.group_back(0, 4) { p.apply(c) }
+    moved(mut p, 5)
+    assert kinds(p) == [1, 4, 2, 3, 5] && groups(p) == [0, 0, 1, 1, 0]
+    assert p.params[param(0, 5, 1)] == 0.77 && p.lanes[param(0, 5, 1)].len() == 1 && p.lanes[param(0, 4, 1)].is_empty()
+    moved(mut p, 4)
+    assert kinds(p) == [1, 2, 3, 4, 5] && groups(p) == [0, 1, 1, 0, 0]
+    // Inside, only the two change places.
+    moved(mut p, 4)
+    assert kinds(p) == [1, 3, 2, 4, 5] && groups(p) == [0, 1, 1, 0, 0]
+    // Two groups change places and stay two.
+    for c in p.group_back(0, 6) { p.apply(c) }
+    moved(mut p, 5)
+    assert kinds(p) == [1, 4, 5, 3, 2] && groups(p) == [0, 2, 2, 1, 1]
+    assert p.move_back(0, 2) is .None && p.move_back(0, SLOTS) is .None
+
+    // Without the group between them, two splits would be one.
+    let q = rack_of([(1, 1, 0.5), (2, 2, 0.5), (3, 0, 0.0), (4, 0, 0.0), (5, 1, 0.5), (6, 2, 0.5)])
+    for c in q.group_back(0, 5) { q.apply(c) }
+    assert q.move_back(0, 4) is .None && q.move_back(0, 6) is .None
+    // With nothing after it, it goes past the whole split.
+    for i in 0..2u64 { for c in q.take_out(0, 7 - i) { q.apply(c) } }
+    moved(mut q, 4)
+    assert layout(q) == [(3, 0), (4, 0), (1, 1), (2, 2)] && groups(q) == [1, 1, 0, 0]
+}
+
+test "whatever is done to a rack, its groups stay sound" {
+    let p = rack_of([(1, 0, 0.0), (2, 0, 0.0), (3, 0, 0.0), (4, 0, 0.0)])
+    let x: u64 = 12345
+    let done: u64 = 0
+    for _ in 0..600u64 {
+        x = (x * 1103515245 + 12345) % 2147483648
+        let slot = 2 + x / 65536 % 12
+        let cmds: Vec<Cmd> = match x / 1024 % 8 {
+            0 => p.install(0, std.num.min(slot, p.last_effect(0) + 1), 1 + slot % 8)
+            1 => p.reroute(0, slot) ?? []
+            2 => if slot % 3 == 0 { p.take_out(0, slot) } else { [] }
+            3 | 4 => p.group_back(0, slot)
+            5 => if p.move_back(0, slot) is .Some(from) { p.rearrange(0, from) } else { [] }
+            6 => if slot % 4 == 0 { p.take_out_group(0, slot) } else { [] }
+            _ => {
+                let from = 2 + slot % 5
+                let got: Vec<Cmd> = []
+                if p.preset_of(0, from) is .Some(y) { if p.use_effects(0, std.num.min(slot, p.last_effect(0) + 1), y) is .Some((some, _)) { got = some.clone() } }
+                got
+            }
+        }
+        if cmds.is_empty() { continue }
+        done += 1
+        for c in cmds { p.apply(c) }
+        assert p.valid() && sound_groups(p)
+    }
+    assert done > 200
+}
+
+test "a preset of a track sounds the same in another song" {
+    let p = wired()
+    for c in p.group_back(0, 3) { p.apply(c) }
+    let .Some(x) = p.preset_of(0, 1) else { assert false; return }
+    assert x.instrument && x.devices.len() == 5 && x.sound == ""
+    let text = std.json.encode(x)
+    let y = std.json.decode<Preset>(text)?
+    assert y == x && y.valid()
+
+    // A song with the same notes, but another instrument, too many effects, and everything moving.
+    let q = Project.empty()
+    for c in q.add_track(0, 4) { q.apply(c) }
+    for slot in 2..SLOTS { for c in q.install(0, slot, 1 + slot % 8) { q.apply(c) } }
+    for slot in 1..SLOTS {
+        q.apply(.Depth { m: 1, p: param(0, slot, 0), v: 0.5 })
+        q.apply(.Point { p: param(0, slot, 0), at: 0, v: 900 })
+        q.apply(.InnerDepth { n: inner(0, slot, 1), k: 2, v: 0.5 })
+    }
+    q.notes[0] = p.notes[0].clone()
+    for bar in 0..2u64 { q.apply(.Clip { t: 0, bar, v: 1 }) }
+    q.apply(.Param { p: param(0, 0, 1), v: 0.5 })
+    let level = q.params[param(0, 0, 0)]
+    both_ways(mut q, q.use_rack(0, y, 0))
+    assert layout(q) == layout(p) && groups(q) == groups(p) && q.params[param(0, 0, 0)] == level
+    assert bounce(q).samples == bounce(p).samples
+    assert q.preset_of(0, 1) == .Some(x)
+}
+
+test "effects go in place of an effect or a group, and later ones make room" {
+    let p = wired()
+    for c in p.group_back(0, 3) { p.apply(c) }
+    let .Some(three) = p.preset_of(0, 4) else { assert false; return }
+    let .Some(echo) = p.preset_of(0, 5) else { assert false; return }
+    assert three.devices.len() == 3 && three.splits() && !three.instrument && echo.devices.len() == 1
+
+    let q = rack_of([(5, 0, 0.0), (6, 0, 0.0), (7, 0, 0.0)])
+    q.apply(.Param { p: param(0, 4, 0), v: 0.123 })
+    let .Some((cmds, at)) = q.use_effects(0, 3, three) else { assert false; return }
+    both_ways(mut q, cmds)
+    assert at == 3 && layout(q) == [(5, 0), (1, 0), (2, 1), (0, 2), (7, 0)] && groups(q) == [0, 1, 1, 1, 0]
+    assert q.params[param(0, 6, 0)] == 0.123 && q.params[param(0, 3, 0)] == 0.45 && q.params[param(0, 5, LEVEL)] == 0.2
+    // What it takes back out is what went in.
+    assert q.preset_of(0, 4) == .Some(three.clone())
+    // One effect in place of the group closes the gap.
+    let .Some((cmds, _)) = q.use_effects(0, 5, echo) else { assert false; return }
+    both_ways(mut q, cmds)
+    assert layout(q) == [(5, 0), (4, 0), (7, 0)] && groups(q) == [0, 0, 0]
+    // Past the end, it is added.
+    let .Some((cmds, at)) = q.use_effects(0, 5, three) else { assert false; return }
+    both_ways(mut q, cmds)
+    assert at == 5 && layout(q).len() == 6 && groups(q) == [0, 0, 0, 1, 1, 1]
+    both_ways(mut q, q.take_out_group(0, 6))
+    assert layout(q) == [(5, 0), (4, 0), (7, 0)]
+    // The master has no instrument, but takes the same effects.
+    let .Some((cmds, _)) = q.use_effects(MASTER, 2, three) else { assert false; return }
+    both_ways(mut q, cmds)
+    assert q.device(MASTER, 3) == 2 && q.branch_of(MASTER, 4) == 2 && q.preset_of(MASTER, 1) is .None
+}
+
+test "effects that don't fit are refused, and splits never run together" {
+    let p = rack_of([(1, 1, 0.5), (2, 2, 0.5)])
+    for c in p.group_back(0, 3) { p.apply(c) }
+    let .Some(split) = p.preset_of(0, 2) else { assert false; return }
+    // An empty slot keeps each split apart from the next.
+    let .Some((cmds, at)) = p.use_effects(0, 4, split) else { assert false; return }
+    both_ways(mut p, cmds)
+    assert at == 5 && layout(p) == [(1, 1), (2, 2), (0, 0), (1, 1), (2, 2)] && groups(p) == [1, 1, 0, 2, 2]
+    // Taking away what was between two splits leaves such a slot too.
+    let q = rack_of([(1, 1, 0.5), (2, 2, 0.5), (3, 0, 0.0), (4, 0, 0.0), (5, 1, 0.5), (6, 2, 0.5)])
+    for c in q.group_back(0, 5) { q.apply(c) }
+    both_ways(mut q, q.take_out_group(0, 4))
+    assert layout(q) == [(1, 1), (2, 2), (0, 0), (5, 1), (6, 2)]
+    let .Some((cmds, at)) = q.use_effects(0, 4, split) else { assert false; return }
+    both_ways(mut q, cmds)
+    assert at == 5 && layout(q) == [(1, 1), (2, 2), (0, 0), (1, 1), (2, 2), (0, 0), (5, 1), (6, 2)]
+
+    // In a branch, plain effects stay there, as loud as what they replace. A split can't go in one.
+    let .Some(two) = rack_of([(6, 0, 0.0), (7, 0, 0.0)]).preset_of(0, 1) else { assert false; return }
+    let pair = Preset { instrument: false, devices: two.devices.slice(1, 3) }
+    let r = rack_of([(1, 1, 0.3), (2, 2, 0.5)])
+    assert r.use_effects(0, 2, split) is .None
+    let .Some((cmds, _)) = r.use_effects(0, 2, pair) else { assert false; return }
+    both_ways(mut r, cmds)
+    assert layout(r) == [(6, 1), (7, 1), (2, 2)] && groups(r) == [0, 0, 0]
+    assert r.params[param(0, 2, LEVEL)] == 0.3 && r.params[param(0, 3, LEVEL)] == 0.5
+    assert r.use_effects(0, 2, two) is .None
+
+    let full: [(u64, u64, f32); 12] = [(2, 0, 0.0); 12]
+    let f = rack_of(full)
+    assert f.use_effects(0, 13, pair) is .None && f.use_effects(0, 14, pair) is .None
+    for c in f.take_out(0, 13) { f.apply(c) }
+    let .Some((cmds, _)) = f.use_effects(0, 12, pair) else { assert false; return }
+    both_ways(mut f, cmds)
+    assert layout(f).len() == 12 && groups(f)[11] == 1
+}
+
+test "a preset of a sampler names its sound, and a damaged one is refused" {
+    let p = Project.empty()
+    for c in p.add_track(3, SAMPLER) { p.apply(c) }
+    p.sounds.push("Clap.wav")
+    p.apply(.Sample { t: 3, v: 1 })
+    let .Some(x) = p.preset_of(3, 1) else { assert false; return }
+    assert x.sound == "Clap.wav"
+    for c in p.use_rack(5, x, 1) { p.apply(c) }
+    assert p.samples[5] == 1 && p.device(5, 1) == SAMPLER
+    assert p.preset_of(0, 1) is .None && p.preset_of(3, 2) is .None && p.preset_of(3, 0) is .None
+
+    let bad: Vec<Preset> = []
+    for i in 0..12u64 {
+        let y = x.clone()
+        match i {
+            0 => y.version = 2
+            1 => y.devices.clear()
+            2 => y.sound = "../../secret.wav"
+            3 => y.instrument = false
+            4 => y.devices[0].kind = 99
+            5 => y.devices[0].branch = 1
+            6 => { let _ = y.devices[0].knobs.pop()? }
+            7 => y.devices[0].knobs[2] = 1.5
+            8 => y.devices[0].shape[1] = SHAPE_NAMES.len()
+            9 => y.devices[0].rate = []
+            10 => y.devices[0].depth[4] = -2.0
+            _ => for _ in 0..13u64 { y.devices.push(x.devices[0].clone()) }
+        }
+        bad.push(move y)
+    }
+    for y in bad { assert !y.valid() }
+}
+
+test "a version 9 song opens with no groups" {
+    let p = wired()
+    p.apply(.Point { p: TEMPO, at: 0, v: 20000 })
+    let old = p.as_v9()
+    assert !old.valid() && Project.from_v9(old) == .Some(p.clone())
+    old.inner_rate.clear()
+    assert Project.from_v9(old) is .None
+    p.group[2] = EFFECTS + 1
+    assert !p.valid()
+}

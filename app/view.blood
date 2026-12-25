@@ -81,24 +81,24 @@ priv fn words(size: f32, face: u8, rgb: u32) -> ui.Style {
     ui.Style { font: ui.Font.sized(size, face), color: .Some(ink(rgb)) }
 }
 
-priv fn chip(mut v: ui.View<Msg>, key: str, label: str, w: f32, lit: Option<u32>, msg: Msg) {
+priv fn chip(mut v: ui.View<Msg>, key: str, label: str, w: f32, lit: Option<u32>, move msg: Msg) {
     let on = lit is .Some(_)
     let st = v.style(ui.Style {
         font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0)
         bg: .Some(ink(lit ?? WELL)), color: .Some(ink(if on { BG } else { TEXT }))
         border_w: 1.0, border: .Some(ink(lit ?? LINE)), hover_border: .Some(ink(DIM))
     })
-    v.button_box(key, label, .Fixed(w), .Fixed(28.0), st, msg)
+    v.button_box(key, label, .Fixed(w), .Fixed(28.0), st, move msg)
 }
 
 /// A chip small enough for the track list.
-priv fn dot(mut v: ui.View<Msg>, key: str, label: str, w: f32, lit: Option<u32>, msg: Msg) {
+priv fn dot(mut v: ui.View<Msg>, key: str, label: str, w: f32, lit: Option<u32>, move msg: Msg) {
     let st = v.style(ui.Style {
         font: ui.Font.aligned(10.5, ui.FACE_MEDIUM, .Center), radius: 4.0, pad: ui.Insets.xy(2.0, 2.0)
         bg: .Some(ink(lit ?? WELL)), color: .Some(ink(if lit is .Some(_) { BG } else { DIM })), hover_border: .Some(ink(DIM)), border_w: 1.0
         border: .Some(ink(lit ?? WELL))
     })
-    v.button_box(key, label, .Fixed(w), .Fixed(19.0), st, msg)
+    v.button_box(key, label, .Fixed(w), .Fixed(19.0), st, move msg)
 }
 
 pub fn percent(x: f32) -> str { "${(x * 100.0 + 0.5).to_u32()}" }
@@ -441,20 +441,45 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
     }
 }
 
+/// What comes before an effect on the way through.
+priv fn step_sign(mut v: ui.View<Msg>, s: State, slot: u64, look: ui.StyleId) {
+    let b = s.song.branch_of(s.track, slot)
+    let before = s.song.branch_of(s.track, slot - 1)
+    v.text("to$slot", if b > 0 && before > 0 && b != before { "+" } else { ">" }, look)
+}
+
+/// An effect on the way through.
+priv fn stop(mut v: ui.View<Msg>, s: State, slot: u64, on_show: bool) {
+    let b = s.song.branch_of(s.track, slot)
+    let name = effect_name(s.song, s.track, slot)
+    dot(mut v, "e$slot", if b > 0 { "${BRANCH_NAMES[b]} $name" } else { name }, 62.0, if on_show { .Some(strip_ink(s.track)) } else { .None }, .ShowSlot(slot))
+}
+
 /// The way through the selected strip's effects: ">" leads on, and "+" is between branches that play side
-/// by side. Lit ones are on show below.
+/// by side. Lit ones are on show below, and those in one tray are a group.
 priv fn path(mut v: ui.View<Msg>, s: State) {
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
     let last = s.song.last_effect(s.track)
     let (first, end) = s.on_rack()
     v.row("path", ui.Box { h: .Fixed(20.0), gap: 5.0, align: .Center }) { mut v =>
         v.text("from", if s.track == engine.MASTER { "All tracks" } else { strip_name(s.song, s.track) }, dim)
-        for slot in 2..last + 1 {
-            let b = s.song.branch_of(s.track, slot)
-            let before = s.song.branch_of(s.track, slot - 1)
-            v.text("to$slot", if b > 0 && before > 0 && b != before { "+" } else { ">" }, dim)
-            let name = effect_name(s.song, s.track, slot)
-            dot(mut v, "e$slot", if b > 0 { "${BRANCH_NAMES[b]} $name" } else { name }, 62.0, if slot >= first && slot < end { .Some(strip_ink(s.track)) } else { .None }, .ShowSlot(slot))
+        let tray = v.style(ui.Style { bg: .Some(ink(LINE)), radius: 6.0, pad: ui.Insets.xy(4.0, 0.0) })
+        let slot: u64 = 2
+        while slot <= last {
+            let (_, to) = s.song.group_span(s.track, slot)
+            step_sign(mut v, s, slot, dim)
+            if to > slot {
+                // A group shares a tray.
+                v.row("g$slot", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 5.0, align: .Center, style: tray }) { mut v =>
+                    for i in slot..to + 1 {
+                        if i > slot { step_sign(mut v, s, i, dim) }
+                        stop(mut v, s, i, i >= first && i < end)
+                    }
+                }
+            } else {
+                stop(mut v, s, slot, slot >= first && slot < end)
+            }
+            slot = to + 1
         }
         if last + 1 < engine.SLOTS {
             let next: Pick = .Slot { strip: s.track, slot: last + 1 }
@@ -464,14 +489,41 @@ priv fn path(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+/// The presets that fit what is being picked, and what can be done with what is there.
+priv fn shelf(mut v: ui.View<Msg>, s: State, slot: u64, new: bool) {
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    let all = s.on_shelf()
+    v.row("presets", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        v.text("label", if all.is_empty() { "No presets saved for this yet" } else { "Presets" }, dim)
+        let from = s.shelf_page * SHELF
+        for n in from..std.num.min(from + SHELF, all.len()) {
+            let name = s.shelf[all[n]].name.clone()
+            if name.len() > 18 { name = "${name[0..name.floor_char_boundary(16)]}..." }
+            chip(mut v, "p$n", name, 120.0, .None, .UsePreset(all[n]))
+        }
+        if all.len() > SHELF { chip(mut v, "more", "More", 56.0, .None, .MorePresets) }
+        v.space()
+        if new { return }
+        let grouped = s.song.group_of(s.track, slot)
+        if slot > 2 && slot <= s.song.last_effect(s.track) && (grouped == 0 || grouped != s.song.group_of(s.track, slot - 1)) {
+            chip(mut v, "group", "Group with ${effect_name(s.song, s.track, slot - 1)}", 142.0, .None, .GroupBack { slot })
+        }
+        if slot > 1 && grouped > 0 {
+            chip(mut v, "ungroup", "Ungroup", 70.0, .None, .Ungroup { slot })
+            chip(mut v, "drop", "Remove group", 102.0, .None, .TakeOutGroup { slot })
+        }
+        if s.song.preset_of(s.track, slot) is .Some(_) { chip(mut v, "keep", "Save preset", 90.0, .None, .NamePreset) }
+    }
+}
+
 /// The selected strip's signal path, left to right, or the choices for whatever is being picked.
 priv fn rack(mut v: ui.View<Msg>, s: State) {
     if s.picking is .Some(what) {
         let st = panel(mut v)
         let title = v.style(words(13.0, ui.FACE_SEMIBOLD, TEXT))
-        v.col("pick", ui.Box { h: .Fixed(RACK_H), gap: 12.0, style: st }) { mut v =>
+        v.col("pick", ui.Box { h: .Fixed(RACK_H), gap: 10.0, style: st }) { mut v =>
             let slot: u64 = match what { .NewTrack => 1, .Slot { slot, .. } => slot }
-            v.text("title", if what == .NewTrack { "Choose an instrument for the new track" } else if slot == 1 { "Choose an instrument" } else { "Choose an effect" }, title)
+            v.text("title", if what == .NewTrack { "Choose an instrument for the new track" } else if slot == 1 { "Choose an instrument, or a preset with effects of its own" } else if s.song.group_of(s.track, slot) > 0 { "Choose an effect to put here, or a preset to take the whole group's place" } else { "Choose an effect" }, title)
             v.row("kinds", ui.Box { gap: 8.0 }) { mut v =>
                 for kind in 1..engine.kinds_for(slot) {
                     chip(mut v, "k$kind", if slot == 1 { engine.INSTRUMENT_NAMES[kind] } else { engine.EFFECT_NAMES[kind] }, 84.0, .None, .Choose(kind))
@@ -481,8 +533,9 @@ priv fn rack(mut v: ui.View<Msg>, s: State) {
                     if slot > 1 && s.song.branch_of(strip, slot) > 0 { chip(mut v, "none", "Dry", 60.0, .None, .Choose(0)) }
                     if slot > 1 && slot <= s.song.last_effect(strip) { chip(mut v, "remove", "Remove", 74.0, .None, .TakeOut { slot }) }
                 }
-                chip(mut v, "cancel", "Cancel", 70.0, .None, .Cancel)
+                chip(mut v, "cancel", "Close", 70.0, .None, .Cancel)
             }
+            shelf(mut v, s, slot, what == .NewTrack)
         }
         return
     }
@@ -566,12 +619,40 @@ priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+/// Asks for a preset's name. It takes the whole window, so that no letter is a shortcut meanwhile.
+priv fn ask_for_name(mut v: ui.View<Msg>, s: State, name: str) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(20.0) })
+    let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
+    let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+    let field = v.style(ui.Style { bg: .Some(ink(WELL)), radius: 6.0, pad: ui.Insets.xy(10.0, 6.0), border_w: 1.0, border: .Some(ink(LINE)), ..words(14.0, ui.FACE_REGULAR, TEXT) })
+    let taken = s.name_taken()
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("ask", ui.Box { w: .Fixed(420.0), gap: 14.0, style: st }) { mut v =>
+            v.text("title", "Name this preset", title)
+            v.field("name", "Preset name", name, ui.FieldSpec { style: field }, { move x => .Typed(move x) })
+            v.text("why", if s.notice.len() > 0 { s.notice.clone() } else if taken { "There is a preset called that. Saving replaces it." } else if name.trim().len() == 0 { "Type a name, or save it as ${s.usual_name()}." } else { "You can use it in any song." }, dim)
+            v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
+                v.space()
+                chip(mut v, "cancel", "Cancel", 80.0, .None, .StopNaming)
+                chip(mut v, "save", if taken { "Replace" } else { "Save" }, 80.0, .Some(MASTER_INK), .SavePreset)
+            }
+        }
+    }
+}
+
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     if s.asking {
         v.key(.Escape, NONE, .Cancel)
         v.key(.Enter, NONE, .SaveAndClose)
         v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .SaveAndClose)
         ask_to_save(mut v, s)
+        return
+    }
+    if s.naming is .Some(name) {
+        v.key(.Escape, NONE, .StopNaming)
+        v.key(.Enter, NONE, .SavePreset)
+        ask_for_name(mut v, s, name)
         return
     }
     let root = v.style(ui.Style { bg: .Some(ink(BG)), pad: ui.Insets.all(14.0) })

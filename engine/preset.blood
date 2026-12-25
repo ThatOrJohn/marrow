@@ -1,0 +1,176 @@
+/// Presets: devices taken out of a song, to put in this one again or in another.
+///
+/// A preset holds what belongs to its devices, and nothing that belongs to the song around them: not the
+/// song's modulators or automation, whose places mean nothing elsewhere, and not the track's mixer.
+namespace engine
+
+/// One rack slot. An empty one is a dry branch, or keeps two splits apart.
+@derive(Eq, Show, std.Json)
+pub struct PresetDevice {
+    /// As in `Project.devices`, `branch` and `group`.
+    pub kind: u64
+    pub branch: u64 = 0
+    pub group: u64 = 0
+    pub knobs: Vec<f32>
+    /// The modulators inside it: `depth[i * KNOBS + knob]` is how far number `i` pushes a knob.
+    pub shape: Vec<u64>
+    pub rate: Vec<u64>
+    pub depth: Vec<f32>
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Preset {
+    pub version: u64 = 1
+    /// The first device is an instrument, and the rest are all of its track's effects. Otherwise it is one
+    /// effect, or a group of them.
+    pub instrument: bool
+    pub devices: Vec<PresetDevice>
+    /// The file name of the sound its sampler plays, or nothing.
+    pub sound: str = ""
+}
+
+/// Whether it can be put in a song. A file must pass before anything else looks at it.
+pub fn Preset.valid(x: Preset) -> bool {
+    if x.version != 1 || x.devices.is_empty() { return false }
+    // Track 0 stands for any: every track can hold the same.
+    let first: u64 = if x.instrument { 1 } else { 2 }
+    if first + x.devices.len() > SLOTS { return false }
+    let any = false
+    for i in 0..x.devices.len() {
+        let d = x.devices[i]
+        if !device_fits(0, first + i, d.kind) || !branch_fits(0, first + i, d.branch) || !group_fits(0, first + i, d.group) { return false }
+        if d.knobs.len() != KNOBS || d.shape.len() != INNER || d.rate.len() != INNER || d.depth.len() != INNER * KNOBS { return false }
+        for v in d.knobs { if !(v >= 0.0 && v <= 1.0) { return false } }
+        for v in d.shape { if v >= SHAPE_NAMES.len() { return false } }
+        for v in d.rate { if v >= RATE_NAMES.len() { return false } }
+        for v in d.depth { if !(v >= -1.0 && v <= 1.0) { return false } }
+        if d.kind > 0 { any = true }
+    }
+    if x.instrument && x.devices[0].kind == 0 { return false }
+    // The name becomes part of a path.
+    if x.sound.len() > 0 && !(x.instrument && x.devices[0].kind == SAMPLER && sound_name_fits(x.sound)) { return false }
+    any
+}
+
+/// Whether it has branches, which can't go inside another branch.
+pub fn Preset.splits(x: Preset) -> bool {
+    for d in x.devices { if d.branch > 0 { return true } }
+    false
+}
+
+priv fn Project.take_down(p: Project, strip: u64, slot: u64) -> PresetDevice {
+    let d = PresetDevice { kind: p.device(strip, slot), branch: p.branch_of(strip, slot), group: p.group_of(strip, slot), knobs: [], shape: [], rate: [], depth: [] }
+    for k in 0..KNOBS { d.knobs.push(p.params[param(strip, slot, k)]) }
+    for i in 0..INNER {
+        let n = inner(strip, slot, i)
+        d.shape.push(p.inner_shape[n])
+        d.rate.push(p.inner_rate[n])
+        for k in 0..KNOBS { d.depth.push(p.inner_depth[n * KNOBS + k]) }
+    }
+    d
+}
+
+/// A preset of what is in `slot`: with its instrument, a track's whole rack, and otherwise an effect or the
+/// group it is in. `.None` if there is nothing there.
+pub fn Project.preset_of(p: Project, strip: u64, slot: u64) -> Option<Preset> {
+    if strip >= STRIPS || slot == 0 || slot >= SLOTS { return .None }
+    let out = Preset { instrument: slot == 1, devices: [] }
+    if slot == 1 {
+        for i in 1..p.last_effect(strip) + 1 { out.devices.push(p.take_down(strip, i)) }
+        if strip < TRACKS && p.device(strip, 1) == SAMPLER && p.samples[strip] > 0 { out.sound = p.sounds[p.samples[strip] - 1].clone() }
+    } else {
+        let (a, b) = p.group_span(strip, slot)
+        for i in a..b + 1 {
+            let d = p.take_down(strip, i)
+            // It gets a group of its own where it goes. One effect says nothing about the split it was in.
+            d.group = 0
+            if a == b { d.branch = 0 }
+            out.devices.push(move d)
+        }
+    }
+    if out.valid() { .Some(out) } else { .None }
+}
+
+/// The edits that make a slot exactly what `d` says, with nothing of the song's moving its knobs.
+priv fn Project.put_device(p: Project, strip: u64, slot: u64, d: PresetDevice, branch: u64, group: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = [.Device { strip, slot, kind: d.kind }]
+    if slot > 1 {
+        out.push(.Branch { strip, slot, v: branch })
+        out.push(.Group { strip, slot, v: group })
+    }
+    for k in 0..KNOBS { out.append_copy(p.reset(param(strip, slot, k), d.knobs[k])) }
+    for i in 0..INNER {
+        let n = inner(strip, slot, i)
+        out.push(.InnerShape { n, v: d.shape[i] })
+        out.push(.InnerRate { n, v: d.rate[i] })
+        for k in 0..KNOBS { out.push(.InnerDepth { n, k, v: d.depth[i * KNOBS + k] }) }
+    }
+    out
+}
+
+/// The edits that give track `t` a preset's instrument and effects in place of its own. Its notes, clips and
+/// mixer stay. `sample` is the preset's sound as the song has it, as in `Cmd.Sample`.
+pub fn Project.use_rack(p: Project, t: u64, x: Preset, sample: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for slot in 1..SLOTS {
+        if slot <= x.devices.len() {
+            let d = x.devices[slot - 1]
+            out.append_copy(p.put_device(t, slot, d, d.branch, d.group))
+        } else {
+            out.append_copy(p.vacate(t, slot))
+        }
+    }
+    if x.devices[0].kind == SAMPLER { out.push(.Sample { t, v: sample }) }
+    p.regroup(t, mut out)
+    out
+}
+
+/// The edits that put a preset's effects where `slot`'s effect or group is, and the slot where they start.
+/// Later effects move to make room or close the gap. Several come as a group. In a branch they stay in it,
+/// as loud as what was there. `.None` if they don't fit.
+pub fn Project.use_effects(p: Project, strip: u64, slot: u64, x: Preset) -> Option<(Vec<Cmd>, u64)> {
+    if x.instrument || slot < 2 || slot >= SLOTS { return .None }
+    let branch = if p.group_of(strip, slot) > 0 { 0 } else { p.branch_of(strip, slot) }
+    if branch > 0 && x.splits() { return .None }
+    p.replace(strip, slot, x.devices, branch)
+}
+
+/// The edits that take away the whole group that `slot` is in.
+pub fn Project.take_out_group(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
+    let none: [PresetDevice] = []
+    if p.replace(strip, slot, none, 0) is .Some((cmds, _)) { cmds } else { [] }
+}
+
+/// Puts `with` in place of `slot`'s effect or group. With `branch`, all of it goes in that branch.
+priv fn Project.replace(p: Project, strip: u64, slot: u64, with: [PresetDevice], branch: u64) -> Option<(Vec<Cmd>, u64)> {
+    let last = p.last_effect(strip)
+    let (first, b) = p.group_span(strip, slot)
+    // Past the end there is nothing to replace.
+    let next = if slot > last { slot } else { b + 1 }
+    let n = with.len()
+    // Two splits that touch would become one, so an empty slot goes between them.
+    let before = branch == 0 && p.branch_of(strip, first - 1) > 0
+    let after = branch == 0 && next <= last && p.branch_of(strip, next) > 0
+    let lead: u64 = if before && (if n > 0 { with[0].branch > 0 } else { after }) { 1 } else { 0 }
+    let trail: u64 = if after && n > 0 && with[n - 1].branch > 0 { 1 } else { 0 }
+    let to = first + lead + n + trail
+    let rest = if next <= last { last + 1 - next } else { 0 }
+    if to + rest > SLOTS { return .None }
+    let out: Vec<Cmd> = []
+    if to != next { for i in 0..rest { out.append_copy(p.copy_slot(strip, to + i, next + i)) } }
+    if lead > 0 { out.append_copy(p.vacate(strip, first)) }
+    if trail > 0 { out.append_copy(p.vacate(strip, to - 1)) }
+    let group = if n > 1 && branch == 0 { p.free_group(strip) } else { 0 }
+    for i in 0..n {
+        let d = with[i].clone()
+        if branch > 0 {
+            d.branch = branch
+            // The levels of a branch's effects multiply.
+            d.knobs[LEVEL] = if i == 0 { p.params[param(strip, first, LEVEL)] } else { 0.5 }
+        }
+        out.append_copy(p.put_device(strip, first + lead + i, d, d.branch, group))
+    }
+    for i in to + rest..last + 1 { out.append_copy(p.vacate(strip, i)) }
+    p.regroup(strip, mut out)
+    .Some((out, first + lead))
+}

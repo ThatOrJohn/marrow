@@ -81,7 +81,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 9
+    pub version: u64 = 10
     /// The whole song's tempo, or only looping patterns' if the tempo has a lane.
     pub tempo: f32 = 120.0
     pub key: u64 = 0
@@ -92,6 +92,10 @@ pub struct Project {
     /// Songs from before there were branches leave it out.
     @std.Json(omit_empty: true)
     pub branch: Vec<u64> = []
+    /// Which group each rack slot is in, indexed the same way, or `0` for none. See `engine/group.blood`.
+    /// Songs from before version 10 leave it out.
+    @std.Json(omit_empty: true)
+    pub group: Vec<u64> = []
     /// Indexed by `param`.
     pub params: Vec<f32>
     /// `depth[m * PARAMS + p]`: how far modulator `m` pushes control `p`, `-1..1`.
@@ -159,6 +163,8 @@ pub enum Cmd {
     Device { strip: u64, slot: u64, kind: u64 }
     /// Put an effect slot in branch `v`, or on the main chain with `0`.
     Branch { strip: u64, slot: u64, v: u64 }
+    /// Put an effect slot in group `v`, or in none with `0`. This changes nothing you can hear.
+    Group { strip: u64, slot: u64, v: u64 }
     Clip { t: u64, bar: u64, v: u64 }
     /// Put a point in lane `p`, a control's or the tempo's, `at` ticks into the song, replacing one already there.
     Point { p: u64, at: u64, v: u64 }
@@ -250,6 +256,7 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .InnerDepth { n, k, v } => pack(31, k, n, v.to_bits())
         .InnerShape { n, v } => pack(32, 0, n, v.to_u32())
         .InnerRate { n, v } => pack(33, 0, n, v.to_u32())
+        .Group { strip, slot, v } => pack(34, strip, slot, v.to_u32())
     }
 }
 
@@ -297,6 +304,7 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         31 => .Some(.InnerDepth { n: a, k: b, v: f })
         32 => .Some(.InnerShape { n: a, v: hi })
         33 => .Some(.InnerRate { n: a, v: hi })
+        34 => .Some(.Group { strip: b, slot: a, v: hi })
         _ => .None
     }
 }
@@ -318,6 +326,7 @@ pub fn Project.empty() -> Project {
     let p = Project {
         devices: Vec.filled(STRIPS * SLOTS, 0)
         branch: Vec.filled(STRIPS * SLOTS, 0)
+        group: Vec.filled(STRIPS * SLOTS, 0)
         params
         depth: Vec.filled(MODS * PARAMS, 0.0)
         lanes: move lanes
@@ -419,7 +428,7 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 9 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 10 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != LANES { return false }
@@ -436,6 +445,8 @@ pub fn Project.valid(p: Project) -> bool {
     for i in 0..p.devices.len() { if !device_fits(i / SLOTS, i % SLOTS, p.devices[i]) { return false } }
     if p.branch.len() != STRIPS * SLOTS { return false }
     for i in 0..p.branch.len() { if !branch_fits(i / SLOTS, i % SLOTS, p.branch[i]) { return false } }
+    if p.group.len() != STRIPS * SLOTS { return false }
+    for i in 0..p.group.len() { if !group_fits(i / SLOTS, i % SLOTS, p.group[i]) { return false } }
     for x in p.params { if !(x >= 0.0 && x <= 1.0) { return false } }
     for x in p.depth { if !(x >= -1.0 && x <= 1.0) { return false } }
     for x in p.shape { if x >= SONG_SHAPES { return false } }
@@ -524,6 +535,7 @@ pub fn Project.apply(mut p: Project, c: Cmd) {
         .Solo { t, on } => if t < TRACKS { p.solo[t] = on }
         .Device { strip, slot, kind } => if device_fits(strip, slot, kind) { p.devices[strip * SLOTS + slot] = kind }
         .Branch { strip, slot, v } => if branch_fits(strip, slot, v) { p.branch[strip * SLOTS + slot] = v }
+        .Group { strip, slot, v } => if group_fits(strip, slot, v) { p.group[strip * SLOTS + slot] = v }
         .Clip { t, bar, v } => if t < TRACKS && bar < BARS && v <= PATTERNS { p.timeline[t * BARS + bar] = v }
         .Point { p: to, at, v } => p.pin(to, Point { at, v })
         .Unpoint { p: from, at } => if from < LANES {
@@ -577,6 +589,7 @@ pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
         .Solo { t, .. } => if t < TRACKS { .Some(.Solo { t, on: p.solo[t] }) } else { .None }
         .Device { strip, slot, .. } => if strip < STRIPS && slot < SLOTS { .Some(.Device { strip, slot, kind: p.device(strip, slot) }) } else { .None }
         .Branch { strip, slot, .. } => if strip < STRIPS && slot < SLOTS { .Some(.Branch { strip, slot, v: p.branch_of(strip, slot) }) } else { .None }
+        .Group { strip, slot, .. } => if strip < STRIPS && slot < SLOTS { .Some(.Group { strip, slot, v: p.group_of(strip, slot) }) } else { .None }
         .Clip { t, bar, .. } => if t < TRACKS && bar < BARS { .Some(.Clip { t, bar, v: p.timeline[t * BARS + bar] }) } else { .None }
         .Point { p: to, at, v } => {
             if to >= LANES || !(Point { at, v }).sound() { return .None }
@@ -608,7 +621,7 @@ pub fn Project.relane(p: Project, at: u64, now: [Point]) -> Vec<Cmd> {
 }
 
 /// The edits that put control `at` to `v`, with nothing else moving it.
-priv fn Project.reset(p: Project, at: u64, v: f32) -> Vec<Cmd> {
+fn Project.reset(p: Project, at: u64, v: f32) -> Vec<Cmd> {
     let out: Vec<Cmd> = [.Param { p: at, v }]
     for m in 0..MODS { if p.depth[m * PARAMS + at] != 0.0 { out.push(.Depth { m, p: at, v: 0.0 }) } }
     out.append_copy(p.relane(at, []))
@@ -629,11 +642,12 @@ pub fn Project.install(p: Project, strip: u64, slot: u64, kind: u64) -> Vec<Cmd>
     out
 }
 
-/// The edits that make effect slot `to` a copy of `from`: device, branch, knobs, modulation, inside and
+/// The edits that make effect slot `to` a copy of `from`: device, branch, group, knobs, modulation, inside and
 /// out, and automation.
-priv fn Project.copy_slot(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd> {
+fn Project.copy_slot(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = [
-        .Device { strip, slot: to, kind: p.device(strip, from) }, .Branch { strip, slot: to, v: p.branch_of(strip, from) },
+        .Device { strip, slot: to, kind: p.device(strip, from) }, .Branch { strip, slot: to, v: p.branch_of(strip, from) }
+        .Group { strip, slot: to, v: p.group_of(strip, from) },
     ]
     for k in 0..KNOBS {
         let (x, y) = (param(strip, to, k), param(strip, from, k))
@@ -645,16 +659,16 @@ priv fn Project.copy_slot(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd
     out
 }
 
-/// The edits that swap two effects, with their branches, knobs, modulation and automation.
+/// The edits that swap two effects, with their branches, groups, knobs, modulation and automation.
 pub fn Project.swap_effects(p: Project, strip: u64, a: u64, b: u64) -> Vec<Cmd> {
     let out = p.copy_slot(strip, a, b)
     out.append_copy(p.copy_slot(strip, b, a))
     out
 }
 
-/// The edits that leave effect slot `slot` empty, on the main chain, with nothing moving its knobs.
-priv fn Project.vacate(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
-    let out: Vec<Cmd> = [.Device { strip, slot, kind: 0 }, .Branch { strip, slot, v: 0 }]
+/// The edits that leave effect slot `slot` empty, on the main chain, in no group, with nothing moving its knobs.
+fn Project.vacate(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = [.Device { strip, slot, kind: 0 }, .Branch { strip, slot, v: 0 }, .Group { strip, slot, v: 0 }]
     for k in 0..KNOBS { out.append_copy(p.reset(param(strip, slot, k), 0.0)) }
     out.append_copy(p.reset_inners(strip, slot))
     out
@@ -670,6 +684,7 @@ pub fn Project.take_out(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
     for to in slot..last { out.append_copy(p.copy_slot(strip, to, to + 1)) }
     out.append_copy(p.vacate(strip, last))
+    p.regroup(strip, mut out)
     out
 }
 
@@ -689,6 +704,7 @@ pub fn Project.split(p: Project, strip: u64, slot: u64) -> Option<Vec<Cmd>> {
         out.push(.Branch { strip, slot: slot + i, v: i + 1 })
         out.append_copy(p.reset(param(strip, slot + i, LEVEL), half))
     }
+    p.regroup(strip, mut out)
     .Some(out)
 }
 
@@ -698,11 +714,16 @@ pub fn Project.split(p: Project, strip: u64, slot: u64) -> Option<Vec<Cmd>> {
 pub fn Project.reroute(p: Project, strip: u64, slot: u64) -> Option<Vec<Cmd>> {
     if slot < 2 || slot >= SLOTS { return .None }
     let b = p.branch_of(strip, slot)
-    if b > 0 { return .Some([.Branch { strip, slot, v: (b + 1) % (BRANCHES + 1) }]) }
+    if b > 0 {
+        let out: Vec<Cmd> = [.Branch { strip, slot, v: (b + 1) % (BRANCHES + 1) }]
+        p.regroup(strip, mut out)
+        return .Some(out)
+    }
     let before = if slot > 2 { p.branch_of(strip, slot - 1) } else { 0 }
     if before == 0 { return p.split(strip, slot) }
     let out: Vec<Cmd> = [.Branch { strip, slot, v: before }]
     out.append_copy(p.reset(param(strip, slot, LEVEL), 0.5))
+    p.regroup(strip, mut out)
     .Some(out)
 }
 
@@ -722,6 +743,7 @@ pub fn Project.add_track(p: Project, t: u64, kind: u64) -> Vec<Cmd> {
     for slot in 2..SLOTS {
         if p.device(t, slot) != 0 { out.push(.Device { strip: t, slot, kind: 0 }) }
         if p.branch_of(t, slot) != 0 { out.push(.Branch { strip: t, slot, v: 0 }) }
+        if p.group_of(t, slot) != 0 { out.push(.Group { strip: t, slot, v: 0 }) }
     }
     for k in 0..KNOBS { out.append_copy(p.reset(param(t, 0, k), knob_start(t, 0, 0, k))) }
     out.append_copy(p.install(t, 1, kind))
