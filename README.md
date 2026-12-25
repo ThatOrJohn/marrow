@@ -2,7 +2,7 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), inspired by Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation. It isn't connected with any of them. macOS on Apple Silicon.
 
-There is no app to download yet, but you can build one, or run Marrow from source. Either way, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then run `blood pkg fetch` once in this folder.
+[Download the app](https://github.com/ThatOrJohn/marrow/releases/latest) for Apple Silicon Macs. It isn't notarized by Apple, so see [The app](#the-app) for how to open it. To build it yourself, or to run Marrow from source, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then run `blood pkg fetch` once in this folder.
 
 ## The app
 
