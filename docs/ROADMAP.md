@@ -152,3 +152,4 @@ Made on 2026-12-24:
 1. **Patching works like Bitwig's.** Devices sit in a chain that can hold parallel branches, not free cables everywhere. Milestone 5 and plugin hosting build on this.
 2. **macOS first.** Other platforms would be nice but aren't a goal. Keep platform code inside `device/` so the option stays open, and don't delay features for it.
 3. **The name is Marrow.** Chosen on 2026-12-25, in place of "Blood DAW". Marrow is where blood is made. No trademark search has been done, and one is needed before selling anything under it.
+4. **The license is GPLv3 or later.** Chosen on 2026-12-25, so that nobody can sell a closed version. Blood is MIT, and its third-party notices list only licenses that fit with this. A downloadable app has to come with those notices, and with a way to get the source. Before accepting code from anyone else, decide whether to ask for the right to relicense it.
