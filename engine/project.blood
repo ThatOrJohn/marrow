@@ -2,8 +2,7 @@
 /// edit, an undo and a remote-controlled change all take one path.
 ///
 /// Every continuous control is one normalized `0..1` slot in `params`. Knobs, modulators and
-/// (later) automation all address a control by that slot, which is what lets anything modulate
-/// anything.
+/// automation all address a control by that slot, which is what lets anything modulate anything.
 ///
 /// Track numbers never move: an unused track is one with no instrument. Removing a track only
 /// takes its instrument away, so undo brings back everything on it.
@@ -67,7 +66,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 3
+    pub version: u64 = 4
     pub tempo: f32 = 120.0
     pub key: u64 = 0
     pub scale: u64 = 0
@@ -77,6 +76,9 @@ pub struct Project {
     pub params: Vec<f32>
     /// `depth[m * PARAMS + p]`: how far modulator `m` pushes control `p`, `-1..1`.
     pub depth: Vec<f32>
+    /// `lanes[p]`: the automation of control `p`, ordered by time. While the timeline plays it stands in
+    /// for `params[p]`, and modulation adds to it.
+    pub lanes: Vec<Vec<Point>>
     /// Per modulator: index into `SHAPE_NAMES` and `RATE_NAMES`.
     pub shape: Vec<u64>
     pub rate: Vec<u64>
@@ -111,6 +113,10 @@ pub enum Cmd {
     /// Put a device in a rack slot, or `0` to empty it. Leaves the slot's knobs alone.
     Device { strip: u64, slot: u64, kind: u64 }
     Clip { t: u64, bar: u64, v: u64 }
+    /// Put a point in control `p`'s lane, `at` ticks into the song, replacing one already there.
+    Point { p: u64, at: u64, v: u64 }
+    /// Take the point at `at` out of control `p`'s lane.
+    Unpoint { p: u64, at: u64 }
     // Transport: changes what plays, not the song.
     Play(bool)
     /// Follow the timeline, or loop whichever patterns are launched.
@@ -129,6 +135,11 @@ pub enum Cmd {
     Record { t: u64, on: bool }
     /// Move recorded notes to the nearest multiple of this many ticks, or leave them with `0`.
     Quantize(u64)
+    /// A hand is on control `p`, so its knob counts and its lane doesn't. With `write`, record where
+    /// the hand goes, for as long as the timeline plays.
+    Touch { p: u64, write: bool }
+    /// The hand let go. The engine sends this back when a recorded move is over.
+    Untouch
 }
 
 @budget(max_heap_allocs: 0)
@@ -167,6 +178,10 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Length { at, bars } => pack(20, 0, at, bars.to_u32())
         .Record { t, on } => pack(21, t, 0, if on { 1 } else { 0 })
         .Quantize(v) => pack(22, 0, 0, v.to_u32())
+        .Point { p, at, v } => 23 | ((p & 1023) << 8) | ((at & 262143) << 18) | ((v & 65535) << 36)
+        .Unpoint { p, at } => 24 | ((p & 1023) << 8) | ((at & 262143) << 18)
+        .Touch { p, write } => pack(25, 0, p, if write { 1 } else { 0 })
+        .Untouch => 26
     }
 }
 
@@ -198,6 +213,10 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         20 => .Some(.Length { at: a, bars: hi })
         21 => .Some(.Record { t: b, on: hi != 0 })
         22 => .Some(.Quantize(hi))
+        23 => .Some(.Point { p: (w >> 8) & 1023, at: (w >> 18) & 262143, v: (w >> 36) & 65535 })
+        24 => .Some(.Unpoint { p: (w >> 8) & 1023, at: (w >> 18) & 262143 })
+        25 => .Some(.Touch { p: a, write: hi != 0 })
+        26 => .Some(.Untouch)
         _ => .None
     }
 }
@@ -214,10 +233,13 @@ pub fn Project.empty() -> Project {
     }
     let notes: Vec<Vec<Note>> = []
     for _ in 0..CLIPS { notes.push([]) }
+    let lanes: Vec<Vec<Point>> = []
+    for _ in 0..PARAMS { lanes.push([]) }
     Project {
         devices: Vec.filled(STRIPS * SLOTS, 0)
         params
         depth: Vec.filled(MODS * PARAMS, 0.0)
+        lanes: move lanes
         shape: [0, 1, 4, 5]
         rate: [2, 0, 5, 4]
         notes: move notes
@@ -279,9 +301,10 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 3 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 4 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= 40.0 && p.tempo <= 240.0) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
+    if p.lanes.len() != PARAMS { return false }
     if p.notes.len() != CLIPS || p.bars.len() != CLIPS { return false }
     if p.devices.len() != STRIPS * SLOTS || p.timeline.len() != TRACKS * BARS { return false }
     if p.shape.len() != MODS || p.rate.len() != MODS { return false }
@@ -304,6 +327,13 @@ pub fn Project.valid(p: Project) -> bool {
         }
     }
     for x in p.timeline { if x > PATTERNS { return false } }
+    for at in 0..PARAMS {
+        let count = p.lanes[at].len()
+        if count > POINTS { return false }
+        for i in 0..count {
+            if !p.lanes[at][i].sound() || (i > 0 && p.lanes[at][i - 1].at >= p.lanes[at][i].at) { return false }
+        }
+    }
     true
 }
 
@@ -329,8 +359,19 @@ priv fn Project.put(mut p: Project, at: u64, n: Note) {
     }
 }
 
+/// Sets one point of a lane. A full lane takes no more.
+priv fn Project.pin(mut p: Project, at: u64, x: Point) {
+    if at >= PARAMS || !x.sound() { return }
+    let (i, there) = find_point(p.lanes[at], x.at)
+    if there {
+        p.lanes[at][i] = x
+    } else if p.lanes[at].len() < POINTS {
+        p.lanes[at].insert_copy(i, x) ?? ()
+    }
+}
+
 /// Applies an edit. Out-of-range edits and transport commands leave the song alone. Only a new note
-/// can allocate, and not in a song that `make_room` prepared.
+/// or point can allocate, and not in a song that `make_room` prepared.
 pub fn Project.apply(mut p: Project, c: Cmd) {
     match c {
         .Param { p: at, v } => if at < PARAMS { p.params[at] = clamp(v, 0.0, 1.0) }
@@ -346,20 +387,29 @@ pub fn Project.apply(mut p: Project, c: Cmd) {
         .Solo { t, on } => if t < TRACKS { p.solo[t] = on }
         .Device { strip, slot, kind } => if device_fits(strip, slot, kind) { p.devices[strip * SLOTS + slot] = kind }
         .Clip { t, bar, v } => if t < TRACKS && bar < BARS && v <= PATTERNS { p.timeline[t * BARS + bar] = v }
+        .Point { p: to, at, v } => p.pin(to, Point { at, v })
+        .Unpoint { p: from, at } => if from < PARAMS {
+            let (i, there) = find_point(p.lanes[from], at)
+            if there { let _ = p.lanes[from].try_remove(i) }
+        }
         _ => ()
     }
 }
 
-/// Sets aside space for every note the song could hold.
+/// Sets aside space for every note and point the song could hold.
 pub fn Project.make_room(mut p: Project) {
     for at in 0..CLIPS {
         let spare = NOTES - p.notes[at].len()
         p.notes[at].reserve(spare)
     }
+    for at in 0..PARAMS {
+        let spare = POINTS - p.lanes[at].len()
+        p.lanes[at].reserve(spare)
+    }
 }
 
 /// The edit that puts back what `c` is about to replace, or `.None` if `c` isn't an edit or
-/// its pattern is full.
+/// its pattern or lane is full.
 pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
     match c {
         .Param { p: at, .. } => if at < PARAMS { .Some(.Param { p: at, v: p.params[at] }) } else { .None }
@@ -380,11 +430,34 @@ pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
         .Solo { t, .. } => if t < TRACKS { .Some(.Solo { t, on: p.solo[t] }) } else { .None }
         .Device { strip, slot, .. } => if strip < STRIPS && slot < SLOTS { .Some(.Device { strip, slot, kind: p.device(strip, slot) }) } else { .None }
         .Clip { t, bar, .. } => if t < TRACKS && bar < BARS { .Some(.Clip { t, bar, v: p.timeline[t * BARS + bar] }) } else { .None }
+        .Point { p: to, at, v } => {
+            if to >= PARAMS || !(Point { at, v }).sound() { return .None }
+            let (i, there) = find_point(p.lanes[to], at)
+            if there { return .Some(.Point { p: to, at, v: p.lanes[to][i].v }) }
+            if p.lanes[to].len() >= POINTS { .None } else { .Some(.Unpoint { p: to, at }) }
+        }
+        .Unpoint { p: from, at } => {
+            if from >= PARAMS { return .None }
+            let (i, there) = find_point(p.lanes[from], at)
+            if there { .Some(.Point { p: from, at, v: p.lanes[from][i].v }) } else { .Some(c) }
+        }
         _ => .None
     }
 }
 
-/// The edits that put `kind` in a slot with its knobs at their starting points and unmodulated.
+/// The edits that turn control `at`'s lane into `now`.
+pub fn Project.relane(p: Project, at: u64, now: [Point]) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    // Take away first, so a full lane has room for what is new.
+    for x in p.lanes[at] { if !find_point(now, x.at).1 { out.push(.Unpoint { p: at, at: x.at }) } }
+    for x in now {
+        let (i, there) = find_point(p.lanes[at], x.at)
+        if !there || p.lanes[at][i] != x { out.push(.Point { p: at, at: x.at, v: x.v }) }
+    }
+    out
+}
+
+/// The edits that put `kind` in a slot with its knobs at their starting points, and nothing else moving them.
 pub fn Project.install(p: Project, strip: u64, slot: u64, kind: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = [.Device { strip, slot, kind }]
     if kind == 0 { return out }
@@ -392,11 +465,12 @@ pub fn Project.install(p: Project, strip: u64, slot: u64, kind: u64) -> Vec<Cmd>
         let at = param(strip, slot, k)
         out.push(.Param { p: at, v: knob_start(strip, slot, kind, k) })
         for m in 0..MODS { if p.depth[m * PARAMS + at] != 0.0 { out.push(.Depth { m, p: at, v: 0.0 }) } }
+        out.append_copy(p.relane(at, []))
     }
     out
 }
 
-/// The edits that swap two effects, knobs and modulation included.
+/// The edits that swap two effects, with their knobs, modulation and automation.
 pub fn Project.swap_effects(p: Project, strip: u64, a: u64, b: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = [
         .Device { strip, slot: a, kind: p.device(strip, b) }, .Device { strip, slot: b, kind: p.device(strip, a) },
@@ -405,6 +479,8 @@ pub fn Project.swap_effects(p: Project, strip: u64, a: u64, b: u64) -> Vec<Cmd> 
         let (x, y) = (param(strip, a, k), param(strip, b, k))
         out.push(.Param { p: x, v: p.params[y] })
         out.push(.Param { p: y, v: p.params[x] })
+        out.append_copy(p.relane(x, p.lanes[y]))
+        out.append_copy(p.relane(y, p.lanes[x]))
         for m in 0..MODS {
             out.push(.Depth { m, p: x, v: p.depth[m * PARAMS + y] })
             out.push(.Depth { m, p: y, v: p.depth[m * PARAMS + x] })
@@ -427,6 +503,7 @@ pub fn Project.add_track(p: Project, t: u64, kind: u64) -> Vec<Cmd> {
     for slot in 2..SLOTS { if p.device(t, slot) != 0 { out.push(.Device { strip: t, slot, kind: 0 }) } }
     for k in 0..KNOBS {
         out.push(.Param { p: param(t, 0, k), v: knob_start(t, 0, 0, k) })
+        out.append_copy(p.relane(param(t, 0, k), []))
         for m in 0..MODS { if p.depth[m * PARAMS + param(t, 0, k)] != 0.0 { out.push(.Depth { m, p: param(t, 0, k), v: 0.0 }) } }
     }
     out.append_copy(p.install(t, 1, kind))

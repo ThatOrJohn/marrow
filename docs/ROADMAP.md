@@ -9,7 +9,7 @@ Milestones are in order, without dates. Each should leave something you can play
 | Borrowed from | Works now | Biggest gap |
 |---|---|---|
 | Reason | One instrument and three reorderable effects per track | Longer chains with parallel branches |
-| Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards | Audio tracks, automation |
+| Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation | Audio tracks |
 | FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording | Per-note pan and slides, sliced audio |
 | Bitwig | Four song-wide modulators that can move any knob | Per-device modulators, clip launching |
 
@@ -46,6 +46,12 @@ Built on 2026-12-25 and tested with simulated keys through the live engine. Stil
 - Every knob already has a numbered slot that modulators use. Automation should use the same one.
 
 **Done when** a filter sweep recorded from the screen plays back and bounces identically.
+
+Built on 2026-12-25. A test records a sweep through the window and the engine, saves it, and checks that playing and bouncing it give the same samples. Still to do: sweep a filter by hand, and listen. Three things to know:
+
+- Lanes play along the timeline only. While patterns loop, each knob stays where it was left.
+- Tempo and the reach of a modulator aren't knobs, so they can't be automated yet.
+- Points are moved one at a time. Selecting and copying them, as in the piano roll, would come next.
 
 ### 4. Audio tracks
 

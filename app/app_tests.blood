@@ -178,7 +178,7 @@ test "a recording is one undo step, whatever else happens meanwhile" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(one_bass(), "s.json")
         send_all(mut s, [.Record])
-        assert s.recording && s.playing && !s.follow && !s.arrange
+        assert s.recording && s.playing && !s.follow && s.page == .Notes
         recorded(mut s, [.Note { at: 0, n: engine.Note { start: 17, len: 301, pitch: 70, vel: 33 } }])
         assert s.song.notes[0].len() == 1
         // A knob is its own step, and doesn't end the recording.
@@ -245,7 +245,7 @@ test "saving writes a song that loads back" {
 test "the window draws, and real presses reach the grid, the knobs and the keys" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(one_bass(), "s.json")
-        s.arrange = false
+        s.page = .Notes
         let w = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
         w.prefer(.Instant)
         let sh = ui.FakeShell {}
@@ -352,5 +352,207 @@ test "pressing the timeline lays and clears clips, and the ruler moves the cue" 
         w.input_with(mut s, ui.Input.Down { x: r.x + BAR_W * 9.5, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         assert s.cue == 9
         let _ = engine_copy(one_bass())
+    }
+}
+
+/// Runs the engine for `blocks`, passing everything between it and the window as `app.main` does.
+priv fn run(mut s: State, mut e: engine.Engine, lanes: engine.Lanes, blocks: u64) -> Vec<f32> needs { device.Sys, std.sys.Fs } {
+    let heard: Vec<f32> = []
+    let out: Vec<f32> = Vec.filled(engine.BLOCK * 2, 0.0)
+    for i in 0..blocks {
+        while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+        e.render(lanes, mut out)
+        heard.append_copy(out)
+        for c in e.taken { let _ = device.Sys.take_push(c.encode()) }
+        e.taken.clear()
+        device.Sys.tel_set(engine.TEL_SPOT.to_u32(), e.spot.to_f32())
+        if i % 12 == 11 { send_all(mut s, [.Tick]) }
+    }
+    heard
+}
+
+test "a filter sweep recorded from the screen plays back and bounces identically" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = one_bass()
+        for c in p.install(0, 2, 1) { p.apply(c) }
+        p.apply(.Note { at: 0, n: engine.Note { start: 0, len: engine.BAR, pitch: 40, vel: 110 } })
+        for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+        let cut = engine.param(0, 2, 0)
+        let s = State.new(p.clone(), "sweep.json")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        send_all(mut s, [.ToggleWrite, .TogglePlay])
+        assert s.page == .Automate
+        let _ = run(mut s, mut e, lanes, 120)
+        send_all(mut s, [.KnobDown(cut)])
+        for i in 1..50u64 {
+            send_all(mut s, [.DragTo(i.to_f32() * -1.8)])
+            let _ = run(mut s, mut e, lanes, 12)
+        }
+        assert s.sweeping && s.song.lanes[cut].is_empty() && s.preview_lane().len() > 1
+        send_all(mut s, [.Release])
+        let _ = run(mut s, mut e, lanes, 12)
+        assert !s.sweeping && s.lane() == cut
+        // It starts from where the knob was and ends where it was let go.
+        let lane = s.song.lanes[cut].clone()
+        assert lane.len() < 20 && (lane[0].value() - 0.6).abs() < 0.001
+        assert (lane[lane.len() - 1].value() - (0.6 - 49.0 * 1.8 / 160.0)).abs() < 0.001
+        send_all(mut s, [.TogglePlay, .Save])
+        let _ = run(mut s, mut e, lanes, 12)
+        assert e.project.lanes[cut] == lane && e.project.params == s.song.params
+
+        // From disk, through the live path and through a bounce.
+        let .Some(saved) = load("sweep.json") else { assert false; return }
+        assert saved == s.song
+        let s2 = State.new(saved.clone(), "again.json")
+        let e2 = engine.Engine.new(saved)
+        let lanes2 = engine.Lanes.new(saved)
+        send_all(mut s2, [.TogglePlay])
+        let heard = run(mut s2, mut e2, lanes2, 3000)
+        let buf = engine.bounce(saved)
+        assert heard.view_of() == buf.samples[0..heard.len()]
+        assert buf.samples != engine.bounce(p).samples
+
+        // All of it, the knob too, is one undo step.
+        send_all(mut s, [.Undo])
+        assert s.song == p
+        send_all(mut s, [.Redo])
+        assert s.song.lanes[cut] == lane
+        let _ = run(mut s, mut e, lanes, 1)
+        assert e.project.lanes[cut] == lane
+        lanes.close()
+        lanes2.close()
+    }
+}
+
+test "a knob with a lane reads it, gives way to a hand, and is only written when asked" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = one_bass()
+        for bar in 0..4u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+        p.apply(.Point { p: 1, at: 0, v: engine.FULL })
+        let s = State.new(p.clone(), "s.json")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        assert readout(s, 1) == "100"
+        send_all(mut s, [.TogglePlay])
+        let _ = run(mut s, mut e, lanes, 24)
+        // Pressing changes nothing. Moving starts from what the knob showed.
+        send_all(mut s, [.KnobDown(1), .DragTo(0.0)])
+        assert s.song == p
+        send_all(mut s, [.DragTo(-80.0)])
+        assert s.notice.len() > 0 && readout(s, 1) == "50"
+        send_all(mut s, [.Release])
+        let _ = run(mut s, mut e, lanes, 12)
+        assert readout(s, 1) == "100" && s.song.lanes[1] == p.lanes[1]
+        // The mouse button can be up before anything is, and undo can come before the end of a move.
+        send_all(mut s, [.ToggleWrite, .Undo])
+        assert s.song == p
+        send_all(mut s, [.KnobDown(1), .DragTo(-40.0)])
+        let _ = run(mut s, mut e, lanes, 60)
+        send_all(mut s, [.Undo])
+        assert s.sweeping
+        let _ = run(mut s, mut e, lanes, 24)
+        assert !s.sweeping && s.song == p && !s.touching
+        // Stopping ends a move with the hand still on the knob.
+        send_all(mut s, [.KnobDown(1), .DragTo(-40.0)])
+        let _ = run(mut s, mut e, lanes, 60)
+        send_all(mut s, [.TogglePlay])
+        let _ = run(mut s, mut e, lanes, 12)
+        assert !s.sweeping && s.touching && s.song.lanes[1].len() > 1
+        let lane = s.song.lanes[1].clone()
+        send_all(mut s, [.DragTo(-60.0), .Release, .Undo])
+        assert s.song.lanes[1] == lane
+        send_all(mut s, [.Undo])
+        assert s.song == p
+        let _ = run(mut s, mut e, lanes, 1)
+        assert e.project == p
+        lanes.close()
+    }
+}
+
+test "lanes can be drawn, bent, ruled, erased and cleared by hand" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.json")
+        send_all(mut s, [.Show(.Automate), .KnobDown(1), .Release])
+        assert s.lane() == 1 && s.song == one_bass()
+        let bar = engine.BAR
+        // Two clicks, which land on bar lines while the whole song is on show.
+        send_all(mut s, [.LaneDown { at: 100, v: 0.0, grab: 1900, how: .Plain }, .Release])
+        send_all(mut s, [.LaneDown { at: 8 * bar - 90, v: 1.0, grab: 1900, how: .Plain }, .Release])
+        assert s.song.lanes[1] == [engine.Point { at: 0, v: 0 }, engine.Point { at: 8 * bar, v: engine.FULL }]
+        // Drag the second one down and a bar later.
+        send_all(mut s, [
+            .LaneDown { at: 8 * bar + 50, v: 0.99, grab: 1900, how: .Plain }, .LaneMove { at: 9 * bar + 60, v: 0.5, grab: 1900 }
+        ])
+        assert s.preview_lane()[1].at == 9 * bar && s.song.lanes[1][1].at == 8 * bar
+        send_all(mut s, [.Release])
+        assert s.song.lanes[1].len() == 2 && s.song.lanes[1][1].at == 9 * bar
+        // It can't pass its neighbour.
+        send_all(mut s, [
+            .LaneDown { at: 100, v: 0.0, grab: 1900, how: .Plain }, .LaneMove { at: 20 * bar, v: 0.0, grab: 1900 }, .Release, .Undo,
+        ])
+        assert s.song.lanes[1][0].at == 0
+        let two = s.song.clone()
+        // Freehand, partly back over itself, in the middle: both sides keep their values.
+        send_all(mut s, [.LaneDown { at: 2 * bar, v: 0.9, grab: 10, how: .Plain }])
+        for i in 1..40u64 { send_all(mut s, [.LaneMove { at: 2 * bar + i * 200, v: 0.9, grab: 10 }]) }
+        send_all(mut s, [.LaneMove { at: 3 * bar, v: 0.7, grab: 10 }, .Release])
+        let lane = s.song.lanes[1].clone()
+        assert lane.len() < 12
+        assert (engine.value_at(lane, bar.to_f64()) - engine.value_at(two.lanes[1], bar.to_f64())).abs() < 0.001
+        assert (engine.value_at(lane, (5 * bar).to_f64()) - engine.value_at(two.lanes[1], (5 * bar).to_f64())).abs() < 0.001
+        assert (engine.value_at(lane, (3 * bar).to_f64()) - 0.7).abs() < 0.001
+        send_all(mut s, [.Undo])
+        assert s.song == two
+        // Right to left, a straight line.
+        send_all(mut s, [.LaneDown { at: 30 * bar, v: 1.0, grab: 10, how: .Extend }, .LaneMove { at: 20 * bar, v: 0.0, grab: 10 }, .Release])
+        assert (engine.value_at(s.song.lanes[1], (25 * bar).to_f64()) - 0.5).abs() < 0.001
+        send_all(mut s, [.LaneDown { at: 31 * bar, v: 0.0, grab: 10, how: .Erase }, .LaneMove { at: 10 * bar, v: 0.0, grab: 10 }, .Release])
+        assert s.song == two
+        send_all(mut s, [.ClearLane])
+        assert s.song.lanes[1].is_empty()
+        send_all(mut s, [.Undo])
+        assert s.song == two
+        assert engine_copy(one_bass()) == s.song
+    }
+}
+
+test "real presses reach the lane and its ruler, close up and scrolled" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.json")
+        s.page = .Automate
+        s.span = 4
+        s.lane_left = 8
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let editor = ui.key("root").child("middle").child("editor")
+        let .Some(li) = w.slab.shown.find(editor.child("lane")) else { assert false; return }
+        let l = w.slab.shown.presented[li]
+        // It all has to fit in the panel.
+        assert l.w == 896.0 && l.h == 352.0 && l.y + l.h <= 14.0 + 28.0 + 12.0 + 484.0 - 12.0
+        // One bar and a beat into view, at the top.
+        w.input_with(mut s, ui.Input.Down { x: l.x + 224.0 * 1.25, y: l.y + 5.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: l.x + 224.0 * 1.25, y: l.y + 5.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song.lanes[s.lane()] == [engine.Point { at: 9 * engine.BAR + engine.BEAT, v: engine.FULL }]
+        let .Some(ri) = w.slab.shown.find(editor.child("ruler")) else { assert false; return }
+        let r = w.slab.shown.presented[ri]
+        w.input_with(mut s, ui.Input.Down { x: r.x + 224.0 * 2.5, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.cue == 10
+        w.input_with(mut s, ui.Input.Key { key: .Char { ch: 'w' } }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.write
+        let _ = engine_copy(one_bass())
+    }
+}
+
+test "a version 3 file opens" {
+    provide { std.sys.MemFs } {
+        let text = std.json.encode(one_bass()).replace("\"version\":4", "\"version\":3")
+        let from = text.find("\"lanes\"")?
+        let to = text.find("\"shape\"")?
+        std.sys.write_text("old.json", "${text[0..from]}${text[to..text.len()]}")?
+        assert load("old.json") == .Some(one_bass())
     }
 }

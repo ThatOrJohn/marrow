@@ -1,0 +1,255 @@
+/// Editing automation: recording knobs as they move, and drawing in the lane on show.
+///
+/// As in the piano roll, a drag only changes the drawing. Letting go makes the edit, as one undo step.
+namespace app
+
+/// How near a point a press has to be, in turns of the knob.
+const NEAR: f32 = 0.03
+
+/// The knob whose lane is on show: the last one pressed, if it is on the selected strip, or the
+/// first there with a lane, or the strip's level.
+pub fn State.lane(s: State) -> u64 {
+    let first = engine.param(s.track, 0, 0)
+    let end = first + engine.SLOTS * engine.KNOBS
+    if s.knob >= first && s.knob < end && s.lane_name(s.knob).len() > 0 { return s.knob }
+    for p in first..end { if !s.song.lanes[p].is_empty() && s.lane_name(p).len() > 0 { return p } }
+    first
+}
+
+/// What knob `p` is called, or nothing if there is no such knob now.
+priv fn State.lane_name(s: State, p: u64) -> str {
+    let strip = p / engine.KNOBS / engine.SLOTS
+    let slot = p / engine.KNOBS % engine.SLOTS
+    engine.knob_name(strip, slot, s.song.device(strip, slot), p % engine.KNOBS)
+}
+
+/// The device and knob that control `p` is.
+pub fn State.lane_title(s: State, p: u64) -> str {
+    let strip = p / engine.KNOBS / engine.SLOTS
+    let slot = p / engine.KNOBS % engine.SLOTS
+    let kind = s.song.device(strip, slot)
+    let device: str = if slot == 0 {
+        if strip == engine.MASTER { "" } else { "Mix" }
+    } else if slot == 1 { engine.INSTRUMENT_NAMES[kind].clone() } else { engine.EFFECT_NAMES[kind].clone() }
+    let of = strip_name(s.song, strip)
+    // "Bass, Cutoff" and "Bass 2, Filter Cutoff".
+    if device.len() == 0 || slot == 1 { "$of, ${s.lane_name(p)}" } else { "$of, $device ${s.lane_name(p)}" }
+}
+
+/// What knob `p` is set to now: its lane's value where the song is, unless a hand is on it.
+pub fn State.reads(s: State, p: u64) -> f32 {
+    let spot = s.tel[engine.TEL_SPOT]
+    if s.song.lanes[p].is_empty() || spot < 0.0 { return s.song.params[p] }
+    if s.gesture is .Knob { p: held, .. } { if held == p && s.touching { return s.song.params[p] } }
+    engine.value_at(s.song.lanes[p], spot.to_f64())
+}
+
+pub fn State.in_lane(s: State) -> bool {
+    match s.gesture {
+        .Curve { .. } | .Ramp { .. } | .Pin { .. } | .Unpin { .. } => true
+        _ => false
+    }
+}
+
+/// Moves knob `p`, which was at `from` when it was pressed. The first move tells the engine, so that
+/// a press alone never writes anything.
+priv fn turn(mut s: State, p: u64, from: f32, v: f32) needs { device.Sys } {
+    if !s.touching {
+        if v == from { return }
+        // An earlier move may still be on its way.
+        collect(mut s)
+        s.sweeping = s.write && s.playing && s.follow && !s.sweeping && s.tel[engine.TEL_LOAD] >= 0.0
+        turn_to(mut s, p, from)
+        s.touching = true
+        send(mut s, .Touch { p, write: s.sweeping })
+        if !s.sweeping {
+            if s.write && s.playing && !s.follow {
+                s.notice = "Automation follows the timeline. Choose Song to record knobs."
+            } else if s.write && !s.playing {
+                s.notice = "Press Play first, then move a knob to record it."
+            } else if !s.song.lanes[p].is_empty() && s.tel[engine.TEL_SPOT] >= 0.0 {
+                s.notice = "This knob follows its lane again when you let go. Press W to record your moves."
+            }
+        }
+    }
+    turn_to(mut s, p, v)
+}
+
+/// A knob moved while it is recorded belongs in the same undo step as its points.
+priv fn turn_to(mut s: State, p: u64, v: f32) needs { device.Sys } {
+    if s.sweeping {
+        if make(mut s, .Param { p, v }) is .Some(back) { s.sweep.push(back) }
+    } else {
+        edit(mut s, .Param { p, v })
+    }
+}
+
+/// Takes in the next point of a recorded move.
+priv fn sweep_on(mut s: State, p: u64, x: engine.Point) needs { device.Sys } {
+    let n = s.swept.len()
+    if n > 0 && x.at < s.swept[n - 1].at { lay_sweep(mut s, p) }
+    if n > 0 && !s.swept.is_empty() && x.at == s.swept[n - 1].at { s.swept[n - 1] = x } else { s.swept.push(x) }
+    s.sweep_of = p
+}
+
+/// Puts what was recorded into the lane, in place of what it passed over.
+priv fn lay_sweep(mut s: State, p: u64) needs { device.Sys } {
+    let now = engine.redrawn(s.song.lanes[p], s.swept)
+    for c in s.song.relane(p, now) { if make(mut s, c) is .Some(back) { s.sweep.push(back) } }
+    s.swept.clear()
+}
+
+priv fn sweep_over(mut s: State) needs { device.Sys } {
+    if !s.swept.is_empty() { lay_sweep(mut s, s.sweep_of) }
+    s.sweeping = false
+    if !s.sweep.is_empty() { s.undo.push(std.mem.replace(mut s.sweep, [])) }
+    // The music may have stopped before the hand did: what it does now is another step.
+    if s.gesture is .Knob { .. } { open_step(mut s) }
+}
+
+/// The lane on show, as the drag or recording in progress would leave it.
+pub fn State.preview_lane(s: State) -> Vec<engine.Point> {
+    let p = s.lane()
+    let lane = s.song.lanes[p].clone()
+    match s.gesture {
+        .Curve { .. } => engine.redrawn(lane, s.stroke)
+        .Ramp { from, to } => engine.redrawn(lane, ramp(from, to))
+        .Pin { from, to } => pinned(lane, from, to)
+        _ => {
+            if !s.sweeping || p != s.sweep_of || s.swept.is_empty() { return lane }
+            // The newest point is only sent once the curve bends, so add where the hand is now.
+            let live = s.swept.clone()
+            let now = engine.Point.new(s.tel[engine.TEL_SPOT].to_f64(), s.song.params[p])
+            if now.at > live[live.len() - 1].at { live.push(now) }
+            engine.redrawn(lane, live)
+        }
+    }
+}
+
+priv fn ramp(a: engine.Point, b: engine.Point) -> Vec<engine.Point> {
+    if a.at == b.at { [b] } else if a.at < b.at { [a, b] } else { [b, a] }
+}
+
+/// `lane` with the point `from` moved to `to`, or `to` added if there was none.
+priv fn pinned(lane: Vec<engine.Point>, from: engine.Point, to: engine.Point) -> Vec<engine.Point> {
+    let out: Vec<engine.Point> = []
+    let placed = false
+    for x in lane {
+        if x.at == from.at || x.at == to.at { continue }
+        if !placed && x.at > to.at {
+            out.push(to)
+            placed = true
+        }
+        out.push(x)
+    }
+    if !placed { out.push(to) }
+    out
+}
+
+/// Ticks between the lines that points snap to, or 1 for none. Lines too close to tell apart don't count.
+pub fn State.lane_grid(s: State) -> u64 {
+    if s.grid == 0 { return 1 }
+    let least = s.span * engine.BAR / 180
+    if s.grid >= least { s.grid } else if engine.BEAT >= least { engine.BEAT } else { engine.BAR }
+}
+
+priv fn State.lane_snap(s: State, at: u64) -> u64 {
+    let g = s.lane_grid()
+    let x = (at + g / 2) / g * g
+    // The end of the song isn't in it, so its last line is the tick before.
+    std.num.min(x, engine.SONG_TICKS - 1)
+}
+
+/// The point of the lane on show nearest to a press, if one is near enough.
+priv fn State.point_near(s: State, at: u64, v: f32, grab: u64) -> Option<engine.Point> {
+    let best: Option<engine.Point> = .None
+    let near: f32 = 2.0
+    for x in s.song.lanes[s.lane()] {
+        let dt = (if x.at > at { x.at - at } else { at - x.at }).to_f32() / std.num.max(grab, 1).to_f32()
+        let dv = (x.value() - v).abs() / NEAR
+        if dt <= 1.0 && dv <= 1.0 && dt + dv < near {
+            near = dt + dv
+            best = .Some(x)
+        }
+    }
+    best
+}
+
+priv fn lane_down(mut s: State, at: u64, v: f32, grab: u64, how: Press) needs { device.Sys } {
+    // A recording is about to change this lane.
+    if s.sweeping { return }
+    s.stroke.clear()
+    if how == .Erase {
+        open_step(mut s)
+        s.gesture = .Unpin { last: at }
+        lane_move(mut s, at, v, grab)
+        return
+    }
+    let here = engine.Point.new(s.lane_snap(at).to_f64(), v)
+    if how == .Extend {
+        s.gesture = .Ramp { from: here, to: here }
+    } else if s.point_near(at, v, grab) is .Some(x) {
+        s.gesture = .Pin { from: x, to: x }
+    } else {
+        s.stroke.push(engine.Point.new(at.to_f64(), v))
+        s.gesture = .Curve { last: s.stroke[0] }
+    }
+}
+
+priv fn lane_move(mut s: State, at: u64, v: f32, grab: u64) needs { device.Sys } {
+    let here = engine.Point.new(at.to_f64(), v)
+    match s.gesture {
+        .Curve { last } => {
+            if last == here { return }
+            // Drawing back over the curve replaces it.
+            let (a, b) = (std.num.min(last.at, at), std.num.max(last.at, at))
+            s.stroke.retain { x => x.at < a || x.at > b || (x.at == last.at && at != last.at) }
+            let i = engine.find_point(s.stroke, here.at).0
+            s.stroke.insert_copy(i, here) ?? ()
+            s.gesture = .Curve { last: here }
+        }
+        .Ramp { from, .. } => s.gesture = .Ramp { from, to: engine.Point { at: s.lane_snap(at), v: here.v } }
+        .Pin { from, to } => {
+            // Between its neighbours, so that it can't pass over them.
+            let lane = s.song.lanes[s.lane()]
+            let i = engine.find_point(lane, from.at).0
+            let lo: u64 = if i > 0 { lane[i - 1].at + 1 } else { 0 }
+            let hi = if i + 1 < lane.len() { lane[i + 1].at - 1 } else { engine.SONG_TICKS - 1 }
+            // Straight up and down leaves its time alone, off the grid or not.
+            let still = (if at > from.at { at - from.at } else { from.at - at }) <= grab
+            let to_at = if still && to.at == from.at { from.at } else { std.num.clamp(s.lane_snap(at), lo, hi) }
+            s.gesture = .Pin { from, to: engine.Point { at: to_at, v: here.v } }
+        }
+        .Unpin { last } => {
+            let p = s.lane()
+            let (a, b) = (std.num.min(last, at), std.num.max(last, at) + grab)
+            for x in s.song.lanes[p].clone() { if x.at + grab >= a && x.at <= b { edit(mut s, .Unpoint { p, at: x.at }) } }
+            s.gesture = .Unpin { last: at }
+        }
+        _ => ()
+    }
+}
+
+/// Makes the edit that the finished drag was showing.
+priv fn lane_up(mut s: State) needs { device.Sys } {
+    let p = s.lane()
+    let was = s.gesture
+    s.gesture = .None
+    let lane = s.song.lanes[p].clone()
+    match was {
+        .Curve { last } => {
+            // A click adds one point, and bends the curve to it.
+            let now = if s.stroke.len() == 1 {
+                let to = engine.Point { at: s.lane_snap(last.at), v: last.v }
+                pinned(lane, to, to)
+            } else {
+                engine.redrawn(lane, engine.thinned(s.stroke))
+            }
+            edit_all(mut s, s.song.relane(p, now))
+            s.stroke.clear()
+        }
+        .Ramp { from, to } => edit_all(mut s, s.song.relane(p, engine.redrawn(lane, ramp(from, to))))
+        .Pin { from, to } => if from != to { edit_all(mut s, s.song.relane(p, pinned(lane, from, to))) }
+        _ => ()
+    }
+}

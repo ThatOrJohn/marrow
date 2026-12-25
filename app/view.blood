@@ -73,11 +73,12 @@ pub fn readout(s: State, p: u64) -> str {
         let n = percent(d.abs())
         return if n == "0" { "0" } else if d < 0.0 { "-$n" } else { "+$n" }
     }
-    percent(s.song.params[p])
+    percent(s.reads(p))
 }
 
 priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
-    let value = s.song.params[p]
+    let value = s.reads(p)
+    let has_lane = !s.song.lanes[p].is_empty()
     let label = v.style(words(11.0, ui.FACE_MEDIUM, DIM))
     let number = v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(m) { MOD_INKS[m] } else { TEXT }))
     v.col("k$p", ui.Box { w: .Fixed(KNOB_W), gap: 3.0, align: .Center }) { mut v =>
@@ -90,6 +91,8 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
             if value > 0.004 {
                 c.arc(mid, 16.0, a0, a0 + sweep * value, ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) })
             }
+            // A mark in the gap at the bottom: this knob has a lane.
+            if has_lane { c.line(ui.canvas.Pt.new(19.0, 37.0), ui.canvas.Pt.new(25.0, 37.0), ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) }) }
             // Each modulator that reaches this control draws its range outside the dial, and a dot
             // where it has pushed the value right now.
             let live = value
@@ -151,17 +154,16 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         chip(mut v, "key", engine.KEY_NAMES[s.song.key], 40.0, .None, .Edit(.Key((s.song.key + 1) % 12)))
         chip(mut v, "scale", engine.SCALE_NAMES[s.song.scale], 78.0, .None, .Edit(.Scale((s.song.scale + 1) % 4)))
         v.spacer("s1", .Fixed(2.0), .Fixed(1.0))
-        chip(mut v, "arrange", "Arrange", 72.0, if s.arrange { .Some(MASTER_INK) } else { .None }, .Arrange(true))
-        chip(mut v, "notes", "Notes", 62.0, if s.arrange { .None } else { .Some(MASTER_INK) }, .Arrange(false))
+        chip(mut v, "arrange", "Arrange", 72.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
+        chip(mut v, "notes", "Notes", 62.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
+        // Red from any page while knobs are being recorded.
+        chip(mut v, "automate", "Automate", 80.0, if s.write { .Some(0xF25555) } else if s.page == .Automate { .Some(MASTER_INK) } else { .None }, .Show(.Automate))
         v.spacer("s2", .Fixed(2.0), .Fixed(1.0))
         v.text("plays", "Plays", dim)
         chip(mut v, "song", "Song", 54.0, if s.follow { .Some(MASTER_INK) } else { .None }, .Follow(true))
         chip(mut v, "loop", "Pattern", 68.0, if s.follow { .None } else { .Some(MASTER_INK) }, .Follow(false))
         chip(mut v, "click", "Click", 52.0, if s.metronome { .Some(0x4FC3A1) } else { .None }, .ToggleMetronome)
         v.space()
-        let load = s.tel[engine.TEL_LOAD]
-        let note = if load < 0.0 { "No audio output" } else if s.status.len() > 0 && !s.dirty { s.status.clone() } else { "Engine ${percent(load)}%" }
-        v.text("note", note, dim)
         chip(mut v, "undo", "Undo", 50.0, .None, .Undo)
         chip(mut v, "redo", "Redo", 50.0, .None, .Redo)
         chip(mut v, "save", if s.dirty { "Save *" } else { "Save" }, 60.0, .None, .Save)
@@ -220,57 +222,74 @@ pub fn clip_at(x: f32, y: f32) -> (u64, u64) {
     (bar, (std.num.max(y, 0.0) / LINE_H).to_u64())
 }
 
+/// Bar numbers and the cue over `span` bars from `left`. Clicking one moves the cue there.
+fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
+    let w = BAR_W * engine.BARS.to_f32()
+    let bar_w = w / span.to_f32()
+    let small = v.style(words(10.5, ui.FACE_TABULAR_MONO, DIM))
+    let each: u64 = if span > 16 { 4 } else { 1 }
+    v.stack("ruler", ui.Box { w: .Fixed(w), h: .Fixed(HEAD_H) }) { mut v =>
+        v.row("marks", ui.Box { h: .Fixed(HEAD_H) }) { mut v =>
+            for i in 0..span / each { v.row("b$i", ui.Box { w: .Fixed(bar_w * each.to_f32()) }) { mut v => v.text("n", "${left + i * each + 1}", small) } }
+        }
+        v.canvas("cue", ui.Size { w, h: HEAD_H }) { mut c, _ =>
+            if s.cue >= left && s.cue < left + span {
+                let x = bar_w * (s.cue - left).to_f32()
+                c.line(ui.canvas.Pt.new(x, 24.0), ui.canvas.Pt.new(x + bar_w, 24.0), ui.canvas.StrokeStyle { width: 4.0, ink: ink(0x4FC3A1) })
+            }
+        }
+        v.on_input { move e => match e.kind {
+            .Down { button: .Left, .. } => .Send(.Seek(left + std.num.min((std.num.max(e.x, 0.0) / bar_w).to_u64(), span - 1)))
+            _ => .Pass
+        } }
+    }
+}
+
+/// Track `t`'s clips over `span` bars from `left`.
+fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
+    let bar_w = BAR_W * engine.BARS.to_f32() / span.to_f32()
+    let num = v.style(ui.Style { font: ui.Font.aligned(10.0, ui.FACE_SEMIBOLD, .Center), color: .Some(ink(BG)) })
+    let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
+    let clip = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(rgb), ink(PANEL), 0.15)), radius: 3.0, pad: ui.Insets.xy(0.0, 4.0) })
+    let light = v.style(ui.Style { bg: .Some(ink(WELL)), radius: 2.0 })
+    let dark = v.style(ui.Style { bg: .Some(ink(0x24262C)), radius: 2.0 })
+    v.row("r$t", ui.Box { h: .Fixed(LINE_H) }) { mut v =>
+        let bar = left
+        while bar < left + span {
+            let val = s.song.timeline[t * engine.BARS + bar]
+            // Each pass of a long pattern draws as one block. Shorter ones, and silence,
+            // run together until the shading changes.
+            let long = val > 0 && s.song.bars[engine.clip_slot(t, val - 1)] > 1
+            let len: u64 = 1
+            while bar + len < left + span && s.song.timeline[t * engine.BARS + bar + len] == val {
+                if if long { s.song.part(t, bar + len) == 0 } else { (bar + len) % 4 == 0 } { break }
+                len += 1
+            }
+            let look = if val > 0 { clip } else if (bar / 4) % 2 == 0 { light } else { dark }
+            v.row("c$bar", ui.Box { w: .Fixed(bar_w * len.to_f32()), h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
+                v.row("f", ui.Box { w: .Fill, h: .Fill, style: look, justify: .Center }) { mut v =>
+                    if val > 0 { v.text("n", "$val", num) }
+                }
+            }
+            bar += len
+        }
+    }
+}
+
 priv fn timeline(mut v: ui.View<Msg>, s: State) {
     let st = panel(mut v)
     let w = BAR_W * engine.BARS.to_f32()
     let small = v.style(words(10.5, ui.FACE_TABULAR_MONO, DIM))
-    let num = v.style(ui.Style { font: ui.Font.aligned(10.0, ui.FACE_SEMIBOLD, .Center), color: .Some(ink(BG)) })
     let rows: u64 = 0
     for t in 0..engine.TRACKS { if s.song.used(t) { rows += 1 } }
     let h = LINE_H * rows.to_f32()
     v.col("editor", ui.Box { w: .Fixed(LABEL_W + CELL_W * 16.0 + 24.0), h: .Fill, style: st }) { mut v =>
-        v.stack("ruler", ui.Box { w: .Fixed(w), h: .Fixed(HEAD_H) }) { mut v =>
-            v.row("marks", ui.Box { h: .Fixed(HEAD_H) }) { mut v =>
-                for i in 0..engine.BARS / 4 { v.row("b$i", ui.Box { w: .Fixed(BAR_W * 4.0) }) { mut v => v.text("n", "${i * 4 + 1}", small) } }
-            }
-            v.canvas("cue", ui.Size { w, h: HEAD_H }) { mut c, _ =>
-                let x = BAR_W * s.cue.to_f32()
-                c.line(ui.canvas.Pt.new(x, 24.0), ui.canvas.Pt.new(x + BAR_W, 24.0), ui.canvas.StrokeStyle { width: 4.0, ink: ink(0x4FC3A1) })
-            }
-            v.on_input { move e => match e.kind {
-                .Down { button: .Left, .. } => .Send(.Seek(clip_at(e.x, 0.0).0))
-                _ => .Pass
-            } }
-        }
+        ruler(mut v, s, 0, engine.BARS)
         v.stack("clips", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
             v.col("rows", ui.Box { w: .Fixed(w) }) { mut v =>
                 for t in 0..engine.TRACKS {
                     if !s.song.used(t) { continue }
-                    let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
-                    let clip = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(rgb), ink(PANEL), 0.15)), radius: 3.0, pad: ui.Insets.xy(0.0, 4.0) })
-                    let light = v.style(ui.Style { bg: .Some(ink(WELL)), radius: 2.0 })
-                    let dark = v.style(ui.Style { bg: .Some(ink(0x24262C)), radius: 2.0 })
-                    v.row("r$t", ui.Box { h: .Fixed(LINE_H) }) { mut v =>
-                        let bar: u64 = 0
-                        while bar < engine.BARS {
-                            let val = s.song.timeline[t * engine.BARS + bar]
-                            // Each pass of a long pattern draws as one block. Shorter ones, and silence,
-                            // run together until the shading changes.
-                            let long = val > 0 && s.song.bars[engine.clip_slot(t, val - 1)] > 1
-                            let len: u64 = 1
-                            while bar + len < engine.BARS && s.song.timeline[t * engine.BARS + bar + len] == val {
-                                if if long { s.song.part(t, bar + len) == 0 } else { (bar + len) % 4 == 0 } { break }
-                                len += 1
-                            }
-                            let look = if val > 0 { clip } else if (bar / 4) % 2 == 0 { light } else { dark }
-                            v.row("c$bar", ui.Box { w: .Fixed(BAR_W * len.to_f32()), h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
-                                v.row("f", ui.Box { w: .Fill, h: .Fill, style: look, justify: .Center }) { mut v =>
-                                    if val > 0 { v.text("n", "$val", num) }
-                                }
-                            }
-                            bar += len
-                        }
-                    }
+                    clip_row(mut v, s, t, 0, engine.BARS)
                 }
             }
             v.canvas("head", ui.Size { w, h }) { mut c, _ =>
@@ -400,8 +419,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Space, NONE, .TogglePlay)
         v.key(.Char { ch: 'c' }, NONE, .ToggleMetronome)
         v.key(.Char { ch: 'r' }, NONE, .Record)
+        v.key(.Char { ch: 'w' }, NONE, .ToggleWrite)
         v.key(.Escape, NONE, .Escape)
-        if !s.arrange && s.track != engine.MASTER {
+        if s.page == .Notes && s.track != engine.MASTER {
             v.key(.Char { ch: 'q' }, NONE, .Quantize)
             v.key(.Char { ch: 'a' }, cmd, .SelectAll)
             v.key(.Char { ch: 'c' }, cmd, .Copy)
@@ -429,7 +449,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         transport(mut v, s)
         v.row("middle", ui.Box { h: .Fixed(MIDDLE_H), gap: 12.0 }) { mut v =>
             tracks(mut v, s)
-            if s.arrange || s.track == engine.MASTER { timeline(mut v, s) } else { roll(mut v, s) }
+            if s.page == .Automate {
+                lane_editor(mut v, s)
+            } else if s.page == .Arrange || s.track == engine.MASTER {
+                timeline(mut v, s)
+            } else {
+                roll(mut v, s)
+            }
         }
         modulators(mut v, s)
         rack(mut v, s)
@@ -438,7 +464,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             s.notice.clone()
         } else if s.armed is .Some(_) {
             "Drag any knob to set how far this modulator moves it. Click Done when you're finished."
-        } else if s.arrange {
+        } else if s.page == .Automate {
+            "Drag to draw, or click to add a point. Drag a point to move it. Shift-drag draws a straight line, right-drag erases. W records knobs as you move them."
+        } else if s.page == .Arrange {
             "Drag along a track to lay down its pattern, or over the same pattern to clear it. 1-8 choose the pattern. Click a bar number to play from there."
         } else {
             if s.drums() {
@@ -450,6 +478,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.row("foot", ui.Box {}) { mut v =>
             v.text("hint", hint, dim)
             v.space()
+            let load = s.tel[engine.TEL_LOAD]
+            v.text("note", if load < 0.0 { "No audio output" } else if s.status.len() > 0 && !s.dirty { s.status.clone() } else { "Engine ${percent(load)}%" }, dim)
+            v.spacer("gap", .Fixed(16.0), .Fixed(1.0))
             v.text("midi", if s.keyboards == 0 { "No MIDI keyboard" } else if s.keyboards == 1 { "1 MIDI input" } else { "${s.keyboards} MIDI inputs" }, dim)
         }
     }

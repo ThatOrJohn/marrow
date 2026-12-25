@@ -26,7 +26,9 @@ pub const TEL_PEAK: u64 = 8
 pub const TEL_CLIP: u64 = 28
 /// Per track: how many bars into its pattern it is.
 pub const TEL_PART: u64 = 44
-pub const TEL_COUNT: u64 = 60
+/// Where automation is being read, in ticks, or -1 while it isn't.
+pub const TEL_SPOT: u64 = 60
+pub const TEL_COUNT: u64 = 61
 
 /// A sounding note, and what keeps it going: `ticks` more sequencer ticks, `frames` more frames of
 /// a preview, a `key` held down, or the `pedal`. It ends once none of them do.
@@ -86,7 +88,7 @@ pub fn render_lane(lanes: Lanes, track: u64, frames: u64) {
 
 pub struct Engine {
     pub project: Project
-    /// `project.params` plus modulation, refreshed every block.
+    /// `project.params` with automation and modulation, refreshed every block.
     priv eff: Vec<f32>
     priv delay: audio.PingPongDelay
     priv reverb: audio.HouseholderFdnReverb
@@ -109,6 +111,22 @@ pub struct Engine {
     pub part: [u64; 16] = [0; 16]
     priv pass: [i64; 16] = [0; 16]
     priv next_bar: u64 = 0
+    /// When this bar began by `clock`, where that is in the song in ticks, and where the bar before
+    /// it was. Bars that aren't part of the song are -1.
+    priv bar_clock: u64 = 0
+    priv bar_spot: f64 = -1.0
+    priv was_spot: f64 = -1.0
+    /// Where automation is read, in ticks into the song, or -1 for nowhere. It stays put when
+    /// playback stops, so a fade-out doesn't spring back during the tail.
+    pub spot: f64 = 0.0
+    /// The control a hand is on, or `PARAMS` for none, and whether its moves are being recorded.
+    priv touched: u64 = 680
+    priv writing: bool = false
+    priv sweep: Sweep
+    /// Where the hand was last seen, or -1 before the first look, with what value, and when that changed.
+    priv seen: f64 = -1.0
+    priv hand: f32 = 0.0
+    priv turned: f64 = 0.0
     priv cue: u64 = 0
     /// Ticks since playback started: the next one to play.
     pub clock: u64 = 0
@@ -122,7 +140,8 @@ pub struct Engine {
     priv quantize: u64 = 0
     priv takes: Vec<Take>
     priv skips: Vec<Skip>
-    /// Recorded notes as edits for the window to make, then a `Record` once the take is over.
+    /// What was recorded, as edits for the window to make. A `Record` ends a take of notes, and an
+    /// `Untouch` ends a knob's move.
     pub taken: Vec<Cmd>
     /// How many frames behind this block the speakers are.
     pub lag: f64 = 0.0
@@ -150,6 +169,7 @@ pub fn Engine.new(project: Project) -> Engine {
         takes: Vec.with_capacity(TAKES)
         skips: Vec.with_capacity(TAKES)
         taken: Vec.with_capacity(TAKEN)
+        sweep: Sweep.new(0.0, 0.0)
         eff: project.params.clone()
         delay: audio.PingPongDelay.new(375.0, 0.35)
         reverb: audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45)
@@ -167,6 +187,23 @@ pub fn Engine.new(project: Project) -> Engine {
     e
 }
 
+/// Where in the song the next bar is, or -1 while the patterns loop instead.
+@budget(max_heap_allocs: 0)
+priv fn Engine.next_spot(e: Engine) -> f64 { if e.follow { (e.next_bar * BAR).to_f64() } else { -1.0 } }
+
+/// Where in the song playback was at `when` by `clock`, at most a bar ago, or -1 if it wasn't in it.
+@budget(max_heap_allocs: 0)
+priv fn Engine.spot_at(e: Engine, when: f64) -> f64 {
+    // The bar line may be next up without having been played.
+    let fresh = e.clock <= e.begin
+    if fresh || (e.clock % BAR == 0 && when >= e.clock.to_f64()) { return e.next_spot() }
+    let into = when - e.bar_clock.to_f64()
+    if into >= 0.0 { return if e.bar_spot < 0.0 { -1.0 } else { e.bar_spot + into } }
+    // Before the first bar there is nothing to go back to.
+    if e.bar_clock <= e.begin { return e.bar_spot }
+    if e.was_spot < 0.0 { -1.0 } else { e.was_spot + std.num.max(BAR.to_f64() + into, 0.0) }
+}
+
 /// Goes back to the cue, to start after `count_in` ticks of clicks.
 @budget(max_heap_allocs: 0)
 priv fn Engine.rewind(mut e: Engine, count_in: u64) {
@@ -175,6 +212,9 @@ priv fn Engine.rewind(mut e: Engine, count_in: u64) {
     e.step_at = 0.0
     e.beats = 0.0
     e.next_bar = e.cue
+    e.bar_spot = -1.0
+    e.was_spot = -1.0
+    e.spot = e.next_spot()
     e.clip = [0; 16]
     e.skips.clear()
 }
@@ -186,17 +226,21 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             if on && !e.playing { e.rewind(0) }
             if !on {
                 e.end_take()
+                e.end_sweep()
                 e.silence()
             }
             e.playing = on
         }
         .Follow(on) => {
+            if on != e.follow { e.end_sweep() }
             e.follow = on
             e.next_bar = e.cue
+            if !e.playing { e.spot = e.next_spot() }
         }
         .Seek(bar) => if bar < BARS {
             e.cue = bar
             e.next_bar = bar
+            if !e.playing { e.spot = e.next_spot() }
         }
         .Launch { t, v } => if t < TRACKS && v <= PATTERNS { e.launched[t] = v }
         .Preview { t, pitch } => if t < TRACKS && e.project.used(t) && pitch < 128 {
@@ -211,12 +255,24 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             if on && t < TRACKS && e.project.used(t) {
                 if !e.playing || e.follow {
                     e.silence()
-                    e.rewind(BAR)
+                    e.end_sweep()
                     e.follow = false
+                    e.rewind(BAR)
                     e.playing = true
                 }
                 e.rec = t
             }
+        }
+        .Touch { p, write } => if p < PARAMS {
+            e.end_sweep()
+            e.touched = p
+            e.writing = write
+            e.seen = -1.0
+            if write { e.watch() }
+        }
+        .Untouch => {
+            e.end_sweep()
+            e.touched = PARAMS
         }
         .Device { strip, slot, kind } => {
             // An unchanged device keeps its sound; a new one starts silent.
@@ -365,6 +421,63 @@ priv fn Engine.end_take(mut e: Engine) {
     e.rec = MASTER
 }
 
+@budget(max_heap_allocs: 0)
+priv fn Engine.keep(mut e: Engine, x: Point) { e.hand_over(.Point { p: e.touched, at: x.at, v: x.v }) }
+
+/// Records where the hand is on the knob, once a block. Like a key, a move belongs where the player
+/// was hearing when they made it.
+@budget(max_heap_allocs: 0)
+priv fn Engine.watch(mut e: Engine) {
+    if !e.writing { return }
+    let at = if e.playing { e.spot_at(e.tick_at(e.lag)) } else { -1.0 }
+    if at < 0.0 {
+        e.end_sweep()
+        return
+    }
+    let v = e.project.params[e.touched]
+    // Far back means the song went around, or the cue moved. A little is only the clock settling.
+    if e.seen < 0.0 || at < e.seen - BEAT.to_f64() {
+        if e.seen >= 0.0 { e.close_sweep() }
+        e.sweep = Sweep.new(at, v)
+        e.keep(Point.new(at, v))
+        e.turned = at
+    } else {
+        at = std.num.max(at, e.seen)
+        if v != e.hand {
+            // After a rest, hold the old value up to now instead of sloping away from it.
+            if at - e.turned > STEP.to_f64() { if e.sweep.add(e.seen, e.hand) is .Some(x) { e.keep(x) } }
+            if e.sweep.add(at, v) is .Some(x) { e.keep(x) }
+            e.turned = at
+        }
+    }
+    e.hand = v
+    e.seen = at
+}
+
+/// Finishes the curve at the last place the hand was seen.
+@budget(max_heap_allocs: 0)
+priv fn Engine.close_sweep(mut e: Engine) {
+    if e.sweep.add(e.seen, e.hand) is .Some(x) { e.keep(x) }
+    e.keep(e.sweep.end())
+}
+
+/// Ends the move being recorded, if there is one. The hand may stay on the knob.
+@budget(max_heap_allocs: 0)
+priv fn Engine.end_sweep(mut e: Engine) {
+    if !e.writing { return }
+    e.writing = false
+    if e.seen >= 0.0 {
+        // The knob may have moved since the last block.
+        let v = e.project.params[e.touched]
+        if v != e.hand { if e.sweep.add(e.seen, e.hand) is .Some(x) { e.keep(x) } }
+        e.hand = v
+        e.close_sweep()
+    }
+    // The window waits for this one, so make sure it fits.
+    if e.taken.len() == TAKEN { e.taken.truncate(TAKEN - 1) }
+    e.taken.push(.Untouch)
+}
+
 /// Takes a MIDI message between blocks, as `status << 16 | data << 8 | data`. Every channel plays
 /// the focused track, at any pitch. A key let go ends its note on whichever track it started.
 /// `lag` is how many frames before this block the player was hearing when they played it: it
@@ -462,6 +575,9 @@ priv fn Engine.sound(mut e: Engine, at: u64, vel: f32, h: Held) {
 /// Starts a bar: works out what each track plays in it, and from where.
 @budget(max_heap_allocs: 0)
 priv fn Engine.start_bar(mut e: Engine) {
+    e.was_spot = e.bar_spot
+    e.bar_spot = e.next_spot()
+    e.bar_clock = e.clock
     e.bar = e.next_bar
     let end = std.num.max(e.project.length(), 1)
     e.next_bar = if e.bar + 1 >= (if e.follow { end } else { BARS }) { 0 } else { e.bar + 1 }
@@ -529,12 +645,16 @@ pub fn mod_value(shape: u64, cycle_beats: f32, beats: f64, kick: f32, seed: u64)
     }
 }
 
-/// Refreshes modulation and the master's own settings, `frames` further on.
+/// Refreshes automation, modulation and the master's own settings, `frames` further on.
 @budget(max_heap_allocs: 0)
 priv fn Engine.control(mut e: Engine, frames: u64) {
     if !e.playing || e.clock >= e.begin { e.beats += frames.to_f64() * e.project.tempo.to_f64() / (60.0 * SR.to_f64()) }
     e.kick_env *= 0.9905
-    for p in 0..PARAMS { e.eff[p] = e.project.params[p] }
+    if e.playing { e.spot = e.spot_at(e.tick_at(0.0)) }
+    for p in 0..PARAMS {
+        let own = e.spot < 0.0 || p == e.touched || e.project.lanes[p].is_empty()
+        e.eff[p] = if own { e.project.params[p] } else { value_at(e.project.lanes[p], e.spot) }
+    }
     for m in 0..MODS {
         let x = mod_value(e.project.shape[m], RATE_BEATS[e.project.rate[m]], e.beats, e.kick_env, m)
         e.mods[m] = x
@@ -562,6 +682,7 @@ priv fn Engine.control(mut e: Engine, frames: u64) {
 /// Works out the next `frames` (at most `BLOCK`) and hands every lane its notes and knobs.
 @budget(max_heap_allocs: 0)
 pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
+    e.watch()
     e.control(frames)
     if e.playing {
         while true {
