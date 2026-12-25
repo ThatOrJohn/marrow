@@ -1,0 +1,66 @@
+/// Opens songs saved by earlier versions.
+namespace engine
+
+const V1_SCENES: u64 = 4
+
+/// Version 1: four fixed tracks and four scenes.
+@derive(std.Json)
+pub struct ProjectV1 {
+    pub version: u64
+    pub tempo: f32
+    pub key: u64
+    pub scale: u64
+    pub params: Vec<f32>
+    pub depth: Vec<f32>
+    pub shape: Vec<u64>
+    pub rate: Vec<u64>
+    pub cells: Vec<u64>
+    pub mute: Vec<bool>
+    pub solo: Vec<bool>
+}
+
+/// Where version 1's control `at` lives now. Its strips had eight knobs each.
+priv fn moved_param(at: u64) -> u64 {
+    let strip = at / 8
+    let k = at % 8
+    if strip == 4 {
+        // Level, Swing, Space, Damp, Echo, Glue, Pump, Width.
+        let to: [u64; 8] = [0, 1, 4, 5, 6, 7, 3, 2]
+        return param(MASTER, 0, to[k])
+    }
+    // Level, Pan, four instrument knobs, Reverb, Delay.
+    match k {
+        0 | 1 => param(strip, 0, k)
+        6 | 7 => param(strip, 0, k - 4)
+        _ => param(strip, 1, k - 2)
+    }
+}
+
+/// The same song in the current format, or `.None` if it isn't a sound version 1 song. Each scene
+/// becomes a pattern, laid out on the timeline four bars at a time.
+pub fn Project.from_v1(old: ProjectV1) -> Option<Project> {
+    if old.version != 1 || old.params.len() != 40 || old.depth.len() != 160 || old.cells.len() != 3584 { return .None }
+    if old.mute.len() != 4 || old.solo.len() != 4 { return .None }
+    let p = Project.empty()
+    p.tempo = old.tempo
+    p.key = old.key
+    p.scale = old.scale
+    p.shape = old.shape.clone()
+    p.rate = old.rate.clone()
+    for t in 0..4u64 {
+        for c in p.add_track(t, t + 1) { p.apply(c) }
+        p.mute[t] = old.mute[t]
+        p.solo[t] = old.solo[t]
+        for n in 0..V1_SCENES {
+            for bar in 0..4u64 { p.timeline[t * BARS + n * 4 + bar] = n + 1 }
+            for row in 0..ROWS {
+                for step in 0..STEPS { p.cells[cell(t, n, row, step)] = old.cells[((n * 4 + t) * ROWS + row) * STEPS + step] }
+            }
+        }
+    }
+    for at in 0..40u64 {
+        p.params[moved_param(at)] = old.params[at]
+        for m in 0..MODS { p.depth[m * PARAMS + moved_param(at)] = old.depth[m * 40 + at] }
+    }
+    if p.valid() { .Some(p) } else { .None }
+}

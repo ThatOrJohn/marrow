@@ -5,29 +5,67 @@ namespace app
 /// Queued audio, in frames at 48 kHz: 512 is about 11 ms.
 const LATENCY: u32 = 512
 
+/// Threads that help the engine thread render tracks. With it, that's the four fast cores of the
+/// smallest Apple Silicon chips.
+const HELPERS: u64 = 3
+
+/// Takes tracks from the current block until none are left.
+priv fn render_jobs(lanes: engine.Lanes) needs { device.Sys } {
+    while true {
+        let t = device.Sys.jobs_take()
+        if t < 0 { break }
+        engine.render_lane(lanes, t.to_u64(), engine.BLOCK)
+        device.Sys.jobs_finish()
+    }
+}
+
+priv fn help(lanes: engine.Lanes) needs { device.Sys } {
+    while device.Sys.helper_wait() == 1 { render_jobs(lanes) }
+}
+
 /// Renders until `device.Sys.stop`, taking commands between blocks and reporting back.
-pub fn run_engine(song: engine.Project) needs { device.Sys } {
-    let e = engine.Engine.new(song.clone())
+pub fn run_engine(song: engine.Project) needs { device.Sys, std.tasks.Tasks } {
+    let lanes = engine.Lanes.new(song)
+    scope {
+        let helpers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..HELPERS {
+            helpers.push_linear(fork { help(lanes) })
+        }
+        drive(song, lanes)
+        Vec.drain_with<std.tasks.Task<(), std.tasks.NoError>>(move helpers) { move t => t.join_ok() }
+    }
+    lanes.close()
+}
+
+priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
+    let e = engine.Engine.new(song)
     let out: Vec<f32> = Vec.filled(engine.BLOCK * 2, 0.0)
     let load: f32 = 0.0
     if device.Sys.start(48000, LATENCY) != 0 {
         device.Sys.tel_set(engine.TEL_LOAD.to_u32(), -1.0)
+        // Without `stop`, the helpers would wait forever.
+        device.Sys.stop()
         return
     }
     let budget_ns = engine.BLOCK.to_f32() / engine.SR * 1.0e9
     while device.Sys.wait(engine.BLOCK.to_u32()) == 1 {
         let t0 = std.perf.now_ns()
-        while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(c) }
-        e.render(mut out)
+        while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+        e.prepare(lanes, engine.BLOCK)
+        device.Sys.jobs_open(engine.TRACKS.to_u32())
+        render_jobs(lanes)
+        device.Sys.jobs_wait()
+        e.mix(lanes, mut out, engine.BLOCK)
         device.Sys.write(out)
         let used = (std.perf.now_ns() - t0).to_f32() / budget_ns
         load += (used - load) * 0.01
         // `step` has already moved on to the next one.
         device.Sys.tel_set(engine.TEL_STEP.to_u32(), ((e.step + 15) % 16).to_f32())
-        device.Sys.tel_set(engine.TEL_SCENE.to_u32(), e.scene.to_f32())
+        device.Sys.tel_set(engine.TEL_BAR.to_u32(), e.bar.to_f32())
         device.Sys.tel_set(engine.TEL_LOAD.to_u32(), load)
-        for i in 0..5u64 { device.Sys.tel_set((engine.TEL_PEAK + i).to_u32(), e.peak[i]) }
-        for i in 0..4u64 { device.Sys.tel_set((engine.TEL_MOD + i).to_u32(), e.mods[i]) }
+        for i in 0..engine.STRIPS { device.Sys.tel_set((engine.TEL_PEAK + i).to_u32(), e.peak[i]) }
+        for i in 0..engine.MODS { device.Sys.tel_set((engine.TEL_MOD + i).to_u32(), e.mods[i]) }
+        for i in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_CLIP + i).to_u32(), e.clip[i].to_f32()) }
     }
 }
 

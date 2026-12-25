@@ -1,12 +1,13 @@
 /// Songs on disk: one JSON file each.
 namespace app
 
-/// The song in `path`, or `.None` if it can't be read or isn't a valid song.
+/// The song in `path`, converted if an earlier version saved it, or `.None` if it can't be read or isn't a valid song.
 pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
-    let p: engine.Project = try { std.json.decode<engine.Project>(std.sys.Fs.read_text(path)?)? } catch {
-        _ => return .None
-    }
-    if p.valid() { .Some(p) } else { .None }
+    let text: str = try { std.sys.Fs.read_text(path)? } catch { _ => return .None }
+    let now: Option<engine.Project> = try { .Some(std.json.decode<engine.Project>(text)?) } catch { _ => .None }
+    if now is .Some(p) { return if p.valid() { .Some(p) } else { .None } }
+    let v1: Option<engine.ProjectV1> = try { .Some(std.json.decode<engine.ProjectV1>(text)?) } catch { _ => .None }
+    if v1 is .Some(old) { engine.Project.from_v1(old) } else { .None }
 }
 
 /// Replaces the file in one step, so a crash can't leave half a song.

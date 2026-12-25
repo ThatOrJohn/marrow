@@ -18,7 +18,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         }
     }
     let t0 = std.perf.now_ns()
-    let buf = engine.bounce(song, 2)
+    let buf = engine.bounce(song)
     let ms = (std.perf.now_ns() - t0) / 1_000_000
     let len_ms = buf.frames() * 1000 / buf.sample_rate.to_u64()
     let out = args[args.len() - 1]

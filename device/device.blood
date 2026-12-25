@@ -11,6 +11,11 @@ pub shareable extern service Sys {
     fn tel_set(slot: u32, v: f32) = "daw_tel_set"
     fn tel_get(slot: u32) -> f32 = "daw_tel_get"
     fn underruns() -> u64 = "daw_underruns"
+    fn jobs_open(n: u32) = "daw_jobs_open"
+    fn jobs_take() -> i32 = "daw_jobs_take"
+    fn jobs_finish() = "daw_jobs_finish"
+    fn jobs_wait() = "daw_jobs_wait"
+    fn helper_wait() -> i32 = "daw_helper_wait"
 }
 
 test "commands come out in the order they went in" {
@@ -30,5 +35,19 @@ test "telemetry keeps the last value written" {
         Sys.tel_set(3, -1.5)
         assert Sys.tel_get(3) == -1.5
         assert Sys.tel_get(9999) == 0.0
+    }
+}
+
+test "every job is handed out once, and the batch ends when all are finished" {
+    provide { Sys } {
+        for _ in 0..3u64 {
+            Sys.jobs_open(4)
+            for want in 0..4i32 {
+                assert Sys.jobs_take() == want
+                Sys.jobs_finish()
+            }
+            assert Sys.jobs_take() == -1
+            Sys.jobs_wait()
+        }
     }
 }

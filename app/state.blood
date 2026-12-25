@@ -11,14 +11,41 @@ pub enum Gesture {
     Paint { on: bool, row: u64 }
     /// Stretching the note that starts at `step`.
     Stretch { row: u64, step: u64 }
+    /// Laying pattern `v - 1` on the timeline, or erasing with `0`.
+    Clips { v: u64 }
+}
+
+/// What the device chooser will fill.
+@derive(Copy, Eq)
+pub enum Pick {
+    NewTrack
+    Slot { strip: u64, slot: u64 }
 }
 
 @derive(Copy, Eq)
 pub enum Msg {
     Edit(engine.Cmd)
     TogglePlay
-    Launch(u64)
+    /// Show the timeline, or the selected track's notes.
+    Arrange(bool)
+    /// Play the timeline, or loop each track's current pattern.
+    Follow(bool)
+    /// Choose the pattern the selected track edits and loops.
+    Pattern(u64)
+    /// Choose the same pattern on every track.
+    PatternAll(u64)
+    /// Select a strip: a track, or `engine.MASTER`.
     Track(u64)
+    /// Ask what to put somewhere, then answer with a device kind.
+    Ask(Pick)
+    Choose(u64)
+    Cancel
+    /// Swap an effect with the one before it.
+    MoveBack { slot: u64 }
+    RemoveTrack
+    ClipDown { t: u64, bar: u64 }
+    ClipMove { t: u64, bar: u64 }
+    Seek(u64)
     /// Arm a modulator, so knobs set how far it moves them.
     Arm(u64)
     KnobDown(u64)
@@ -38,8 +65,15 @@ pub enum Msg {
 pub struct State {
     pub song: engine.Project
     pub path: str
-    pub track: u64 = 1
-    pub scene: u64 = 0
+    /// The selected strip: a track, or `engine.MASTER`.
+    pub track: u64
+    /// Per track, the pattern it edits and loops.
+    pub pattern: [u64; 16] = [0; 16]
+    pub arrange: bool = true
+    pub follow: bool = true
+    /// The bar playback starts from.
+    pub cue: u64 = 0
+    pub picking: Option<Pick> = .None
     pub playing: bool = false
     pub armed: Option<u64> = .None
     pub gesture: Gesture = .None
@@ -52,23 +86,30 @@ pub struct State {
     priv outbox: Vec<engine.Cmd> = []
     pub ticking: bool = false
     priv quiet_ticks: u64 = 0
-    pub tel: [f32; 24] = [0.0; 24]
+    pub tel: [f32; 44] = [0.0; 44]
 }
 
 pub fn State.new(move song: engine.Project, path: str) -> State {
-    State { song: move song, path: path.clone() }
+    let track = first_track(song)
+    State { song: move song, path: path.clone(), track }
+}
+
+/// The first track in use, or the master when there are none.
+priv fn first_track(p: engine.Project) -> u64 {
+    for t in 0..engine.TRACKS { if p.used(t) { return t } }
+    engine.MASTER
 }
 
 pub fn State.can_undo(s: State) -> bool { !s.undo.is_empty() }
 pub fn State.can_redo(s: State) -> bool { !s.redo.is_empty() }
 
 /// The note covering `step` on `row` as `(start, length)`, if there is one.
-pub fn note_at(p: engine.Project, scene: u64, track: u64, row: u64, step: u64) -> Option<(u64, u64)> {
+pub fn note_at(p: engine.Project, track: u64, pattern: u64, row: u64, step: u64) -> Option<(u64, u64)> {
     for back in 0..step + 1 {
         let at = step - back
-        let v = p.cells[engine.cell(scene, track, row, at)]
+        let v = p.cells[engine.cell(track, pattern, row, at)]
         if v > 0 {
-            let len: u64 = if track == 0 { 1 } else { v }
+            let len: u64 = if p.device(track, 1) == engine.DRUMS { 1 } else { v }
             return if at + len > step { .Some((at, len)) } else { .None }
         }
     }
@@ -130,6 +171,20 @@ priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
     }
     if undo { s.redo.push(move back) } else { s.undo.push(move back) }
     s.dirty = true
+    // The step may have taken the selected track away.
+    if s.track != engine.MASTER && !s.song.used(s.track) { s.track = first_track(s.song) }
+    s.picking = .None
+}
+
+/// One undo step made of several edits.
+priv fn edit_all(mut s: State, cmds: Vec<engine.Cmd>) needs { device.Sys } {
+    open_step(mut s)
+    for c in cmds { edit(mut s, c) }
+}
+
+priv fn choose_pattern(mut s: State, t: u64, n: u64) needs { device.Sys } {
+    s.pattern[t] = n
+    send(mut s, .Launch { t, v: n + 1 })
 }
 
 /// Keeps redrawing while there is something to show, and stops when there isn't.
@@ -142,6 +197,9 @@ priv fn wake(mut s: State, mut cmds: ui.Cmds<Msg>) {
 }
 
 pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
+    let is_track = s.track < engine.TRACKS && s.song.used(s.track)
+    let drums = is_track && s.song.device(s.track, 1) == engine.DRUMS
+    let pat: u64 = if is_track { s.pattern[s.track] } else { 0 }
     match msg {
         .Edit(c) => {
             open_step(mut s)
@@ -151,11 +209,58 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.playing = !s.playing
             send(mut s, .Play(s.playing))
         }
-        .Launch(n) => {
-            s.scene = n
-            send(mut s, .Scene(n))
+        .Arrange(on) => s.arrange = on
+        .Follow(on) => {
+            s.follow = on
+            send(mut s, .Follow(on))
         }
-        .Track(t) => s.track = t
+        .Pattern(n) => if is_track { choose_pattern(mut s, s.track, n) }
+        .PatternAll(n) => for t in 0..engine.TRACKS { choose_pattern(mut s, t, n) }
+        .Track(t) => {
+            s.track = t
+            s.picking = .None
+        }
+        .Ask(what) => s.picking = if s.picking == .Some(what) { .None } else { .Some(what) }
+        .Cancel => s.picking = .None
+        .Choose(kind) => {
+            match s.picking {
+                .Some(.NewTrack) => {
+                    for t in 0..engine.TRACKS {
+                        if s.song.used(t) { continue }
+                        edit_all(mut s, s.song.add_track(t, kind))
+                        choose_pattern(mut s, t, 0)
+                        s.track = t
+                        break
+                    }
+                }
+                .Some(.Slot { strip, slot }) => edit_all(mut s, s.song.install(strip, slot, kind))
+                .None => ()
+            }
+            s.picking = .None
+        }
+        .MoveBack { slot } => if slot > 2 && slot < engine.SLOTS { edit_all(mut s, s.song.swap_effects(s.track, slot - 1, slot)) }
+        .RemoveTrack => if is_track {
+            edit_all(mut s, [.Device { strip: s.track, slot: 1, kind: 0 }])
+            s.track = first_track(s.song)
+        }
+        .ClipDown { t, bar } => {
+            open_step(mut s)
+            s.track = t
+            s.picking = .None
+            let was = s.song.timeline[t * engine.BARS + bar]
+            // Pressing a bar that already plays this pattern clears it; anything else is replaced.
+            let v: u64 = if was == s.pattern[t] + 1 { 0 } else { s.pattern[t] + 1 }
+            s.gesture = .Clips { v }
+            edit(mut s, .Clip { t, bar, v })
+        }
+        .ClipMove { t, bar } => if s.gesture is .Clips { v } {
+            // A drag stays on the track it started on.
+            if t == s.track { edit(mut s, .Clip { t, bar, v }) }
+        }
+        .Seek(bar) => {
+            s.cue = bar
+            send(mut s, .Seek(bar))
+        }
         .Arm(m) => s.armed = if s.armed == .Some(m) { .None } else { .Some(m) }
         .KnobDown(p) => {
             open_step(mut s)
@@ -178,38 +283,38 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             .Tempo { from } => edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), 40.0, 240.0)))
             _ => ()
         }
-        .CellDown { row, step, accent } => {
+        .CellDown { row, step, accent } => if is_track {
             open_step(mut s)
-            if note_at(s.song, s.scene, s.track, row, step) is .Some((at, _)) {
-                edit(mut s, .Cell { at: engine.cell(s.scene, s.track, row, at), v: 0 })
+            if note_at(s.song, s.track, pat, row, step) is .Some((at, _)) {
+                edit(mut s, .Cell { at: engine.cell(s.track, pat, row, at), v: 0 })
                 s.gesture = .Paint { on: false, row }
             } else {
-                edit(mut s, .Cell { at: engine.cell(s.scene, s.track, row, step), v: if accent && s.track == 0 { 2 } else { 1 } })
+                edit(mut s, .Cell { at: engine.cell(s.track, pat, row, step), v: if accent && drums { 2 } else { 1 } })
                 if !s.playing { send(mut s, .Preview { t: s.track, row }) }
-                s.gesture = if s.track == 0 { .Paint { on: true, row } } else { .Stretch { row, step } }
+                s.gesture = if drums { .Paint { on: true, row } } else { .Stretch { row, step } }
             }
         }
         .CellMove { row, step } => match s.gesture {
             .Paint { on: true, row: from } => {
-                if note_at(s.song, s.scene, s.track, from, step) is .None {
-                    edit(mut s, .Cell { at: engine.cell(s.scene, s.track, from, step), v: 1 })
+                if note_at(s.song, s.track, pat, from, step) is .None {
+                    edit(mut s, .Cell { at: engine.cell(s.track, pat, from, step), v: 1 })
                 }
             }
             .Paint { on: false, .. } => {
-                if note_at(s.song, s.scene, s.track, row, step) is .Some((at, _)) {
-                    edit(mut s, .Cell { at: engine.cell(s.scene, s.track, row, at), v: 0 })
+                if note_at(s.song, s.track, pat, row, step) is .Some((at, _)) {
+                    edit(mut s, .Cell { at: engine.cell(s.track, pat, row, at), v: 0 })
                 }
             }
             .Stretch { row: from, step: start } => {
                 // Up to the pointer, but never over the next note.
                 let len: u64 = 1
-                while start + len <= step && s.song.cells[engine.cell(s.scene, s.track, from, start + len)] == 0 { len += 1 }
-                edit(mut s, .Cell { at: engine.cell(s.scene, s.track, from, start), v: len })
+                while start + len <= step && s.song.cells[engine.cell(s.track, pat, from, start + len)] == 0 { len += 1 }
+                edit(mut s, .Cell { at: engine.cell(s.track, pat, from, start), v: len })
             }
             _ => ()
         }
         .Release => s.gesture = .None
-        .Hit(row) => if row < engine.rows_of(s.track) { send(mut s, .Preview { t: s.track, row }) }
+        .Hit(row) => if is_track && row < s.song.rows(s.track) { send(mut s, .Preview { t: s.track, row }) }
         .Undo => travel(mut s, true)
         .Redo => travel(mut s, false)
         .Save => {
@@ -220,8 +325,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .Tick => {
             flush(mut s)
             let loud: f32 = 0.0
-            for i in 0..24u64 { s.tel[i] = device.Sys.tel_get(i.to_u32()) }
-            for t in 0..5u64 { loud = std.num.max(loud, s.tel[engine.TEL_PEAK + t]) }
+            for i in 0..engine.TEL_COUNT { s.tel[i] = device.Sys.tel_get(i.to_u32()) }
+            for t in 0..engine.STRIPS { loud = std.num.max(loud, s.tel[engine.TEL_PEAK + t]) }
             s.quiet_ticks = if s.playing || loud > 0.002 || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)

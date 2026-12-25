@@ -1,0 +1,342 @@
+/// One track's sound: an instrument, three effects and a fader. Lanes share nothing, so any thread
+/// can render any lane, in any order, and the song still comes out the same.
+namespace engine
+
+/// Frames between modulation updates, and the most a lane renders at once.
+pub const BLOCK: u64 = 64
+const FM_VOICES: u64 = 8
+const PLUCK_VOICES: u64 = 6
+const EVENTS: u64 = 512
+
+@derive(Copy)
+pub enum EventKind {
+    On { row: u64, midi: f32, vel: f32 }
+    Off { midi: f32 }
+    /// Some track's kick drum hit, for `Duck`.
+    Kick { vel: f32 }
+    AllOff
+}
+
+@derive(Copy)
+pub struct Event { pub at: u64, pub kind: EventKind }
+
+/// Only the parts its kind needs are filled in; swapping a device is the one thing that allocates.
+priv struct Effect {
+    kind: u64 = 0
+    svf_l: audio.CytomicSvf = audio.CytomicSvf {}
+    svf_r: audio.CytomicSvf = audio.CytomicSvf {}
+    tape: Vec<audio.TapeSaturator> = []
+    chorus: Vec<audio.EnsembleChorus> = []
+    echo: Vec<audio.PingPongDelay> = []
+    reverb: Vec<audio.HouseholderFdnReverb> = []
+    glue: Vec<audio.GlueCompressor> = []
+    grit: Vec<audio.GritFx> = []
+    duck: Vec<audio.SidechainDucker> = []
+    mix: f32 = 0.0
+    a: f32 = 0.0
+    b: f32 = 0.0
+}
+
+pub struct Lane {
+    priv instrument: u64 = 0
+    priv synth: Vec<audio.AnalogPolySynth> = []
+    priv patch: Vec<audio.AnalogPatch> = []
+    priv drums: Vec<audio.HybridDrumRack> = []
+    priv fm: Vec<audio.FmVoice> = []
+    priv fm_note: [f32; 8] = [0.0; 8]
+    priv pluck: Vec<audio.PluckVoice> = []
+    priv fx: Vec<Effect> = [Effect {}, Effect {}, Effect {}]
+    priv seed: u64 = 1
+    priv hits: u64 = 0
+    /// This strip's controls after modulation, set before each block.
+    pub p: [f32; 40] = [0.0; 40]
+    pub tempo: f32 = 120.0
+    pub audible: bool = true
+    pub events: Vec<Event>
+    /// Interleaved stereo, `BLOCK` frames.
+    pub out: Vec<f32>
+    pub peak: f32 = 0.0
+    priv gain_l: f32 = 0.0
+    priv gain_r: f32 = 0.0
+}
+
+pub fn Lane.new(seed: u64) -> Lane {
+    Lane { seed, events: Vec.with_capacity(EVENTS), out: Vec.filled(BLOCK * 2, 0.0) }
+}
+
+/// Puts a device in rack `slot` (1 is the instrument), fresh. Allocates.
+pub fn Lane.install(mut l: Lane, slot: u64, kind: u64) {
+    if slot >= 2 {
+        let f = Effect { kind }
+        match kind {
+            2 => f.tape.push(audio.TapeSaturator.new())
+            3 => f.chorus.push(audio.EnsembleChorus.new(.Custom, 0.5))
+            4 => f.echo.push(audio.PingPongDelay.new(375.0, 0.35))
+            5 => f.reverb.push(audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45))
+            6 => f.glue.push(audio.GlueCompressor.new(-14.0, 4.0, 0.0, 1.0))
+            7 => f.grit.push(audio.GritFx.new(12.0, 1.0, 0.0, 0.0))
+            8 => f.duck.push(audio.SidechainDucker.new(0.0))
+            _ => ()
+        }
+        f.a = -1.0
+        f.b = -1.0
+        l.fx[slot - 2] = move f
+        return
+    }
+    l.instrument = kind
+    l.synth.clear()
+    l.patch.clear()
+    l.drums.clear()
+    l.fm.clear()
+    l.pluck.clear()
+    match kind {
+        1 => l.drums.push(audio.HybridDrumRack.new())
+        2 | 3 | 4 => {
+            let patch = match kind {
+                2 => audio.AnalogPatch { gain: 0.50, ..audio.AnalogPatch.moog_lead_or_bass() }
+                3 => audio.AnalogPatch { gain: 0.30, ..audio.AnalogPatch.juno_strings() }
+                _ => audio.AnalogPatch { glide_ms: 0.0, amp_sustain: 0.45, gain: 0.36, ..audio.AnalogPatch.moog_lead_or_bass() }
+            }
+            l.synth.push(audio.AnalogPolySynth.with_config(patch, 8, SR, l.seed))
+            l.patch.push(patch)
+        }
+        5 => for _ in 0..FM_VOICES { l.fm.push(audio.FmVoice.new()) }
+        6 => for _ in 0..PLUCK_VOICES { l.pluck.push(audio.PluckVoice.new()) }
+        _ => ()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn knob(l: Lane, slot: u64, k: u64) -> f32 { l.p[slot * KNOBS + k] }
+
+@budget(max_heap_allocs: 0)
+priv fn fm_patch(l: Lane) -> audio.FmPatch {
+    let ratios: [f32; 6] = [1.0, 2.0, 3.0, 3.5, 5.0, 7.0]
+    let r = ratios[std.num.min((knob(l, 1, 1) * 6.0).to_u64(), 5)]
+    let env = audio.FmOpEnv {
+        decay_ms: 60.0 * audio.fast_exp2(knob(l, 1, 2) * 6.0)
+        sustain: knob(l, 1, 4)
+        release_ms: 30.0 * audio.fast_exp2(knob(l, 1, 3) * 6.0)
+    }
+    audio.FmPatch {
+        ratios: [1.0, r, 1.003, r + 0.005]
+        mod_index: 0.2 + knob(l, 1, 0) * 4.0
+        feedback: knob(l, 1, 5) * 0.8
+        envs: [env, env, env, env]
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Lane.handle(mut l: Lane, kind: EventKind) {
+    match kind {
+        .Kick { vel } => for i in 0..3u64 { if l.fx[i].kind == 8 { l.fx[i].duck[0].trigger_kick(vel) } }
+        .AllOff => {
+            if !l.synth.is_empty() { l.synth[0].all_notes_off() }
+            for i in 0..l.fm.len() { l.fm[i].release() }
+        }
+        .Off { midi } => {
+            if !l.synth.is_empty() { l.synth[0].note_off_midi(midi) }
+            for i in 0..l.fm.len() { if l.fm_note[i] == midi && l.fm[i].gate { l.fm[i].release() } }
+        }
+        .On { row, midi, vel } => {
+            l.hits = l.hits.wrapping_add(1)
+            match l.instrument {
+                1 => {
+                    let role: audio.PadRole = match row { 0 => .Kick, 1 => .Clap, 2 => .ClosedHat, 3 => .OpenHat, _ => .Rim }
+                    let (tune, punch, tight, bright) = (knob(l, 1, 0), knob(l, 1, 1), knob(l, 1, 2), knob(l, 1, 3))
+                    l.drums[0].trigger(role, [], [], vel, (tune - 0.5) * 24.0, .None, tight, punch, bright, 0.0, l.hits)
+                }
+                5 => {
+                    let i = audio.pick_fm_voice(l.fm)
+                    l.fm[i].trigger_custom(fm_patch(l), 440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel * 0.6, 0.0)
+                    l.fm_note[i] = midi
+                }
+                6 => {
+                    let i = l.hits % PLUCK_VOICES
+                    let (damp, pick, bright) = (knob(l, 1, 0), knob(l, 1, 1), knob(l, 1, 2))
+                    l.pluck[i].trigger(440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel, 0.0, damp, pick, bright, 0.0, l.hits)
+                }
+                2 | 3 | 4 => l.synth[0].note_on_midi(midi, vel)
+                _ => ()
+            }
+        }
+    }
+}
+
+/// Turns knobs into device settings, once a block.
+@budget(max_heap_allocs: 0)
+priv fn Lane.configure(mut l: Lane) {
+    if !l.synth.is_empty() {
+        let rel = 20.0 * audio.fast_exp2(knob(l, 1, 3) * 7.5)
+        let attack = audio.fast_exp2(knob(l, 1, 4) * 11.0)
+        l.patch[0].lpf_cutoff_hz = 60.0 * audio.fast_exp2(knob(l, 1, 0) * 7.6)
+        l.patch[0].lpf_res = knob(l, 1, 1) * 0.92
+        l.patch[0].lpf_env_oct = knob(l, 1, 2) * 6.0
+        l.patch[0].amp_release_ms = rel
+        l.patch[0].mod_release_ms = rel
+        l.patch[0].amp_attack_ms = attack
+        l.patch[0].osc2_detune = knob(l, 1, 5) * 40.0
+        l.patch[0].sub_level = knob(l, 1, 6)
+        l.patch[0].lpf_drive = 0.7 + knob(l, 1, 7) * 3.0
+        l.synth[0].set_patch(l.patch[0])
+    }
+    for i in 0..3u64 {
+        let (x, y, z) = (knob(l, i + 2, 0), knob(l, i + 2, 1), knob(l, i + 2, 2))
+        l.fx[i].mix = z
+        match l.fx[i].kind {
+            1 => {
+                let hz = 30.0 * audio.fast_exp2(x * 9.2)
+                let q = 0.6 + y * y * 9.0
+                l.fx[i].svf_l.set_params(hz, q)
+                l.fx[i].svf_r.set_params(hz, q)
+            }
+            2 => {
+                l.fx[i].a = x
+                l.fx[i].b = y
+            }
+            3 => l.fx[i].chorus[0].set_params(0.05 + x * x * 6.0, y, z)
+            4 => {
+                let beats: [f32; 6] = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0]
+                let n = std.num.min((x * 6.0).to_u64(), 5)
+                l.fx[i].echo[0].set_params(beats[n] * 60000.0 / l.tempo, y * 0.82)
+            }
+            // Recomputing the reverb is the one costly setting, so only when it moves.
+            5 => if (x - l.fx[i].a).abs() > 0.002 || (y - l.fx[i].b).abs() > 0.002 {
+                l.fx[i].a = x
+                l.fx[i].b = y
+                l.fx[i].reverb[0].set_params(0.3 + x * x * 9.0, 12.0, y)
+            }
+            6 => {
+                l.fx[i].glue[0].thresh_db = -6.0 - x * 30.0
+                l.fx[i].glue[0].makeup_lin = audio.db_to_lin(y * 18.0)
+                l.fx[i].glue[0].mix = z
+            }
+            7 => l.fx[i].grit[0].set_params(16.0 - x * 13.0, 1.0 + y * y * 30.0, 0.0, 0.0)
+            8 => l.fx[i].duck[0].set_pump_db(x * 18.0)
+            _ => ()
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Effect.step(mut f: Effect, l: f32, r: f32) -> (f32, f32) {
+    match f.kind {
+        1 => {
+            let mode: audio.SvfMode = if f.mix < 0.34 { .LowPass } else if f.mix < 0.67 { .BandPass } else { .HighPass }
+            (f.svf_l.step(mode, l), f.svf_r.step(mode, r))
+        }
+        2 => {
+            let push = 1.0 + f.a * 3.0
+            let (a, b) = f.tape[0].step(l * push, r * push, f.a, f.b)
+            (l + (a - l) * f.mix, r + (b - r) * f.mix)
+        }
+        3 => f.chorus[0].step(l, r)
+        4 => {
+            let (a, b) = f.echo[0].step(l, r)
+            (l + a * f.mix * 1.6, r + b * f.mix * 1.6)
+        }
+        5 => {
+            let (a, b) = f.reverb[0].step(l, r, false)
+            (l * (1.0 - f.mix * 0.6) + a * f.mix, r * (1.0 - f.mix * 0.6) + b * f.mix)
+        }
+        6 => f.glue[0].step(l, r)
+        7 => {
+            let (a, b) = f.grit[0].step(l, r)
+            (l + (a - l) * f.mix, r + (b - r) * f.mix)
+        }
+        8 => f.duck[0].step(l, r)
+        _ => (l, r)
+    }
+}
+
+/// The master's rack: takes this block's kicks and knobs, then runs `out` through the effects.
+@budget(max_heap_allocs: 0)
+pub fn Lane.master_effects(mut l: Lane, frames: u64) {
+    l.configure()
+    for i in 0..l.events.len() { l.handle(l.events[i].kind) }
+    l.events.clear()
+    l.effects(frames)
+}
+
+/// Runs `out` through the rack's effects in place.
+@budget(max_heap_allocs: 0)
+priv fn Lane.effects(mut l: Lane, frames: u64) {
+    for i in 0..3u64 {
+        if l.fx[i].kind == 0 { continue }
+        for n in 0..frames {
+            let (a, b) = l.fx[i].step(l.out[n * 2], l.out[n * 2 + 1])
+            l.out[n * 2] = a
+            l.out[n * 2 + 1] = b
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Lane.play(mut l: Lane, from: u64, to: u64) {
+    if from >= to { return }
+    if !l.synth.is_empty() {
+        l.synth[0].render_stereo_add(mut l.out[from * 2..to * 2], to - from)
+        return
+    }
+    for n in from..to {
+        let a: f32 = 0.0
+        let b: f32 = 0.0
+        if !l.drums.is_empty() {
+            let (x, y, _, _, _, _) = l.drums[0].step([], false)
+            a = x
+            b = y
+        }
+        for i in 0..l.fm.len() {
+            if l.fm[i].active {
+                let (x, y) = l.fm[i].step()
+                a += x
+                b += y
+            }
+        }
+        for i in 0..l.pluck.len() {
+            let (x, y) = l.pluck[i].step()
+            a += x
+            b += y
+        }
+        l.out[n * 2] = a
+        l.out[n * 2 + 1] = b
+    }
+}
+
+/// Renders the next `frames` into `out`, starting and ending notes on their exact frames.
+@budget(max_heap_allocs: 0)
+pub fn Lane.render(mut l: Lane, frames: u64) {
+    for i in 0..frames * 2 { l.out[i] = 0.0 }
+    if l.instrument == 0 {
+        l.events.clear()
+        l.peak = 0.0
+        return
+    }
+    l.configure()
+    let done: u64 = 0
+    for i in 0..l.events.len() {
+        let ev = l.events[i]
+        l.play(done, ev.at)
+        done = std.num.max(done, ev.at)
+        l.handle(ev.kind)
+    }
+    l.play(done, frames)
+    l.events.clear()
+    l.effects(frames)
+
+    let level = if l.audible { knob(l, 0, 0) * knob(l, 0, 0) * 1.6 } else { 0.0 }
+    let (pan_l, pan_r) = audio.equal_power_pan(knob(l, 0, 1) * 2.0 - 1.0)
+    let peak: f32 = 0.0
+    for n in 0..frames {
+        // Ease towards the fader, so mutes and level moves don't click.
+        l.gain_l += (level * pan_l - l.gain_l) * 0.004
+        l.gain_r += (level * pan_r - l.gain_r) * 0.004
+        let a = l.out[n * 2] * l.gain_l
+        let b = l.out[n * 2 + 1] * l.gain_r
+        l.out[n * 2] = a
+        l.out[n * 2 + 1] = b
+        peak = std.num.max(peak, std.num.max(a.abs(), b.abs()))
+    }
+    // Meters fall about 20 dB a second.
+    l.peak = std.num.max(peak, l.peak * 0.997)
+}

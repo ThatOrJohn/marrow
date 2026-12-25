@@ -2,6 +2,7 @@
 //
 //   UI thread --commands--> engine thread --audio ring--> CoreAudio callback
 //   UI thread <--telemetry (relaxed atomics)-- engine thread
+//   engine thread <--jobs--> helper threads
 //
 // The callback only copies from the ring: no locks, no allocation, no Blood code. Every queue has
 // one producer and one consumer.
@@ -31,6 +32,16 @@ static _Atomic int stopping;
 
 static AudioUnit unit;
 static dispatch_semaphore_t room;
+
+// Jobs the engine thread shares out each block. `jobs` packs the count above the next index, so
+// taking one is a single compare-and-swap, and a helper that wakes late just takes a current job.
+#define HELPERS_MAX 16u
+static _Atomic uint64_t jobs;
+static _Atomic uint32_t jobs_left;
+static _Atomic uint32_t helpers;
+static dispatch_semaphore_t job_ready, jobs_done;
+static dispatch_once_t jobs_once;
+static uint64_t span_ns = 10 * NSEC_PER_MSEC;
 
 static OSStatus pull(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts,
                      UInt32 bus, UInt32 n, AudioBufferList *io) {
@@ -75,7 +86,7 @@ int32_t daw_audio_start(uint32_t sample_rate, uint32_t latency_frames) {
   if (latency_frames < 128) latency_frames = 128;
   if (latency_frames > RING_FRAMES / 2) latency_frames = RING_FRAMES / 2;
   target_frames = latency_frames;
-  uint64_t span_ns = (uint64_t)latency_frames * NSEC_PER_SEC / sample_rate;
+  span_ns = (uint64_t)latency_frames * NSEC_PER_SEC / sample_rate;
   go_realtime(span_ns / 2, span_ns);
   room = dispatch_semaphore_create(0);
   // Start on a full queue of silence, so the first callbacks don't find it empty.
@@ -107,6 +118,13 @@ int32_t daw_audio_start(uint32_t sample_rate, uint32_t latency_frames) {
   return e;
 }
 
+static void jobs_make(void *ctx) {
+  (void)ctx;
+  job_ready = dispatch_semaphore_create(0);
+  jobs_done = dispatch_semaphore_create(0);
+}
+static void jobs_init(void) { dispatch_once_f(&jobs_once, NULL, jobs_make); }
+
 void daw_audio_stop(void) {
   atomic_store(&stopping, 1);
   if (unit) {
@@ -116,6 +134,51 @@ void daw_audio_stop(void) {
     unit = NULL;
   }
   if (room) dispatch_semaphore_signal(room);
+  jobs_init();
+  for (uint32_t i = 0; i < HELPERS_MAX; i++) dispatch_semaphore_signal(job_ready);
+}
+
+// Engine thread. Offers jobs 0..n to the helpers. The engine thread must take jobs too, then call
+// daw_jobs_wait, before it opens the next batch.
+void daw_jobs_open(uint32_t n) {
+  jobs_init();
+  atomic_store_explicit(&jobs_left, n, memory_order_relaxed);
+  atomic_store_explicit(&jobs, (uint64_t)n << 32, memory_order_release);
+  uint32_t wake = atomic_load_explicit(&helpers, memory_order_relaxed);
+  if (n && wake > n - 1) wake = n - 1;
+  for (uint32_t i = 0; i < wake; i++) dispatch_semaphore_signal(job_ready);
+}
+
+// Any thread. The next job, or -1 when they are all taken.
+int32_t daw_jobs_take(void) {
+  uint64_t j = atomic_load_explicit(&jobs, memory_order_acquire);
+  while ((uint32_t)j < (uint32_t)(j >> 32)) {
+    if (atomic_compare_exchange_weak_explicit(&jobs, &j, j + 1, memory_order_acq_rel, memory_order_acquire))
+      return (int32_t)(uint32_t)j;
+  }
+  return -1;
+}
+
+// Whoever took a job calls this once it is finished.
+void daw_jobs_finish(void) {
+  if (atomic_fetch_sub_explicit(&jobs_left, 1, memory_order_acq_rel) == 1) dispatch_semaphore_signal(jobs_done);
+}
+
+// Engine thread. Returns once every job in the batch is finished; the batch must not be empty.
+void daw_jobs_wait(void) { dispatch_semaphore_wait(jobs_done, DISPATCH_TIME_FOREVER); }
+
+// Helper thread. Sleeps until there may be jobs. 1 = look for some, 0 = stop.
+int32_t daw_helper_wait(void) {
+  static _Thread_local int joined;
+  jobs_init();
+  if (!joined) {
+    joined = 1;
+    go_realtime(span_ns / 2, span_ns);
+    atomic_fetch_add(&helpers, 1);
+  }
+  if (atomic_load(&stopping)) return 0;
+  dispatch_semaphore_wait(job_ready, DISPATCH_TIME_FOREVER);
+  return atomic_load(&stopping) ? 0 : 1;
 }
 
 // Engine thread. Waits until `frames` more fit under the latency target. 1 = render, 0 = stop.

@@ -20,19 +20,22 @@ priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
 }
 
 /// A state as it looks mid-song, without an engine running.
-priv fn mid_song(track: u64, armed: Option<u64>) -> app.State {
+priv fn mid_song(track: u64, arrange: bool) -> app.State {
     let s = app.State.new(engine.Project.demo(), "song.json")
     s.track = track
-    s.scene = 3
+    s.arrange = arrange
     s.playing = true
-    s.armed = armed
     s.tel[engine.TEL_STEP] = 6.0
-    s.tel[engine.TEL_SCENE] = 3.0
+    s.tel[engine.TEL_BAR] = 13.0
     s.tel[engine.TEL_LOAD] = 0.27
-    let peaks: [f32; 5] = [0.62, 0.31, 0.12, 0.2, 0.7]
     let mods: [f32; 4] = [0.6, -0.35, 0.8, 0.4]
-    for i in 0..5u64 { s.tel[engine.TEL_PEAK + i] = peaks[i] }
     for i in 0..4u64 { s.tel[engine.TEL_MOD + i] = mods[i] }
+    for t in 0..engine.TRACKS {
+        if !s.song.used(t) { continue }
+        s.tel[engine.TEL_PEAK + t] = 0.6 / (t + 1).to_f32()
+        s.tel[engine.TEL_CLIP + t] = s.song.timeline[t * engine.BARS + 13].to_f32()
+    }
+    s.tel[engine.TEL_PEAK + engine.MASTER] = 0.7
     s
 }
 
@@ -43,8 +46,14 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         return 2
     }
     provide { ui.WindowHost } {
-        let a = shoot("${args[0]}/drums.png", mid_song(0, .None))
-        let b = shoot("${args[0]}/keys.png", mid_song(2, .Some(0)))
-        if a && b { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        let a = shoot("${args[0]}/arrange.png", mid_song(1, true))
+        let keys = mid_song(2, false)
+        keys.armed = .Some(0)
+        let b = shoot("${args[0]}/notes.png", move keys)
+        let c = shoot("${args[0]}/master.png", mid_song(engine.MASTER, true))
+        let pick = mid_song(engine.MASTER, true)
+        pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
+        let d = shoot("${args[0]}/pick.png", move pick)
+        if a && b && c && d { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }
