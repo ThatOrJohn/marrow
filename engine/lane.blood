@@ -4,8 +4,6 @@ namespace engine
 
 /// Frames between modulation updates, and the most a lane renders at once.
 pub const BLOCK: u64 = 64
-const FM_VOICES: u64 = 8
-const PLUCK_VOICES: u64 = 6
 const EVENTS: u64 = 512
 /// Regions sounding at once on one track.
 const VOICES: u64 = 64
@@ -21,42 +19,13 @@ pub enum EventKind {
 @derive(Copy)
 pub struct Event { pub at: u64, pub kind: EventKind }
 
-/// Only the parts its kind needs are filled in; swapping a device is the one thing that allocates.
-priv struct Effect {
-    kind: u64 = 0
-    svf_l: audio.CytomicSvf = audio.CytomicSvf {}
-    svf_r: audio.CytomicSvf = audio.CytomicSvf {}
-    tape: Vec<audio.TapeSaturator> = []
-    chorus: Vec<audio.EnsembleChorus> = []
-    echo: Vec<Repeats> = []
-    reverb: Vec<audio.HouseholderFdnReverb> = []
-    glue: Vec<audio.GlueCompressor> = []
-    grit: Vec<audio.GritFx> = []
-    duck: Vec<audio.SidechainDucker> = []
-    mix: f32 = 0.0
-    a: f32 = 0.0
-    b: f32 = 0.0
-}
-
 pub struct Lane {
-    priv instrument: u64 = 0
-    priv synth: Vec<audio.AnalogPolySynth> = []
-    priv patch: Vec<audio.AnalogPatch> = []
-    priv drums: Vec<audio.HybridDrumRack> = []
-    priv fm: Vec<audio.FmVoice> = []
-    priv fm_note: [f32; 8] = [0.0; 8]
-    priv pluck: Vec<audio.PluckVoice> = []
-    priv grains: [Grain; 8] = [Grain {}; 8]
-    priv tone_l: audio.CytomicSvf = audio.CytomicSvf {}
-    priv tone_r: audio.CytomicSvf = audio.CytomicSvf {}
-    /// The sampler's sound plus one, or zero, set before each block, and how many frames it has.
+    /// The rack: `rack[0]` is slot 1, the instrument.
+    rack: Vec<Place>
+    /// The sampler's sound plus one, or zero, set before each block.
     pub sample: u64 = 0
-    priv sample_len: u64 = 0
     /// The regions sounding in this block.
     pub voices: Vec<Voice>
-    priv fx: Vec<Effect> = [Effect {}, Effect {}, Effect {}]
-    priv seed: u64 = 1
-    priv hits: u64 = 0
     /// This strip's controls after modulation, set before each block.
     pub p: [f32; 40] = [0.0; 40]
     pub tempo: f32 = 120.0
@@ -64,201 +33,58 @@ pub struct Lane {
     pub events: Vec<Event>
     /// Interleaved stereo, `BLOCK` frames.
     pub out: Vec<f32>
+    /// One instrument's part of it.
+    priv part: Vec<f32>
     pub peak: f32 = 0.0
+    /// Nothing is coming out, not even the end of an instrument that was taken away.
+    pub idle: bool = true
+    /// How much of the lane skips the master's pump, as drums do.
+    pub apart: f32 = 0.0
     priv gain_l: f32 = 0.0
     priv gain_r: f32 = 0.0
 }
 
-pub fn Lane.new(seed: u64) -> Lane {
-    Lane { seed, events: Vec.with_capacity(EVENTS), voices: Vec.with_capacity(VOICES), out: Vec.filled(BLOCK * 2, 0.0) }
-}
-
-/// Puts a device in rack `slot` (1 is the instrument), fresh. Allocates.
-pub fn Lane.install(mut l: Lane, slot: u64, kind: u64) {
-    if slot >= 2 {
-        let f = Effect { kind }
-        match kind {
-            2 => f.tape.push(audio.TapeSaturator.new())
-            3 => f.chorus.push(audio.EnsembleChorus.new(.Custom, 0.5))
-            4 => f.echo.push(Repeats.new())
-            5 => f.reverb.push(audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45))
-            6 => f.glue.push(audio.GlueCompressor.new(-14.0, 4.0, 0.0, 1.0))
-            7 => f.grit.push(audio.GritFx.new(12.0, 1.0, 0.0, 0.0))
-            8 => f.duck.push(audio.SidechainDucker.new(0.0))
-            _ => ()
-        }
-        f.a = -1.0
-        f.b = -1.0
-        l.fx[slot - 2] = move f
-        return
-    }
-    l.instrument = kind
-    l.synth.clear()
-    l.patch.clear()
-    l.drums.clear()
-    l.fm.clear()
-    l.pluck.clear()
-    l.grains = [Grain {}; 8]
-    match kind {
-        1 => l.drums.push(audio.HybridDrumRack.new())
-        2 | 3 | 4 => {
-            let patch = match kind {
-                2 => audio.AnalogPatch { gain: 0.50, ..audio.AnalogPatch.moog_lead_or_bass() }
-                3 => audio.AnalogPatch { gain: 0.30, ..audio.AnalogPatch.juno_strings() }
-                _ => audio.AnalogPatch { glide_ms: 0.0, amp_sustain: 0.45, gain: 0.36, ..audio.AnalogPatch.moog_lead_or_bass() }
-            }
-            l.synth.push(audio.AnalogPolySynth.with_config(patch, 8, SR, l.seed))
-            l.patch.push(patch)
-        }
-        5 => for _ in 0..FM_VOICES { l.fm.push(audio.FmVoice.new()) }
-        6 => for _ in 0..PLUCK_VOICES { l.pluck.push(audio.PluckVoice.new()) }
-        _ => ()
+/// Strip `strip`, playing the devices that `p` has there.
+pub fn Lane.new(strip: u64, p: Project) -> Lane {
+    let rack: Vec<Place> = []
+    for slot in 1..SLOTS { rack.push(Place.new(Unit.new(strip, slot, p.device(strip, slot)))) }
+    Lane {
+        rack: move rack, events: Vec.with_capacity(EVENTS), voices: Vec.with_capacity(VOICES)
+        out: Vec.filled(BLOCK * 2, 0.0), part: Vec.filled(BLOCK * 2, 0.0)
+        apart: if p.device(strip, 1) == DRUMS { 1.0 } else { 0.0 }
     }
 }
 
 @budget(max_heap_allocs: 0)
 fn knob(l: Lane, slot: u64, k: u64) -> f32 { l.p[slot * KNOBS + k] }
 
+/// Whether the sampler can be heard, so that its sound is needed.
 @budget(max_heap_allocs: 0)
-priv fn fm_patch(l: Lane) -> audio.FmPatch {
-    let ratios: [f32; 6] = [1.0, 2.0, 3.0, 3.5, 5.0, 7.0]
-    let r = ratios[std.num.min((knob(l, 1, 1) * 6.0).to_u64(), 5)]
-    let env = audio.FmOpEnv {
-        decay_ms: 60.0 * audio.fast_exp2(knob(l, 1, 2) * 6.0)
-        sustain: knob(l, 1, 4)
-        release_ms: 30.0 * audio.fast_exp2(knob(l, 1, 3) * 6.0)
-    }
-    audio.FmPatch {
-        ratios: [1.0, r, 1.003, r + 0.005]
-        mod_index: 0.2 + knob(l, 1, 0) * 4.0
-        feedback: knob(l, 1, 5) * 0.8
-        envs: [env, env, env, env]
-    }
+fn Lane.samples(l: Lane) -> bool {
+    l.sample > 0 && (l.rack[0].now.kind == SAMPLER || (!l.rack[0].was.is_empty() && l.rack[0].was[0].kind == SAMPLER))
 }
 
-@budget(max_heap_allocs: 0)
-priv fn Lane.handle(mut l: Lane, kind: EventKind) {
-    match kind {
-        .Kick { vel } => for i in 0..3u64 { if l.fx[i].kind == 8 { l.fx[i].duck[0].trigger_kick(vel) } }
-        .Off { midi } => {
-            if !l.synth.is_empty() { l.synth[0].note_off_midi(midi) }
-            for i in 0..l.fm.len() { if l.fm_note[i] == midi && l.fm[i].gate { l.fm[i].release() } }
-            for i in 0..SAMPLER_VOICES { if l.grains[i].midi == midi { l.grains[i].held = false } }
-        }
-        .On { row, midi, vel } => {
-            l.hits = l.hits.wrapping_add(1)
-            match l.instrument {
-                1 => {
-                    let role: audio.PadRole = match row { 0 => .Kick, 1 => .Clap, 2 => .ClosedHat, 3 => .OpenHat, _ => .Rim }
-                    let (tune, punch, tight, bright) = (knob(l, 1, 0), knob(l, 1, 1), knob(l, 1, 2), knob(l, 1, 3))
-                    l.drums[0].trigger(role, [], [], vel, (tune - 0.5) * 24.0, .None, tight, punch, bright, 0.0, l.hits)
-                }
-                5 => {
-                    let i = audio.pick_fm_voice(l.fm)
-                    l.fm[i].trigger_custom(fm_patch(l), 440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel * 0.6, 0.0)
-                    l.fm_note[i] = midi
-                }
-                6 => {
-                    let i = l.hits % PLUCK_VOICES
-                    let (damp, pick, bright) = (knob(l, 1, 0), knob(l, 1, 1), knob(l, 1, 2))
-                    l.pluck[i].trigger(440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel, 0.0, damp, pick, bright, 0.0, l.hits)
-                }
-                2 | 3 | 4 => l.synth[0].note_on_midi(midi, vel)
-                8 => l.sample_on(midi, vel, l.sample_len)
-                _ => ()
-            }
-        }
-    }
-}
-
-/// Turns knobs into device settings, once a block.
+/// Turns knobs into device settings, once a block. The song's knobs are for the devices it has now, so
+/// one on its way out keeps the settings it had.
 @budget(max_heap_allocs: 0)
 priv fn Lane.configure(mut l: Lane) {
-    if !l.synth.is_empty() {
-        let rel = 20.0 * audio.fast_exp2(knob(l, 1, 3) * 7.5)
-        let attack = audio.fast_exp2(knob(l, 1, 4) * 11.0)
-        l.patch[0].lpf_cutoff_hz = 60.0 * audio.fast_exp2(knob(l, 1, 0) * 7.6)
-        l.patch[0].lpf_res = knob(l, 1, 1) * 0.92
-        l.patch[0].lpf_env_oct = knob(l, 1, 2) * 6.0
-        l.patch[0].amp_release_ms = rel
-        l.patch[0].mod_release_ms = rel
-        l.patch[0].amp_attack_ms = attack
-        l.patch[0].osc2_detune = knob(l, 1, 5) * 40.0
-        l.patch[0].sub_level = knob(l, 1, 6)
-        l.patch[0].lpf_drive = 0.7 + knob(l, 1, 7) * 3.0
-        l.synth[0].set_patch(l.patch[0])
-    }
-    if l.instrument == SAMPLER {
-        let hz = 60.0 * audio.fast_exp2(knob(l, 1, 5) * 8.2)
-        l.tone_l.set_params(hz, 0.7)
-        l.tone_r.set_params(hz, 0.7)
-    }
-    for i in 0..3u64 {
-        let (x, y, z) = (knob(l, i + 2, 0), knob(l, i + 2, 1), knob(l, i + 2, 2))
-        l.fx[i].mix = z
-        match l.fx[i].kind {
-            1 => {
-                let hz = 30.0 * audio.fast_exp2(x * 9.2)
-                let q = 0.6 + y * y * 9.0
-                l.fx[i].svf_l.set_params(hz, q)
-                l.fx[i].svf_r.set_params(hz, q)
-            }
-            2 => {
-                l.fx[i].a = x
-                l.fx[i].b = y
-            }
-            3 => l.fx[i].chorus[0].set_params(0.05 + x * x * 6.0, y, z)
-            4 => {
-                let beats: [f32; 6] = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0]
-                let n = std.num.min((x * 6.0).to_u64(), 5)
-                l.fx[i].echo[0].set_params(beats[n] * 60000.0 / l.tempo, y * 0.82)
-            }
-            // Recomputing the reverb is the one costly setting, so only when it moves.
-            5 => if (x - l.fx[i].a).abs() > 0.002 || (y - l.fx[i].b).abs() > 0.002 {
-                l.fx[i].a = x
-                l.fx[i].b = y
-                l.fx[i].reverb[0].set_params(0.3 + x * x * 9.0, 12.0, y)
-            }
-            6 => {
-                l.fx[i].glue[0].thresh_db = -6.0 - x * 30.0
-                l.fx[i].glue[0].makeup_lin = audio.db_to_lin(y * 18.0)
-                l.fx[i].glue[0].mix = z
-            }
-            7 => l.fx[i].grit[0].set_params(16.0 - x * 13.0, 1.0 + y * y * 30.0, 0.0, 0.0)
-            8 => l.fx[i].duck[0].set_pump_db(x * 18.0)
-            _ => ()
-        }
+    for i in 0..l.rack.len() {
+        if l.rack[i].current() { for k in 0..KNOBS { l.rack[i].now.p[k] = l.p[(i + 1) * KNOBS + k] } }
+        l.rack[i].now.configure(l.tempo)
+        if !l.rack[i].was.is_empty() { l.rack[i].was[0].configure(l.tempo) }
     }
 }
 
 @budget(max_heap_allocs: 0)
-priv fn Effect.step(mut f: Effect, l: f32, r: f32) -> (f32, f32) {
-    match f.kind {
-        1 => {
-            let mode: audio.SvfMode = if f.mix < 0.34 { .LowPass } else if f.mix < 0.67 { .BandPass } else { .HighPass }
-            (f.svf_l.step(mode, l), f.svf_r.step(mode, r))
+priv fn Lane.handle(mut l: Lane, kind: EventKind, sample_len: u64) {
+    if kind is .Kick { .. } {
+        for i in 1..l.rack.len() {
+            l.rack[i].now.handle(kind, 0)
+            if !l.rack[i].was.is_empty() { l.rack[i].was[0].handle(kind, 0) }
         }
-        2 => {
-            let push = 1.0 + f.a * 3.0
-            let (a, b) = f.tape[0].step(l * push, r * push, f.a, f.b)
-            (l + (a - l) * f.mix, r + (b - r) * f.mix)
-        }
-        3 => f.chorus[0].step(l, r)
-        4 => {
-            let (a, b) = f.echo[0].step(l, r)
-            (l + a * f.mix * 1.6, r + b * f.mix * 1.6)
-        }
-        5 => {
-            let (a, b) = f.reverb[0].step(l, r, false)
-            (l * (1.0 - f.mix * 0.6) + a * f.mix, r * (1.0 - f.mix * 0.6) + b * f.mix)
-        }
-        6 => f.glue[0].step(l, r)
-        7 => {
-            let (a, b) = f.grit[0].step(l, r)
-            (l + (a - l) * f.mix, r + (b - r) * f.mix)
-        }
-        8 => f.duck[0].step(l, r)
-        _ => (l, r)
+    } else if l.rack[0].current() {
+        // Notes are meant for the instrument the song has, not for one that is leaving.
+        l.rack[0].now.handle(kind, sample_len)
     }
 }
 
@@ -266,7 +92,7 @@ priv fn Effect.step(mut f: Effect, l: f32, r: f32) -> (f32, f32) {
 @budget(max_heap_allocs: 0)
 pub fn Lane.master_effects(mut l: Lane, frames: u64) {
     l.configure()
-    for i in 0..l.events.len() { l.handle(l.events[i].kind) }
+    for i in 0..l.events.len() { l.handle(l.events[i].kind, 0) }
     l.events.clear()
     l.effects(frames)
 }
@@ -274,80 +100,78 @@ pub fn Lane.master_effects(mut l: Lane, frames: u64) {
 /// Runs `out` through the rack's effects in place.
 @budget(max_heap_allocs: 0)
 priv fn Lane.effects(mut l: Lane, frames: u64) {
-    for i in 0..3u64 {
-        if l.fx[i].kind == 0 { continue }
-        for n in 0..frames {
-            let (a, b) = l.fx[i].step(l.out[n * 2], l.out[n * 2 + 1])
-            l.out[n * 2] = a
-            l.out[n * 2 + 1] = b
+    for i in 1..l.rack.len() {
+        if l.rack[i].was.is_empty() {
+            if l.rack[i].now.kind == 0 { continue }
+            for n in 0..frames {
+                let (a, b) = l.rack[i].now.step(l.out[n * 2], l.out[n * 2 + 1])
+                l.out[n * 2] = a
+                l.out[n * 2 + 1] = b
+            }
+            continue
         }
+        for n in 0..frames {
+            let (x, y) = (l.out[n * 2], l.out[n * 2 + 1])
+            let feed = l.rack[i].feed(n)
+            let (a, b) = l.rack[i].now.step(x * feed, y * feed)
+            let (c, d) = l.rack[i].was[0].step(x, y)
+            let share = l.rack[i].share(n)
+            l.out[n * 2] = c + (a - c) * share
+            l.out[n * 2 + 1] = d + (b - d) * share
+        }
+        l.rack[i].changed += frames
     }
 }
 
+/// Adds the instrument to `out`, starting and ending notes on their exact frames, and the end of the
+/// one before it, if that is still fading.
 @budget(max_heap_allocs: 0)
-priv fn Lane.play(mut l: Lane, sound: [f32], from: u64, to: u64) {
-    // An audio track's regions are in `out` already.
-    if from >= to || l.instrument == AUDIO { return }
-    if l.instrument == SAMPLER {
-        l.play_samples(sound, from, to)
-        return
+priv fn Lane.instruments(mut l: Lane, sound: [f32], frames: u64) {
+    for i in 0..frames * 2 { l.part[i] = 0.0 }
+    let done: u64 = 0
+    for i in 0..l.events.len() {
+        let ev = l.events[i]
+        l.rack[0].now.play(mut l.part, sound, done, ev.at)
+        done = std.num.max(done, ev.at)
+        l.handle(ev.kind, sound.len() / 2)
     }
-    if !l.synth.is_empty() {
-        l.synth[0].render_stereo_add(mut l.out[from * 2..to * 2], to - from)
-        return
+    l.rack[0].now.play(mut l.part, sound, done, frames)
+    l.events.clear()
+    for i in 0..frames * 2 { l.out[i] += l.part[i] }
+    if l.rack[0].was.is_empty() { return }
+    // The new one starts out silent, so only the old one needs fading.
+    for i in 0..frames * 2 { l.part[i] = 0.0 }
+    l.rack[0].was[0].play(mut l.part, sound, 0, frames)
+    for n in 0..frames {
+        let left = 1.0 - l.rack[0].share(n)
+        l.out[n * 2] += l.part[n * 2] * left
+        l.out[n * 2 + 1] += l.part[n * 2 + 1] * left
     }
-    for n in from..to {
-        let a: f32 = 0.0
-        let b: f32 = 0.0
-        if !l.drums.is_empty() {
-            let (x, y, _, _, _, _) = l.drums[0].step([], false)
-            a = x
-            b = y
-        }
-        for i in 0..l.fm.len() {
-            if l.fm[i].active {
-                let (x, y) = l.fm[i].step()
-                a += x
-                b += y
-            }
-        }
-        for i in 0..l.pluck.len() {
-            let (x, y) = l.pluck[i].step()
-            a += x
-            b += y
-        }
-        l.out[n * 2] = a
-        l.out[n * 2 + 1] = b
-    }
+    l.rack[0].changed += frames
 }
 
 /// Empties `out` for the next block.
 @budget(max_heap_allocs: 0)
 fn Lane.clear(mut l: Lane, frames: u64) { for i in 0..frames * 2 { l.out[i] = 0.0 } }
 
-/// Renders the next `frames` into `out`, starting and ending notes on their exact frames. `clear` comes
-/// first, then any regions. `sound` is the sampler's, as interleaved stereo.
+/// Renders the next `frames` into `out`. `clear` comes first, then any regions. `sound` is the
+/// sampler's, as interleaved stereo.
 @budget(max_heap_allocs: 0)
 fn Lane.render(mut l: Lane, sound: [f32], frames: u64) {
-    l.sample_len = sound.len() / 2
-    if l.instrument == 0 {
+    // Without an instrument the track isn't in use. If it just was, its effects ring on under the fader.
+    let used = l.rack[0].now.kind != 0
+    let gone = !used && l.rack[0].was.is_empty() && l.rack[0].current()
+    l.idle = gone && l.gain_l < 0.00001 && l.gain_r < 0.00001
+    if l.idle {
         l.events.clear()
         l.peak = 0.0
         return
     }
     l.configure()
-    let done: u64 = 0
-    for i in 0..l.events.len() {
-        let ev = l.events[i]
-        l.play(sound, done, ev.at)
-        done = std.num.max(done, ev.at)
-        l.handle(ev.kind)
-    }
-    l.play(sound, done, frames)
-    l.events.clear()
+    l.instruments(sound, frames)
     l.effects(frames)
 
-    let level = if l.audible { knob(l, 0, 0) * knob(l, 0, 0) * 1.6 } else { 0.0 }
+    let level = if used && l.audible { knob(l, 0, 0) * knob(l, 0, 0) * 1.6 } else { 0.0 }
     let (pan_l, pan_r) = audio.equal_power_pan(knob(l, 0, 1) * 2.0 - 1.0)
     let peak: f32 = 0.0
     for n in 0..frames {

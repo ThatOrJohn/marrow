@@ -1,0 +1,135 @@
+namespace engine
+
+/// Renders without letting the engine allocate.
+@budget(max_heap_allocs: 0)
+priv fn quietly(mut e: Engine, lanes: Lanes, c: Cmd, mut out: [f32]) {
+    e.apply(lanes, c)
+    e.render(lanes, mut out)
+}
+
+/// Applies `cmds` as the window would send them, and returns the next `frames`.
+priv fn change(mut e: Engine, lanes: Lanes, cmds: Vec<Cmd>, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    for c in cmds {
+        assert lanes.supply(c)
+        quietly(mut e, lanes, c, mut out.slice_mut(0, 0))
+    }
+    e.render(lanes, mut out)
+    out
+}
+
+/// The biggest bend between one frame and the next two, which a click makes far bigger than a low tone does.
+priv fn bend(xs: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for i in 4..xs.len() { top = std.num.max(top, (xs[i] - 2.0 * xs[i - 2] + xs[i - 4]).abs()) }
+    top
+}
+
+/// A track playing a steady 100 Hz tone, on its own, without the master's extras.
+priv fn humming() -> (Engine, Lanes) {
+    let p = Project.empty()
+    for c in p.add_track(2, AUDIO) { p.apply(c) }
+    p.sounds.push("tone.wav")
+    p.apply(.Region { r: 0, part: .Track, v: 2 })
+    p.apply(.Region { r: 0, part: .Len, v: 1920000 })
+    p.apply(.Clip { t: 2, bar: 8, v: 1 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let tone: Vec<f32> = []
+    for i in 0..1920000u64 {
+        let x = std.f64.sin(i.to_f64() / 480.0 * 2.0 * std.f64.PI).to_f32() * 0.4
+        tone.push(x)
+        tone.push(x)
+    }
+    lanes.put(0, move tone)
+    e.apply(lanes, .Play(true))
+    (move e, move lanes)
+}
+
+/// Makes a change in the middle of `before`, and checks that it is no rougher than what comes before and
+/// after it, give or take `slack`. Cutting the tone off dead would bend it by some 0.1.
+priv fn smooth(mut e: Engine, lanes: Lanes, cmds: Vec<Cmd>, slack: f32) -> bool {
+    // An odd length, so that the change comes somewhere other than where the tone crosses zero.
+    let before = change(mut e, lanes, [], 9720)
+    let during = before.slice(before.len() - 8, before.len())
+    during.append_copy(change(mut e, lanes, cmds, 4800))
+    let after = change(mut e, lanes, [], 9600)
+    let most = std.num.max(bend(before), bend(after)) * 1.3 + slack
+    bend(during) <= most
+}
+
+test "putting an effect in, swapping it and taking it out don't click" {
+    let (e, lanes) = humming()
+    let _ = change(mut e, lanes, [], 9600)
+    let strips: [u64; 2] = [2, MASTER]
+    for strip in strips {
+        for kind in 1..EFFECT_NAMES.len() {
+            // Crushed sound is all steps, so there is no telling a click apart.
+            if kind == 7 { continue }
+            assert smooth(mut e, lanes, e.project.install(strip, 2, kind), 0.0015)
+            assert smooth(mut e, lanes, e.project.swap_effects(strip, 2, 3), 0.0015)
+            assert smooth(mut e, lanes, [.Device { strip, slot: 3, kind: 0 }], 0.0015)
+        }
+        e.apply(lanes, .Play(false))
+        let _ = change(mut e, lanes, [], 4800)
+        e.apply(lanes, .Play(true))
+        let _ = change(mut e, lanes, [], 9600)
+    }
+    lanes.close()
+}
+
+test "taking a sounding track away fades it out, and bringing it back fades it in" {
+    let (e, lanes) = humming()
+    let _ = change(mut e, lanes, [], 9600)
+    // Regions fade over `EDGE`, which is shorter.
+    assert smooth(mut e, lanes, [.Device { strip: 2, slot: 1, kind: 0 }], 0.005)
+    assert e.peak[2] == 0.0
+    assert smooth(mut e, lanes, [.Device { strip: 2, slot: 1, kind: AUDIO }], 0.005)
+    assert e.peak[2] > 0.1
+    lanes.close()
+}
+
+test "one instrument gives way to another without a click" {
+    for kind in 1..INSTRUMENT_NAMES.len() {
+        if kind == AUDIO || kind == SAMPLER { continue }
+        let p = Project.empty()
+        for c in p.add_track(2, 3) { p.apply(c) }
+        // Dark, so that a click stands out.
+        p.apply(.Param { p: param(2, 1, 0), v: 0.25 })
+        let e = Engine.new(p)
+        let lanes = Lanes.new(p)
+        e.midi(0x902464, 0.0)
+        let _ = change(mut e, lanes, [], 24000)
+        assert e.peak[2] > 0.01
+        assert smooth(mut e, lanes, e.project.install(2, 1, kind), 0.0002)
+        // The new one plays as if it had always been there.
+        let fresh = Engine.new(e.project)
+        let clean = Lanes.new(e.project)
+        let _ = change(mut e, lanes, [], 96000)
+        let _ = change(mut fresh, clean, [], 96000)
+        e.midi(0x903C64, 0.0)
+        fresh.midi(0x903C64, 0.0)
+        let (a, b) = (change(mut e, lanes, [], 9600), change(mut fresh, clean, [], 9600))
+        for i in 0..a.len() { assert (a[i] - b[i]).abs() < 0.001 }
+        clean.close()
+        lanes.close()
+    }
+}
+
+test "of many changes at once the last one counts, and every old device comes back to be freed" {
+    let (e, lanes) = humming()
+    let _ = change(mut e, lanes, [], 9600)
+    let cmds: Vec<Cmd> = []
+    for i in 0..SPARES { cmds.push(.Device { strip: 2, slot: 2, kind: 1 + i % 5 }) }
+    for c in cmds { assert lanes.supply(c) }
+    // There is room for no more until the engine has taken some.
+    assert !lanes.supply(cmds[0])
+    let out: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    for c in cmds { quietly(mut e, lanes, c, mut out) }
+    assert lanes.supply(cmds[0])
+    let _ = change(mut e, lanes, [], CHANGE * 5)
+    assert lanes.all[2].with { mut l => l[0].rack[1].now.kind == 1 + (SPARES - 1) % 5 && l[0].rack[1].was.is_empty() && l[0].rack[1].next.is_empty() }
+    lanes.sweep()
+    assert lanes.spent.with { mut s => s.is_empty() }
+    lanes.close()
+}

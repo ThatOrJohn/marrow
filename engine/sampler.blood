@@ -33,38 +33,38 @@ fn between(data: [f32], count: u64, pos: f64, side: u64) -> f32 {
 
 /// Starts a note in a free voice, or the quietest one.
 @budget(max_heap_allocs: 0)
-fn Lane.sample_on(mut l: Lane, midi: f32, vel: f32, count: u64) {
+fn Unit.sample_on(mut u: Unit, midi: f32, vel: f32, count: u64) {
     let at: u64 = 0
     let least: f32 = 2.0
     for i in 0..SAMPLER_VOICES {
-        let level = if l.grains[i].on { l.grains[i].env } else { -1.0 }
+        let level = if u.grains[i].on { u.grains[i].env } else { -1.0 }
         if level < least {
             least = level
             at = i
         }
     }
-    let start = knob(l, 1, 0)
+    let start = u.p[0]
     // Only a sound played from its very start keeps its attack untouched.
-    let whole = start < 0.002 && knob(l, 1, 3) < 0.002
-    l.grains[at] = Grain {
+    let whole = start < 0.002 && u.p[3] < 0.002
+    u.grains[at] = Grain {
         on: true, held: true, midi, vel, pos: (start.to_f64() * count.to_f64())
-        step: audio.fast_exp2((midi - 60.0 + (knob(l, 1, 2) - 0.5) * 24.0) / 12.0).to_f64()
+        step: audio.fast_exp2((midi - 60.0 + (u.p[2] - 0.5) * 24.0) / 12.0).to_f64()
         env: if whole { 1.0 } else { 0.0 }
     }
 }
 
 /// Adds every sounding note to `out`.
 @budget(max_heap_allocs: 0)
-fn Lane.play_samples(mut l: Lane, data: [f32], from: u64, to: u64) {
+fn Unit.play_samples(mut u: Unit, mut out: [f32], data: [f32], from: u64, to: u64) {
     let count = data.len() / 2
-    let end = knob(l, 1, 1).to_f64() * count.to_f64()
-    let rise = 1.0 / std.num.max(48.0 * audio.fast_exp2(knob(l, 1, 3) * 11.0), EDGE.to_f32())
-    let fall = audio.fast_exp2(-10.0 / (240.0 * audio.fast_exp2(knob(l, 1, 4) * 10.0)))
+    let end = u.p[1].to_f64() * count.to_f64()
+    let rise = 1.0 / std.num.max(48.0 * audio.fast_exp2(u.p[3] * 11.0), EDGE.to_f32())
+    let fall = audio.fast_exp2(-10.0 / (240.0 * audio.fast_exp2(u.p[4] * 10.0)))
     // All the way up, notes play to the end however short they are.
-    let through = knob(l, 1, 4) > 0.995
+    let through = u.p[4] > 0.995
     for i in 0..SAMPLER_VOICES {
-        if !l.grains[i].on { continue }
-        let g = l.grains[i]
+        if !u.grains[i].on { continue }
+        let g = u.grains[i]
         for n in from..to {
             if g.pos >= end || g.pos >= count.to_f64() {
                 g.on = false
@@ -80,16 +80,16 @@ fn Lane.play_samples(mut l: Lane, data: [f32], from: u64, to: u64) {
                 }
             }
             let a = g.env * g.vel * clamp(((end - g.pos) / (g.step * EDGE.to_f64())).to_f32(), 0.0, 1.0)
-            l.out[n * 2] += between(data, count, g.pos, 0) * a
-            l.out[n * 2 + 1] += between(data, count, g.pos, 1) * a
+            out[n * 2] += between(data, count, g.pos, 0) * a
+            out[n * 2 + 1] += between(data, count, g.pos, 1) * a
             g.pos += g.step
         }
-        l.grains[i] = g
+        u.grains[i] = g
     }
-    let cut = knob(l, 1, 5)
+    let cut = u.p[5]
     if cut > 0.995 { return }
     for n in from..to {
-        l.out[n * 2] = l.tone_l.step(.LowPass, l.out[n * 2])
-        l.out[n * 2 + 1] = l.tone_r.step(.LowPass, l.out[n * 2 + 1])
+        out[n * 2] = u.svf_l.step(.LowPass, out[n * 2])
+        out[n * 2 + 1] = u.svf_r.step(.LowPass, out[n * 2 + 1])
     }
 }

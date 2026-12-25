@@ -91,7 +91,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### Loose ends from milestones 1 to 4
 
-- **[Opus]** Build new devices away from the engine thread and hand them over, so that swapping one can't click.
+- New devices are built by the window and handed over, and each fades into the next, so swapping one can't click or hold up the music. Built on 2026-12-25 and tested with a steady tone. Still to do: swap effects while a song plays, and listen.
 - **[Opus]** Per-note pan and slides. `Note` commands have no spare bits, so this needs a new way to send them.
 
 ## Later
@@ -120,7 +120,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 - **[Opus]** Buses, routing and sidechain inputs. Tracks are rendered in parallel because they share nothing; routing ends that, so it needs a new order of work.
 - **[Opus]** A limiter that looks ahead, with its delay made up for.
-- **[Sonnet]** An EQ, as an effect. Pattern: the filter in `engine/lane.blood`. An effect card has room for three knobs, so start with low, mid and high.
+- **[Sonnet]** An EQ, as an effect. Pattern: the filter in `engine/unit.blood`. An effect card has room for three knobs, so start with low, mid and high.
 - **[Sonnet]** Export stems: one bounce per track. Pattern: `app/bounce.blood`. Decide first what happens to the shared reverb, delay and master, and say so in the README.
 - **[Sonnet]** Loudness targets for bounces. `app.bounce.main` already measures loudness and true peak.
 - **[Sonnet]** A mixer page with every track's level, pan, sends and meter. The knobs all exist already.
@@ -139,7 +139,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 ## Alongside every milestone
 
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good.
-- **A tutorial.** Someone who has never used a DAW should be able to make a song by following it. Not started. It should explain what each thing is for, not only which button to press, and checks we ask of a player should be written the same way.
+- **A tutorial.** Someone who has never used a DAW should be able to make a song by following it. Not started. It should explain what each thing is for, not only which button to press, and checks we ask of a player should be written the same way. It should include an animated explainer, for things that are easier to see than to read, such as how a pattern becomes a song.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
 - **Window basics.** **[Sonnet]** for scrolling, open and save dialogs (pattern: `device/panel_mac.m`), autosave and accessibility, one at a time. Opening another song from the window has to ask about unsaved work, as closing does. **[Opus]** for resizing, because the drawing and the mouse handling both assume fixed sizes.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Opus]**, always.

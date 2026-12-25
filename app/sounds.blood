@@ -54,10 +54,19 @@ pub fn State.bring(mut s: State, move sounds: Vec<Vec<f32>>) {
     if lost > 0 { s.notice = if lost == 1 { "One of this song's sounds is missing from its audio folder, so it stays silent" } else { "$lost of this song's sounds are missing from its audio folder, so they stay silent" } }
 }
 
-/// Gives the engine every sound that has come in since the last time.
-pub fn hand_over(mut s: State, lanes: engine.Lanes) {
+/// Gives the engine every sound that has come in since the last time, and the commands that wait for a
+/// device to be made. Making them here keeps that work off the engine's thread.
+pub fn hand_over(mut s: State, lanes: engine.Lanes) needs { device.Sys } {
     for i in 0..s.arrivals.len() { lanes.put(s.arrivals[i].slot, std.mem.take(mut s.arrivals[i].samples)) }
     s.arrivals.clear()
+    lanes.sweep()
+    while !s.outbox.is_empty() {
+        s.supplied = s.supplied || lanes.supply(s.outbox[0])
+        if !s.supplied { break }
+        let before = s.outbox.len()
+        flush(mut s)
+        if s.outbox.len() == before { break }
+    }
 }
 
 /// A file name like `stem` that nothing in the song or its folder has, whatever its capitals: most Macs

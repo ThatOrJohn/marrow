@@ -12,6 +12,11 @@ const TAKEN: u64 = 1024
 const NEVER: i64 = -4611686018427387904
 /// Regions fading out after a jump or an edit.
 const TAILS: u64 = 64
+/// Devices waiting for the engine to put them in place, and ones it is done with. The second is never
+/// full: `supply` empties it first, and by the next time no more can be done with than were waiting,
+/// changing or next in line.
+const SPARES: u64 = 32
+const SPENT: u64 = 256
 /// How far ahead of the first beat a note can be and still count as being on it.
 const EARLY: f64 = 480.0
 /// A preview's length in frames: a quarter of a second.
@@ -73,18 +78,21 @@ struct Tail { what: Region, begun: i64, rise: i64, fall: i64 }
 ///
 /// A sound is put in place once and never changes, so its lock is held for no longer than a block
 /// takes, or a move of three words. Only the window puts them there, before anything plays them.
+///
+/// Devices come from the window too, through `spares`, and go back to it through `spent`, because
+/// making and freeing them would hold up the engine thread.
 pub struct Lanes {
     priv all: Vec<std.sync.Mutex<Vec<Lane>>>
     priv sounds: Vec<std.sync.Mutex<Vec<f32>>>
+    priv spares: std.sync.Mutex<Vec<Unit>>
+    priv spent: std.sync.Mutex<Vec<Unit>>
 }
 
 pub fn Lanes.new(p: Project) -> Lanes {
     let all: Vec<std.sync.Mutex<Vec<Lane>>> = Vec.new_linear()
     for s in 0..STRIPS {
-        let l = Lane.new(0xDA0 + s)
-        for slot in 1..SLOTS { l.install(slot, p.device(s, slot)) }
         let one: Vec<Lane> = []
-        one.push(move l)
+        one.push(Lane.new(s, p))
         all.push_linear(std.sync.Mutex.new(move one))
     }
     let sounds: Vec<std.sync.Mutex<Vec<f32>>> = Vec.new_linear()
@@ -92,7 +100,45 @@ pub fn Lanes.new(p: Project) -> Lanes {
         let none: Vec<f32> = []
         sounds.push_linear(std.sync.Mutex.new(move none))
     }
-    Lanes { all: move all, sounds: move sounds }
+    let spares: Vec<Unit> = Vec.with_capacity(SPARES)
+    let spent: Vec<Unit> = Vec.with_capacity(SPENT)
+    Lanes { all: move all, sounds: move sounds, spares: std.sync.Mutex.new(move spares), spent: std.sync.Mutex.new(move spent) }
+}
+
+/// Makes the device that `c` puts in place, if it does that. Every such command needs this once, before
+/// the engine gets it, and not on the engine's thread. False means there is no room: try again later.
+pub fn Lanes.supply(x: Lanes, c: Cmd) -> bool {
+    let .Device { strip, slot, kind } = c else { return true }
+    if !device_fits(strip, slot, kind) || slot == 0 { return true }
+    x.sweep()
+    let waiting = x.spares.with { mut s => s.len() }
+    if waiting >= SPARES { return false }
+    // Made before taking the lock, which the engine may want.
+    let fresh: Vec<Unit> = [Unit.new(strip, slot, kind)]
+    x.spares.with { mut s => if fresh.try_pop() is .Some(u) { s.push(move u) } }
+    true
+}
+
+/// Frees the devices the engine is done with. Not for the engine's thread.
+pub fn Lanes.sweep(x: Lanes) {
+    let none = x.spent.with { mut s => s.is_empty() }
+    if none { return }
+    let old: Vec<Unit> = Vec.with_capacity(SPENT)
+    x.spent.with { mut s => std.mem.swap(mut s, mut old) }
+}
+
+/// Puts the device made for this place into it.
+@budget(max_heap_allocs: 0)
+priv fn Lanes.place(x: Lanes, strip: u64, slot: u64, kind: u64) {
+    x.spares.with { mut spares =>
+        for i in 0..spares.len() {
+            if spares[i].strip != strip || spares[i].slot != slot || spares[i].kind != kind { continue }
+            if spares.try_remove(i) is .Some(u) {
+                x.spent.with { mut done => x.all[strip].with { mut l => l[0].rack[slot - 1].change(move u, mut done) } }
+            }
+            break
+        }
+    }
 }
 
 /// Hands over sound `i`, as interleaved stereo at 48 kHz. Safe from any thread at any time.
@@ -101,7 +147,9 @@ pub fn Lanes.put(x: Lanes, i: u64, move samples: Vec<f32>) {
 }
 
 pub fn Lanes.close(move x: Lanes) {
-    let Lanes { all, sounds } = move x
+    let Lanes { all, sounds, spares, spent } = move x
+    let _ = std.sync.Mutex.into_inner(move spares)
+    let _ = std.sync.Mutex.into_inner(move spent)
     sounds.drain_with { move m => { let _ = std.sync.Mutex.into_inner(move m) } }
     all.drain_with { move m => { let _ = std.sync.Mutex.into_inner(move m) } }
 }
@@ -115,7 +163,7 @@ pub fn render_lane(lanes: Lanes, track: u64, frames: u64) {
             lanes.sounds[v.what.sound].with { mut s => v.play(s, mut l[0].out, frames) }
         }
         l[0].voices.clear()
-        if l[0].instrument == SAMPLER && l[0].sample > 0 {
+        if l[0].samples() {
             lanes.sounds[l[0].sample - 1].with { mut s => l[0].render(s, frames) }
         } else {
             l[0].render([], frames)
@@ -275,7 +323,7 @@ priv fn Engine.rewind(mut e: Engine, count_in: u64) {
     e.skips.clear()
 }
 
-/// Takes a command between blocks. Only `Device` allocates.
+/// Takes a command between blocks. One that puts a device in place needs `Lanes.supply` first.
 pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
     match c {
         .Play(on) => {
@@ -332,10 +380,9 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             e.touched = PARAMS
         }
         .Device { strip, slot, kind } => {
-            // An unchanged device keeps its sound; a new one starts silent.
-            if device_fits(strip, slot, kind) && slot > 0 && e.project.device(strip, slot) != kind {
-                if slot == 1 { for i in 0..HELD { if e.held[i].track == strip { e.held[i].on = false } } }
-                lanes.all[strip].with { mut l => l[0].install(slot, kind) }
+            if device_fits(strip, slot, kind) && slot > 0 {
+                if slot == 1 { e.clear_out(strip) }
+                lanes.place(strip, slot, kind)
             }
             e.project.apply(c)
         }
@@ -347,6 +394,19 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             e.entered[r] = e.now
         }
         _ => e.project.apply(c)
+    }
+}
+
+/// Forgets what track `t`'s instrument is playing, because another is about to take over. The lane
+/// fades out its notes, and regions fade out here.
+@budget(max_heap_allocs: 0)
+priv fn Engine.clear_out(mut e: Engine, t: u64) {
+    for i in 0..HELD { if e.held[i].track == t { e.held[i].on = false } }
+    for i in 0..REGIONS {
+        if e.project.regions[i].track != t { continue }
+        e.cut_region(i, e.now)
+        // If the track plays regions next, the ones it is in the middle of fade in.
+        e.entered[i] = e.now
     }
 }
 
@@ -868,6 +928,7 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
     }
     e.gather(frames)
     e.now += frames.to_i64()
+    lanes.spent.with { mut done => for s in 0..STRIPS { lanes.all[s].with { mut l => for i in 0..SLOTS - 1 { l[0].rack[i].settle(mut done) } } } }
     for s in 0..STRIPS {
         lanes.all[s].with { mut l =>
             if s < TRACKS { l[0].sample = e.project.samples[s] }
@@ -911,21 +972,23 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
     let to_rev: [f32; 128] = [0.0; 128]
     let to_dly: [f32; 128] = [0.0; 128]
     for t in 0..TRACKS {
-        if !e.project.used(t) {
-            e.peak[t] = 0.0
-            continue
-        }
         let rev = e.eff[param(t, 0, 2)] * e.eff[param(t, 0, 2)]
         let dly = e.eff[param(t, 0, 3)] * e.eff[param(t, 0, 3)]
-        let is_drums = e.project.device(t, 1) == DRUMS
+        let goal: f32 = if e.project.device(t, 1) == DRUMS { 1.0 } else { 0.0 }
         lanes.all[t].with { mut l =>
             e.peak[t] = l[0].peak
-            for i in 0..frames * 2 {
+            if l[0].idle { l[0].apart = goal }
+            let apart = l[0].apart
+            for i in 0..(if l[0].idle { 0 } else { frames * 2 }) {
                 let x = l[0].out[i]
-                if is_drums { drums[i] += x } else { rest[i] += x }
+                // Moves over while one instrument gives way to another.
+                if i % 2 == 0 && apart != goal { apart = clamp(apart + (goal * 2.0 - 1.0) / CHANGE.to_f32(), 0.0, 1.0) }
+                drums[i] += x * apart
+                rest[i] += x * (1.0 - apart)
                 to_rev[i] += x * rev
                 to_dly[i] += x * dly
             }
+            l[0].apart = apart
         }
     }
     let next_kick: u64 = 0
