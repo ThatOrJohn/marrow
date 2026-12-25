@@ -2,6 +2,8 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), aiming for Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation in one program. macOS on Apple Silicon.
 
+There is no app to download yet, so you run it from source. Install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then run `blood pkg fetch` once in this folder.
+
 New to music software? Start with the tutorial, which takes you from an empty window to a short song:
 
 ```sh
@@ -208,3 +210,11 @@ blood run app.shot.main -- DIR   # saves pictures of the window; add "app" or "l
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub runs these on every pull request.
+
+## License
+
+Marrow is free software: you can use, change and share it under the [GNU General Public License](LICENSE), version 3 or, if you prefer, any later version. It comes with no warranty.
+
+Copyright (C) 2026 John Walley
+
+The license covers the program. Songs and recordings you make with it are yours.
