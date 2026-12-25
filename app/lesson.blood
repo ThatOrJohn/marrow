@@ -113,7 +113,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         .Melody => (
             "Write the tune",
             "For each outline, press at its left end, drag to its right end, and let go.",
-            "How long you drag is how long the note lasts. Long notes give a tune room, and short ones push it along. To fix a note, drag its right end, or erase it by dragging over it with the right mouse button."
+            "How long you drag is how long the note lasts. Long notes give a tune room, and short ones push it along. To fix a note, drag its right end, or erase it by holding Control and dragging over it."
         )
         .OpenArrange => (
             "Go to the timeline",
@@ -311,6 +311,7 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
     if (task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
+    if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press Pattern.") }
     if task == .Listen && s.playing && !s.follow { return .Some("That is the patterns repeating, not the timeline. Press Song.") }
     if task == .SaveIt && s.dirty && s.status.starts_with("Couldn't") { return .Some("${s.status}. Check that there is room on the disk, and that you may write to that folder.") }
     if s.track_of(instrument_of(task)) is .Some(t) {

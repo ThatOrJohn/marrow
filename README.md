@@ -11,7 +11,7 @@ tools/make_app.sh    # makes build/Marrow.app, and a zip of it to share; needs X
 open build/Marrow.app
 ```
 
-It opens on a choice of the tutorial, a new song, one of yours, or the demo. **Songs**, at the top left, brings that back. Songs are kept in the Marrow folder inside Music unless you choose another place, and double-clicking one in Finder opens it.
+It opens on a choice of the tutorial, a new song, one of yours, or the demo. **Home**, at the top left, brings that back. Songs are kept in the Marrow folder inside Music unless you choose another place, and double-clicking one in Finder opens it.
 
 A copy that Apple hasn't notarized is stopped the first time it is opened on another Mac. To open it anyway, try once, then go to System Settings, Privacy & Security, scroll down, and press **Open Anyway**. Only do this with a copy from somewhere you trust.
 
@@ -90,7 +90,7 @@ In the piano roll:
 | Drag a note, or its right end | Move or stretch it, with the rest of the selection |
 | Shift-drag, Shift-click, Cmd-A, Escape | Select a box, one more note, everything, nothing |
 | Option-drag, or Cmd-C and Cmd-V | Copy. Pasting into the same pattern carries on after the original |
-| Right-drag, or Delete | Erase |
+| Control-drag, or Delete | Erase |
 | Arrow keys, Shift-Up, Shift-Down | Move the selection by a grid line, a semitone or an octave |
 | Q | Quantize the selection, or the whole pattern |
 | B | Turn the selected notes into slides, or back into notes |
@@ -184,7 +184,7 @@ On an audio track, the Notes page becomes the Audio page. Recording and importin
 | Drag a square at its top | Fade it in or out |
 | Shift-click | Split it |
 | Option-drag | Copy it |
-| Right-click, or Delete | Erase it |
+| Control-click, or Delete | Erase it |
 | Drag the gain, top right | Make the selected clip louder or quieter |
 
 **Hear input** plays the microphone through your headphones while an audio track is selected, whether you are recording or not. Beside it is how late you hear yourself, in milliseconds: about 10 feels immediate, 20 starts to feel off, and Bluetooth headphones add far too much to sing with. It is dry, without the track's effects, and doesn't change what is recorded. If your microphone or interface has direct monitoring of its own, use one or the other, or you hear yourself twice. Wear headphones, or the microphone picks up the beat. The app won't play the input through the Mac's own speakers, a screen or AirPlay, because it would howl, but it can't tell when other outputs are speakers. The first time, macOS asks to let the app you started this from (such as Terminal) use the microphone.
@@ -200,7 +200,7 @@ On the Automate page, press a knob to see its lane. A mark under a knob means it
 | Arrow keys, Shift-Up, Shift-Down | Move the selection by a grid line, 1% or 10% |
 | Delete | Erase the selection |
 | Shift-drag | Draw a straight line |
-| Right-drag | Erase points |
+| Control-drag | Erase points |
 | Scroll | See other bars, when zoomed in |
 
 The tempo has a lane too: press the **BPM** number to see it, between 40 and 240. BPM turns green once the lane has points, and the number then shows the tempo where the song is.

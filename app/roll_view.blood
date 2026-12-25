@@ -124,8 +124,9 @@ priv fn row_name(s: State, row: u64) -> str {
     "${engine.KEY_NAMES[row % 12]}${(row / 12).to_i64() - 1}"
 }
 
+/// Control with the left button is the way to erase: the window library doesn't pass right clicks on.
 fn how(m: ui.Mods, button: ui.Button) -> Press {
-    if button == .Right { .Erase } else if m.shift { .Extend } else if m.opt { .Copy } else { .Plain }
+    if button == .Right || m.ctrl { .Erase } else if m.shift { .Extend } else if m.opt { .Copy } else { .Plain }
 }
 
 priv fn roll(mut v: ui.View<Msg>, s: State) {
