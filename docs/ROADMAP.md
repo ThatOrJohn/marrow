@@ -160,9 +160,11 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 Marrow has no budget. It uses what is free for open source projects, and pays for anything else only out of what it brings in. So there is no domain, and no promise that every release will be notarized by Apple.
 
-The source stays free. These are ideas for covering costs, and none is decided:
+The source stays free. Apple's yearly membership, which notarizing needs, is something we are considering, not something promised. Donations help with the project's costs in general: giving doesn't buy the membership, a notarized release or any feature.
 
-- Donations, toward a stated goal such as Apple's yearly membership.
+These are ideas for covering costs, and none is decided:
+
+- Donations.
 - Charging for the ready-to-run app, while anyone can still build it for free.
 - Packs of presets and sounds.
 - More lessons inside the app. The first stays free.
