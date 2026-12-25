@@ -1,5 +1,6 @@
 /// Draws the window offscreen and saves pictures of it, for checking the design without a screen:
-/// `blood run app.shot.main -- OUT_DIR`
+/// `blood run app.shot.main -- OUT_DIR`. Each picture takes a while, so add `app` or `lesson` to draw only
+/// the app or only the tutorial, and run both at once.
 namespace app.shot
 
 priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
@@ -9,7 +10,7 @@ priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
     for _ in 0..4u64 {
         let _ = r.next(
             mut s,
-            { _, mut sh => sh.window(ui.app.MAIN, "Blood DAW", app.WIN_W, app.WIN_H) },
+            { s, mut sh => sh.window(ui.app.MAIN, "Blood DAW", app.WIN_W, app.window_h(s)) },
             { _, s, mut v => app.draw(s, mut v) },
             { mut _s, move _m, mut _c => () },
         )
@@ -81,14 +82,49 @@ priv fn group_again(from: app.State) -> app.State {
     s
 }
 
+/// The tutorial at step `task`, with everything before it done.
+priv fn learning(task: app.Task, page: app.Page) -> app.State needs { device.Sys, std.sys.Fs } {
+    let s = app.State.new(engine.Project.empty(), "first-song.daw")
+    s.tel[engine.TEL_LOAD] = 0.12
+    let at: u64 = 0
+    while app.TASKS[at] != task { at += 1 }
+    for i in 0..at {
+        s.lesson = .Some(app.Lesson { step: i })
+        app.follow_step(mut s)
+    }
+    s.lesson = .Some(app.Lesson { step: at, clock: 210 })
+    s.page = page
+    s.notice = ""
+    s
+}
+
+priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sys.Fs } {
+    let ok = true
+    let steps: [(str, app.Task, app.Page); 9] = [
+        ("welcome", .Welcome, .Arrange), ("kick", .Kick, .Notes), ("add", .AddBass, .Notes), ("bass", .BassLine, .Notes), ("melody", .Melody, .Notes)
+        ("lay", .LayBass, .Arrange), ("echo", .AddEcho, .Arrange), ("pan", .Pan, .Arrange), ("finish", .Finish, .Arrange),
+    ]
+    for (name, task, page) in steps { if !shoot("$dir/lesson_$name.png", learning(task, page)) { ok = false } }
+    ok
+}
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
-    if args.len() != 1 {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR")
+    let part = if args.len() == 2 { args[1].clone() } else { "all" }
+    if args.len() == 0 || args.len() > 2 || !(part == "all" || part == "app" || part == "lesson") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
     provide { ui.WindowHost } {
+        let taught = part == "app"
+        // The songs in them are only pretend.
+        if !taught { provide { device.Sys, std.sys.MemFs } { taught = shoot_lesson(args[0]) } }
+        if !taught {
+            std.sys.Stdio.eprintln("couldn't capture the tutorial")
+            return 1
+        }
+        if part == "lesson" { return 0 }
         let a = shoot("${args[0]}/arrange.png", mid_song(1, .Arrange))
         let keys = mid_song(2, .Notes)
         keys.armed = .Some(.Song(0))

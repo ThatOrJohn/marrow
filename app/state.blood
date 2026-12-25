@@ -193,6 +193,10 @@ pub enum Msg {
     SaveAndClose
     CloseAnyway
     Tick
+    /// The tutorial's buttons: go on, go back, or put it away.
+    NextStep
+    LastStep
+    EndLesson
     /// While idle: see whether a keyboard came, went or is being played.
     Look
 }
@@ -326,6 +330,8 @@ pub struct State {
     priv copied_from: u64 = 0
     /// Something to tell the player, until they do something else.
     pub notice: str = ""
+    /// Where the player is in the tutorial, while it is open.
+    pub lesson: Option<Lesson> = .None
 }
 
 pub fn State.new(move song: engine.Project, path: str) -> State {
@@ -842,7 +848,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             collect(mut s)
             let loud = listen(mut s)
             mind_input(mut s)
-            s.quiet_ticks = if s.hearing || s.playing || s.taking || s.sweeping || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            let teaching = mind_lesson(mut s, true)
+            s.quiet_ticks = if teaching || s.hearing || s.playing || s.taking || s.sweeping || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)
             } else {
@@ -850,7 +857,13 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             }
             return
         }
-        .Look => if !listen(mut s) { return }
+        .NextStep => turn_page(mut s, true)
+        .LastStep => turn_page(mut s, false)
+        .EndLesson => s.lesson = .None
+        .Look => {
+            let loud = listen(mut s)
+            if !mind_lesson(mut s, false) && !loud { return }
+        }
     }
     if s.on_show() != shown {
         s.sel.clear()
@@ -866,6 +879,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         send(mut s, .Untouch)
     }
     mind_input(mut s)
+    let _ = mind_lesson(mut s, false)
     if s.track != s.focus {
         s.focus = s.track
         send(mut s, .Focus(s.track))

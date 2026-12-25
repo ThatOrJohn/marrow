@@ -51,10 +51,10 @@ priv fn lane_tools(mut v: ui.View<Msg>, s: State) {
     while GRIDS[grid] != s.grid { grid += 1 }
     v.row("tools", ui.Box { h: .Fixed(28.0), gap: 6.0 }) { mut v =>
         v.row("which", ui.Box { w: .Fixed(210.0) }) { mut v => v.text("title", s.lane_title(p), title) }
-        dot(mut v, "write", "Record knobs", 92.0, if s.write { .Some(0xF25555) } else { .None }, .ToggleWrite)
-        dot(mut v, "span", if s.span == 64 { "Show all" } else { "Show ${s.span} bars" }, 84.0, .None, .NextSpan)
-        dot(mut v, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
-        if !s.song.lanes[p].is_empty() { dot(mut v, "clear", "Clear lane", 74.0, .None, .ClearLane) }
+        dot(mut v, s, "write", "Record knobs", 92.0, if s.write { .Some(0xF25555) } else { .None }, .ToggleWrite)
+        dot(mut v, s, "span", if s.span == 64 { "Show all" } else { "Show ${s.span} bars" }, 84.0, .None, .NextSpan)
+        dot(mut v, s, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
+        if !s.song.lanes[p].is_empty() { dot(mut v, s, "clear", "Clear lane", 74.0, .None, .ClearLane) }
         v.space()
         let held: Option<engine.Point> = match s.gesture {
             .Curve { last } => .Some(last)

@@ -1,0 +1,425 @@
+/// The tutorial: someone who has never used a DAW makes a short song by following it.
+///
+/// Every step is judged from `State`, never from which button was pressed, so it doesn't matter how the
+/// player got there, undoing takes a step back, and reopening the song carries on where it was left.
+namespace app
+
+/// One thing to do.
+@derive(Copy, Eq)
+pub enum Task {
+    Welcome
+    AddDrums
+    OpenNotes
+    Kick
+    Loop
+    ClapAndHat
+    AddBass
+    BassLine
+    AddBells
+    Melody
+    OpenArrange
+    LayDrums
+    LayBass
+    LayBells
+    Listen
+    AddEcho
+    Level
+    Pan
+    SaveIt
+    Finish
+}
+
+pub const TASKS: [Task; 20] = [
+    .Welcome, .AddDrums, .OpenNotes, .Kick, .Loop, .ClapAndHat, .AddBass, .BassLine, .AddBells, .Melody,
+    .OpenArrange, .LayDrums, .LayBass, .LayBells, .Listen, .AddEcho, .Level, .Pan, .SaveIt, .Finish,
+]
+
+/// Where the player is in it.
+@derive(Copy, Eq)
+pub struct Lesson {
+    /// An index into `TASKS`.
+    pub step: u64 = 0
+    /// The step has been seen unfinished, so finishing it moves on. One that was finished already waits for Next.
+    pub open: bool = false
+    /// Ticks since it was finished, and since it came on show.
+    pub waited: u64 = 0
+    pub clock: u64 = 0
+}
+
+/// How long "Done" stays up before the next step, in ticks of 16 ms.
+const PAUSE: u64 = 75
+/// How long a step's picture moves before it rests.
+pub const PICTURE_TICKS: u64 = 1200
+const BASS: u64 = 2
+const BELLS: u64 = 5
+const ECHO: u64 = 4
+/// The bar where the bells come in, counted from 0.
+const BELLS_IN: u64 = 8
+const SONG_BARS: u64 = 16
+
+pub fn State.task(s: State) -> Option<Task> {
+    let .Some(l) = s.lesson else { return .None }
+    .Some(TASKS[l.step])
+}
+
+/// What the player reads: the step's name, what to do, and what it is for.
+pub fn words_of(task: Task) -> (str, str, str) {
+    match task {
+        .Welcome => (
+            "Make your first song",
+            "You'll write a beat, a bass line and a tune, put them in order, and save the result. Whatever to press next has a yellow outline. Press Next.",
+            "This is a DAW, a digital audio workstation: one program that holds the instruments, the notes and the mixing desk. You write short patterns, then lay them along a timeline. That is all a song is here."
+        )
+        .AddDrums => (
+            "Add the drums",
+            "Press Add track, at the top left. Then press Drums, at the bottom.",
+            "A track is one player in your band. It holds one instrument and everything that instrument plays. Most songs in this style start from the drums, because the rest leans on them."
+        )
+        .OpenNotes => (
+            "Open the drums' pattern",
+            "Press Notes, at the top.",
+            "A pattern is a short phrase that repeats. This page shows it like a page of music: time runs from left to right, and each row is one drum. The brighter lines are the four beats that you would tap your foot to."
+        )
+        .Kick => (
+            "Write the kick drum",
+            "Click the four outlined boxes in the Kick row. Clicking a hit again clears it, and Undo, at the top right, takes back anything.",
+            "The kick is the deep thump. One on every beat is what makes people nod along."
+        )
+        .Loop => (
+            "Hear it",
+            "Press Pattern, at the top. Then press Play, or the space bar.",
+            "Pattern repeats just what you are writing. Song plays the timeline, which is still empty. If you hear nothing, check that your Mac's sound is on. Leave it playing: you can write while you listen."
+        )
+        .ClapAndHat => (
+            "Add claps and hats",
+            "Click the outlined boxes in the Clap and Hat rows while it plays.",
+            "The clap answers the kick on beats 2 and 4. The hat is the short tick between the beats, which makes the rhythm feel as if it moves. Each layer you add has a job of its own."
+        )
+        .AddBass => (
+            "Add a bass",
+            "Press Add track, then Bass.",
+            "The bass is low, so you may feel it more than you hear it. It ties the drums to the tune: it plays notes, as a tune does, but its rhythm belongs with the drums. Small speakers hide it, so headphones help here."
+        )
+        .BassLine => (
+            "Write the bass line",
+            "Click the four outlined boxes.",
+            "Each row is now a pitch: higher up sounds higher. The names on the left are notes, and the lighter rows are the ones that fit this song's key. These notes sit between the kicks, so that the two take turns."
+        )
+        .AddBells => (
+            "Add something for the tune",
+            "Press Add track, then Bells.",
+            "Drums and bass are the floor. The tune is what people hum afterwards, and bells are bright enough to be heard above the rest."
+        )
+        .Melody => (
+            "Write the tune",
+            "For each outline, press at its left end, drag to its right end, and let go.",
+            "How long you drag is how long the note lasts. Long notes give a tune room, and short ones push it along. To fix a note, drag its right end, or erase it by dragging over it with the right mouse button."
+        )
+        .OpenArrange => (
+            "Go to the timeline",
+            "Press Stop. Then press Arrange.",
+            "Three patterns that repeat aren't a song yet. On this page you decide which of them plays when. Each row is a track, and the numbers along the top count bars. A bar is four beats, as long as each of your patterns."
+        )
+        .LayDrums => (
+            "Lay down the drums",
+            "In the Drums row, press at the left end of the outline and drag to its right end.",
+            "Each block is your pattern, played once. Sixteen bars last about half a minute."
+        )
+        .LayBass => (
+            "Bring in the bass",
+            "In the Bass row, drag along the outline. It starts at bar 5.",
+            "The drums get four bars alone first. When something new joins, people listen up. Holding things back is most of what arranging is."
+        )
+        .LayBells => (
+            "Bring in the tune",
+            "In the Bells row, drag along the outline. It starts at bar 9.",
+            "Now the song grows in three steps: a beat, then a groove, then a tune. If you drag over the wrong bars, drag over them again to clear them."
+        )
+        .Listen => (
+            "Hear your song",
+            "Press Song, then Play. Listen until the bells come in, about 16 seconds.",
+            "The line that moves across the timeline shows where you are. Listen for the change as each track joins."
+        )
+        .AddEcho => (
+            "Give the bells an echo",
+            "Press Bells in the track list, then Add effect, below. Then press Echo.",
+            "An effect changes the sound of a track without changing its notes. An echo repeats each one more quietly, which fills the gaps and makes the bells sound as if they are in a bigger place."
+        )
+        .Level => (
+            "Set how loud the bells are",
+            "On the Mix card, at the bottom right, drag Level up or down. The song can carry on playing.",
+            "This is mixing: making room for everything to be heard. Turn the bells down until they sit among the drums and bass, not on top of them. There is no right number, so trust your ears."
+        )
+        .Pan => (
+            "Move the bells to one side",
+            "Drag Pan, beside Level, up for right or down for left.",
+            "Pan places a sound between your ears. The kick and bass usually stay in the middle. Moving other things a little to the side keeps them from covering each other. You need headphones or two speakers to hear it."
+        )
+        .SaveIt => (
+            "Save it",
+            "Press Save, at the top right.",
+            "A star beside Save means there are changes that aren't on disk yet."
+        )
+        .Finish => (
+            "You've made a song",
+            "Press Finish to have the whole window to yourself. Try this next: press Drums, then Notes, then pattern 2, write a busier beat, and lay it over the last bars.",
+            "Finish also brings back the four modulators, which move knobs for you. README.md explains those and the rest, and how to turn a song into a WAV file that you can send to people."
+        )
+    }
+}
+
+/// The first track that plays `kind`, if there is one.
+fn State.track_of(s: State, kind: u64) -> Option<u64> {
+    for t in 0..engine.TRACKS { if s.song.device(t, 1) == kind { return .Some(t) } }
+    .None
+}
+
+/// The instrument that a step is about, or `0`.
+fn instrument_of(task: Task) -> u64 {
+    match task {
+        .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums => engine.DRUMS
+        .AddBass | .BassLine | .LayBass => BASS
+        .AddBells | .Melody | .LayBells | .AddEcho | .Level | .Pan => BELLS
+        _ => 0
+    }
+}
+
+/// The notes that a step asks for, all in the first pattern.
+fn notes_of(task: Task) -> Vec<engine.Note> {
+    let at: Vec<(u64, u64, u64)> = match task {
+        .Kick => [(0, 1, 36), (4, 1, 36), (8, 1, 36), (12, 1, 36)]
+        .ClapAndHat => [(4, 1, 39), (12, 1, 39), (2, 1, 42), (6, 1, 42), (10, 1, 42), (14, 1, 42)]
+        .BassLine => [(2, 1, 36), (6, 1, 36), (10, 1, 39), (14, 1, 43)]
+        .Melody => [(0, 4, 67), (4, 2, 72), (6, 2, 70), (8, 6, 67), (14, 2, 63)]
+        _ => []
+    }
+    at.map { x => engine.Note { start: x.0 * engine.STEP, len: x.1 * engine.STEP, pitch: x.2, vel: 100 } }
+}
+
+/// The bars that a step asks to be laid along the timeline, from the first to past the last.
+fn bars_of(task: Task) -> (u64, u64) {
+    match task {
+        .LayDrums => (0, SONG_BARS)
+        .LayBass => (4, SONG_BARS)
+        .LayBells => (BELLS_IN, SONG_BARS)
+        _ => (0, 0)
+    }
+}
+
+/// How the note that is to be `want` stands: not there, too short, or right.
+@derive(Copy, Eq)
+enum Standing { Missing, Short, Right }
+
+priv fn State.standing(s: State, t: u64, want: engine.Note) -> Standing {
+    let drums = s.song.device(t, 1) == engine.DRUMS
+    let got: Standing = .Missing
+    for n in s.song.notes[engine.clip_slot(t, 0)] {
+        if n.start != want.start || n.slide { continue }
+        // Several keys play the same drum.
+        if if drums { engine.DRUM_KEYS[n.pitch % 12] != engine.DRUM_KEYS[want.pitch % 12] } else { n.pitch != want.pitch } { continue }
+        if drums || n.len + engine.STEP / 2 >= want.len { return .Right }
+        got = .Short
+    }
+    got
+}
+
+/// The notes still to be written.
+pub fn State.notes_left(s: State) -> Vec<engine.Note> {
+    let .Some(task) = s.task() else { return [] }
+    let .Some(t) = s.track_of(instrument_of(task)) else { return notes_of(task) }
+    notes_of(task).filter { n => s.standing(t, n) != .Right }
+}
+
+/// How many of the step's notes or bars are there, and how many it asks for.
+pub fn State.lesson_count(s: State) -> (u64, u64) {
+    let .Some(task) = s.task() else { return (0, 0) }
+    let notes = notes_of(task).len()
+    if notes > 0 { return (notes - s.notes_left().len(), notes) }
+    let (from, to) = bars_of(task)
+    let got: u64 = 0
+    if s.track_of(instrument_of(task)) is .Some(t) {
+        for bar in from..to { if s.song.timeline[t * engine.BARS + bar] > 0 { got += 1 } }
+    }
+    (got, to - from)
+}
+
+/// Whether a mixer knob of the bells has been moved from where it starts.
+priv fn State.bells_moved(s: State, knob: u64) -> bool {
+    let .Some(t) = s.track_of(BELLS) else { return false }
+    (s.song.params[engine.param(t, 0, knob)] - engine.knob_start(t, 0, 0, knob)).abs() >= 0.04
+}
+
+/// Whether the step has been done. The first and the last have nothing to do.
+pub fn State.step_done(s: State) -> bool {
+    let .Some(task) = s.task() else { return false }
+    match task {
+        .Welcome | .Finish => false
+        .AddDrums | .AddBass | .AddBells => s.track_of(instrument_of(task)) is .Some(_)
+        .OpenNotes => s.page == .Notes && s.drums()
+        .Kick | .ClapAndHat | .BassLine | .Melody | .LayDrums | .LayBass | .LayBells => {
+            let (got, all) = s.lesson_count()
+            got == all
+        }
+        .Loop => s.playing && !s.follow
+        .OpenArrange => s.page == .Arrange && !s.playing
+        .Listen => s.playing && s.follow && s.tel[engine.TEL_BAR] >= BELLS_IN.to_f32()
+        .AddEcho => {
+            let .Some(t) = s.track_of(BELLS) else { return false }
+            for slot in 2..engine.SLOTS { if s.song.device(t, slot) == ECHO { return true } }
+            false
+        }
+        .Level => s.bells_moved(0)
+        .Pan => s.bells_moved(1)
+        .SaveIt => !s.dirty
+    }
+}
+
+/// Whether the song itself shows that a step was done, so that reopening it can tell.
+priv fn leaves_a_trace(task: Task) -> bool {
+    match task {
+        .Welcome | .OpenNotes | .Loop | .OpenArrange | .Listen | .SaveIt | .Finish => false
+        _ => true
+    }
+}
+
+/// What the player has to press to get back to where the step can be done, and why, if they have strayed.
+fn State.detour(s: State) -> Option<(Msg, str)> {
+    let .Some(task) = s.task() else { return .None }
+    if s.step_done() { return .None }
+    let kind = instrument_of(task)
+    let adds = task == .AddDrums || task == .AddBass || task == .AddBells
+    if kind == 0 || adds { return .None }
+    let name = engine.INSTRUMENT_NAMES[kind].clone()
+    let .Some(t) = s.track_of(kind) else {
+        let next: Msg = if s.picking == .Some(.NewTrack) { .Choose(kind) } else { .Ask(.NewTrack) }
+        return .Some((next, "The $name track isn't there. Press Add track, then $name, or press Undo."))
+    }
+    if bars_of(task).1 > 0 {
+        return if s.page != .Arrange { .Some((.Show(.Arrange), "This is done on the timeline. Press Arrange.")) } else { .None }
+    }
+    if s.track != t { return .Some((.Track(t), "Another track is selected. Press $name in the track list.")) }
+    if notes_of(task).is_empty() { return .None }
+    if s.page != .Notes { return .Some((.Show(.Notes), "The notes are on another page. Press Notes.")) }
+    if s.pattern[t] != 0 { return .Some((.Pattern(0), "This is pattern ${s.pattern[t] + 1}. Press 1, at the top, to go back to the one you started.")) }
+    .None
+}
+
+/// Something that has gone wrong, in place of what the step is for.
+pub fn State.lesson_warning(s: State) -> Option<str> {
+    if s.detour() is .Some((_, why)) { return .Some(why.clone()) }
+    let .Some(task) = s.task() else { return .None }
+    if (task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+        return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
+    }
+    if task == .Listen && s.playing && !s.follow { return .Some("That is the patterns repeating, not the timeline. Press Song.") }
+    if task == .SaveIt && s.dirty && s.status.starts_with("Couldn't") { return .Some("${s.status}. Check that there is room on the disk, and that you may write to that folder.") }
+    if s.track_of(instrument_of(task)) is .Some(t) {
+        for n in notes_of(task) {
+            if s.gesture == .None && s.standing(t, n) == .Short { return .Some("A note is shorter than its outline. Drag the note's right end to where the outline ends.") }
+        }
+    }
+    // Drums always fit, but pitches can be scrolled away.
+    if !s.drums() {
+        for n in s.notes_left() { if n.pitch < s.low || n.pitch >= s.low + ROLL_ROWS { return .Some("Some of the outlines are out of sight. Scroll the notes up or down to find them.") } }
+    }
+    .None
+}
+
+/// What to press next, which gets an outline.
+pub fn State.lesson_aim(s: State) -> Option<Msg> {
+    let .Some(task) = s.task() else { return .None }
+    if s.step_done() || task == .Welcome || task == .Finish { return .Some(.NextStep) }
+    if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
+    let t = s.track_of(instrument_of(task)) ?? 0
+    match task {
+        .AddDrums | .AddBass | .AddBells => .Some(if s.picking == .Some(.NewTrack) { .Choose(instrument_of(task)) } else { .Ask(.NewTrack) })
+        .OpenNotes => .Some(if !s.drums() { .Track(t) } else { .Show(.Notes) })
+        .Loop => .Some(if s.follow { .Follow(false) } else { .TogglePlay })
+        .OpenArrange => .Some(if s.playing { .TogglePlay } else { .Show(.Arrange) })
+        .Listen => if !s.follow { .Some(.Follow(true)) } else if !s.playing { .Some(.TogglePlay) } else { .None }
+        .AddEcho => match s.picking {
+            .Some(.Slot { slot, .. }) => .Some(if slot > 1 { .Choose(ECHO) } else { .Cancel })
+            .Some(.NewTrack) => .Some(.Cancel)
+            .None => .Some(.Ask(.Slot { strip: t, slot: std.num.min(s.song.last_effect(t) + 1, engine.SLOTS - 1) }))
+        }
+        // The choices hide the knobs.
+        .Level => .Some(if s.picking is .Some(_) { .Cancel } else { .KnobDown(engine.param(t, 0, 0)) })
+        .Pan => .Some(if s.picking is .Some(_) { .Cancel } else { .KnobDown(engine.param(t, 0, 1)) })
+        .SaveIt => .Some(.Save)
+        _ => .None
+    }
+}
+
+/// Whether what sends `msg` is what to press next.
+pub fn State.aims_at(s: State, msg: Msg) -> bool {
+    if s.lesson is .None { return false }
+    s.lesson_aim() is .Some(x) && x == msg
+}
+
+/// Starts the tutorial, after the last step that the song shows was done.
+pub fn begin_lesson(mut s: State) {
+    let step: u64 = 0
+    for i in 0..TASKS.len() {
+        s.lesson = .Some(Lesson { step: i })
+        if leaves_a_trace(TASKS[i]) && s.step_done() { step = i + 1 }
+    }
+    s.lesson = .Some(Lesson { step })
+}
+
+/// Goes `by` steps on or back. Going on from the last step ends the tutorial.
+priv fn turn_page(mut s: State, on: bool) {
+    let .Some(l) = s.lesson else { return }
+    if on && l.step + 1 == TASKS.len() {
+        s.lesson = .None
+        return
+    }
+    if !on && l.step == 0 { return }
+    s.lesson = .Some(Lesson { step: if on { l.step + 1 } else { l.step - 1 } })
+}
+
+/// Looks at whether the step has been done, and moves on a moment after it has. True while there is
+/// something to wait for or to show, so that the window keeps ticking.
+fn mind_lesson(mut s: State, ticked: bool) -> bool {
+    let .Some(l) = s.lesson else { return false }
+    let done = s.step_done()
+    if !done {
+        l.open = true
+        l.waited = 0
+    }
+    if ticked {
+        l.clock += 1
+        // Not in the middle of a drag, which may still change it.
+        if done && l.open && s.gesture == .None { l.waited += 1 }
+    }
+    s.lesson = .Some(l)
+    if l.waited >= PAUSE { turn_page(mut s, true) }
+    l.clock < PICTURE_TICKS || (done && l.open)
+}
+
+/// Does what the step asks by sending what the window would. For tests and pictures.
+pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
+    let cmds = ui.Cmds.new<Msg>()
+    let .Some(task) = s.task() else { return }
+    // Presses whatever is outlined, as a player would, until that isn't a button.
+    for _ in 0..6u64 {
+        if s.step_done() { return }
+        let .Some(msg) = s.lesson_aim() else { break }
+        if msg == .NextStep { return }
+        update(mut s, msg, mut cmds)
+        if msg is .KnobDown(_) {
+            update(mut s, .DragTo(-30.0), mut cmds)
+            update(mut s, .Release, mut cmds)
+        }
+    }
+    for n in s.notes_left() {
+        let row = s.row_of(n)
+        update(mut s, .RollDown { tick: n.start + 20, row, grab: 10, how: .Plain }, mut cmds)
+        update(mut s, .RollMove { tick: n.start + n.len - 20, row }, mut cmds)
+        update(mut s, .Release, mut cmds)
+    }
+    let (from, to) = bars_of(task)
+    if s.track_of(instrument_of(task)) is .Some(t) {
+        for bar in from..to { update(mut s, if bar == from { .ClipDown { t, bar } } else { .ClipMove { t, bar } }, mut cmds) }
+        if to > from { update(mut s, .Release, mut cmds) }
+    }
+}

@@ -31,6 +31,8 @@ const WELL: u32 = 0x2A2D34
 const LINE: u32 = 0x373B44
 const TEXT: u32 = 0xE9EAEE
 const DIM: u32 = 0x9BA0AC
+/// The outline around what the tutorial wants pressed.
+const AIM: u32 = 0xFFE14D
 /// The computer keys that play a track, low to high.
 const PLAY_KEYS: str = "asdfghjkl;"
 
@@ -81,22 +83,24 @@ priv fn words(size: f32, face: u8, rgb: u32) -> ui.Style {
     ui.Style { font: ui.Font.sized(size, face), color: .Some(ink(rgb)) }
 }
 
-priv fn chip(mut v: ui.View<Msg>, key: str, label: str, w: f32, lit: Option<u32>, move msg: Msg) {
+priv fn chip(mut v: ui.View<Msg>, s: State, key: str, label: str, w: f32, lit: Option<u32>, move msg: Msg) {
     let on = lit is .Some(_)
+    let aim = s.aims_at(msg)
     let st = v.style(ui.Style {
         font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0)
         bg: .Some(ink(lit ?? WELL)), color: .Some(ink(if on { BG } else { TEXT }))
-        border_w: 1.0, border: .Some(ink(lit ?? LINE)), hover_border: .Some(ink(DIM))
+        border_w: if aim { 2.0 } else { 1.0 }, border: .Some(ink(if aim { AIM } else { lit ?? LINE })), hover_border: .Some(ink(if aim { AIM } else { DIM }))
     })
     v.button_box(key, label, .Fixed(w), .Fixed(28.0), st, move msg)
 }
 
 /// A chip small enough for the track list.
-priv fn dot(mut v: ui.View<Msg>, key: str, label: str, w: f32, lit: Option<u32>, move msg: Msg) {
+priv fn dot(mut v: ui.View<Msg>, s: State, key: str, label: str, w: f32, lit: Option<u32>, move msg: Msg) {
+    let aim = s.aims_at(msg)
     let st = v.style(ui.Style {
         font: ui.Font.aligned(10.5, ui.FACE_MEDIUM, .Center), radius: 4.0, pad: ui.Insets.xy(2.0, 2.0)
-        bg: .Some(ink(lit ?? WELL)), color: .Some(ink(if lit is .Some(_) { BG } else { DIM })), hover_border: .Some(ink(DIM)), border_w: 1.0
-        border: .Some(ink(lit ?? WELL))
+        bg: .Some(ink(lit ?? WELL)), color: .Some(ink(if lit is .Some(_) { BG } else { DIM })), hover_border: .Some(ink(if aim { AIM } else { DIM })), border_w: if aim { 2.0 } else { 1.0 }
+        border: .Some(ink(if aim { AIM } else { lit ?? WELL }))
     })
     v.button_box(key, label, .Fixed(w), .Fixed(19.0), st, move msg)
 }
@@ -136,7 +140,8 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
     let has_lane = !s.song.lanes[p].is_empty()
     let label = v.style(words(11.0, ui.FACE_MEDIUM, DIM))
     let number = v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(x) { if can_reach(x, p) { source_ink(x) } else { DIM } } else { TEXT }))
-    v.col("k$p", ui.Box { w: .Fixed(KNOB_W), gap: 3.0, align: .Center }) { mut v =>
+    let aim = v.style(if s.aims_at(.KnobDown(p)) { ui.Style { border_w: 2.0, border: .Some(ink(AIM)), radius: 6.0, pad: ui.Insets.xy(0.0, 2.0) } } else { ui.Style {} })
+    v.col("k$p", ui.Box { w: .Fixed(KNOB_W), gap: 3.0, align: .Center, style: aim }) { mut v =>
         v.text("name", name, label)
         v.canvas("dial", ui.Size { w: 44.0, h: 44.0 }) { mut c, _ =>
             let mid = ui.canvas.Pt.new(22.0, 22.0)
@@ -195,9 +200,9 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
     let moves = v.style(words(12.0, ui.FACE_REGULAR, 0x4FC3A1))
     v.row("transport", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         v.text("title", "Blood DAW", title)
-        chip(mut v, "play", if s.playing { "Stop" } else { "Play" }, 58.0, if s.playing { .Some(0x4FC3A1) } else { .None }, .TogglePlay)
+        chip(mut v, s, "play", if s.playing { "Stop" } else { "Play" }, 58.0, if s.playing { .Some(0x4FC3A1) } else { .None }, .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
-        chip(mut v, "record", if s.recording && left > 0 { "In $left" } else { "Record" }, 66.0, if s.recording { .Some(0xF25555) } else { .None }, .Record)
+        chip(mut v, s, "record", if s.recording && left > 0 { "In $left" } else { "Record" }, 66.0, if s.recording { .Some(0xF25555) } else { .None }, .Record)
         v.row("tempo", ui.Box { w: .Fixed(80.0), gap: 5.0, align: .Baseline }) { mut v =>
             v.text("bpm", "${(s.bpm() + 0.5).to_u32()}", big)
             // Green: the tempo has a lane.
@@ -208,22 +213,22 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
             .Move => .Some(.DragTo(ev.start_y - ev.y))
             _ => .Some(.Release)
         } }
-        chip(mut v, "key", engine.KEY_NAMES[s.song.key], 40.0, .None, .Edit(.Key((s.song.key + 1) % 12)))
-        chip(mut v, "scale", engine.SCALE_NAMES[s.song.scale], 78.0, .None, .Edit(.Scale((s.song.scale + 1) % 4)))
+        chip(mut v, s, "key", engine.KEY_NAMES[s.song.key], 40.0, .None, .Edit(.Key((s.song.key + 1) % 12)))
+        chip(mut v, s, "scale", engine.SCALE_NAMES[s.song.scale], 78.0, .None, .Edit(.Scale((s.song.scale + 1) % 4)))
         v.spacer("s1", .Fixed(2.0), .Fixed(1.0))
-        chip(mut v, "arrange", "Arrange", 72.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
-        chip(mut v, "notes", if s.tape() { "Audio" } else { "Notes" }, 62.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
+        chip(mut v, s, "arrange", "Arrange", 72.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
+        chip(mut v, s, "notes", if s.tape() { "Audio" } else { "Notes" }, 62.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
         // Red from any page while knobs are being recorded.
-        chip(mut v, "automate", "Automate", 80.0, if s.write { .Some(0xF25555) } else if s.page == .Automate { .Some(MASTER_INK) } else { .None }, .Show(.Automate))
+        chip(mut v, s, "automate", "Automate", 80.0, if s.write { .Some(0xF25555) } else if s.page == .Automate { .Some(MASTER_INK) } else { .None }, .Show(.Automate))
         v.spacer("s2", .Fixed(2.0), .Fixed(1.0))
         v.text("plays", "Plays", dim)
-        chip(mut v, "song", "Song", 54.0, if s.follow { .Some(MASTER_INK) } else { .None }, .Follow(true))
-        chip(mut v, "loop", "Pattern", 68.0, if s.follow { .None } else { .Some(MASTER_INK) }, .Follow(false))
-        chip(mut v, "click", "Click", 52.0, if s.metronome { .Some(0x4FC3A1) } else { .None }, .ToggleMetronome)
+        chip(mut v, s, "song", "Song", 54.0, if s.follow { .Some(MASTER_INK) } else { .None }, .Follow(true))
+        chip(mut v, s, "loop", "Pattern", 68.0, if s.follow { .None } else { .Some(MASTER_INK) }, .Follow(false))
+        chip(mut v, s, "click", "Click", 52.0, if s.metronome { .Some(0x4FC3A1) } else { .None }, .ToggleMetronome)
         v.space()
-        chip(mut v, "undo", "Undo", 50.0, .None, .Undo)
-        chip(mut v, "redo", "Redo", 50.0, .None, .Redo)
-        chip(mut v, "save", if s.dirty { "Save *" } else { "Save" }, 60.0, .None, .Save)
+        chip(mut v, s, "undo", "Undo", 50.0, .None, .Undo)
+        chip(mut v, s, "redo", "Redo", 50.0, .None, .Redo)
+        chip(mut v, s, "save", if s.dirty { "Save *" } else { "Save" }, 60.0, .None, .Save)
     }
 }
 
@@ -233,14 +238,15 @@ priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
     let heard = strip == engine.MASTER || s.song.audible(strip)
     let st = v.style(ui.Style { bg: .Some(ink(if on { LINE } else { PANEL })), radius: 5.0, pad: ui.Insets.xy(6.0, 0.0) })
     v.row("t$strip", ui.Box { h: .Fixed(LINE_H), gap: 5.0, align: .Center, style: st }) { mut v =>
-        let name = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(0.0, 3.0), ..words(12.5, ui.FACE_SEMIBOLD, if heard { rgb } else { DIM }) })
+        let aim = s.aims_at(.Track(strip))
+        let name = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(if aim { 5.0 } else { 0.0 }, 3.0), radius: 4.0, border_w: if aim { 2.0 } else { 0.0 }, border: .Some(ink(AIM)), ..words(12.5, ui.FACE_SEMIBOLD, if heard { rgb } else { DIM }) })
         v.button_box("name", strip_name(s.song, strip), .Fill, .Fixed(21.0), name, .Track(strip))
         meter(mut v, s.tel[engine.TEL_PEAK + strip], 52.0, rgb)
         if strip == engine.MASTER {
             v.spacer("gap", .Fixed(45.0), .Fixed(1.0))
         } else {
-            dot(mut v, "mute", "M", 20.0, if s.song.mute[strip] { .Some(0xF25555) } else { .None }, .Edit(.Mute { t: strip, on: !s.song.mute[strip] }))
-            dot(mut v, "solo", "S", 20.0, if s.song.solo[strip] { .Some(0xF7D154) } else { .None }, .Edit(.Solo { t: strip, on: !s.song.solo[strip] }))
+            dot(mut v, s, "mute", "M", 20.0, if s.song.mute[strip] { .Some(0xF25555) } else { .None }, .Edit(.Mute { t: strip, on: !s.song.mute[strip] }))
+            dot(mut v, s, "solo", "S", 20.0, if s.song.solo[strip] { .Some(0xF7D154) } else { .None }, .Edit(.Solo { t: strip, on: !s.song.solo[strip] }))
         }
     }
 }
@@ -254,7 +260,7 @@ priv fn tracks(mut v: ui.View<Msg>, s: State) {
             v.space()
             let full = true
             for t in 0..engine.TRACKS { if !s.song.used(t) { full = false } }
-            if !full { dot(mut v, "add", "Add track", 64.0, if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) }
+            if !full { dot(mut v, s, "add", "Add track", 64.0, if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) }
         }
         for t in 0..engine.TRACKS { if s.song.used(t) { track_line(mut v, s, t) } }
         v.space()
@@ -354,6 +360,7 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
                     let x = BAR_W * (s.tel[engine.TEL_BAR] + s.tel[engine.TEL_STEP] / 16.0)
                     c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) })
                 }
+                aim_bars(mut c, s)
             }
             v.on_input { move e =>
                 let (bar, i) = clip_at(e.x, e.y)
@@ -387,10 +394,10 @@ priv fn patterns(mut v: ui.View<Msg>, s: State) {
             let here = s.pattern[s.track] == n
             let waiting = s.playing && !s.follow && here && heard != n + 1
             let lit: Option<u32> = if here { .Some(MASTER_INK) } else if s.playing && heard == n + 1 { .Some(0x4FC3A1) } else { .None }
-            dot(mut v, "p$n", if waiting { "${n + 1} ..." } else { "${n + 1}" }, 36.0, lit, .Pattern(n))
+            dot(mut v, s, "p$n", if waiting { "${n + 1} ..." } else { "${n + 1}" }, 36.0, lit, .Pattern(n))
         }
         v.space()
-        dot(mut v, "all", "Use pattern ${s.pattern[s.track] + 1} on every track", 190.0, .None, .PatternAll(s.pattern[s.track]))
+        dot(mut v, s, "all", "Use pattern ${s.pattern[s.track] + 1} on every track", 190.0, .None, .PatternAll(s.pattern[s.track]))
     }
 }
 
@@ -406,26 +413,27 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
             } else {
                 let here: Pick = .Slot { strip: s.track, slot }
                 let name = if slot == 1 { engine.INSTRUMENT_NAMES[kind].clone() } else { effect_name(s.song, s.track, slot) }
-                dot(mut v, "name", name, if slot == 1 { 74.0 } else { 52.0 }, if s.picking == .Some(here) || kind > 0 { .Some(rgb) } else { .None }, .Ask(here))
-                if s.has_inside(slot) {
+                dot(mut v, s, "name", name, if slot == 1 { 74.0 } else { 52.0 }, if s.picking == .Some(here) || kind > 0 { .Some(rgb) } else { .None }, .Ask(here))
+                // The tutorial takes the place of the modulators this would show.
+                if s.has_inside(slot) && s.lesson is .None {
                     // Lit while they are on show, and colored if they do anything.
                     let lit: Option<u32> = if s.inside == .Some(slot) { .Some(MASTER_INK) } else if s.song.moves_itself(s.track, slot) { .Some(INNER_INKS[0]) } else { .None }
-                    dot(mut v, "inside", "Mod", 27.0, lit, .LookInside { slot })
+                    dot(mut v, s, "inside", "Mod", 27.0, lit, .LookInside { slot })
                 }
                 v.space()
                 if slot == 1 && s.samples() {
                     let n = s.song.samples[s.track]
                     let name = if n == 0 { "Import WAV" } else { s.song.sounds[n - 1].clone() }
                     if name.len() > 24 { name = "${name[0..name.floor_char_boundary(22)]}..." }
-                    dot(mut v, "sound", name, 160.0, .None, .Import)
+                    dot(mut v, s, "sound", name, 160.0, .None, .Import)
                 }
-                if slot == 1 { dot(mut v, "remove", "Remove track", 84.0, .None, .RemoveTrack) }
+                if slot == 1 { dot(mut v, s, "remove", "Remove track", 84.0, .None, .RemoveTrack) }
                 if slot > 1 && slot <= s.song.last_effect(s.track) {
                     let b = s.song.branch_of(s.track, slot)
                     let joins = slot > 2 && s.song.branch_of(s.track, slot - 1) > 0
-                    dot(mut v, "route", if b > 0 { BRANCH_NAMES[b] } else if joins { "Join" } else { "Split" }, 28.0, if b > 0 { .Some(MASTER_INK) } else { .None }, .Reroute { slot })
+                    dot(mut v, s, "route", if b > 0 { BRANCH_NAMES[b] } else if joins { "Join" } else { "Split" }, 28.0, if b > 0 { .Some(MASTER_INK) } else { .None }, .Reroute { slot })
                 }
-                if slot > 2 && (kind > 0 || s.song.device(s.track, slot - 1) > 0) { dot(mut v, "back", "<", 20.0, .None, .MoveBack { slot }) }
+                if slot > 2 && (kind > 0 || s.song.device(s.track, slot - 1) > 0) { dot(mut v, s, "back", "<", 20.0, .None, .MoveBack { slot }) }
             }
         }
         v.row("knobs", ui.Box {}) { mut v =>
@@ -452,7 +460,7 @@ priv fn step_sign(mut v: ui.View<Msg>, s: State, slot: u64, look: ui.StyleId) {
 priv fn stop(mut v: ui.View<Msg>, s: State, slot: u64, on_show: bool) {
     let b = s.song.branch_of(s.track, slot)
     let name = effect_name(s.song, s.track, slot)
-    dot(mut v, "e$slot", if b > 0 { "${BRANCH_NAMES[b]} $name" } else { name }, 62.0, if on_show { .Some(strip_ink(s.track)) } else { .None }, .ShowSlot(slot))
+    dot(mut v, s, "e$slot", if b > 0 { "${BRANCH_NAMES[b]} $name" } else { name }, 62.0, if on_show { .Some(strip_ink(s.track)) } else { .None }, .ShowSlot(slot))
 }
 
 /// The way through the selected strip's effects: ">" leads on, and "+" is between branches that play side
@@ -484,7 +492,7 @@ priv fn path(mut v: ui.View<Msg>, s: State) {
         if last + 1 < engine.SLOTS {
             let next: Pick = .Slot { strip: s.track, slot: last + 1 }
             v.text("more", ">", dim)
-            dot(mut v, "add", "Add effect", 66.0, if s.picking == .Some(next) { .Some(MASTER_INK) } else { .None }, .Ask(next))
+            dot(mut v, s, "add", "Add effect", 66.0, if s.picking == .Some(next) { .Some(MASTER_INK) } else { .None }, .Ask(next))
         }
     }
 }
@@ -499,20 +507,20 @@ priv fn shelf(mut v: ui.View<Msg>, s: State, slot: u64, new: bool) {
         for n in from..std.num.min(from + SHELF, all.len()) {
             let name = s.shelf[all[n]].name.clone()
             if name.len() > 18 { name = "${name[0..name.floor_char_boundary(16)]}..." }
-            chip(mut v, "p$n", name, 120.0, .None, .UsePreset(all[n]))
+            chip(mut v, s, "p$n", name, 120.0, .None, .UsePreset(all[n]))
         }
-        if all.len() > SHELF { chip(mut v, "more", "More", 56.0, .None, .MorePresets) }
+        if all.len() > SHELF { chip(mut v, s, "more", "More", 56.0, .None, .MorePresets) }
         v.space()
         if new { return }
         let grouped = s.song.group_of(s.track, slot)
         if slot > 2 && slot <= s.song.last_effect(s.track) && (grouped == 0 || grouped != s.song.group_of(s.track, slot - 1)) {
-            chip(mut v, "group", "Group with ${effect_name(s.song, s.track, slot - 1)}", 142.0, .None, .GroupBack { slot })
+            chip(mut v, s, "group", "Group with ${effect_name(s.song, s.track, slot - 1)}", 142.0, .None, .GroupBack { slot })
         }
         if slot > 1 && grouped > 0 {
-            chip(mut v, "ungroup", "Ungroup", 70.0, .None, .Ungroup { slot })
-            chip(mut v, "drop", "Remove group", 102.0, .None, .TakeOutGroup { slot })
+            chip(mut v, s, "ungroup", "Ungroup", 70.0, .None, .Ungroup { slot })
+            chip(mut v, s, "drop", "Remove group", 102.0, .None, .TakeOutGroup { slot })
         }
-        if s.song.preset_of(s.track, slot) is .Some(_) { chip(mut v, "keep", "Save preset", 90.0, .None, .NamePreset) }
+        if s.song.preset_of(s.track, slot) is .Some(_) { chip(mut v, s, "keep", "Save preset", 90.0, .None, .NamePreset) }
     }
 }
 
@@ -526,14 +534,14 @@ priv fn rack(mut v: ui.View<Msg>, s: State) {
             v.text("title", if what == .NewTrack { "Choose an instrument for the new track" } else if slot == 1 { "Choose an instrument, or a preset with effects of its own" } else if s.song.group_of(s.track, slot) > 0 { "Choose an effect to put here, or a preset to take the whole group's place" } else { "Choose an effect" }, title)
             v.row("kinds", ui.Box { gap: 8.0 }) { mut v =>
                 for kind in 1..engine.kinds_for(slot) {
-                    chip(mut v, "k$kind", if slot == 1 { engine.INSTRUMENT_NAMES[kind] } else { engine.EFFECT_NAMES[kind] }, 84.0, .None, .Choose(kind))
+                    chip(mut v, s, "k$kind", if slot == 1 { engine.INSTRUMENT_NAMES[kind] } else { engine.EFFECT_NAMES[kind] }, 84.0, .None, .Choose(kind))
                 }
                 v.space()
                 if what is .Slot { strip, slot } {
-                    if slot > 1 && s.song.branch_of(strip, slot) > 0 { chip(mut v, "none", "Dry", 60.0, .None, .Choose(0)) }
-                    if slot > 1 && slot <= s.song.last_effect(strip) { chip(mut v, "remove", "Remove", 74.0, .None, .TakeOut { slot }) }
+                    if slot > 1 && s.song.branch_of(strip, slot) > 0 { chip(mut v, s, "none", "Dry", 60.0, .None, .Choose(0)) }
+                    if slot > 1 && slot <= s.song.last_effect(strip) { chip(mut v, s, "remove", "Remove", 74.0, .None, .TakeOut { slot }) }
                 }
-                chip(mut v, "cancel", "Close", 70.0, .None, .Cancel)
+                chip(mut v, s, "cancel", "Close", 70.0, .None, .Cancel)
             }
             shelf(mut v, s, slot, what == .NewTrack)
         }
@@ -563,11 +571,11 @@ priv fn modulator(mut v: ui.View<Msg>, s: State, x: Source, now: f32, shape: u64
             c.line(ui.canvas.Pt.new(12.0, 2.0), ui.canvas.Pt.new(12.0, 26.0), ui.canvas.StrokeStyle { width: 3.0, ink: ink(LINE) })
             c.line(ui.canvas.Pt.new(5.0, y), ui.canvas.Pt.new(19.0, y), ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) })
         }
-        chip(mut v, "shape", engine.SHAPE_NAMES[shape], 72.0, .None, .Edit(next_shape))
+        chip(mut v, s, "shape", engine.SHAPE_NAMES[shape], 72.0, .None, .Edit(next_shape))
         // The kick follower and the draw have no rate: the kick and the notes set it.
-        if shape != 5 && shape != engine.PER_NOTE { chip(mut v, "rate", engine.RATE_NAMES[rate], 60.0, .None, .Edit(next_rate)) }
+        if shape != 5 && shape != engine.PER_NOTE { chip(mut v, s, "rate", engine.RATE_NAMES[rate], 60.0, .None, .Edit(next_rate)) }
         v.space()
-        chip(mut v, "arm", if armed { "Done" } else { "Assign" }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
+        chip(mut v, s, "arm", if armed { "Done" } else { "Assign" }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
     }
 }
 
@@ -586,7 +594,7 @@ priv fn modulators(mut v: ui.View<Msg>, s: State) {
         v.row("whose", ui.Box { w: .Fixed(280.0), gap: 6.0, align: .Center, style: st }) { mut v =>
             v.text("name", "Inside ${if slot == 1 { strip_name(s.song, s.track) } else { effect_name(s.song, s.track, slot) }}", title)
             v.space()
-            chip(mut v, "back", "Song's", 62.0, .None, .LookInside { slot })
+            chip(mut v, s, "back", "Song's", 62.0, .None, .LookInside { slot })
         }
         for i in 0..engine.INNER {
             let n = engine.inner(s.track, slot, i)
@@ -610,10 +618,10 @@ priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
             v.text("title", "Save changes to $name?", title)
             v.text("why", if s.notice.len() > 0 { s.notice.clone() } else { "If you don't save, they will be lost." }, dim)
             v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
-                chip(mut v, "discard", "Don't save", 96.0, .None, .CloseAnyway)
+                chip(mut v, s, "discard", "Don't save", 96.0, .None, .CloseAnyway)
                 v.space()
-                chip(mut v, "cancel", "Cancel", 80.0, .None, .Cancel)
-                chip(mut v, "save", "Save", 80.0, .Some(MASTER_INK), .SaveAndClose)
+                chip(mut v, s, "cancel", "Cancel", 80.0, .None, .Cancel)
+                chip(mut v, s, "save", "Save", 80.0, .Some(MASTER_INK), .SaveAndClose)
             }
         }
     }
@@ -634,8 +642,8 @@ priv fn ask_for_name(mut v: ui.View<Msg>, s: State, name: str) {
             v.text("why", if s.notice.len() > 0 { s.notice.clone() } else if taken { "There is a preset called that. Saving replaces it." } else if name.trim().len() == 0 { "Type a name, or save it as ${s.usual_name()}." } else { "You can use it in any song." }, dim)
             v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
                 v.space()
-                chip(mut v, "cancel", "Cancel", 80.0, .None, .StopNaming)
-                chip(mut v, "save", if taken { "Replace" } else { "Save" }, 80.0, .Some(MASTER_INK), .SavePreset)
+                chip(mut v, s, "cancel", "Cancel", 80.0, .None, .StopNaming)
+                chip(mut v, s, "save", if taken { "Replace" } else { "Save" }, 80.0, .Some(MASTER_INK), .SavePreset)
             }
         }
     }
@@ -720,7 +728,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 roll(mut v, s)
             }
         }
-        modulators(mut v, s)
+        if s.lesson is .Some(l) { lesson_strip(mut v, s, l) } else { modulators(mut v, s) }
         path(mut v, s)
         rack(mut v, s)
         let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))

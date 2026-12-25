@@ -1,0 +1,163 @@
+namespace app
+
+priv fn learner() -> State {
+    let s = State.new(engine.Project.empty(), "first-song.daw")
+    begin_lesson(mut s)
+    s
+}
+
+priv fn at_step(mut s: State, task: Task) {
+    let i: u64 = 0
+    while TASKS[i] != task { i += 1 }
+    s.lesson = .Some(Lesson { step: i })
+}
+
+priv fn step_of(s: State) -> Task { s.task() ?? .Finish }
+
+priv fn ticks(mut s: State, n: u64) needs { device.Sys, std.sys.Fs } { for _ in 0..n { send_all(mut s, [.Tick]) } }
+
+/// Follows the tutorial as far as `task`.
+priv fn follow_to(mut s: State, task: Task) needs { device.Sys, std.sys.Fs } {
+    while step_of(s) != task {
+        follow_step(mut s)
+        send_all(mut s, [.NextStep])
+    }
+}
+
+/// Every step but the ones where the engine has to play, or that only have words.
+test "pressing what is outlined finishes every step, and leaves a song" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = learner()
+        for task in TASKS {
+            assert step_of(s) == task
+            if task != .Welcome && task != .Finish {
+                assert !s.step_done()
+                follow_step(mut s)
+                // No engine is running here to say which bar it is playing.
+                if task == .Listen { s.tel[engine.TEL_BAR] = 8.0 }
+                assert s.step_done()
+            }
+            send_all(mut s, [.NextStep])
+        }
+        assert s.lesson is .None
+        assert s.song.length() == 16 && s.song.valid() && !s.dirty
+        assert load("first-song.daw/song.json") == .Some(s.song.clone())
+        assert engine_copy_with_devices(mut s, engine.Project.empty()) == s.song
+    }
+}
+
+test "a finished step moves on by itself, but not in the middle of a drag" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = learner()
+        send_all(mut s, [.NextStep, .Ask(.NewTrack), .Choose(engine.DRUMS)])
+        ticks(mut s, PAUSE - 1)
+        assert step_of(s) == .AddDrums
+        ticks(mut s, 1)
+        assert step_of(s) == .OpenNotes
+        follow_to(mut s, .Kick)
+        send_all(mut s, [
+            .RollDown { tick: 0, row: 0, grab: 0, how: .Plain }, .RollMove { tick: 4 * engine.STEP, row: 0 }
+            .RollMove { tick: 8 * engine.STEP, row: 0 }, .RollMove { tick: 12 * engine.STEP, row: 0 },
+        ])
+        assert s.step_done()
+        ticks(mut s, PAUSE * 2)
+        assert step_of(s) == .Kick
+        send_all(mut s, [.Release])
+        ticks(mut s, PAUSE)
+        assert step_of(s) == .Loop
+        let _ = engine_copy_with_devices(mut s, engine.Project.empty())
+    }
+}
+
+test "going back to a finished step waits there for Next" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = learner()
+        follow_to(mut s, .Loop)
+        send_all(mut s, [.LastStep])
+        ticks(mut s, PAUSE * 3)
+        assert step_of(s) == .Kick && s.aims_at(.NextStep)
+        // Undoing it opens it again.
+        send_all(mut s, [.Undo])
+        assert !s.step_done() && s.notes_left().len() == 1
+        let _ = engine_copy_with_devices(mut s, engine.Project.empty())
+    }
+}
+
+test "a player who strays is shown the way back" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = learner()
+        follow_to(mut s, .ClapAndHat)
+        send_all(mut s, [.Pattern(3)])
+        assert s.aims_at(.Pattern(0)) && s.lesson_warning() is .Some(_)
+        send_all(mut s, [.Pattern(0), .Show(.Arrange)])
+        assert s.aims_at(.Show(.Notes))
+        send_all(mut s, [.Track(engine.MASTER)])
+        assert s.aims_at(.Track(0))
+        send_all(mut s, [.Track(0), .RemoveTrack])
+        assert s.aims_at(.Ask(.NewTrack))
+        send_all(mut s, [.Undo, .Track(0), .Show(.Notes)])
+        assert s.detour() is .None
+        // Looking for an instrument while the step wants an effect: close that first.
+        follow_to(mut s, .AddEcho)
+        send_all(mut s, [.Track(s.track_of(BELLS) ?? 0), .Ask(.NewTrack)])
+        assert s.aims_at(.Cancel)
+        let _ = engine_copy_with_devices(mut s, engine.Project.empty())
+    }
+}
+
+test "a note that is too short is pointed out, and stretching it is enough" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = learner()
+        follow_to(mut s, .Melody)
+        send_all(mut s, [.RollDown { tick: 20, row: 67, grab: 10, how: .Plain }, .Release])
+        assert s.notes_left().len() == 5 && s.lesson_warning() is .Some(_)
+        send_all(mut s, [.RollDown { tick: engine.STEP - 5, row: 67, grab: 20, how: .Plain }, .RollMove { tick: 4 * engine.STEP - 20, row: 67 }, .Release])
+        assert s.notes_left().len() == 4 && s.lesson_warning() is .None
+        // Outlines that are scrolled away are mentioned too.
+        send_all(mut s, [.Scroll { dx: 0.0, dy: 60.0 }])
+        assert s.lesson_warning() is .Some(_)
+        let _ = engine_copy_with_devices(mut s, engine.Project.empty())
+    }
+}
+
+test "opening the song again carries on after the last thing done" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = learner()
+        assert step_of(s) == .Welcome
+        for (task, then) in [(Task.AddDrums, Task.OpenNotes), (.Kick, .Loop), (.LayBells, .Listen), (.Pan, .SaveIt)] {
+            follow_to(mut s, task)
+            follow_step(mut s)
+            let again = State.new(s.song.clone(), "first-song.daw")
+            begin_lesson(mut again)
+            assert step_of(again) == then
+        }
+        let _ = engine_copy_with_devices(mut s, engine.Project.empty())
+    }
+}
+
+test "the tutorial leaves alone a window that isn't in it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.json")
+        // It may go on resting while nothing happens.
+        send_all(mut s, [.Look])
+        assert !s.ticking
+        send_all(mut s, [.NextStep, .LastStep])
+        assert s.lesson is .None && !s.aims_at(.TogglePlay)
+        assert window_h(s) == WIN_H
+        // Leaving it changes nothing but the strip.
+        let t = learner()
+        let was = t.song.clone()
+        send_all(mut t, [.NextStep, .EndLesson])
+        assert t.lesson is .None && t.song == was
+        let _ = engine_copy(engine.Project.demo())
+    }
+}
+
+test "every step says what to do and why, briefly enough for the strip" {
+    for task in TASKS {
+        let (name, what, why) = words_of(task)
+        assert name.len() > 0 && name.len() < 40
+        assert what.len() > 0 && what.len() < 200
+        assert why.len() > 0 && why.len() < 260
+    }
+}

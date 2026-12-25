@@ -148,6 +148,16 @@ A song is a folder. `song.json` in it is a `Project` with a `version`, and `audi
 
 When the format changes, raise the version, keep a copy of the old struct in `engine/old_songs.blood`, convert it there, and add a test. Songs store device kinds as numbers, so only add devices at the end of the tables.
 
+## The tutorial
+
+`State.lesson` says which step of `TASKS` is on show, and is `.None` outside the tutorial. The song never knows about it. `app/lesson.blood` has the steps and `app/lesson_view.blood` draws them.
+
+1. `step_done` judges each step from `State` alone, never from which button was pressed. So undo reopens a step, any way of doing it counts, and `begin_lesson` can find the place in a song that is opened again.
+2. `lesson_aim` gives the `Msg` to send next. A button outlines itself if that is the one it sends, so nothing has to know where buttons are. Notes and bars get outlines from `notes_of` and `bars_of`.
+3. `detour` notices when the player is on the wrong track, page or pattern, and aims at the way back.
+
+To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If the finished step shows in the song, leave it out of the exceptions in `leaves_a_trace`. The first test in `app/lesson_tests.blood` follows every step by pressing what is outlined.
+
 ## Adding a device
 
 1. In `engine/devices.blood`, add its name to the end of `INSTRUMENT_NAMES` or `EFFECT_NAMES`, and eight knob names and starting values to the matching tables. An instrument also needs a `BASE_NOTE`. Update the array lengths.

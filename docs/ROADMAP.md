@@ -139,7 +139,8 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 ## Alongside every milestone
 
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good.
-- **A tutorial.** Someone who has never used a DAW should be able to make a song by following it. Not started. It should explain what each thing is for, not only which button to press, and checks we ask of a player should be written the same way. It should include an animated explainer, for things that are easier to see than to read, such as how a pattern becomes a song.
+- **A tutorial.** Someone who has never used a DAW should be able to make a song by following it. It should explain what each thing is for, not only which button to press, and checks we ask of a player should be written the same way. Built on 2026-12-25: `app.learn.main` goes from an empty window to a short saved song in 20 steps, with moving pictures for what is easier to see than to read. Tested by pressing whatever it outlines until the song is finished. Still to do: have someone new to DAWs follow it, and listen to the song it makes.
+- **[Sonnet]** More lessons, one at a time: modulators, automation, splits, presets, and recording audio. The steps in the README are the starting point. Pattern: `app/lesson.blood`. The window has no way to start a lesson yet, because it can't open another song.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
 - **Window basics.** **[Sonnet]** for scrolling, open and save dialogs (pattern: `device/panel_mac.m`), autosave and accessibility, one at a time. Opening another song from the window has to ask about unsaved work, as closing does. **[Opus]** for resizing, because the drawing and the mouse handling both assume fixed sizes.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Opus]**, always.
