@@ -67,11 +67,10 @@ Built on 2026-12-25 and tested with simulated keys through the live engine. Stil
 
 **Done when** a filter sweep recorded from the screen plays back and bounces identically.
 
-Built on 2026-12-25. A test records a sweep through the window and the engine, saves it, and checks that playing and bouncing it give the same samples. Still to do: sweep a filter by hand, and listen. Three things to know:
+Built on 2026-12-25. A test records a sweep through the window and the engine, saves it, and checks that playing and bouncing it give the same samples. Still to do: sweep a filter by hand, and listen. Two things to know:
 
 - Lanes play along the timeline only. While patterns loop, each knob stays where it was left.
 - Tempo and the reach of a modulator aren't knobs, so they can't be automated yet.
-- Points are moved one at a time. Selecting and copying them, as in the piano roll, would come next.
 
 ### 4. Audio tracks
 
@@ -91,10 +90,6 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### Loose ends from milestones 1 to 4
 
-- **[Sonnet]** Select, move and copy several automation points. Pattern: selection in `app/roll.blood`; the edits already exist as `.Point` and `.Unpoint`.
-- **[Sonnet]** Warn before closing or replacing unsaved work. `State.dirty` already knows.
-- **[Sonnet]** Show the sampler's waveform on its card, with the Start and End knobs marked. Pattern: `paint_region` in `app/tape_view.blood`.
-- **[Sonnet]** CI that runs the README's checks on pull requests, except the probe, which needs real audio hardware.
 - **[Opus]** Hear the input while recording, with little enough delay to sing to.
 - **[Opus]** Automate tempo. Regions, recording and `frame_at` all assume it is constant.
 - **[Opus]** Build new devices away from the engine thread and hand them over, so that swapping one can't click.
@@ -146,7 +141,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
-- **Window basics.** **[Sonnet]** for scrolling, open and save dialogs (pattern: `device/panel_mac.m`), autosave and accessibility, one at a time. **[Opus]** for resizing, because the drawing and the mouse handling both assume fixed sizes.
+- **Window basics.** **[Sonnet]** for scrolling, open and save dialogs (pattern: `device/panel_mac.m`), autosave and accessibility, one at a time. Opening another song from the window has to ask about unsaved work, as closing does. **[Opus]** for resizing, because the drawing and the mouse handling both assume fixed sizes.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Opus]**, always.
 
 ## Decisions

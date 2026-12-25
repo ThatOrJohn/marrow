@@ -95,6 +95,8 @@ priv fn run_window(move state: State, lanes: engine.Lanes) -> u8 needs { ui.Wind
         mut s,
         { s, mut sh =>
             sh.window(ui.app.MAIN, "Blood DAW", WIN_W, WIN_H)
+            // The close button and Cmd-Q both ask here, so unsaved work isn't lost.
+            sh.on_close(.Close)
             // Nothing tells the window about MIDI, so while it isn't redrawing it looks now and then.
             if !s.ticking { sh.every("look", std.time.millis(250), .Look) }
         },

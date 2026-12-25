@@ -121,10 +121,28 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let sampler = with_audio(mid_song(7, .Notes))
         for c in sampler.song.add_track(7, engine.SAMPLER) { sampler.song.apply(c) }
         sampler.song.apply(.Sample { t: 7, v: 1 })
+        sampler.song.apply(.Param { p: engine.param(7, 1, 0), v: 0.12 })
+        sampler.song.apply(.Param { p: engine.param(7, 1, 1), v: 0.7 })
         let l = shoot("${args[0]}/sampler.png", move sampler)
+        // Several points of a lane selected, with a box still being dragged.
+        let some = mid_song(2, .Automate)
+        let level = engine.param(2, 0, 0)
+        for (bar, v) in shape { some.song.apply(.Point { p: level, at: bar * engine.BAR, v: (v * 65535.0).to_u64() }) }
+        some.knob = level
+        some.span = 16
+        let cmds = ui.Cmds.new<app.Msg>()
+        provide { device.Sys, std.sys.MemFs } {
+            app.update(mut some, .LaneDown { at: 3 * engine.BAR, v: 1.0, grab: 100, how: .Select }, mut cmds)
+            app.update(mut some, .LaneMove { at: 13 * engine.BAR + 900, v: 0.2, grab: 100 }, mut cmds)
+        }
+        some.notice = ""
+        let m = shoot("${args[0]}/points.png", move some)
+        let leaving = mid_song(1, .Arrange)
+        leaving.asking = true
+        let n = shoot("${args[0]}/close.png", move leaving)
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f && g && h && i && j && k && l { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h && i && j && k && l && m && n { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

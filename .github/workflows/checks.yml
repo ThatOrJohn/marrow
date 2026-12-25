@@ -1,0 +1,56 @@
+# The checks in the README. The probe is left out: it needs real audio hardware.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    # Apple Silicon.
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      # The toolchain in workspace.blood, and its line in the release's SHA256SUMS.txt.
+      BLOOD_VERSION: "0.0.22"
+      BLOOD_SHA256: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood
+        run: |
+          file="blood-$BLOOD_VERSION-macos-arm64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$file"
+          echo "$BLOOD_SHA256  $file" | shasum -a 256 -c
+          mkdir blood
+          tar xzf "$file" -C blood
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+
+      # The packages that package.lock pins.
+      - run: blood pkg fetch
+
+      - run: blood check
+
+      # Optimized, because these render a lot of audio.
+      - run: blood test engine --release
+
+      - run: blood test device app
+
+      - name: Draw the window
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          blood run app.shot.main -- "$RUNNER_TEMP/shots"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window
+          path: ${{ runner.temp }}/shots

@@ -1,6 +1,8 @@
 /// Editing automation: recording knobs as they move, and drawing in the lane on show.
 ///
 /// As in the piano roll, a drag only changes the drawing. Letting go makes the edit, as one undo step.
+/// Moving points can't pass them over ones that aren't selected. A copy takes the place of whatever
+/// was in the stretch it lands on.
 namespace app
 
 /// How near a point a press has to be, in turns of the knob.
@@ -46,7 +48,7 @@ pub fn State.reads(s: State, p: u64) -> f32 {
 
 pub fn State.in_lane(s: State) -> bool {
     match s.gesture {
-        .Curve { .. } | .Ramp { .. } | .Pin { .. } | .Unpin { .. } => true
+        .Curve { .. } | .Ramp { .. } | .Pin { .. } | .Unpin { .. } | .Lasso { .. } => true
         _ => false
     }
 }
@@ -114,7 +116,7 @@ pub fn State.preview_lane(s: State) -> Vec<engine.Point> {
     match s.gesture {
         .Curve { .. } => engine.redrawn(lane, s.stroke)
         .Ramp { from, to } => engine.redrawn(lane, ramp(from, to))
-        .Pin { from, to } => pinned(lane, from, to)
+        .Pin { from, to, copy } => hauled(lane, s.picked_points(), from, to, copy)
         _ => {
             if !s.sweeping || p != s.sweep_of || s.swept.is_empty() { return lane }
             // The newest point is only sent once the curve bends, so add where the hand is now.
@@ -144,6 +146,137 @@ priv fn pinned(lane: Vec<engine.Point>, from: engine.Point, to: engine.Point) ->
     }
     if !placed { out.push(to) }
     out
+}
+
+/// The selected points of the lane on show that still exist, as they are now.
+pub fn State.picked_points(s: State) -> Vec<engine.Point> {
+    let out: Vec<engine.Point> = []
+    if s.psel.is_empty() { return out }
+    for x in s.song.lanes[s.lane()] { if s.psel.contains(x.at) { out.push(x) } }
+    out
+}
+
+/// Where the points to light up are in `State.preview_lane`: the selection, wherever a drag has it.
+pub fn State.lit_points(s: State) -> Vec<u64> {
+    if s.gesture is .Pin { from, to, .. } { return shifted(s.picked_points(), from, to).map { x => x.at } }
+    s.psel.clone()
+}
+
+/// `points` moved as far as `from` is from `to`. The caller has made sure they fit.
+priv fn shifted(points: Vec<engine.Point>, from: engine.Point, to: engine.Point) -> Vec<engine.Point> {
+    let dt = to.at.to_i64() - from.at.to_i64()
+    let dv = to.v.to_i64() - from.v.to_i64()
+    points.map { x => engine.Point { at: (x.at.to_i64() + dt).to_u64(), v: (x.v.to_i64() + dv).to_u64() } }
+}
+
+/// `lane` with `new` in place of what was there. One point is only added; more than one replaces
+/// the whole stretch from the first to the last.
+priv fn laid(lane: Vec<engine.Point>, new: Vec<engine.Point>) -> Vec<engine.Point> {
+    if new.len() == 1 { pinned(lane, new[0], new[0]) } else { engine.redrawn(lane, new) }
+}
+
+/// `lane` with the points `held` moved as far as `from` is from `to`, or a copy of them put there.
+priv fn hauled(lane: Vec<engine.Point>, held: Vec<engine.Point>, from: engine.Point, to: engine.Point, copy: bool) -> Vec<engine.Point> {
+    if from == to || held.is_empty() { return lane.clone() }
+    let moved = shifted(held, from, to)
+    if copy { return laid(lane, moved) }
+    let out: Vec<engine.Point> = []
+    let i: u64 = 0
+    for x in lane {
+        if engine.find_point(held, x.at).1 { continue }
+        while i < moved.len() && moved[i].at < x.at {
+            out.push(moved[i])
+            i += 1
+        }
+        out.push(x)
+    }
+    while i < moved.len() {
+        out.push(moved[i])
+        i += 1
+    }
+    out
+}
+
+/// The nearest move to `(dt, dv)` that keeps every one of `held` in the song and on the knob. Unless
+/// they are being copied, none may pass a point that stays where it is.
+priv fn State.fit_points(s: State, held: Vec<engine.Point>, dt: i64, dv: i64, copy: bool) -> (i64, i64) {
+    let lane = s.song.lanes[s.lane()]
+    let (early, late): (i64, i64) = (std.i64.MIN, std.i64.MAX)
+    let (down, up): (i64, i64) = (std.i64.MIN, std.i64.MAX)
+    for x in held {
+        let i = engine.find_point(lane, x.at).0
+        let lo: u64 = if !copy && i > 0 && !engine.find_point(held, lane[i - 1].at).1 { lane[i - 1].at + 1 } else { 0 }
+        let hi = if !copy && i + 1 < lane.len() && !engine.find_point(held, lane[i + 1].at).1 { lane[i + 1].at - 1 } else { engine.SONG_TICKS - 1 }
+        early = std.num.max(early, lo.to_i64() - x.at.to_i64())
+        late = std.num.min(late, hi.to_i64() - x.at.to_i64())
+        down = std.num.max(down, -x.v.to_i64())
+        up = std.num.min(up, engine.FULL.to_i64() - x.v.to_i64())
+    }
+    (std.num.clamp(dt, early, late), std.num.clamp(dv, down, up))
+}
+
+/// Replaces the lane on show as one undo step, if there is room for it.
+priv fn replace_lane(mut s: State, now: Vec<engine.Point>) -> bool needs { device.Sys } {
+    if now.len() > engine.POINTS {
+        s.notice = LANE_FULL
+        return false
+    }
+    edit_all(mut s, s.song.relane(s.lane(), now))
+    true
+}
+
+priv fn select_points(mut s: State) {
+    s.psel = s.song.lanes[s.lane()].map { x => x.at }
+}
+
+priv fn copy_points(mut s: State) {
+    let held = s.picked_points()
+    if held.is_empty() { return }
+    s.point_clipboard = move held
+    s.points_from = s.lane()
+}
+
+/// Pastes at the same place in another lane, or a whole number of bars on in the same one.
+priv fn paste_points(mut s: State) needs { device.Sys } {
+    if s.sweeping || s.point_clipboard.is_empty() { return }
+    let shift: u64 = 0
+    if s.points_from == s.lane() {
+        let from = s.point_clipboard[0].at / engine.BAR * engine.BAR
+        let to = s.point_clipboard[s.point_clipboard.len() - 1].at
+        shift = std.num.max((to - from + engine.BAR - 1) / engine.BAR, 1) * engine.BAR
+    }
+    let new: Vec<engine.Point> = []
+    for x in s.point_clipboard { if x.at + shift < engine.SONG_TICKS { new.push(engine.Point { at: x.at + shift, v: x.v }) } }
+    if new.is_empty() {
+        s.notice = "No room to paste: the song ends here"
+        return
+    }
+    if !replace_lane(mut s, laid(s.song.lanes[s.lane()], new)) { return }
+    s.psel = new.map { x => x.at }
+    // So that pasting again carries on from here.
+    s.point_clipboard = move new
+    s.points_from = s.lane()
+}
+
+priv fn erase_points(mut s: State) needs { device.Sys } {
+    if s.sweeping { return }
+    let p = s.lane()
+    open_step(mut s)
+    for x in s.picked_points() { edit(mut s, .Unpoint { p, at: x.at }) }
+    s.psel.clear()
+}
+
+/// Moves the selected points by grid lines and hundredths of the knob, if all of them can go that far.
+priv fn nudge_points(mut s: State, dt: i64, dv: i64) needs { device.Sys } {
+    let held = s.picked_points()
+    if s.sweeping || held.is_empty() { return }
+    let by = dt * (if s.grid == 0 { 10 } else { s.lane_grid().to_i64() })
+    let rise = dv * engine.FULL.to_i64() / 100
+    if s.fit_points(held, by, rise, false) != (by, rise) { return }
+    let from = held[0]
+    let to = engine.Point { at: (from.at.to_i64() + by).to_u64(), v: (from.v.to_i64() + rise).to_u64() }
+    let _ = replace_lane(mut s, hauled(s.song.lanes[s.lane()], held, from, to, false))
+    s.psel = shifted(held, from, to).map { x => x.at }
 }
 
 /// Ticks between the lines that points snap to, or 1 for none. Lines too close to tell apart don't count.
@@ -179,7 +312,18 @@ priv fn lane_down(mut s: State, at: u64, v: f32, grab: u64, how: Press) needs { 
     // A recording is about to change this lane.
     if s.sweeping { return }
     s.stroke.clear()
+    if how == .Select {
+        if s.point_near(at, v, grab) is .Some(x) {
+            if s.psel.contains(x.at) { s.psel.retain { t => t != x.at } } else { s.psel.push(x.at) }
+        } else {
+            let here = engine.Point.new(at.to_f64(), v)
+            s.psel.clear()
+            s.gesture = .Lasso { from: here, to: here }
+        }
+        return
+    }
     if how == .Erase {
+        s.psel.clear()
         open_step(mut s)
         s.gesture = .Unpin { last: at }
         lane_move(mut s, at, v, grab)
@@ -187,10 +331,13 @@ priv fn lane_down(mut s: State, at: u64, v: f32, grab: u64, how: Press) needs { 
     }
     let here = engine.Point.new(s.lane_snap(at).to_f64(), v)
     if how == .Extend {
+        s.psel.clear()
         s.gesture = .Ramp { from: here, to: here }
     } else if s.point_near(at, v, grab) is .Some(x) {
-        s.gesture = .Pin { from: x, to: x }
+        if !s.psel.contains(x.at) { s.psel = [x.at] }
+        s.gesture = .Pin { from: x, to: x, copy: how == .Copy }
     } else {
+        s.psel.clear()
         s.stroke.push(engine.Point.new(at.to_f64(), v))
         s.gesture = .Curve { last: s.stroke[0] }
     }
@@ -209,16 +356,20 @@ priv fn lane_move(mut s: State, at: u64, v: f32, grab: u64) needs { device.Sys }
             s.gesture = .Curve { last: here }
         }
         .Ramp { from, .. } => s.gesture = .Ramp { from, to: engine.Point { at: s.lane_snap(at), v: here.v } }
-        .Pin { from, to } => {
-            // Between its neighbours, so that it can't pass over them.
-            let lane = s.song.lanes[s.lane()]
-            let i = engine.find_point(lane, from.at).0
-            let lo: u64 = if i > 0 { lane[i - 1].at + 1 } else { 0 }
-            let hi = if i + 1 < lane.len() { lane[i + 1].at - 1 } else { engine.SONG_TICKS - 1 }
+        .Pin { from, to, copy } => {
             // Straight up and down leaves its time alone, off the grid or not.
             let still = (if at > from.at { at - from.at } else { from.at - at }) <= grab
-            let to_at = if still && to.at == from.at { from.at } else { std.num.clamp(s.lane_snap(at), lo, hi) }
-            s.gesture = .Pin { from, to: engine.Point { at: to_at, v: here.v } }
+            let to_at = if still && to.at == from.at { from.at } else { s.lane_snap(at) }
+            let (dt, dv) = s.fit_points(s.picked_points(), to_at.to_i64() - from.at.to_i64(), here.v.to_i64() - from.v.to_i64(), copy)
+            let held = engine.Point { at: (from.at.to_i64() + dt).to_u64(), v: (from.v.to_i64() + dv).to_u64() }
+            s.gesture = .Pin { from, to: held, copy }
+        }
+        .Lasso { from, .. } => {
+            s.gesture = .Lasso { from, to: here }
+            let (a, b) = (std.num.min(from.at, here.at), std.num.max(from.at, here.at))
+            let (lo, hi) = (std.num.min(from.v, here.v), std.num.max(from.v, here.v))
+            s.psel.clear()
+            for x in s.song.lanes[s.lane()] { if x.at >= a && x.at <= b && x.v >= lo && x.v <= hi { s.psel.push(x.at) } }
         }
         .Unpin { last } => {
             let p = s.lane()
@@ -249,7 +400,13 @@ priv fn lane_up(mut s: State) needs { device.Sys } {
             s.stroke.clear()
         }
         .Ramp { from, to } => edit_all(mut s, s.song.relane(p, engine.redrawn(lane, ramp(from, to))))
-        .Pin { from, to } => if from != to { edit_all(mut s, s.song.relane(p, pinned(lane, from, to))) }
+        .Pin { from, to, copy } => if from != to {
+            let held = s.picked_points()
+            if replace_lane(mut s, hauled(lane, held, from, to, copy)) { s.psel = shifted(held, from, to).map { x => x.at } }
+        } else if !copy {
+            // A click picks out one point.
+            s.psel = [from.at]
+        }
         _ => ()
     }
 }
