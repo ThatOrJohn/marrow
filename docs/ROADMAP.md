@@ -9,7 +9,7 @@ Milestones are in order, without dates. Each should leave something you can play
 | Borrowed from | Works now | Biggest gap |
 |---|---|---|
 | Reason | One instrument and three reorderable effects per track | Longer chains with parallel branches |
-| Logic | 64-bar timeline, mute, solo, sends, master strip | Audio tracks, automation |
+| Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards | Audio tracks, automation |
 | FL Studio | Eight 16-step patterns per track, drum and note grids | Longer patterns, per-note velocity |
 | Bitwig | Four song-wide modulators that can move any knob | Per-device modulators, clip launching |
 
@@ -24,6 +24,8 @@ Known limits: 16 tracks, 64 bars, 4/4 only, notes locked to the song's scale, a 
 - A metronome.
 
 **Done when** you can plug in a keyboard and play any track over the demo.
+
+Built on 2026-12-24 and tested with a virtual keyboard. Still to do: play it on a real one, and listen.
 
 ### 2. Real notes, and recording them
 

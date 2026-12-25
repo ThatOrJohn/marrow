@@ -64,6 +64,19 @@ test "stretching a note stops at the next one" {
     }
 }
 
+test "the keyboard follows the selected track, and only when it changes" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.json")
+        send_all(mut s, [.Track(3), .Track(3), .ToggleMetronome, .ClipDown { t: 1, bar: 40 }, .Release, .Undo])
+        assert s.metronome
+        let sent: Vec<engine.Cmd> = []
+        while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) {
+            if c is .Focus(_) || c is .Metronome(_) { sent.push(c) }
+        }
+        assert sent == [.Focus(3), .Metronome(true), .Focus(1)]
+    }
+}
+
 test "saving writes a song that loads back" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(engine.Project.demo(), "s.json")

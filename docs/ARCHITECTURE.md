@@ -3,7 +3,7 @@
 | Package | Holds |
 |---|---|
 | `engine/` | The song, sequencer, modulation, racks and mixer. No I/O, so tests and bounces run the same code as the speakers. |
-| `device/` | CoreAudio output, and the lock-free queues between threads. |
+| `device/` | CoreAudio output, CoreMIDI input, and the lock-free queues between threads. |
 | `app/` | The window, song files, and the command-line tools. |
 
 ## Threads
@@ -11,11 +11,13 @@
 ```
 window ──commands──> engine thread ──audio ring──> CoreAudio callback
 window <──telemetry── engine thread <──jobs──> three helper threads
+CoreMIDI ──notes──> engine thread
 ```
 
 - **Window:** draws the song and turns gestures into `Cmd`s. `update` in `app/state.blood` is the only place that edits its copy.
 - **Engine thread:** applies commands between blocks of 64 frames, decides which notes start when, shares out the tracks, and mixes.
 - **Helpers:** render tracks. Tracks share nothing, so the result is the same samples whichever thread renders what.
+- **CoreMIDI:** calls us on its own thread, which only queues notes, the pedal and all-notes-off. The engine thread reads them itself, so the window can't delay a note. Changes to what is plugged in are only reported while the main thread runs its run loop, so `midi_start` belongs there.
 - **CoreAudio callback:** copies finished audio. It is C only.
 
 ## Rules
@@ -24,7 +26,8 @@ window <──telemetry── engine thread <──jobs──> three helper thre
 2. Rendering doesn't allocate. `@budget(max_heap_allocs: 0)` makes the compiler enforce it. Installing a device is the one exception on the engine thread.
 3. The window and the engine each hold a `Project` and apply the same `Cmd`s, so every song edit must be a `Cmd`. Undo is the inverse `Cmd`.
 4. Every knob is one slot from 0 to 1, addressed by `param(strip, slot, knob)`. Anything that moves a knob works on slots, never on a particular knob.
-5. Track numbers never move. Removing a track only takes away its instrument, which is how undo brings back the rest.
+5. A pitched note sounds until nothing keeps it going: a pattern, a preview, a key or the pedal. Clear the one that ended and call `Engine.settle`; never send a note-off directly. If MIDI is lost or unplugged, the engine lets go of every key.
+6. Track numbers never move. Removing a track only takes away its instrument, which is how undo brings back the rest.
 
 ## Songs
 

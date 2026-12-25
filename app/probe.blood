@@ -1,5 +1,6 @@
 /// Checks live audio on this machine without making a sound: plays the demo at zero volume for five
-/// seconds, or all sixteen tracks with full racks, and reports engine load and dropouts.
+/// seconds, or all sixteen tracks with full racks, and reports engine load and dropouts. Before
+/// that it presses a MIDI key, and checks that the first track answers.
 /// `blood run --release app.probe.main -- [full]`
 namespace app.probe
 
@@ -23,16 +24,27 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let song = if args.len() > 0 && args[0] == "full" { full_song() } else { engine.Project.demo() }
         song.apply(.Param { p: engine.param(engine.MASTER, 0, 0), v: 0.0 })
         let _ = device.Sys.cmd_push(engine.Cmd.Seek(12).encode())
-        let _ = device.Sys.cmd_push(engine.Cmd.Play(true).encode())
         let peak_load: f32 = 0.0
         let moved = false
         let early: u64 = 0
+        let first = (engine.TEL_PEAK + song.first_track()).to_u32()
+        let quiet = false
+        let heard = false
         scope {
             let audio_thread = fork { app.run_engine(song) }
-            for i in 0..100u64 {
+            for i in 0..110u64 {
                 std.tasks.sleep(std.time.millis(50)) ?? ()
                 // The first quarter second covers the device starting up.
-                if i == 4 { early = device.Sys.underruns() }
+                if i == 4 {
+                    early = device.Sys.underruns()
+                    quiet = device.Sys.tel_get(first) == 0.0
+                    device.Sys.midi_feed([0x20902464])
+                }
+                if i > 4 && i < 9 && device.Sys.tel_get(first) > 0.01 { heard = true }
+                if i == 9 {
+                    device.Sys.midi_feed([0x20802400])
+                    let _ = device.Sys.cmd_push(engine.Cmd.Play(true).encode())
+                }
                 peak_load = std.num.max(peak_load, device.Sys.tel_get(engine.TEL_LOAD.to_u32()))
                 if device.Sys.tel_get(engine.TEL_STEP.to_u32()) > 0.0 { moved = true }
             }
@@ -40,7 +52,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
             std.tasks.Task.join_ok(move audio_thread)
         }
         let late = device.Sys.underruns() - early
-        std.sys.Stdio.write_out("transport ran: $moved, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
-        if moved && late == 0 { 0 } else { 1 }
+        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        if quiet && heard && moved && late == 0 { 0 } else { 1 }
     }
 }

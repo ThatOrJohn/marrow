@@ -48,6 +48,9 @@ const EFFECT_START: [f32; 72] = [
     0.5, 0.3, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
 ]
+/// The drum each key of an octave plays. In the octave from MIDI note 36 this follows General MIDI,
+/// where pads send, with claps for snares and rims for toms; the others repeat it.
+const DRUM_KEYS: [u64; 12] = [0, 4, 1, 1, 1, 4, 2, 4, 2, 4, 3, 0]
 /// The lowest note of each instrument's grid, before the song's key.
 const BASE_NOTE: [f32; 7] = [48.0, 36.0, 36.0, 48.0, 60.0, 60.0, 48.0]
 

@@ -86,6 +86,10 @@ pub enum Cmd {
     /// The bar playback starts from.
     Seek(u64)
     Preview { t: u64, row: u64 }
+    /// Click on every beat while playing.
+    Metronome(bool)
+    /// The track a MIDI keyboard plays, or `MASTER` for none.
+    Focus(u64)
 }
 
 @budget(max_heap_allocs: 0)
@@ -120,6 +124,8 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Clip { t, bar, v } => pack(15, t, bar, v.to_u32())
         .Launch { t, v } => pack(16, t, 0, v.to_u32())
         .Seek(v) => pack(17, 0, 0, v.to_u32())
+        .Metronome(on) => pack(18, 0, 0, if on { 1 } else { 0 })
+        .Focus(t) => pack(19, 0, 0, t.to_u32())
     }
 }
 
@@ -146,6 +152,8 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         15 => .Some(.Clip { t: b, bar: a, v: hi })
         16 => .Some(.Launch { t: b, v: hi })
         17 => .Some(.Seek(hi))
+        18 => .Some(.Metronome(hi != 0))
+        19 => .Some(.Focus(hi))
         _ => .None
     }
 }
@@ -178,6 +186,12 @@ pub fn Project.device(p: Project, strip: u64, slot: u64) -> u64 { p.devices[stri
 
 @budget(max_heap_allocs: 0)
 pub fn Project.used(p: Project, track: u64) -> bool { p.device(track, 1) != 0 }
+
+/// The first track in use, or the master when there are none.
+pub fn Project.first_track(p: Project) -> u64 {
+    for t in 0..TRACKS { if p.used(t) { return t } }
+    MASTER
+}
 
 /// Rows a track's grid shows: one per drum, or two octaves of the scale.
 @budget(max_heap_allocs: 0)
