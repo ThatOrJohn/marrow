@@ -19,6 +19,68 @@ pub struct ProjectV1 {
     pub solo: Vec<bool>
 }
 
+/// Version 2: one-bar patterns of 16 steps, in the song's scale.
+@derive(std.Json)
+pub struct ProjectV2 {
+    pub version: u64
+    pub tempo: f32
+    pub key: u64
+    pub scale: u64
+    pub devices: Vec<u64>
+    pub params: Vec<f32>
+    pub depth: Vec<f32>
+    pub shape: Vec<u64>
+    pub rate: Vec<u64>
+    pub cells: Vec<u64>
+    pub timeline: Vec<u64>
+    pub mute: Vec<bool>
+    pub solo: Vec<bool>
+}
+
+const V2_ROWS: u64 = 14
+const V2_STEPS: u64 = 16
+const V2_CELLS: u64 = 28672
+
+/// The note that a version 1 or 2 cell stood for. A drum cell was `1`, or `2` for an accent; any
+/// other cell was the note's length in steps.
+fn Project.cell_note(p: Project, track: u64, row: u64, step: u64, v: u64) -> Note {
+    let drums = p.device(track, 1) == DRUMS
+    Note {
+        start: step * STEP, len: if drums { STEP } else { v * STEP }, pitch: p.note(track, row)
+        vel: if !drums { 102 } else if v >= 2 { 127 } else { 79 }
+    }
+}
+
+/// Turns version 2's cells into notes. The devices, key and scale must already be in place.
+priv fn Project.take_cells(mut p: Project, cells: [u64]) {
+    for t in 0..TRACKS {
+        if !p.used(t) { continue }
+        for n in 0..PATTERNS {
+            for row in 0..p.rows(t) {
+                for step in 0..V2_STEPS {
+                    let v = cells[(clip_slot(t, n) * V2_ROWS + row) * V2_STEPS + step]
+                    if v > 0 { p.apply(.Note { at: clip_slot(t, n), n: p.cell_note(t, row, step, v) }) }
+                }
+            }
+        }
+    }
+}
+
+/// The same song in the current format, or `.None` if it isn't a sound version 2 song.
+pub fn Project.from_v2(old: ProjectV2) -> Option<Project> {
+    if old.version != 2 || old.cells.len() != V2_CELLS || old.key >= 12 || old.scale >= SCALE_NAMES.len() { return .None }
+    for v in old.cells { if v > V2_STEPS { return .None } }
+    let p = Project {
+        tempo: old.tempo, key: old.key, scale: old.scale, devices: old.devices.clone(), params: old.params.clone()
+        depth: old.depth.clone(), shape: old.shape.clone(), rate: old.rate.clone(), timeline: old.timeline.clone()
+        mute: old.mute.clone(), solo: old.solo.clone(), ..Project.empty()
+    }
+    // Check the devices before `take_cells` uses them.
+    if !p.valid() { return .None }
+    p.take_cells(old.cells)
+    .Some(p)
+}
+
 /// Where version 1's control `at` lives now. Its strips had eight knobs each.
 priv fn moved_param(at: u64) -> u64 {
     let strip = at / 8
@@ -41,6 +103,9 @@ priv fn moved_param(at: u64) -> u64 {
 pub fn Project.from_v1(old: ProjectV1) -> Option<Project> {
     if old.version != 1 || old.params.len() != 40 || old.depth.len() != 160 || old.cells.len() != 3584 { return .None }
     if old.mute.len() != 4 || old.solo.len() != 4 { return .None }
+    if old.key >= 12 || old.scale >= SCALE_NAMES.len() { return .None }
+    for v in old.cells { if v > V2_STEPS { return .None } }
+    let cells: Vec<u64> = Vec.filled(V2_CELLS, 0)
     let p = Project.empty()
     p.tempo = old.tempo
     p.key = old.key
@@ -53,11 +118,12 @@ pub fn Project.from_v1(old: ProjectV1) -> Option<Project> {
         p.solo[t] = old.solo[t]
         for n in 0..V1_SCENES {
             for bar in 0..4u64 { p.timeline[t * BARS + n * 4 + bar] = n + 1 }
-            for row in 0..ROWS {
-                for step in 0..STEPS { p.cells[cell(t, n, row, step)] = old.cells[((n * 4 + t) * ROWS + row) * STEPS + step] }
+            for i in 0..V2_ROWS * V2_STEPS {
+                cells[clip_slot(t, n) * V2_ROWS * V2_STEPS + i] = old.cells[(n * 4 + t) * V2_ROWS * V2_STEPS + i]
             }
         }
     }
+    p.take_cells(cells)
     for at in 0..40u64 {
         p.params[moved_param(at)] = old.params[at]
         for m in 0..MODS { p.depth[m * PARAMS + moved_param(at)] = old.depth[m * 40 + at] }

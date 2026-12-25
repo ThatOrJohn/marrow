@@ -30,10 +30,12 @@ priv fn peak_of(xs: [f32]) -> f32 {
 
 test "commands survive the queue encoding" {
     let all: Vec<Cmd> = [
-        .Param { p: PARAMS - 1, v: 0.375 }, .Depth { m: 3, p: PARAMS - 1, v: -0.5 }, .Cell { at: CELLS - 1, v: 16 },
+        .Param { p: PARAMS - 1, v: 0.375 }, .Depth { m: 3, p: PARAMS - 1, v: -0.5 }, 
+        .Note { at: CLIPS - 1, n: Note { start: MAX_TICKS - 1, len: MAX_TICKS, pitch: 127, vel: 127 } }, .Note { at: 0, n: Note { start: 0, len: 0, pitch: 0, vel: 0 } },
+        .Length { at: CLIPS - 1, bars: 8 }, .Record { t: 15, on: true }, .Record { t: 0, on: false }, .Quantize(BAR),
         .Tempo(133.5), .Key(11), .Scale(3), .Shape { m: 2, v: 5 }, .Rate { m: 1, v: 6 },
         .Mute { t: 15, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
-        .Preview { t: 15, row: 13 }, .Device { strip: MASTER, slot: 4, kind: 8 }, .Clip { t: 15, bar: 63, v: 8 },
+        .Preview { t: 15, pitch: 127 }, .Device { strip: MASTER, slot: 4, kind: 8 }, .Clip { t: 15, bar: 63, v: 8 },
         .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
     ]
     for c in all {
@@ -45,7 +47,9 @@ test "commands survive the queue encoding" {
 
 test "undoing an edit restores the song exactly" {
     let edits: Vec<Cmd> = [
-        .Param { p: 3, v: 0.9 }, .Depth { m: 1, p: 5, v: 0.4 }, .Cell { at: 100, v: 3 }, .Tempo(99.0),
+        .Param { p: 3, v: 0.9 }, .Depth { m: 1, p: 5, v: 0.4 }, .Note { at: 9, n: Note { start: 100, len: 3, pitch: 60, vel: 1 } }, .Length { at: 9, bars: 4 },
+        // The demo has a kick here already: change it, then erase it.
+        .Note { at: 0, n: Note { start: 0, len: 9, pitch: 36, vel: 9 } }, .Note { at: 0, n: Note { start: 0, len: 0, pitch: 36, vel: 0 } }, .Tempo(99.0),
         .Key(2), .Scale(1), .Shape { m: 0, v: 3 }, .Rate { m: 0, v: 1 }, .Mute { t: 1, on: true },
         .Solo { t: 2, on: true }, .Device { strip: 1, slot: 1, kind: 5 }, .Device { strip: MASTER, slot: 2, kind: 1 },
         .Clip { t: 0, bar: 20, v: 2 },
@@ -63,7 +67,9 @@ test "undoing an edit restores the song exactly" {
 test "out-of-range edits are ignored" {
     let p = Project.demo()
     let bad: Vec<Cmd> = [
-        .Param { p: 9999, v: 1.0 }, .Cell { at: 65535, v: 1 }, .Cell { at: 0, v: 99 }, .Key(12),
+        .Param { p: 9999, v: 1.0 }, .Note { at: CLIPS, n: Note { start: 0, len: 1, pitch: 1, vel: 1 } }, .Length { at: 0, bars: 9 }, .Length { at: 0, bars: 0 },
+        .Note { at: 0, n: Note { start: MAX_TICKS, len: 1, pitch: 1, vel: 1 } }, .Note { at: 0, n: Note { start: 0, len: 1, pitch: 128, vel: 1 } },
+        .Note { at: 0, n: Note { start: 0, len: 0, pitch: 1, vel: 1 } }, .Note { at: 0, n: Note { start: 5, len: 0, pitch: 1, vel: 0 } }, .Key(12),
         .Mute { t: 200, on: true }, .Device { strip: MASTER, slot: 1, kind: 1 }, .Device { strip: 0, slot: 0, kind: 1 },
         .Device { strip: 0, slot: 2, kind: 99 }, .Clip { t: 0, bar: 64, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
     ]
@@ -83,8 +89,12 @@ test "a project survives a save and load" {
 
 test "a damaged project is refused" {
     let p = Project.demo()
-    p.cells = []
+    p.notes = []
     assert !p.valid()
+    // Out of order, which would hide a note from the search.
+    let o = Project.demo()
+    o.notes[0].reverse()
+    assert !o.valid()
     let q = Project.demo()
     q.params[0] = 7.0
     assert !q.valid()
@@ -103,7 +113,8 @@ test "a version 1 song opens with its notes, knobs and modulation" {
     old.params[4 * 8 + 7] = 0.5
     old.depth[40 + 8 + 1] = -0.5
     let .Some(p) = Project.from_v1(old) else { assert false; return }
-    assert p.cells[cell(2, 2, 4, 8)] == 7
+    // Row 4 of the strings in F minor is a fifth above F3.
+    assert p.notes[clip_slot(2, 2)] == [Note { start: 8 * STEP, len: 7 * STEP, pitch: 60, vel: 102 }]
     assert p.params[param(2, 1, 0)] == 0.75
     assert p.params[param(MASTER, 0, 2)] == 0.5
     assert p.depth[PARAMS + param(1, 0, 1)] == -0.5
@@ -127,7 +138,7 @@ test "every instrument makes a sound" {
     for kind in 1..INSTRUMENT_NAMES.len() {
         let p = Project.empty()
         for c in p.add_track(3, kind) { p.apply(c) }
-        p.apply(.Cell { at: cell(3, 0, 0, 0), v: 4 })
+        p.apply(.Note { at: clip_slot(3, 0), n: Note { start: 0, len: BEAT, pitch: 48, vel: 100 } })
         p.apply(.Clip { t: 3, bar: 0, v: 1 })
         let out = play(p, 0, 24000)
         assert peak_of(out) > 0.01
@@ -148,17 +159,17 @@ test "every effect changes the sound, and stays under full scale" {
     }
 }
 
-test "steps land on the exact frame" {
+test "ticks land on the exact frame" {
     // 120 BPM without swing: a sixteenth is 6000 frames.
     let e = Engine.new(Project.empty())
     let lanes = Lanes.new(Project.empty())
     e.apply(lanes, .Play(true))
     let _ = render_n(mut e, lanes, 6000)
-    assert e.step == 1
+    assert e.clock == STEP
     let _ = render_n(mut e, lanes, 1)
-    assert e.step == 2
-    let _ = render_n(mut e, lanes, 6000 * 14)
-    assert e.step == 0
+    assert e.clock == STEP + 1
+    let _ = render_n(mut e, lanes, 6000 * 15 - 1)
+    assert e.clock == BAR
     lanes.close()
 }
 
@@ -278,7 +289,7 @@ test "a keyboard plays every instrument, at any pitch" {
         for key in keys {
             let e = Engine.new(one_track(kind))
             let lanes = Lanes.new(e.project)
-            e.midi(0x900064 | (key << 8))
+            e.midi(0x900064 | (key << 8), 0.0)
             let out = render_n(mut e, lanes, 9600)
             assert all_sound(out)
             // The lowest and highest notes of a synth can be beyond its filter.
@@ -295,7 +306,7 @@ test "velocity sets how loud a key is" {
         for i in 0..2u64 {
             let e = Engine.new(one_track(kind))
             let lanes = Lanes.new(e.project)
-            e.midi(words[i])
+            e.midi(words[i], 0.0)
             peaks[i] = peak_of(render_n(mut e, lanes, 9600))
             lanes.close()
         }
@@ -313,17 +324,17 @@ priv fn sounding(e: Engine) -> u64 {
 test "the pedal holds notes until it is let go" {
     let e = Engine.new(one_track(3))
     let lanes = Lanes.new(e.project)
-    e.midi(0x903C64)
-    e.midi(0xB0407F)
+    e.midi(0x903C64, 0.0)
+    e.midi(0xB0407F, 0.0)
     // Both ways to say a key came up.
-    e.midi(0x803C00)
-    e.midi(0x904064)
-    e.midi(0x904000)
-    e.midi(0x904364)
+    e.midi(0x803C00, 0.0)
+    e.midi(0x904064, 0.0)
+    e.midi(0x904000, 0.0)
+    e.midi(0x904364, 0.0)
     assert sounding(e) == 3
-    e.midi(0xB04000)
+    e.midi(0xB04000, 0.0)
     assert sounding(e) == 1
-    e.midi(0x804300)
+    e.midi(0x804300, 0.0)
     assert sounding(e) == 0
     let _ = render_n(mut e, lanes, 96000)
     assert peak_of(render_n(mut e, lanes, 4800)) < 0.001
@@ -334,40 +345,40 @@ test "a held key outlasts stopping, the pattern and a change of track" {
     let p = one_track(3)
     for c in p.add_track(5, 5) { p.apply(c) }
     // The pattern plays the same pitch as the key: middle C.
-    p.apply(.Cell { at: cell(2, 0, 7, 0), v: 2 })
+    p.apply(.Note { at: clip_slot(2, 0), n: Note { start: 0, len: 2 * STEP, pitch: 60, vel: 100 } })
     p.apply(.Clip { t: 2, bar: 0, v: 1 })
     let e = Engine.new(p)
     let lanes = Lanes.new(p)
     assert e.focus == 2
-    e.midi(0x903C64)
+    e.midi(0x903C64, 0.0)
     e.apply(lanes, .Play(true))
     let _ = render_n(mut e, lanes, 24000)
     assert sounding(e) == 1
     e.apply(lanes, .Play(false))
     e.apply(lanes, .Focus(5))
-    e.midi(0x904064)
+    e.midi(0x904064, 0.0)
     assert sounding(e) == 2
-    e.midi(0x803C00)
+    e.midi(0x803C00, 0.0)
     assert sounding(e) == 1
-    e.midi(0xB07B00)
+    e.midi(0xB07B00, 0.0)
     assert sounding(e) == 0
     // Nothing plays without a track.
     e.apply(lanes, .Focus(MASTER))
-    e.midi(0x904064)
+    e.midi(0x904064, 0.0)
     assert sounding(e) == 0
     lanes.close()
 }
 
 test "a pattern's note outlasts a tap of the same key" {
     let p = one_track(3)
-    p.apply(.Cell { at: cell(2, 0, 7, 0), v: 8 })
+    p.apply(.Note { at: clip_slot(2, 0), n: Note { start: 0, len: 8 * STEP, pitch: 60, vel: 100 } })
     p.apply(.Clip { t: 2, bar: 0, v: 1 })
     let e = Engine.new(p)
     let lanes = Lanes.new(p)
     e.apply(lanes, .Play(true))
     let _ = render_n(mut e, lanes, 6400)
-    e.midi(0x903C64)
-    e.midi(0x803C00)
+    e.midi(0x903C64, 0.0)
+    e.midi(0x803C00, 0.0)
     assert sounding(e) == 1
     let _ = render_n(mut e, lanes, 48000)
     assert sounding(e) == 0
@@ -395,11 +406,257 @@ test "the metronome clicks on each beat and leaves the meter alone" {
 test "a bounce covers the song and its tail" {
     let p = Project.empty()
     for c in p.add_track(0, 1) { p.apply(c) }
-    p.apply(.Cell { at: cell(0, 0, 0, 0), v: 2 })
+    p.apply(.Note { at: 0, n: Note { start: 0, len: STEP, pitch: 36, vel: 127 } })
     p.apply(.Clip { t: 0, bar: 1, v: 1 })
     let buf = bounce(p)
     // Two bars at 120 BPM, plus two seconds.
     assert buf.frames() == 96000 * 3
     assert peak_of(buf.samples.slice(0, 96000 * 2)) < 0.001
     assert peak_of(buf.samples) > 0.05
+}
+
+test "a version 2 song sounds the notes it stored" {
+    let new = Project.empty()
+    for c in new.add_track(0, DRUMS) { new.apply(c) }
+    for c in new.add_track(1, 2) { new.apply(c) }
+    let old = ProjectV2 {
+        version: 2, tempo: 99.0, key: 5, scale: 1, devices: new.devices.clone(), params: new.params.clone()
+        depth: new.depth.clone(), shape: [0, 1, 4, 5], rate: [2, 0, 5, 4], cells: Vec.filled(28672, 0)
+        timeline: Vec.filled(TRACKS * BARS, 0), mute: Vec.filled(16, false), solo: Vec.filled(16, false)
+    }
+    // An accented clap and a plain hat; then on the bass, pattern 3, row 8, step 5, three steps long.
+    old.cells[1 * 16 + 4] = 2
+    old.cells[2 * 16 + 4] = 1
+    old.cells[((8 + 2) * 14 + 8) * 16 + 5] = 3
+    old.timeline[BARS + 7] = 3
+    let .Some(p) = Project.from_v2(old) else { assert false; return }
+    assert p.notes[0] == [Note { start: BEAT, len: STEP, pitch: 39, vel: 127 }, Note { start: BEAT, len: STEP, pitch: 42, vel: 79 }]
+    // F major from F2: row 8 is G3.
+    assert p.notes[clip_slot(1, 2)] == [Note { start: 5 * STEP, len: 3 * STEP, pitch: 55, vel: 102 }]
+    assert p.tempo == 99.0 && p.length() == 8 && p.valid()
+    old.cells[0] = 17
+    assert Project.from_v2(old) is .None
+}
+
+test "a pattern stays in order, one note to a place, up to its limit" {
+    let p = Project.empty()
+    for i in 0..NOTES + 5 {
+        // Visits every multiple of 7 below 7 * 1031 in a scrambled order.
+        p.apply(.Note { at: 3, n: Note { start: i * 389 % 1031 * 7, len: 1, pitch: 60, vel: 64 } })
+    }
+    assert p.notes[3].len() == NOTES
+    assert p.valid()
+    let extra = Note { start: 1, len: 1, pitch: 1, vel: 1 }
+    assert p.inverse(.Note { at: 3, n: extra }) is .None
+    // One that is there can still change.
+    let n = Note { vel: 99, ..p.notes[3][500] }
+    p.apply(.Note { at: 3, n })
+    assert p.notes[3][500].vel == 99 && p.notes[3].len() == NOTES
+}
+
+test "a long pattern plays through its run of bars, then starts again" {
+    let p = one_track(3)
+    p.apply(.Length { at: clip_slot(2, 1), bars: 2 })
+    for bar in 1..5u64 { p.apply(.Clip { t: 2, bar, v: 2 }) }
+    p.apply(.Clip { t: 2, bar: 5, v: 1 })
+    let parts: Vec<u64> = []
+    for bar in 0..6u64 { parts.push(p.part(2, bar)) }
+    assert parts == [0, 0, 1, 0, 1, 0]
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    // Starting part way through a run lands in the right half.
+    e.apply(lanes, .Seek(2))
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 100)
+    assert e.part[2] == 1
+    // Looping, it always starts from the top.
+    e.apply(lanes, .Play(false))
+    e.apply(lanes, .Launch { t: 2, v: 2 })
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Play(true))
+    let seen: Vec<u64> = []
+    for _ in 0..3u64 {
+        let _ = render_n(mut e, lanes, 96000)
+        seen.push(e.part[2])
+    }
+    assert seen == [0, 1, 0]
+    lanes.close()
+}
+
+/// The notes in what the engine recorded, and how many takes ended.
+priv fn collect(mut e: Engine) -> (Vec<Note>, u64) {
+    let notes: Vec<Note> = []
+    let ends: u64 = 0
+    for c in e.taken {
+        match c {
+            .Note { n, .. } => notes.push(n)
+            .Record { on: false, .. } => ends += 1
+            _ => assert false
+        }
+    }
+    e.taken.clear()
+    (notes, ends)
+}
+
+test "a take keeps its timing and dynamics, after a bar of counting in" {
+    let e = Engine.new(one_track(3))
+    let lanes = Lanes.new(e.project)
+    e.apply(lanes, .Record { t: 2, on: true })
+    // Four clicks, though the metronome is off.
+    let count = render_n(mut e, lanes, 96000)
+    for beat in 0..4u64 { assert peak_of(count[beat * 48000..beat * 48000 + 4800]) > 0.1 }
+    assert e.clock == BAR
+    // Down 6400 frames in, up 16000 later: at 120 BPM a tick is 25 frames.
+    let _ = render_n(mut e, lanes, 6400)
+    e.midi(0x903D2B, 0.0)
+    let _ = render_n(mut e, lanes, 16000)
+    e.midi(0x803D00, 0.0)
+    assert collect(mut e) == ([Note { start: 256, len: 640, pitch: 61, vel: 43 }], 0)
+    // What counts is what the player was hearing: here, 1600 frames behind.
+    e.midi(0x903E7F, 1600.0)
+    let _ = render_n(mut e, lanes, 6400)
+    e.apply(lanes, .Record { t: 2, on: false })
+    assert collect(mut e) == ([Note { start: 832, len: 320, pitch: 62, vel: 127 }], 1)
+    // Stopping twice ends one take.
+    e.apply(lanes, .Play(false))
+    assert collect(mut e) == ([], 0)
+    lanes.close()
+}
+
+test "a note just ahead of the first beat lands on it, and earlier ones don't count" {
+    let e = Engine.new(one_track(3))
+    let lanes = Lanes.new(e.project)
+    e.apply(lanes, .Record { t: 2, on: true })
+    let _ = render_n(mut e, lanes, 64000)
+    e.midi(0x903C40, 0.0)
+    e.midi(0x803C00, 0.0)
+    let _ = render_n(mut e, lanes, 28800)
+    e.midi(0x903D40, 0.0)
+    let _ = render_n(mut e, lanes, 12800)
+    e.midi(0x803D00, 0.0)
+    assert collect(mut e).0 == [Note { start: 0, len: 512, pitch: 61, vel: 64 }]
+    lanes.close()
+}
+
+test "the pedal and the loop shape a recorded note" {
+    let e = Engine.new(one_track(3))
+    let lanes = Lanes.new(e.project)
+    e.apply(lanes, .Record { t: 2, on: true })
+    let _ = render_n(mut e, lanes, 96000 + 83200)
+    // 512 ticks before the pattern repeats; the pedal holds it for 1024.
+    e.midi(0x903C40, 0.0)
+    e.midi(0xB0407F, 0.0)
+    let _ = render_n(mut e, lanes, 6400)
+    e.midi(0x803C00, 0.0)
+    let _ = render_n(mut e, lanes, 19200)
+    assert e.taken.is_empty()
+    e.midi(0xB04000, 0.0)
+    assert collect(mut e).0 == [Note { start: 3328, len: 1024, pitch: 60, vel: 64 }]
+    // The second time around lands in the same bar.
+    e.midi(0x903E40, 0.0)
+    let _ = render_n(mut e, lanes, 6400)
+    e.midi(0x803E00, 0.0)
+    assert collect(mut e).0 == [Note { start: 512, len: 256, pitch: 62, vel: 64 }]
+    lanes.close()
+}
+
+test "a recorded take plays back on the same frames, swing and all" {
+    let p = one_track(3)
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 1.0 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Record { t: 2, on: true })
+    let played: [u64; 3] = [64 * 40, 64 * 171, 64 * 733]
+    let at: u64 = 0
+    let _ = render_n(mut e, lanes, 96000)
+    for i in 0..3u64 {
+        let _ = render_n(mut e, lanes, played[i] - at)
+        at = played[i]
+        e.midi(0x903C40 + (i.to_u32() << 8), 0.0)
+        e.midi(0x803C00 + (i.to_u32() << 8), 0.0)
+    }
+    for n in collect(mut e).0 { p.apply(.Note { at: clip_slot(2, 0), n }) }
+    assert p.notes[clip_slot(2, 0)].len() == 3
+    let again = Engine.new(p)
+    again.apply(lanes, .Follow(false))
+    again.apply(lanes, .Play(true))
+    let next: u64 = 0
+    // A tick is about 34 frames at its longest here, so each note is due within a block of itself.
+    for block in 0..800u64 {
+        let before = again.clock
+        again.prepare(lanes, BLOCK)
+        if next < 3 && before <= p.notes[clip_slot(2, 0)][next].start && again.clock > p.notes[clip_slot(2, 0)][next].start {
+            let due = played[next] / BLOCK
+            assert block + 1 >= due && block <= due + 1
+            next += 1
+        }
+    }
+    assert next == 3
+    lanes.close()
+}
+
+test "quantizing pulls a note to the grid, and the next pass plays it there" {
+    let e = Engine.new(one_track(DRUMS))
+    let lanes = Lanes.new(e.project)
+    e.apply(lanes, .Quantize(STEP))
+    e.apply(lanes, .Record { t: 2, on: true })
+    // 40 ticks before the second step: a snare, which the kit plays as its clap.
+    let _ = render_n(mut e, lanes, 96000 + 4992)
+    e.midi(0x902650, 0.0)
+    let (got, _) = collect(mut e)
+    assert got == [Note { start: STEP, len: STEP, pitch: 39, vel: 80 }]
+    e.apply(lanes, .Note { at: clip_slot(2, 0), n: got[0] })
+    // Up to just before the same step of the next pass.
+    let _ = render_n(mut e, lanes, 96000)
+    let quiet = peak_of(render_n(mut e, lanes, 960))
+    let loud = peak_of(render_n(mut e, lanes, 2400))
+    assert loud > quiet * 4.0 && loud > 0.02
+    lanes.close()
+}
+
+test "the pattern stays quiet where a quantized note was already heard" {
+    // Same take twice: once the window adds the note before its step arrives, once it never does.
+    let outs: Vec<Vec<f32>> = []
+    for add in 0..2u64 {
+        let e = Engine.new(one_track(DRUMS))
+        let lanes = Lanes.new(e.project)
+        e.apply(lanes, .Quantize(STEP))
+        e.apply(lanes, .Record { t: 2, on: true })
+        let _ = render_n(mut e, lanes, 96000 + 4992)
+        e.midi(0x902650, 0.0)
+        if add == 1 { for n in collect(mut e).0 { e.apply(lanes, .Note { at: clip_slot(2, 0), n }) } }
+        outs.push(render_n(mut e, lanes, 24000))
+        lanes.close()
+    }
+    assert outs[0] == outs[1]
+}
+
+test "recording while the patterns loop starts at once" {
+    let e = Engine.new(one_track(3))
+    let lanes = Lanes.new(e.project)
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 24000)
+    e.apply(lanes, .Record { t: 2, on: true })
+    assert e.clock == BEAT && e.begin == 0
+    let _ = render_n(mut e, lanes, 1600)
+    // The computer's keys have no release, so they record a quarter of a second.
+    e.apply(lanes, .Preview { t: 2, pitch: 65 })
+    assert collect(mut e).0 == [Note { start: BEAT + 64, len: 480, pitch: 65, vel: 114 }]
+    // Another track's preview isn't part of it.
+    e.apply(lanes, .Preview { t: 3, pitch: 65 })
+    assert e.taken.is_empty()
+    lanes.close()
+}
+
+test "editing notes never allocates in the engine" {
+    let e = Engine.new(Project.demo())
+    let lanes = Lanes.new(e.project)
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 4800)
+    let before = std.perf.heap_allocs()
+    for i in 0..NOTES + 10 { e.apply(lanes, .Note { at: 40, n: Note { start: i, len: 1, pitch: 60, vel: 9 } }) }
+    for i in 0..NOTES { e.apply(lanes, .Note { at: 40, n: Note { start: i, len: 0, pitch: 60, vel: 0 } }) }
+    assert std.perf.heap_allocs() == before
+    lanes.close()
 }

@@ -1,0 +1,180 @@
+/// Draws the piano roll: the selected track's pattern, its velocities, and the tools for both.
+namespace app
+
+const ROLL_W: f32 = 832.0
+const ROLL_H: f32 = 336.0
+const TOOLS_H: f32 = 28.0
+const VELOCITY_H: f32 = 54.0
+/// How close to a note's end, or to a velocity bar, a press has to be.
+const GRAB: f32 = 7.0
+
+/// A flat rectangle, cut to the roll's width.
+priv fn slab(mut out: Vec<ui.engine.TriInst>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let (a, b) = (engine.clamp(x, 0.0, ROLL_W), engine.clamp(x + w, 0.0, ROLL_W))
+    if b <= a || h <= 0.0 { return }
+    // The shared edge is sharp, so no seam shows along the diagonal.
+    out.push(ui.engine.tri_solid(a, y, b, y, b, y + h, ink, 1.0, ui.engine.NO_CLIP, ui.engine.TRI_SHARP_CA))
+    out.push(ui.engine.tri_solid(a, y, b, y + h, a, y + h, ink, 1.0, ui.engine.NO_CLIP, ui.engine.TRI_SHARP_AB))
+}
+
+/// Where `tick` is across the roll, which may be off either side.
+priv fn roll_x(s: State, tick: u64) -> f32 {
+    (tick.to_f32() - s.roll_left().to_f32()) * ROLL_W / s.roll_ticks().to_f32()
+}
+
+/// How far down the roll `row` starts, in rows. Pitches off the top come out negative.
+priv fn row_down(s: State, row: u64) -> f32 {
+    if s.drums() { row.to_f32() } else { s.low.to_f32() + ROLL_ROWS.to_f32() - 1.0 - row.to_f32() }
+}
+
+priv fn tools(mut v: ui.View<Msg>, s: State) {
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    let bars = s.song.bars[s.slot()]
+    let grid: u64 = 0
+    while GRIDS[grid] != s.grid { grid += 1 }
+    v.row("tools", ui.Box { h: .Fixed(TOOLS_H), gap: 6.0 }) { mut v =>
+        dot(mut v, "length", if bars == 1 { "1 bar long" } else { "$bars bars long" }, 80.0, .None, .NextLength)
+        if bars > 1 { dot(mut v, "zoom", if s.zoom == 0 || s.zoom >= bars { "Show all" } else if s.zoom == 1 { "Show 1 bar" } else { "Show ${s.zoom} bars" }, 84.0, .None, .NextZoom) }
+        dot(mut v, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
+        dot(mut v, "quantize", "Quantize", 70.0, .None, .Quantize)
+        dot(mut v, "auto", "Quantize as I record", 138.0, if s.auto_quantize { .Some(0x4FC3A1) } else { .None }, .ToggleAutoQuantize)
+        v.space()
+        let n = s.picked().len()
+        if n > 0 { v.text("count", "$n selected", dim) }
+    }
+}
+
+/// The lines and shading behind the notes.
+priv fn paper(s: State, mut out: Vec<ui.engine.TriInst>) {
+    let rows = s.roll_rows()
+    let row_h = ROLL_H / rows.to_f32()
+    for i in 0..rows {
+        let row = s.row_at((i.to_f32() + 0.5) / rows.to_f32())
+        let light = if s.drums() { i % 2 == 0 } else { s.song.in_scale(row) }
+        slab(mut out, 0.0, i.to_f32() * row_h, ROLL_W, row_h - 1.0, ink(if light { WELL } else { 0x212329 }))
+    }
+    // Finer lines only while there is room between them.
+    let g = std.num.max(if s.grid == 0 { engine.STEP } else { s.grid }, 1)
+    while roll_x(s, s.roll_left() + g) < 9.0 { g *= 2 }
+    let tick = s.roll_left() / g * g
+    while tick <= s.roll_left() + s.roll_ticks() {
+        let look: u32 = if tick % engine.BAR == 0 { 0x6B7180 } else if tick % engine.BEAT == 0 { 0x4A4F5B } else { LINE }
+        slab(mut out, roll_x(s, tick), 0.0, 1.0, ROLL_H, ink(look))
+        tick += g
+    }
+}
+
+priv fn note_ink(rgb: u32, vel: u64, on: bool) -> ui.Color {
+    if on { return ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.6) }
+    // Quiet notes sink towards the background.
+    ui.Color.mix_srgb(ink(PANEL), ink(rgb), 0.35 + 0.65 * vel.to_f32() / 127.0)
+}
+
+priv fn paint_notes(s: State, notes: Vec<(engine.Note, bool)>, mut out: Vec<ui.engine.TriInst>) {
+    let rows = s.roll_rows()
+    let row_h = ROLL_H / rows.to_f32()
+    let rgb = strip_ink(s.track)
+    for (n, on) in notes {
+        let x = roll_x(s, n.start)
+        let w = std.num.max(roll_x(s, n.start + n.len) - x - 1.0, 3.0)
+        let down = row_down(s, s.row_of(n))
+        // A mark at the edge stands in for a note above or below.
+        if down < 0.0 {
+            slab(mut out, x, 0.0, w, 2.0, note_ink(rgb, n.vel, on))
+        } else if down >= rows.to_f32() {
+            slab(mut out, x, ROLL_H - 3.0, w, 2.0, note_ink(rgb, n.vel, on))
+        } else {
+            slab(mut out, x + 1.0, down * row_h + 0.5, w, row_h - 2.0, note_ink(rgb, n.vel, on))
+        }
+    }
+    if s.gesture is .Box { tick, row, to_tick, to_row } {
+        let (a, b) = (roll_x(s, std.num.min(tick, to_tick)), roll_x(s, std.num.max(tick, to_tick)))
+        let (p, q) = (row_down(s, row), row_down(s, to_row))
+        let top = std.num.min(p, q) * row_h
+        slab(mut out, a, top, std.num.max(b - a, 1.0), std.num.max(p, q) * row_h + row_h - top, ui.Color.from_rgb(0xFFFFFF, 0.14))
+    }
+}
+
+/// Where the pattern is playing, across the roll, or `.None` if it isn't on show.
+priv fn playhead(s: State) -> Option<f32> {
+    if !s.playing || s.tel[engine.TEL_CLIP + s.track].to_u64() != s.pattern[s.track] + 1 { return .None }
+    let x = roll_x(s, ((s.tel[engine.TEL_PART + s.track] * 16.0 + s.tel[engine.TEL_STEP]) * engine.STEP.to_f32()).to_u64())
+    if x >= 0.0 && x < ROLL_W { .Some(x) } else { .None }
+}
+
+priv fn row_name(s: State, row: u64) -> str {
+    if s.drums() { return engine.DRUM_NAMES[row].clone() }
+    // Octaves count from middle C as C4.
+    "${engine.KEY_NAMES[row % 12]}${(row / 12).to_i64() - 1}"
+}
+
+priv fn how(m: ui.Mods, button: ui.Button) -> Press {
+    if button == .Right { .Erase } else if m.shift { .Extend } else if m.opt { .Copy } else { .Plain }
+}
+
+priv fn roll(mut v: ui.View<Msg>, s: State) {
+    let st = panel(mut v)
+    let rows = s.roll_rows()
+    let row_h = ROLL_H / rows.to_f32()
+    let small = v.style(words(10.5, ui.FACE_MEDIUM, DIM))
+    let root = v.style(words(10.5, ui.FACE_SEMIBOLD, TEXT))
+    let notes = s.preview_notes()
+    let grab = (GRAB * s.roll_ticks().to_f32() / ROLL_W).to_u64()
+    v.col("editor", ui.Box { w: .Fixed(LABEL_W + CELL_W * 16.0 + 24.0), h: .Fill, style: st }) { mut v =>
+        patterns(mut v, s)
+        tools(mut v, s)
+        v.row("body", ui.Box { h: .Fixed(ROLL_H) }) { mut v =>
+            v.col("names", ui.Box { w: .Fixed(LABEL_W) }) { mut v =>
+                for i in 0..rows {
+                    let row = s.row_at((i.to_f32() + 0.5) / rows.to_f32())
+                    let home = s.drums() || row % 12 == s.song.key
+                    v.row("n$row", ui.Box { h: .Fixed(row_h), align: .Center }) { mut v => v.text("t", row_name(s, row), if home { root } else { small }) }
+                }
+            }
+            v.stack("grid", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(ROLL_H) }) { mut v =>
+                let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(512)
+                paper(s, mut shapes)
+                paint_notes(s, notes, mut shapes)
+                v.tris(shapes)
+                v.canvas("head", ui.Size { w: ROLL_W, h: ROLL_H }) { mut c, _ =>
+                    if playhead(s) is .Some(x) {
+                        c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, ROLL_H), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
+                    }
+                }
+            }
+            v.on_input { move e =>
+                let row = s.row_at(e.y / e.rect.h)
+                let tick = s.tick_at(e.x / e.rect.w)
+                match e.kind {
+                    .Down { button, .. } => if button == .Left || button == .Right { .Send(.RollDown { tick, row, grab, how: how(e.mods, button) }) } else { .Pass }
+                    .Move => if s.gesture == .None { .Pass } else { .Send(.RollMove { tick, row }) }
+                    .Up { .. } | .Cancel => .Send(.Release)
+                    .Wheel { dx, dy, .. } => .Send(.Scroll { dx: dx / ROLL_W, dy: dy / row_h })
+                    _ => .Pass
+                }
+            }
+        }
+        v.spacer("gap", .Fixed(1.0), .Fixed(6.0))
+        v.row("dynamics", ui.Box { h: .Fixed(VELOCITY_H) }) { mut v =>
+            v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => v.text("t", "Velocity", small) }
+            v.stack("velocity", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(VELOCITY_H) }) { mut v =>
+                let bars: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
+                slab(mut bars, 0.0, 0.0, ROLL_W, VELOCITY_H, ink(0x212329))
+                for (n, on) in notes {
+                    let h = VELOCITY_H * n.vel.to_f32() / 127.0
+                    slab(mut bars, roll_x(s, n.start) + 1.0, VELOCITY_H - h, 4.0, h, note_ink(strip_ink(s.track), n.vel, on))
+                }
+                v.tris(bars)
+            }
+            v.on_input { move e =>
+                let vel = (engine.clamp(1.0 - e.y / e.rect.h, 0.0, 1.0) * 127.0 + 0.5).to_u64()
+                match e.kind {
+                    .Down { button: .Left, .. } => .Send(.VelocityDown { tick: s.tick_at(e.x / e.rect.w), vel, grab })
+                    .Move => if s.gesture is .Velocity { .. } { .Send(.VelocityMove(vel)) } else { .Pass }
+                    .Up { .. } | .Cancel => .Send(.Release)
+                    _ => .Pass
+                }
+            }
+        }
+    }
+}

@@ -6,14 +6,16 @@ A music workstation written in [Blood](https://github.com/anomalyco/blood), aimi
 blood run --release app.main                  # opens song.json, or the demo if there isn't one
 blood run --release app.main -- my.json       # opens or creates my.json
 blood run --release app.bounce.main -- my.json out.wav   # renders a WAV without a window
-blood run --release app.probe.main            # silent check for MIDI input and audio dropouts; add "-- full" for 16 busy tracks
+blood run --release app.probe.main            # silent check for MIDI input, recording and audio dropouts; add "-- full" for 16 busy tracks
 ```
 
 ## What works
 
 - Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells or pluck) and three effects (filter, drive, chorus, echo, reverb, squeeze, crush or duck). The master has three effect slots too.
-- Eight 16-step patterns per track. Notes stay in the song's key and scale.
-- A 64-bar timeline of patterns. **Song** plays it; **Pattern** loops each track's current pattern instead.
+- Eight patterns per track, each 1, 2, 4 or 8 bars long. A note can have any pitch, start, length and velocity.
+- A piano roll to draw, select, move, stretch, copy and quantize notes, with a velocity lane. It shades the song's scale but doesn't hold you to it.
+- Recording from a MIDI keyboard into the current pattern, with a bar of count-in. It loops and adds to what is there, keeps your timing and dynamics unless you ask it to quantize, and undoes in one step.
+- A 64-bar timeline of patterns. A long pattern plays through the bars you lay it over, then repeats. **Song** plays it; **Pattern** loops each track's current pattern instead.
 - Four modulators (LFOs, random, kick follower). Press **Assign**, then drag any knob to set how far it moves.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
 - A metronome (**Click**), which bounces leave out.
@@ -23,10 +25,24 @@ blood run --release app.probe.main            # silent check for MIDI input and 
 | Key | Does |
 |---|---|
 | Space | Play or stop |
+| R | Record into the selected track's pattern, or stop |
 | 1-8 | Choose the selected track's pattern |
 | A S D F G H J K L ; | Play the selected track |
 | C | Turn the metronome on or off |
 | Cmd-Z, Shift-Cmd-Z, Cmd-S | Undo, redo, save |
+
+In the piano roll:
+
+| Do this | To |
+|---|---|
+| Click, or drag right | Write a note. On drums, dragging writes a row of hits and clicking a hit clears it |
+| Drag a note, or its right end | Move or stretch it, with the rest of the selection |
+| Shift-drag, Shift-click, Cmd-A, Escape | Select a box, one more note, everything, nothing |
+| Option-drag, or Cmd-C and Cmd-V | Copy. Pasting into the same pattern carries on after the original |
+| Right-drag, or Delete | Erase |
+| Arrow keys, Shift-Up, Shift-Down | Move the selection by a grid line, a semitone or an octave |
+| Q | Quantize the selection, or the whole pattern |
+| Scroll | See other pitches |
 
 ## Docs
 

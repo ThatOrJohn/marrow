@@ -7,13 +7,25 @@ pub enum Gesture {
     None
     Knob { p: u64, from: f32 }
     Tempo { from: f32 }
-    /// Painting or erasing cells, one per cell crossed.
-    Paint { on: bool, row: u64 }
-    /// Stretching the note that starts at `step`.
-    Stretch { row: u64, step: u64 }
+    /// Adding hits along one drum's row.
+    Paint { row: u64 }
+    /// Erasing every note crossed.
+    Erase
+    /// Drawing a note, which isn't in the song yet.
+    Draw { note: engine.Note }
+    /// Moving the selection, held by `note` where it was pressed, `dt` ticks and `dr` rows so far.
+    Move { note: engine.Note, tick: u64, row: u64, dt: i64, dr: i64, copy: bool }
+    /// Lengthening the selection by `dl` ticks, held by the end of `note`.
+    Resize { note: engine.Note, dl: i64 }
+    /// Selecting everything between two corners.
+    Box { tick: u64, row: u64, to_tick: u64, to_row: u64 }
+    /// Changing velocities, starting from one that was `from`.
+    Velocity { from: u64 }
     /// Laying pattern `v - 1` on the timeline, or erasing with `0`.
     Clips { v: u64 }
 }
+
+const FULL: str = "This pattern can't hold any more notes"
 
 /// What the device chooser will fill.
 @derive(Copy, Eq)
@@ -53,8 +65,29 @@ pub enum Msg {
     TempoDown
     /// Points dragged up since the press.
     DragTo(f32)
-    CellDown { row: u64, step: u64, accent: bool }
-    CellMove { row: u64, step: u64 }
+    /// A press on the piano roll. `grab` is how many ticks count as touching a note's end.
+    RollDown { tick: u64, row: u64, grab: u64, how: Press }
+    RollMove { tick: u64, row: u64 }
+    VelocityDown { tick: u64, vel: u64, grab: u64 }
+    VelocityMove(u64)
+    /// Scroll the roll by a share of its width, and by rows.
+    Scroll { dx: f32, dy: f32 }
+    /// Start recording the keyboard into the selected track's pattern, or stop.
+    Record
+    /// Pull notes to the grid as they are recorded, or don't.
+    ToggleAutoQuantize
+    NextGrid
+    NextLength
+    NextZoom
+    Quantize
+    SelectAll
+    /// Drop the selection.
+    Escape
+    EraseSelected
+    Copy
+    Paste
+    /// Move the selection by grid lines and rows.
+    Nudge { dt: i64, dr: i64 }
     Release
     Hit(u64)
     Undo
@@ -94,29 +127,45 @@ pub struct State {
     priv outbox: Vec<engine.Cmd> = []
     pub ticking: bool = false
     priv quiet_ticks: u64 = 0
-    pub tel: [f32; 44] = [0.0; 44]
+    pub tel: [f32; 60] = [0.0; 60]
+    /// Recording, as far as the player is concerned.
+    pub recording: bool = false
+    /// From pressing Record until the engine has handed over the last note.
+    priv taking: bool = false
+    /// The edits that take the recording back: its undo step once it is over.
+    priv take: Vec<engine.Cmd> = []
+    /// Undo was pressed before the recording was all in.
+    priv undo_take: bool = false
+    pub auto_quantize: bool = false
+    /// The roll's grid in ticks, or `0` for none.
+    pub grid: u64 = 240
+    /// Bars across the roll, or `0` for the whole pattern.
+    pub zoom: u64 = 0
+    /// Where the roll is scrolled to: see `State.roll_left`.
+    priv left: u64 = 0
+    /// The lowest pitch on show.
+    pub low: u64 = 48
+    priv scrolled: f32 = 0.0
+    /// The selected notes, told apart by start and pitch. Some may be gone: see `State.picked`.
+    priv sel: Vec<engine.Note> = []
+    /// The notes whose velocity is being dragged, as they were.
+    priv grabbed: Vec<engine.Note> = []
+    priv clipboard: Vec<engine.Note> = []
+    /// The pattern the clipboard came from.
+    priv copied_from: u64 = 0
+    /// Something to tell the player, until they do something else.
+    pub notice: str = ""
 }
 
 pub fn State.new(move song: engine.Project, path: str) -> State {
     let track = song.first_track()
-    State { song: move song, path: path.clone(), track, focus: track }
+    let s = State { song: move song, path: path.clone(), track, focus: track }
+    show_notes(mut s)
+    s
 }
 
 pub fn State.can_undo(s: State) -> bool { !s.undo.is_empty() }
 pub fn State.can_redo(s: State) -> bool { !s.redo.is_empty() }
-
-/// The note covering `step` on `row` as `(start, length)`, if there is one.
-pub fn note_at(p: engine.Project, track: u64, pattern: u64, row: u64, step: u64) -> Option<(u64, u64)> {
-    for back in 0..step + 1 {
-        let at = step - back
-        let v = p.cells[engine.cell(track, pattern, row, at)]
-        if v > 0 {
-            let len: u64 = if p.device(track, 1) == engine.DRUMS { 1 } else { v }
-            return if at + len > step { .Some((at, len)) } else { .None }
-        }
-    }
-    .None
-}
 
 priv fn flush(mut s: State) needs { device.Sys } {
     let sent: u64 = 0
@@ -150,6 +199,67 @@ priv fn edit(mut s: State, c: engine.Cmd) needs { device.Sys } {
         s.dirty = true
         s.song.apply(c)
         send(mut s, c)
+    } else if c is .Note { .. } {
+        s.notice = FULL
+    }
+}
+
+/// Stops the recording. The engine still has to hand over the last notes: see `collect`.
+priv fn stop_recording(mut s: State) needs { device.Sys } {
+    if !s.recording { return }
+    s.recording = false
+    send(mut s, .Record { t: s.track, on: false })
+}
+
+priv fn start_recording(mut s: State) needs { device.Sys } {
+    if s.tel[engine.TEL_LOAD] < 0.0 {
+        s.notice = "Recording needs an audio output to keep time with"
+        return
+    }
+    s.recording = true
+    s.taking = true
+    s.arrange = false
+    s.sel.clear()
+    // The engine does the same: it counts in unless the patterns are looping already.
+    s.playing = true
+    s.follow = false
+    send(mut s, .Record { t: s.track, on: true })
+}
+
+/// Adds what the engine has recorded to the song. It all becomes one undo step at the end.
+priv fn collect(mut s: State) needs { device.Sys } {
+    while engine.Cmd.decode(device.Sys.take_pop()) is .Some(c) {
+        if c is .Note { n, .. } {
+            let back = s.song.inverse(c)
+            if back is .Some(b) {
+                if b == c { continue }
+                s.take.push(b)
+                s.redo.clear()
+                s.dirty = true
+                s.song.apply(c)
+                send(mut s, c)
+                show_pitch(mut s, n.pitch)
+            } else {
+                s.notice = FULL
+            }
+        } else if s.taking {
+            s.taking = false
+            if !s.take.is_empty() { s.undo.push(std.mem.replace(mut s.take, [])) }
+            if s.undo_take {
+                s.undo_take = false
+                travel(mut s, true)
+            }
+        }
+    }
+}
+
+/// Whether `msg` would get in a recording's way, so that it has to end first.
+priv fn ends_recording(msg: Msg) -> bool {
+    match msg {
+        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .RemoveTrack => true
+        .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
+        .Quantize | .EraseSelected | .Paste | .Undo | .Redo => true
+        _ => false
     }
 }
 
@@ -207,10 +317,16 @@ priv fn wake(mut s: State, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
+/// Which pattern of which instrument the roll shows.
+priv fn State.on_show(s: State) -> (u64, u64) {
+    if s.track == engine.MASTER { (engine.CLIPS, 0) } else { (s.slot(), s.song.device(s.track, 1)) }
+}
+
 pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
     let is_track = s.track < engine.TRACKS && s.song.used(s.track)
-    let drums = is_track && s.song.device(s.track, 1) == engine.DRUMS
-    let pat: u64 = if is_track { s.pattern[s.track] } else { 0 }
+    let shown = s.on_show()
+    if !(msg is .Tick || msg is .Look) { s.notice = "" }
+    if ends_recording(msg) { stop_recording(mut s) }
     match msg {
         .Edit(c) => {
             open_step(mut s)
@@ -298,40 +414,52 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             .Tempo { from } => edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), 40.0, 240.0)))
             _ => ()
         }
-        .CellDown { row, step, accent } => if is_track {
+        .RollDown { tick, row, grab, how } => if is_track { roll_down(mut s, tick, row, grab, how) }
+        .RollMove { tick, row } => if is_track { roll_move(mut s, tick, row) }
+        .VelocityDown { tick, vel, grab } => if is_track { vel_down(mut s, tick, vel, grab) }
+        .VelocityMove(vel) => if is_track { vel_move(mut s, vel) }
+        .Scroll { dx, dy } => if is_track { scroll(mut s, dx, dy) }
+        .Release => if is_track { roll_up(mut s) } else { s.gesture = .None }
+        .Hit(row) => if is_track && row < s.song.rows(s.track) { send(mut s, .Preview { t: s.track, pitch: s.song.note(s.track, row) }) }
+        .Record => if s.recording {
+            stop_recording(mut s)
+        } else if !is_track {
+            s.notice = "Select a track to record"
+        } else if !s.taking {
+            start_recording(mut s)
+        }
+        .ToggleAutoQuantize => {
+            s.auto_quantize = !s.auto_quantize
+            send(mut s, .Quantize(if s.auto_quantize { s.grid } else { 0 }))
+        }
+        .NextGrid => {
+            let i: u64 = 0
+            while GRIDS[i] != s.grid { i += 1 }
+            s.grid = GRIDS[(i + 1) % GRIDS.len()]
+            if s.auto_quantize { send(mut s, .Quantize(s.grid)) }
+        }
+        .NextLength => if is_track {
+            let at = s.slot()
             open_step(mut s)
-            if note_at(s.song, s.track, pat, row, step) is .Some((at, _)) {
-                edit(mut s, .Cell { at: engine.cell(s.track, pat, row, at), v: 0 })
-                s.gesture = .Paint { on: false, row }
-            } else {
-                edit(mut s, .Cell { at: engine.cell(s.track, pat, row, step), v: if accent && drums { 2 } else { 1 } })
-                if !s.playing { send(mut s, .Preview { t: s.track, row }) }
-                s.gesture = if drums { .Paint { on: true, row } } else { .Stretch { row, step } }
-            }
+            edit(mut s, .Length { at, bars: if s.song.bars[at] >= engine.MAX_BARS { 1 } else { s.song.bars[at] * 2 } })
         }
-        .CellMove { row, step } => match s.gesture {
-            .Paint { on: true, row: from } => {
-                if note_at(s.song, s.track, pat, from, step) is .None {
-                    edit(mut s, .Cell { at: engine.cell(s.track, pat, from, step), v: 1 })
-                }
-            }
-            .Paint { on: false, .. } => {
-                if note_at(s.song, s.track, pat, row, step) is .Some((at, _)) {
-                    edit(mut s, .Cell { at: engine.cell(s.track, pat, row, at), v: 0 })
-                }
-            }
-            .Stretch { row: from, step: start } => {
-                // Up to the pointer, but never over the next note.
-                let len: u64 = 1
-                while start + len <= step && s.song.cells[engine.cell(s.track, pat, from, start + len)] == 0 { len += 1 }
-                edit(mut s, .Cell { at: engine.cell(s.track, pat, from, start), v: len })
-            }
-            _ => ()
+        .NextZoom => if is_track { s.zoom = if s.zoom == 0 { 1 } else if s.zoom * 2 >= s.song.bars[s.slot()] { 0 } else { s.zoom * 2 } }
+        .Quantize => if is_track { quantize(mut s) }
+        .SelectAll => if is_track { s.sel = s.song.notes[s.slot()].clone() }
+        .Escape => {
+            s.sel.clear()
+            s.picking = .None
         }
-        .Release => s.gesture = .None
-        .Hit(row) => if is_track && row < s.song.rows(s.track) { send(mut s, .Preview { t: s.track, row }) }
-        .Undo => travel(mut s, true)
-        .Redo => travel(mut s, false)
+        .EraseSelected => if is_track { swap_notes(mut s, s.picked(), []) }
+        .Copy => if is_track && !s.picked().is_empty() {
+            s.clipboard = s.picked()
+            s.copied_from = s.slot()
+        }
+        .Paste => if is_track { paste(mut s) }
+        .Nudge { dt, dr } => if is_track { nudge(mut s, dt, dr) }
+        // A recording that is still coming in is the newest step, so wait for the end of it.
+        .Undo => if s.taking { s.undo_take = true } else { travel(mut s, true) }
+        .Redo => if !s.taking { travel(mut s, false) }
         .Save => {
             let ok = save(s.path, s.song)
             if ok { s.dirty = false }
@@ -339,8 +467,9 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .Tick => {
             flush(mut s)
+            collect(mut s)
             let loud = listen(mut s)
-            s.quiet_ticks = if s.playing || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            s.quiet_ticks = if s.playing || s.taking || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)
             } else {
@@ -349,6 +478,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             return
         }
         .Look => if !listen(mut s) { return }
+    }
+    if s.on_show() != shown {
+        s.sel.clear()
+        s.gesture = if s.gesture is .Clips { .. } { s.gesture } else { .None }
+        s.left = 0
+        show_notes(mut s)
     }
     if s.track != s.focus {
         s.focus = s.track

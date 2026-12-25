@@ -5,35 +5,57 @@
 namespace engine
 
 const HELD: u64 = 256
+/// Notes being recorded at once, and recorded notes waiting to be collected.
+const TAKES: u64 = 128
+const TAKEN: u64 = 1024
+/// How far ahead of the first beat a note can be and still count as being on it.
+const EARLY: f64 = 480.0
+/// A preview's length in frames: a quarter of a second.
+const PREVIEW: u64 = 12000
 
 /// Telemetry slots the engine reports and the UI draws.
+/// Steps into the bar, with a fraction.
 pub const TEL_STEP: u64 = 0
 pub const TEL_BAR: u64 = 1
 pub const TEL_LOAD: u64 = 2
+/// Beats left of the count-in.
+pub const TEL_COUNT_IN: u64 = 3
 pub const TEL_MOD: u64 = 4
 pub const TEL_PEAK: u64 = 8
 /// Per track: the pattern playing plus one, or zero.
 pub const TEL_CLIP: u64 = 28
-pub const TEL_COUNT: u64 = 44
+/// Per track: how many bars into its pattern it is.
+pub const TEL_PART: u64 = 44
+pub const TEL_COUNT: u64 = 60
 
-/// A sounding note, and what keeps it going: `steps` more sequencer steps, `frames` more frames of
+/// A sounding note, and what keeps it going: `ticks` more sequencer ticks, `frames` more frames of
 /// a preview, a `key` held down, or the `pedal`. It ends once none of them do.
 @derive(Copy)
 struct Held {
     on: bool = false
     track: u64 = 0
     midi: f32 = 0.0
-    steps: u64 = 0
+    ticks: u64 = 0
     frames: u64 = 0
     key: bool = false
     pedal: bool = false
 }
 
 @budget(max_heap_allocs: 0)
-priv fn Held.kept(h: Held) -> bool { h.steps > 0 || h.frames > 0 || h.key || h.pedal }
+priv fn Held.kept(h: Held) -> bool { h.ticks > 0 || h.frames > 0 || h.key || h.pedal }
 
 @derive(Copy)
 struct Pending { track: u64, ev: Event }
+
+/// A key being recorded. `on` is when it went down, by `Engine.clock`; `note` lacks its length until
+/// the key and the pedal are both up.
+@derive(Copy)
+struct Take { at: u64, note: Note, on: f64, key: bool = true }
+
+/// A note recorded a little ahead of its place, which the player has already heard: the pattern must
+/// not play it again when it gets there.
+@derive(Copy)
+struct Skip { at: u64, pitch: u64, clock: u64 }
 
 /// The lanes, one per strip. Each sits behind its own lock, which is only ever contended if two
 /// threads ask for the same lane. The `Vec` holds exactly one lane: locking moves the value in and
@@ -83,11 +105,27 @@ pub struct Engine {
     pub clip: [u64; 16] = [0; 16]
     pub launched: [u64; 16] = [1; 16]
     pub bar: u64 = 0
+    /// Per track, how many bars into its pattern this bar is, and when that pass of it began.
+    pub part: [u64; 16] = [0; 16]
+    priv pass: [i64; 16] = [0; 16]
     priv next_bar: u64 = 0
     priv cue: u64 = 0
-    /// The next step to play.
-    pub step: u64 = 0
-    priv to_step: f64 = 0.0
+    /// Ticks since playback started: the next one to play.
+    pub clock: u64 = 0
+    /// When the song itself starts: after the count-in, if there is one.
+    pub begin: u64 = 0
+    /// Frames from the start of this block to the start of the step `clock` is in, and that step's length.
+    priv step_at: f64 = 0.0
+    priv step_len: f64 = 0.0
+    /// The track being recorded, or `MASTER` for none.
+    pub rec: u64 = 16
+    priv quantize: u64 = 0
+    priv takes: Vec<Take>
+    priv skips: Vec<Skip>
+    /// Recorded notes as edits for the window to make, then a `Record` once the take is over.
+    pub taken: Vec<Cmd>
+    /// How many frames behind this block the speakers are.
+    pub lag: f64 = 0.0
     priv beats: f64 = 0.0
     priv kick_env: f32 = 0.0
     /// The track a MIDI keyboard plays, or `MASTER` for none.
@@ -105,8 +143,13 @@ pub struct Engine {
 }
 
 pub fn Engine.new(project: Project) -> Engine {
+    let song = project.clone()
+    song.make_room()
     let e = Engine {
-        project: project.clone()
+        project: move song
+        takes: Vec.with_capacity(TAKES)
+        skips: Vec.with_capacity(TAKES)
+        taken: Vec.with_capacity(TAKEN)
         eff: project.params.clone()
         delay: audio.PingPongDelay.new(375.0, 0.35)
         reverb: audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45)
@@ -124,17 +167,27 @@ pub fn Engine.new(project: Project) -> Engine {
     e
 }
 
+/// Goes back to the cue, to start after `count_in` ticks of clicks.
+@budget(max_heap_allocs: 0)
+priv fn Engine.rewind(mut e: Engine, count_in: u64) {
+    e.clock = 0
+    e.begin = count_in
+    e.step_at = 0.0
+    e.beats = 0.0
+    e.next_bar = e.cue
+    e.clip = [0; 16]
+    e.skips.clear()
+}
+
 /// Takes a command between blocks. Only `Device` allocates.
 pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
     match c {
         .Play(on) => {
-            if on && !e.playing {
-                e.step = 0
-                e.to_step = 0.0
-                e.beats = 0.0
-                e.next_bar = e.cue
+            if on && !e.playing { e.rewind(0) }
+            if !on {
+                e.end_take()
+                e.silence()
             }
-            if !on { e.silence() }
             e.playing = on
         }
         .Follow(on) => {
@@ -146,9 +199,25 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             e.next_bar = bar
         }
         .Launch { t, v } => if t < TRACKS && v <= PATTERNS { e.launched[t] = v }
-        .Preview { t, row } => if t < TRACKS && e.project.used(t) && row < e.project.rows(t) { e.start(0, t, row, 0.9, 0, 12000) }
+        .Preview { t, pitch } => if t < TRACKS && e.project.used(t) && pitch < 128 {
+            e.start(0, t, pitch, 0.9, 0, PREVIEW)
+            if e.rec == t { e.catch_hit(pitch) }
+        }
         .Metronome(on) => e.metronome = on
         .Focus(t) => if t < STRIPS { e.focus = t }
+        .Quantize(v) => if v <= BAR { e.quantize = v }
+        .Record { t, on } => {
+            e.end_take()
+            if on && t < TRACKS && e.project.used(t) {
+                if !e.playing || e.follow {
+                    e.silence()
+                    e.rewind(BAR)
+                    e.follow = false
+                    e.playing = true
+                }
+                e.rec = t
+            }
+        }
         .Device { strip, slot, kind } => {
             // An unchanged device keeps its sound; a new one starts silent.
             if device_fits(strip, slot, kind) && slot > 0 && e.project.device(strip, slot) != kind {
@@ -180,7 +249,7 @@ priv fn Engine.settle(mut e: Engine, i: u64, at: u64) {
 @budget(max_heap_allocs: 0)
 priv fn Engine.silence(mut e: Engine) {
     for i in 0..HELD {
-        e.held[i].steps = 0
+        e.held[i].ticks = 0
         e.held[i].frames = 0
         e.settle(i, 0)
     }
@@ -189,6 +258,7 @@ priv fn Engine.silence(mut e: Engine) {
 /// Lets go of every key and the pedal.
 @budget(max_heap_allocs: 0)
 priv fn Engine.let_go(mut e: Engine) {
+    while !e.takes.is_empty() { e.finish(0, e.lag) }
     e.pedal = false
     for i in 0..HELD {
         e.held[i].key = false
@@ -197,10 +267,110 @@ priv fn Engine.let_go(mut e: Engine) {
     }
 }
 
+/// How long step `i` lasts, in frames. Swing lengthens on-beat sixteenths and shortens the ones
+/// after them.
+@budget(max_heap_allocs: 0)
+priv fn Engine.length_of(e: Engine, i: u64) -> f64 {
+    let base = SR.to_f64() * 15.0 / e.project.tempo.to_f64()
+    let swing = e.eff[param(MASTER, 0, 1)].to_f64() * 0.34
+    if i % 2 == 0 { base * (1.0 + swing) } else { base * (1.0 - swing) }
+}
+
+/// The tick that was playing `lag` frames before this block. Undoes swing, so what is recorded
+/// there plays back at the same moment.
+@budget(max_heap_allocs: 0)
+priv fn Engine.tick_at(e: Engine, lag: f64) -> f64 {
+    let i = e.clock / STEP
+    let len = if e.clock % STEP == 0 { e.length_of(i) } else { e.step_len }
+    let x = -e.step_at - lag
+    while x < 0.0 && i > 0 {
+        i -= 1
+        len = e.length_of(i)
+        x += len
+    }
+    (i * STEP).to_f64() + x / len * STEP.to_f64()
+}
+
+/// Where in track `rec`'s pattern a note played `lag` frames ago belongs, as the note and the
+/// moment it was played, or `.None` if it came too early or the pattern hasn't started yet.
+@budget(max_heap_allocs: 0)
+priv fn Engine.place(mut e: Engine, pitch: u64, vel: u64, lag: f64) -> Option<Take> {
+    let t = e.rec
+    let on = e.tick_at(lag)
+    let begin = e.begin.to_f64()
+    if e.launched[t] == 0 || on < begin - EARLY { return .None }
+    // During the count-in the pattern hasn't been picked up yet, but it will be.
+    if e.clock > e.begin && e.clip[t] != e.launched[t] { return .None }
+    let at = clip_slot(t, e.launched[t] - 1)
+    let exact = std.num.max(on, begin)
+    let when = std.f64.floor(exact + 0.5).to_u64()
+    if e.quantize > 0 { when = (when + e.quantize / 2) / e.quantize * e.quantize }
+    let pass: i64 = if e.clock > e.begin { e.pass[t] } else { e.begin.to_i64() }
+    let len = (e.project.bars[at] * BAR).to_i64()
+    let start = (((when.to_i64() - pass) % len + len) % len).to_u64()
+    if when >= e.clock && e.skips.len() < TAKES { e.skips.push(Skip { at, pitch, clock: when }) }
+    .Some(Take { at, on, note: Note { start, len: STEP, pitch, vel } })
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.hand_over(mut e: Engine, c: Cmd) {
+    if e.taken.len() < TAKEN { e.taken.push(c) }
+}
+
+/// Records a note that has no key to wait for: a drum, or one from the computer's keys.
+@budget(max_heap_allocs: 0)
+priv fn Engine.catch_hit(mut e: Engine, pitch: u64) {
+    if e.place(pitch, 114, e.lag) is .Some(x) {
+        let len = if e.project.device(e.rec, 1) == DRUMS { STEP } else { (PREVIEW.to_f64() / e.length_of(0) * STEP.to_f64()).to_u64() }
+        e.hand_over(.Note { at: x.at, n: Note { len, ..x.note } })
+    }
+}
+
+/// Records a key going down. A drum is a whole note already; anything else waits for `finish`.
+@budget(max_heap_allocs: 0)
+priv fn Engine.catch_key(mut e: Engine, key: u64, vel: u64, lag: f64) {
+    if e.project.device(e.rec, 1) == DRUMS {
+        if e.place(DRUM_PITCH[DRUM_KEYS[key % 12]], vel, lag) is .Some(x) { e.hand_over(.Note { at: x.at, n: x.note }) }
+        return
+    }
+    // The pedal may still be holding this pitch from before.
+    for i in 0..e.takes.len() {
+        if e.takes[i].note.pitch == key {
+            e.finish(i, lag)
+            break
+        }
+    }
+    if e.takes.len() < TAKES { if e.place(key, vel, lag) is .Some(x) { e.takes.push(x) } }
+}
+
+/// Take `i` ended `lag` frames ago: works out its length and hands it over.
+@budget(max_heap_allocs: 0)
+priv fn Engine.finish(mut e: Engine, i: u64, lag: f64) {
+    let x = e.takes[i]
+    let last = e.takes.len() - 1
+    e.takes[i] = e.takes[last]
+    e.takes.truncate(last)
+    let len = std.num.clamp(e.tick_at(lag) - x.on + 0.5, 1.0, (e.project.bars[x.at] * BAR).to_f64()).to_u64()
+    e.hand_over(.Note { at: x.at, n: Note { len, ..x.note } })
+}
+
+/// Ends the recording, if there is one: keys still down end here.
+@budget(max_heap_allocs: 0)
+priv fn Engine.end_take(mut e: Engine) {
+    if e.rec == MASTER { return }
+    while !e.takes.is_empty() { e.finish(0, e.lag) }
+    // The window waits for this one, so make sure it fits.
+    if e.taken.len() == TAKEN { e.taken.truncate(TAKEN - 1) }
+    e.taken.push(.Record { t: e.rec, on: false })
+    e.rec = MASTER
+}
+
 /// Takes a MIDI message between blocks, as `status << 16 | data << 8 | data`. Every channel plays
 /// the focused track, at any pitch. A key let go ends its note on whichever track it started.
+/// `lag` is how many frames before this block the player was hearing when they played it: it
+/// doesn't change when the note sounds, only where it is recorded.
 @budget(max_heap_allocs: 0)
-pub fn Engine.midi(mut e: Engine, msg: u32) {
+pub fn Engine.midi(mut e: Engine, msg: u32, lag: f64) {
     let op = (msg >> 20) & 15
     let a = ((msg >> 8) & 127).to_u64()
     let b = msg & 127
@@ -213,12 +383,20 @@ pub fn Engine.midi(mut e: Engine, msg: u32) {
         } else {
             e.sound(0, vel, Held { on: true, track: e.focus, midi: a.to_f32(), key: true })
         }
+        if e.rec == e.focus { e.catch_key(a, b.to_u64(), lag) }
     } else if op == 8 || op == 9 {
         for i in 0..HELD {
             if e.held[i].key && e.held[i].midi == a.to_f32() {
                 e.held[i].key = false
                 e.held[i].pedal = e.pedal
                 e.settle(i, 0)
+            }
+        }
+        for i in 0..e.takes.len() {
+            if e.takes[i].note.pitch == a {
+                e.takes[i].key = false
+                if !e.pedal { e.finish(i, lag) }
+                break
             }
         }
     } else if op == 11 && a == 64 {
@@ -228,6 +406,8 @@ pub fn Engine.midi(mut e: Engine, msg: u32) {
                 e.held[i].pedal = false
                 e.settle(i, 0)
             }
+            let i: u64 = 0
+            while i < e.takes.len() { if e.takes[i].key { i += 1 } else { e.finish(i, lag) } }
         }
     } else if op == 11 && (a == 120 || a == 123) {
         e.let_go()
@@ -245,11 +425,11 @@ priv fn Engine.hit(mut e: Engine, at: u64, track: u64, row: u64, vel: f32) {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn Engine.start(mut e: Engine, at: u64, track: u64, row: u64, vel: f32, steps: u64, frames: u64) {
+priv fn Engine.start(mut e: Engine, at: u64, track: u64, pitch: u64, vel: f32, ticks: u64, frames: u64) {
     if e.project.device(track, 1) == DRUMS {
-        e.hit(at, track, row, vel)
+        e.hit(at, track, DRUM_KEYS[pitch % 12], vel)
     } else {
-        e.sound(at, vel, Held { on: true, track, midi: e.project.note(track, row), steps, frames })
+        e.sound(at, vel, Held { on: true, track, midi: pitch.to_f32(), ticks, frames })
     }
 }
 
@@ -272,43 +452,62 @@ priv fn Engine.sound(mut e: Engine, at: u64, vel: f32, h: Held) {
     e.send(at, h.track, .On { row: 0, midi: h.midi, vel })
     e.held[slot] = h
     if again {
-        if h.steps == 0 { e.held[slot].steps = was.steps }
+        if h.ticks == 0 { e.held[slot].ticks = was.ticks }
         if h.frames == 0 { e.held[slot].frames = was.frames }
         e.held[slot].key = h.key || was.key
         e.held[slot].pedal = was.pedal
     }
 }
 
-/// Runs one sequencer step at frame `at` of the block: ends due notes, then starts new ones.
+/// Starts a bar: works out what each track plays in it, and from where.
+@budget(max_heap_allocs: 0)
+priv fn Engine.start_bar(mut e: Engine) {
+    e.bar = e.next_bar
+    let end = std.num.max(e.project.length(), 1)
+    e.next_bar = if e.bar + 1 >= (if e.follow { end } else { BARS }) { 0 } else { e.bar + 1 }
+    for t in 0..TRACKS {
+        let was = e.clip[t]
+        let now = if e.follow { e.project.timeline[t * BARS + e.bar] } else { e.launched[t] }
+        e.clip[t] = now
+        e.part[t] = if e.follow {
+            e.project.part(t, e.bar)
+        } else if now == 0 || now != was {
+            0
+        } else {
+            (e.part[t] + 1) % e.project.bars[clip_slot(t, now - 1)]
+        }
+        e.pass[t] = e.clock.to_i64() - (e.part[t] * BAR).to_i64()
+    }
+}
+
+/// Runs one sequencer tick at frame `at` of the block: ends due notes, then starts new ones.
 @budget(max_heap_allocs: 0)
 priv fn Engine.tick(mut e: Engine, at: u64) {
-    if e.step == 0 {
-        e.bar = e.next_bar
-        let end = std.num.max(e.project.length(), 1)
-        e.next_bar = if e.bar + 1 >= (if e.follow { end } else { BARS }) { 0 } else { e.bar + 1 }
-        for t in 0..TRACKS { e.clip[t] = if e.follow { e.project.timeline[t * BARS + e.bar] } else { e.launched[t] } }
-    }
-    if e.metronome && e.step % 4 == 0 && e.clicks.len() < 64 { e.clicks.push((at, e.step == 0)) }
+    let pos = e.clock % BAR
+    let counting = e.clock < e.begin
+    if (counting || e.metronome) && pos % BEAT == 0 && e.clicks.len() < 64 { e.clicks.push((at, pos == 0)) }
+    if counting { return }
+    if pos == 0 { e.start_bar() }
     for i in 0..HELD {
-        if e.held[i].on && e.held[i].steps > 0 {
-            e.held[i].steps -= 1
+        if e.held[i].on && e.held[i].ticks > 0 {
+            e.held[i].ticks -= 1
             e.settle(i, at)
         }
     }
     for t in 0..TRACKS {
         if e.clip[t] == 0 || !e.project.used(t) { continue }
-        let drums = e.project.device(t, 1) == DRUMS
-        for row in 0..e.project.rows(t) {
-            let v = e.project.cells[cell(t, e.clip[t] - 1, row, e.step)]
-            if v == 0 { continue }
-            if drums { e.start(at, t, row, if v >= 2 { 1.0 } else { 0.62 }, 0, 0) } else { e.start(at, t, row, 0.8, v, 0) }
+        let slot = clip_slot(t, e.clip[t] - 1)
+        let want = e.part[t] * BAR + pos
+        let (i, _) = e.project.find(slot, want, 0)
+        while i < e.project.notes[slot].len() && e.project.notes[slot][i].start == want {
+            let n = e.project.notes[slot][i]
+            i += 1
+            let heard = false
+            for x in e.skips { if x.clock == e.clock && x.at == slot && x.pitch == n.pitch { heard = true } }
+            if !heard { e.start(at, t, n.pitch, n.vel.to_f32() / 127.0, n.len, 0) }
         }
     }
-    // Swing lengthens on-beat sixteenths and shortens the ones after them.
-    let base = SR.to_f64() * 15.0 / e.project.tempo.to_f64()
-    let swing = e.eff[param(MASTER, 0, 1)].to_f64() * 0.34
-    e.to_step += if e.step % 2 == 0 { base * (1.0 + swing) } else { base * (1.0 - swing) }
-    e.step = (e.step + 1) % STEPS
+    while !e.skips.is_empty() && e.skips[e.skips.len() - 1].clock <= e.clock { e.skips.truncate(e.skips.len() - 1) }
 }
 
 /// A modulator's value, `-1..1` (`0..1` for `Kick`), at `beats` into the song.
@@ -333,7 +532,7 @@ pub fn mod_value(shape: u64, cycle_beats: f32, beats: f64, kick: f32, seed: u64)
 /// Refreshes modulation and the master's own settings, `frames` further on.
 @budget(max_heap_allocs: 0)
 priv fn Engine.control(mut e: Engine, frames: u64) {
-    e.beats += frames.to_f64() * e.project.tempo.to_f64() / (60.0 * SR.to_f64())
+    if !e.playing || e.clock >= e.begin { e.beats += frames.to_f64() * e.project.tempo.to_f64() / (60.0 * SR.to_f64()) }
     e.kick_env *= 0.9905
     for p in 0..PARAMS { e.eff[p] = e.project.params[p] }
     for m in 0..MODS {
@@ -366,11 +565,16 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
     e.control(frames)
     if e.playing {
         while true {
-            let at = std.num.max(std.f64.ceil(e.to_step), 0.0).to_u64()
+            let k = e.clock % STEP
+            if k == 0 { e.step_len = e.length_of(e.clock / STEP) }
+            let when = e.step_at + e.step_len * k.to_f64() / STEP.to_f64()
+            let at = std.num.max(std.f64.ceil(when), 0.0).to_u64()
             if at >= frames { break }
             e.tick(at)
+            e.clock += 1
+            if k == STEP - 1 { e.step_at += e.step_len }
         }
-        e.to_step -= frames.to_f64()
+        e.step_at -= frames.to_f64()
     }
     for s in 0..STRIPS {
         lanes.all[s].with { mut l =>

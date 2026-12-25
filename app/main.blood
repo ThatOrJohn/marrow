@@ -50,11 +50,12 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
     let budget_ns = engine.BLOCK.to_f32() / engine.SR * 1.0e9
     while device.Sys.wait(engine.BLOCK.to_u32()) == 1 {
         let t0 = std.perf.now_ns()
+        e.lag = device.Sys.lag().to_f64()
         while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
         while true {
             let msg = device.Sys.midi_pop()
             if msg == 0 { break }
-            e.midi(msg)
+            e.midi((msg & 0xFFFF_FFFF).to_u32(), (msg >> 32).to_f64())
         }
         e.prepare(lanes, engine.BLOCK)
         device.Sys.jobs_open(engine.TRACKS.to_u32())
@@ -62,15 +63,21 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
         device.Sys.jobs_wait()
         e.mix(lanes, mut out, engine.BLOCK)
         device.Sys.write(out)
+        for c in e.taken { let _ = device.Sys.take_push(c.encode()) }
+        e.taken.clear()
         let used = (std.perf.now_ns() - t0).to_f32() / budget_ns
         load += (used - load) * 0.01
-        // `step` has already moved on to the next one.
-        device.Sys.tel_set(engine.TEL_STEP.to_u32(), ((e.step + 15) % 16).to_f32())
+        // `clock` has already moved on to the next tick.
+        let pos = (e.clock + engine.BAR - 1) % engine.BAR
+        device.Sys.tel_set(engine.TEL_STEP.to_u32(), if e.clock > e.begin { pos.to_f32() / engine.STEP.to_f32() } else { 0.0 })
+        let counting = if e.playing && e.clock < e.begin { (e.begin - e.clock + engine.BEAT - 1) / engine.BEAT } else { 0 }
+        device.Sys.tel_set(engine.TEL_COUNT_IN.to_u32(), counting.to_f32())
         device.Sys.tel_set(engine.TEL_BAR.to_u32(), e.bar.to_f32())
         device.Sys.tel_set(engine.TEL_LOAD.to_u32(), load)
         for i in 0..engine.STRIPS { device.Sys.tel_set((engine.TEL_PEAK + i).to_u32(), e.peak[i]) }
         for i in 0..engine.MODS { device.Sys.tel_set((engine.TEL_MOD + i).to_u32(), e.mods[i]) }
         for i in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_CLIP + i).to_u32(), e.clip[i].to_f32()) }
+        for i in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_PART + i).to_u32(), e.part[i].to_f32()) }
     }
 }
 

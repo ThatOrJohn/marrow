@@ -1,12 +1,13 @@
 /// The song a new window opens with.
 namespace engine
 
+/// Writes a row of cells as versions 1 and 2 stored them: see `Project.cell_note`.
 priv fn lane(mut p: Project, track: u64, pattern: u64, row: u64, steps: str) {
     let b: [u8] = steps
     let s: u64 = 0
     for c in b {
         if c == ' ' { continue }
-        if c != '.' && s < STEPS { p.cells[cell(track, pattern, row, s)] = (c - '0').to_u64() }
+        if c != '.' { p.apply(.Note { at: clip_slot(track, pattern), n: p.cell_note(track, row, s, (c - '0').to_u64()) }) }
         s += 1
     }
 }

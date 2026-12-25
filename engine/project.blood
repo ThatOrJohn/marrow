@@ -10,8 +10,15 @@
 namespace engine
 
 pub const SR: f32 = 48000.0
-pub const STEPS: u64 = 16
-pub const ROWS: u64 = 14
+/// Musical time is counted in ticks, 960 to a beat: about half a millisecond at 120 BPM.
+pub const STEP: u64 = 240
+pub const BEAT: u64 = 960
+pub const BAR: u64 = 3840
+/// The longest pattern, in bars and in ticks.
+pub const MAX_BARS: u64 = 8
+pub const MAX_TICKS: u64 = 30720
+/// The most notes a pattern holds. The engine sets this much aside, so edits never allocate there.
+pub const NOTES: u64 = 1024
 pub const PATTERNS: u64 = 8
 pub const BARS: u64 = 64
 pub const TRACKS: u64 = 16
@@ -23,24 +30,44 @@ pub const KNOBS: u64 = 8
 pub const STRIPS: u64 = 17
 pub const MASTER: u64 = 16
 pub const PARAMS: u64 = 680
-pub const CELLS: u64 = 28672
+/// Every track's patterns, addressed by `clip_slot`.
+pub const CLIPS: u64 = 128
 
 pub const SHAPE_NAMES: [str; 6] = ["Sine", "Triangle", "Saw", "Square", "Random", "Kick"]
 pub const RATE_NAMES: [str; 7] = ["4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16"]
 /// Beats in one modulator cycle, matching `RATE_NAMES`.
 pub const RATE_BEATS: [f32; 7] = [16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25]
 pub const SCALE_NAMES: [str; 4] = ["Minor", "Major", "Dorian", "Phrygian"]
-const SCALES: [f32; 28] = [
-    0.0, 2.0, 3.0, 5.0, 7.0, 8.0, 10.0,
-    0.0, 2.0, 4.0, 5.0, 7.0, 9.0, 11.0,
-    0.0, 2.0, 3.0, 5.0, 7.0, 9.0, 10.0,
-    0.0, 1.0, 3.0, 5.0, 7.0, 8.0, 10.0,
+const SCALES: [u64; 28] = [
+    0, 2, 3, 5, 7, 8, 10,
+    0, 2, 4, 5, 7, 9, 11,
+    0, 2, 3, 5, 7, 9, 10,
+    0, 1, 3, 5, 7, 8, 10,
 ]
 pub const KEY_NAMES: [str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
+/// One note of a pattern. `start` and `len` are in ticks, `pitch` and `vel` as in MIDI. A pattern has
+/// at most one note for each start and pitch, and one with no velocity means "nothing here".
+@derive(Copy, Eq, Show, std.Json)
+pub struct Note {
+    pub start: u64
+    pub len: u64
+    pub pitch: u64
+    pub vel: u64
+}
+
+/// `n`'s place with nothing in it.
+@budget(max_heap_allocs: 0)
+pub fn Note.gone(n: Note) -> Note { Note { start: n.start, len: 0, pitch: n.pitch, vel: 0 } }
+
+@budget(max_heap_allocs: 0)
+priv fn Note.sound(n: Note) -> bool {
+    n.start < MAX_TICKS && n.pitch < 128 && n.vel > 0 && n.vel < 128 && n.len > 0 && n.len <= MAX_TICKS
+}
+
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 2
+    pub version: u64 = 3
     pub tempo: f32 = 120.0
     pub key: u64 = 0
     pub scale: u64 = 0
@@ -53,10 +80,13 @@ pub struct Project {
     /// Per modulator: index into `SHAPE_NAMES` and `RATE_NAMES`.
     pub shape: Vec<u64>
     pub rate: Vec<u64>
-    /// Indexed by `cell`: `0` is empty. A drum cell is `1`, or `2` for an accent; any other cell is
-    /// the note's length in steps.
-    pub cells: Vec<u64>
-    /// `timeline[track * BARS + bar]`: `0` for silence, or the pattern to play plus one.
+    /// `notes[clip_slot(track, pattern)]`, ordered by start and then pitch. Notes past the pattern's end
+    /// are kept but don't play, so making a pattern shorter loses nothing.
+    pub notes: Vec<Vec<Note>>
+    /// Each pattern's length in bars, indexed the same way.
+    pub bars: Vec<u64>
+    /// `timeline[track * BARS + bar]`: `0` for silence, or the pattern to play plus one. A pattern
+    /// starts where its run of bars does, and repeats until the run ends.
     pub timeline: Vec<u64>
     pub mute: Vec<bool>
     pub solo: Vec<bool>
@@ -66,7 +96,11 @@ pub struct Project {
 pub enum Cmd {
     Param { p: u64, v: f32 }
     Depth { m: u64, p: u64, v: f32 }
-    Cell { at: u64, v: u64 }
+    /// Put a note in pattern `at`, replacing one with the same start and pitch, or erase that one if
+    /// `n` has no velocity.
+    Note { at: u64, n: Note }
+    /// Make pattern `at` this many bars long.
+    Length { at: u64, bars: u64 }
     Tempo(f32)
     Key(u64)
     Scale(u64)
@@ -85,17 +119,20 @@ pub enum Cmd {
     Launch { t: u64, v: u64 }
     /// The bar playback starts from.
     Seek(u64)
-    Preview { t: u64, row: u64 }
+    Preview { t: u64, pitch: u64 }
     /// Click on every beat while playing.
     Metronome(bool)
     /// The track a MIDI keyboard plays, or `MASTER` for none.
     Focus(u64)
+    /// Record the keyboard into the pattern track `t` is looping, or stop. Counts in for a bar
+    /// unless the patterns are already looping.
+    Record { t: u64, on: bool }
+    /// Move recorded notes to the nearest multiple of this many ticks, or leave them with `0`.
+    Quantize(u64)
 }
 
 @budget(max_heap_allocs: 0)
-pub fn cell(track: u64, pattern: u64, row: u64, step: u64) -> u64 {
-    ((track * PATTERNS + pattern) * ROWS + row) * STEPS + step
-}
+pub fn clip_slot(track: u64, pattern: u64) -> u64 { track * PATTERNS + pattern }
 
 @budget(max_heap_allocs: 0)
 pub fn param(strip: u64, slot: u64, knob: u64) -> u64 { (strip * SLOTS + slot) * KNOBS + knob }
@@ -109,7 +146,8 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
     match c {
         .Param { p, v } => pack(1, 0, p, v.to_bits())
         .Depth { m, p, v } => pack(2, m, p, v.to_bits())
-        .Cell { at, v } => pack(3, 0, at, v.to_u32())
+        // Every bit counts here: 7 each for the pattern, pitch and velocity, then 15 each for the times.
+        .Note { at, n } => 3 | ((at & 127) << 8) | ((n.pitch & 127) << 15) | ((n.vel & 127) << 22) | ((n.start & 32767) << 29) | ((n.len & 32767) << 44)
         .Tempo(v) => pack(4, 0, 0, v.to_bits())
         .Key(v) => pack(5, 0, 0, v.to_u32())
         .Scale(v) => pack(6, 0, 0, v.to_u32())
@@ -119,13 +157,16 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Solo { t, on } => pack(10, t, 0, if on { 1 } else { 0 })
         .Play(on) => pack(11, 0, 0, if on { 1 } else { 0 })
         .Follow(on) => pack(12, 0, 0, if on { 1 } else { 0 })
-        .Preview { t, row } => pack(13, t, row, 0)
+        .Preview { t, pitch } => pack(13, t, pitch, 0)
         .Device { strip, slot, kind } => pack(14, strip, slot, kind.to_u32())
         .Clip { t, bar, v } => pack(15, t, bar, v.to_u32())
         .Launch { t, v } => pack(16, t, 0, v.to_u32())
         .Seek(v) => pack(17, 0, 0, v.to_u32())
         .Metronome(on) => pack(18, 0, 0, if on { 1 } else { 0 })
         .Focus(t) => pack(19, 0, 0, t.to_u32())
+        .Length { at, bars } => pack(20, 0, at, bars.to_u32())
+        .Record { t, on } => pack(21, t, 0, if on { 1 } else { 0 })
+        .Quantize(v) => pack(22, 0, 0, v.to_u32())
     }
 }
 
@@ -137,7 +178,7 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
     match w & 255 {
         1 => .Some(.Param { p: a, v: f })
         2 => .Some(.Depth { m: b, p: a, v: f })
-        3 => .Some(.Cell { at: a, v: hi })
+        3 => .Some(.Note { at: (w >> 8) & 127, n: Note { start: (w >> 29) & 32767, len: (w >> 44) & 32767, pitch: (w >> 15) & 127, vel: (w >> 22) & 127 } })
         4 => .Some(.Tempo(f))
         5 => .Some(.Key(hi))
         6 => .Some(.Scale(hi))
@@ -147,13 +188,16 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         10 => .Some(.Solo { t: b, on: hi != 0 })
         11 => .Some(.Play(hi != 0))
         12 => .Some(.Follow(hi != 0))
-        13 => .Some(.Preview { t: b, row: a })
+        13 => .Some(.Preview { t: b, pitch: a })
         14 => .Some(.Device { strip: b, slot: a, kind: hi })
         15 => .Some(.Clip { t: b, bar: a, v: hi })
         16 => .Some(.Launch { t: b, v: hi })
         17 => .Some(.Seek(hi))
         18 => .Some(.Metronome(hi != 0))
         19 => .Some(.Focus(hi))
+        20 => .Some(.Length { at: a, bars: hi })
+        21 => .Some(.Record { t: b, on: hi != 0 })
+        22 => .Some(.Quantize(hi))
         _ => .None
     }
 }
@@ -168,13 +212,16 @@ pub fn Project.empty() -> Project {
     for strip in 0..STRIPS {
         for k in 0..KNOBS { params[param(strip, 0, k)] = knob_start(strip, 0, 0, k) }
     }
+    let notes: Vec<Vec<Note>> = []
+    for _ in 0..CLIPS { notes.push([]) }
     Project {
         devices: Vec.filled(STRIPS * SLOTS, 0)
         params
         depth: Vec.filled(MODS * PARAMS, 0.0)
         shape: [0, 1, 4, 5]
         rate: [2, 0, 5, 4]
-        cells: Vec.filled(CELLS, 0)
+        notes: move notes
+        bars: Vec.filled(CLIPS, 1)
         timeline: Vec.filled(TRACKS * BARS, 0)
         mute: Vec.filled(TRACKS, false)
         solo: Vec.filled(TRACKS, false)
@@ -193,9 +240,32 @@ pub fn Project.first_track(p: Project) -> u64 {
     MASTER
 }
 
-/// Rows a track's grid shows: one per drum, or two octaves of the scale.
+/// Notes the computer's keys can reach on a track: one per drum, or two octaves of the scale.
 @budget(max_heap_allocs: 0)
-pub fn Project.rows(p: Project, track: u64) -> u64 { if p.device(track, 1) == DRUMS { 5 } else { ROWS } }
+pub fn Project.rows(p: Project, track: u64) -> u64 { if p.device(track, 1) == DRUMS { DRUM_NAMES.len() } else { 14 } }
+
+/// Where a note with this start and pitch is in pattern `at`, or would go, and whether it is there.
+@budget(max_heap_allocs: 0)
+pub fn Project.find(p: Project, at: u64, start: u64, pitch: u64) -> (u64, bool) {
+    let lo: u64 = 0
+    let hi = p.notes[at].len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let n = p.notes[at][mid]
+        if n.start < start || (n.start == start && n.pitch < pitch) { lo = mid + 1 } else { hi = mid }
+    }
+    (lo, lo < p.notes[at].len() && p.notes[at][lo].start == start && p.notes[at][lo].pitch == pitch)
+}
+
+/// How far into its pattern a track is at `bar` of the timeline, in bars.
+@budget(max_heap_allocs: 0)
+pub fn Project.part(p: Project, track: u64, bar: u64) -> u64 {
+    let v = p.timeline[track * BARS + bar]
+    if v == 0 { return 0 }
+    let run: u64 = 0
+    while run < bar && p.timeline[track * BARS + bar - run - 1] == v { run += 1 }
+    run % p.bars[clip_slot(track, v - 1)]
+}
 
 /// The bar after the last one with anything in it.
 @budget(max_heap_allocs: 0)
@@ -209,9 +279,10 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 2 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 3 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= 40.0 && p.tempo <= 240.0) { return false }
-    if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS || p.cells.len() != CELLS { return false }
+    if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
+    if p.notes.len() != CLIPS || p.bars.len() != CLIPS { return false }
     if p.devices.len() != STRIPS * SLOTS || p.timeline.len() != TRACKS * BARS { return false }
     if p.shape.len() != MODS || p.rate.len() != MODS { return false }
     if p.mute.len() != TRACKS || p.solo.len() != TRACKS { return false }
@@ -220,7 +291,18 @@ pub fn Project.valid(p: Project) -> bool {
     for x in p.depth { if !(x >= -1.0 && x <= 1.0) { return false } }
     for x in p.shape { if x >= SHAPE_NAMES.len() { return false } }
     for x in p.rate { if x >= RATE_NAMES.len() { return false } }
-    for x in p.cells { if x > STEPS { return false } }
+    for x in p.bars { if x == 0 || x > MAX_BARS { return false } }
+    for at in 0..CLIPS {
+        let count = p.notes[at].len()
+        if count > NOTES { return false }
+        for i in 0..count {
+            let n = p.notes[at][i]
+            if !n.sound() { return false }
+            if i == 0 { continue }
+            let was = p.notes[at][i - 1]
+            if was.start > n.start || (was.start == n.start && was.pitch >= n.pitch) { return false }
+        }
+    }
     for x in p.timeline { if x > PATTERNS { return false } }
     true
 }
@@ -232,13 +314,29 @@ pub fn device_fits(strip: u64, slot: u64, kind: u64) -> bool {
     kind == 0 || (slot > 0 && !(strip == MASTER && slot == 1) && kind < kinds_for(slot))
 }
 
-/// Applies an edit. Out-of-range edits and transport commands leave the song alone.
-@budget(max_heap_allocs: 0)
+/// Sets or erases one note. A full pattern takes no more.
+priv fn Project.put(mut p: Project, at: u64, n: Note) {
+    if at >= CLIPS { return }
+    let (i, there) = p.find(at, n.start, n.pitch)
+    if n.vel == 0 {
+        if there { let _ = p.notes[at].try_remove(i) }
+    } else if !n.sound() {
+        return
+    } else if there {
+        p.notes[at][i] = n
+    } else if p.notes[at].len() < NOTES {
+        p.notes[at].insert_copy(i, n) ?? ()
+    }
+}
+
+/// Applies an edit. Out-of-range edits and transport commands leave the song alone. Only a new note
+/// can allocate, and not in a song that `make_room` prepared.
 pub fn Project.apply(mut p: Project, c: Cmd) {
     match c {
         .Param { p: at, v } => if at < PARAMS { p.params[at] = clamp(v, 0.0, 1.0) }
         .Depth { m, p: at, v } => if m < MODS && at < PARAMS { p.depth[m * PARAMS + at] = clamp(v, -1.0, 1.0) }
-        .Cell { at, v } => if at < CELLS && v <= STEPS { p.cells[at] = v }
+        .Note { at, n } => p.put(at, n)
+        .Length { at, bars } => if at < CLIPS && bars > 0 && bars <= MAX_BARS { p.bars[at] = bars }
         .Tempo(v) => p.tempo = clamp(v, 40.0, 240.0)
         .Key(v) => if v < 12 { p.key = v }
         .Scale(v) => if v < 4 { p.scale = v }
@@ -252,12 +350,27 @@ pub fn Project.apply(mut p: Project, c: Cmd) {
     }
 }
 
-/// The edit that puts back what `c` is about to replace, or `.None` if `c` isn't an edit.
+/// Sets aside space for every note the song could hold.
+pub fn Project.make_room(mut p: Project) {
+    for at in 0..CLIPS {
+        let spare = NOTES - p.notes[at].len()
+        p.notes[at].reserve(spare)
+    }
+}
+
+/// The edit that puts back what `c` is about to replace, or `.None` if `c` isn't an edit or
+/// its pattern is full.
 pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
     match c {
         .Param { p: at, .. } => if at < PARAMS { .Some(.Param { p: at, v: p.params[at] }) } else { .None }
         .Depth { m, p: at, .. } => if m < MODS && at < PARAMS { .Some(.Depth { m, p: at, v: p.depth[m * PARAMS + at] }) } else { .None }
-        .Cell { at, .. } => if at < CELLS { .Some(.Cell { at, v: p.cells[at] }) } else { .None }
+        .Note { at, n } => {
+            if at >= CLIPS || (n.vel > 0 && !n.sound()) { return .None }
+            let (i, there) = p.find(at, n.start, n.pitch)
+            if there { return .Some(.Note { at, n: p.notes[at][i] }) }
+            if n.vel > 0 && p.notes[at].len() >= NOTES { .None } else { .Some(.Note { at, n: n.gone() }) }
+        }
+        .Length { at, .. } => if at < CLIPS { .Some(.Length { at, bars: p.bars[at] }) } else { .None }
         .Tempo(_) => .Some(.Tempo(p.tempo))
         .Key(_) => .Some(.Key(p.key))
         .Scale(_) => .Some(.Scale(p.scale))
@@ -304,7 +417,10 @@ pub fn Project.swap_effects(p: Project, strip: u64, a: u64, b: u64) -> Vec<Cmd> 
 pub fn Project.add_track(p: Project, t: u64, kind: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
     // A removed track keeps its contents for undo, so clear what is left of it.
-    for i in cell(t, 0, 0, 0)..cell(t + 1, 0, 0, 0) { if p.cells[i] != 0 { out.push(.Cell { at: i, v: 0 }) } }
+    for at in clip_slot(t, 0)..clip_slot(t + 1, 0) {
+        for n in p.notes[at] { out.push(.Note { at, n: n.gone() }) }
+        if p.bars[at] != 1 { out.push(.Length { at, bars: 1 }) }
+    }
     for bar in 0..BARS { if p.timeline[t * BARS + bar] != 0 { out.push(.Clip { t, bar, v: 0 }) } }
     if p.mute[t] { out.push(.Mute { t, on: false }) }
     if p.solo[t] { out.push(.Solo { t, on: false }) }
@@ -317,10 +433,17 @@ pub fn Project.add_track(p: Project, t: u64, kind: u64) -> Vec<Cmd> {
     out
 }
 
-/// The MIDI note a grid row plays on `track`, in the song's key and scale.
+/// The MIDI note the computer's key number `row` plays on `track`, in the song's key and scale.
 @budget(max_heap_allocs: 0)
-pub fn Project.note(p: Project, track: u64, row: u64) -> f32 {
-    BASE_NOTE[p.device(track, 1)] + p.key.to_f32() + SCALES[p.scale * 7 + row % 7] + 12.0 * (row / 7).to_f32()
+pub fn Project.note(p: Project, track: u64, row: u64) -> u64 {
+    if p.device(track, 1) == DRUMS { return DRUM_PITCH[row] }
+    BASE_NOTE[p.device(track, 1)] + p.key + SCALES[p.scale * 7 + row % 7] + 12 * (row / 7)
+}
+
+/// Whether `pitch` is in the song's scale.
+pub fn Project.in_scale(p: Project, pitch: u64) -> bool {
+    for i in 0..7u64 { if (pitch + 12 - p.key) % 12 == SCALES[p.scale * 7 + i] { return true } }
+    false
 }
 
 /// Whether `track` is heard, given every mute and solo.

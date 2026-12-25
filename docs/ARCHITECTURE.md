@@ -12,6 +12,7 @@
 window ──commands──> engine thread ──audio ring──> CoreAudio callback
 window <──telemetry── engine thread <──jobs──> three helper threads
 CoreMIDI ──notes──> engine thread
+window <──recorded notes── engine thread
 ```
 
 - **Window:** draws the song and turns gestures into `Cmd`s. `update` in `app/state.blood` is the only place that edits its copy.
@@ -28,6 +29,23 @@ CoreMIDI ──notes──> engine thread
 4. Every knob is one slot from 0 to 1, addressed by `param(strip, slot, knob)`. Anything that moves a knob works on slots, never on a particular knob.
 5. A pitched note sounds until nothing keeps it going: a pattern, a preview, a key or the pedal. Clear the one that ended and call `Engine.settle`; never send a note-off directly. If MIDI is lost or unplugged, the engine lets go of every key.
 6. Track numbers never move. Removing a track only takes away its instrument, which is how undo brings back the rest.
+
+## Time and recording
+
+Time in a song is counted in ticks, 240 to a sixteenth. The engine steps through them one at a time, placing each on its exact frame, so an edit to a pattern is heard as soon as playback reaches it. Swing changes how long sixteenths last, never where notes are stored.
+
+A pattern's notes are a sorted list, and one `Note` command sets or erases a single place in it. The engine reserves room for full patterns up front, so edits don't allocate there.
+
+Recording takes this path:
+
+1. CoreMIDI stamps each key with the time it was played. `device_mac.c` works out how far behind the engine the speakers were then, including the output device's own delay.
+2. `Engine.place` turns that into the tick the player was hearing, undoing swing, and quantizes it if asked.
+3. When the key and pedal are both up, the engine hands the window a finished `Note` command. It doesn't touch its own song.
+4. The window applies it like any other edit and sends it back. A `Record` command ends the take, and everything in it becomes one undo step.
+
+A quantized note can land ahead of where playback is. The engine skips it once, because the player has already heard it.
+
+While notes are dragged in the piano roll, only the drawing changes. Letting go makes the edit.
 
 ## Songs
 
