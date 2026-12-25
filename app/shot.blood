@@ -1,0 +1,50 @@
+/// Draws the window offscreen and saves pictures of it, for checking the design without a screen:
+/// `blood run app.shot.main -- OUT_DIR`
+namespace app.shot
+
+priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
+    let r = ui.app.Runner.open_headless<ui.app.Main, app.Msg>()
+    defer r.close()
+    let ok = false
+    for _ in 0..4u64 {
+        let _ = r.next(
+            mut s,
+            { _, mut sh => sh.window(ui.app.MAIN, "Blood DAW", app.WIN_W, app.WIN_H) },
+            { _, s, mut v => app.draw(s, mut v) },
+            { mut _s, move _m, mut _c => () },
+        )
+        r.with_window(ui.app.MAIN) { mut w => ok = w.screenshot(path) }
+        if ok { break }
+    }
+    ok
+}
+
+/// A state as it looks mid-song, without an engine running.
+priv fn mid_song(track: u64, armed: Option<u64>) -> app.State {
+    let s = app.State.new(engine.Project.demo(), "song.json")
+    s.track = track
+    s.scene = 3
+    s.playing = true
+    s.armed = armed
+    s.tel[engine.TEL_STEP] = 6.0
+    s.tel[engine.TEL_SCENE] = 3.0
+    s.tel[engine.TEL_LOAD] = 0.27
+    let peaks: [f32; 5] = [0.62, 0.31, 0.12, 0.2, 0.7]
+    let mods: [f32; 4] = [0.6, -0.35, 0.8, 0.4]
+    for i in 0..5u64 { s.tel[engine.TEL_PEAK + i] = peaks[i] }
+    for i in 0..4u64 { s.tel[engine.TEL_MOD + i] = mods[i] }
+    s
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR")
+        return 2
+    }
+    provide { ui.WindowHost } {
+        let a = shoot("${args[0]}/drums.png", mid_song(0, .None))
+        let b = shoot("${args[0]}/keys.png", mid_song(2, .Some(0)))
+        if a && b { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+    }
+}

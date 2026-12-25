@@ -1,0 +1,34 @@
+/// Live audio out and the lanes between threads. `device_mac.c` says who may call what.
+namespace device
+
+pub shareable extern service Sys {
+    fn start(sample_rate: u32, latency_frames: u32) -> i32 = "daw_audio_start"
+    fn stop() = "daw_audio_stop"
+    fn wait(frames: u32) -> i32 = "daw_audio_wait"
+    fn write(lr: [f32]) = "daw_audio_write"
+    fn cmd_push(word: u64) -> i32 = "daw_cmd_push"
+    fn cmd_pop() -> u64 = "daw_cmd_pop"
+    fn tel_set(slot: u32, v: f32) = "daw_tel_set"
+    fn tel_get(slot: u32) -> f32 = "daw_tel_get"
+    fn underruns() -> u64 = "daw_underruns"
+}
+
+test "commands come out in the order they went in" {
+    provide { Sys } {
+        assert Sys.cmd_pop() == 0
+        assert Sys.cmd_push(7) == 1
+        assert Sys.cmd_push(9) == 1
+        assert Sys.cmd_pop() == 7
+        assert Sys.cmd_pop() == 9
+        assert Sys.cmd_pop() == 0
+    }
+}
+
+test "telemetry keeps the last value written" {
+    provide { Sys } {
+        Sys.tel_set(3, 0.25)
+        Sys.tel_set(3, -1.5)
+        assert Sys.tel_get(3) == -1.5
+        assert Sys.tel_get(9999) == 0.0
+    }
+}

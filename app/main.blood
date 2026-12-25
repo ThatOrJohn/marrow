@@ -1,0 +1,57 @@
+/// Opens the window on the main thread and renders audio on another:
+/// `blood run --release app.main -- [SONG.json]`
+namespace app
+
+/// Queued audio, in frames at 48 kHz: 512 is about 11 ms.
+const LATENCY: u32 = 512
+
+/// Renders until `device.Sys.stop`, taking commands between blocks and reporting back.
+pub fn run_engine(song: engine.Project) needs { device.Sys } {
+    let e = engine.Engine.new(song.clone())
+    let out: Vec<f32> = Vec.filled(engine.BLOCK * 2, 0.0)
+    let load: f32 = 0.0
+    if device.Sys.start(48000, LATENCY) != 0 {
+        device.Sys.tel_set(engine.TEL_LOAD.to_u32(), -1.0)
+        return
+    }
+    let budget_ns = engine.BLOCK.to_f32() / engine.SR * 1.0e9
+    while device.Sys.wait(engine.BLOCK.to_u32()) == 1 {
+        let t0 = std.perf.now_ns()
+        while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(c) }
+        e.render(mut out)
+        device.Sys.write(out)
+        let used = (std.perf.now_ns() - t0).to_f32() / budget_ns
+        load += (used - load) * 0.01
+        // `step` has already moved on to the next one.
+        device.Sys.tel_set(engine.TEL_STEP.to_u32(), ((e.step + 15) % 16).to_f32())
+        device.Sys.tel_set(engine.TEL_SCENE.to_u32(), e.scene.to_f32())
+        device.Sys.tel_set(engine.TEL_LOAD.to_u32(), load)
+        for i in 0..5u64 { device.Sys.tel_set((engine.TEL_PEAK + i).to_u32(), e.peak[i]) }
+        for i in 0..4u64 { device.Sys.tel_set((engine.TEL_MOD + i).to_u32(), e.mods[i]) }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, device.Sys, std.tasks.PoolTasks, ui.WindowHost } {
+        let args = std.os.args()
+        let path = if args.len() > 0 { args[0].clone() } else { "song.json" }
+        let song = engine.Project.demo()
+        if std.sys.Fs.exists(path) ?? true {
+            if load(path) is .Some(p) {
+                song = p
+            } else {
+                // Don't open the demo over a song we can't read: saving would destroy it.
+                std.sys.Stdio.eprintln("$path isn't a song this version can open")
+                return 1
+            }
+        }
+        let state = State.new(song.clone(), path)
+        scope {
+            let audio_thread = fork { run_engine(song) }
+            let code = ui.app.run("Blood DAW", WIN_W, WIN_H, move state, draw) { mut s, move msg, mut cmds => update(mut s, msg, mut cmds) }
+            device.Sys.stop()
+            std.tasks.Task.join_ok(move audio_thread)
+            code
+        }
+    }
+}

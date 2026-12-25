@@ -1,0 +1,106 @@
+namespace app
+
+priv fn send_all(mut s: State, msgs: Vec<Msg>) needs { device.Sys, std.sys.Fs } {
+    for m in msgs {
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, m, mut cmds)
+    }
+}
+
+/// Applies everything queued for the engine to a copy of the song it started with.
+priv fn engine_copy(move p: engine.Project) -> engine.Project needs { device.Sys } {
+    while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { p.apply(c) }
+    move p
+}
+
+test "every edit, undo and redo reaches the engine's copy of the song" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.json")
+        send_all(mut s, [
+            .Track(3), .CellDown { row: 2, step: 1, accent: false }, .CellMove { row: 2, step: 3 }, .Release,
+            .KnobDown(engine.param(3, 2)), .DragTo(20.0), .DragTo(48.0), .Release,
+            .Arm(1), .KnobDown(5), .DragTo(-80.0), .Release, .Edit(.Mute { t: 1, on: true }),
+        ])
+        assert s.song != engine.Project.demo()
+        let edited = s.song.clone()
+        send_all(mut s, [.Undo, .Undo, .Undo, .Undo])
+        assert s.song == engine.Project.demo()
+        assert !s.can_undo()
+        send_all(mut s, [.Redo, .Redo, .Redo, .Redo])
+        assert s.song == edited
+        assert engine_copy(engine.Project.demo()) == s.song
+    }
+}
+
+test "a whole drag is one undo step" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.json")
+        send_all(mut s, [.KnobDown(0), .DragTo(5.0), .DragTo(-30.0), .DragTo(-90.0), .Release, .Undo])
+        assert s.song == engine.Project.demo()
+        let _ = engine_copy(engine.Project.demo())
+    }
+}
+
+test "stretching a note stops at the next one" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.empty(), "s.json")
+        send_all(mut s, [
+            .Track(2), .CellDown { row: 4, step: 6, accent: false }, .Release,
+            .CellDown { row: 4, step: 2, accent: false }, .CellMove { row: 4, step: 12 }, .Release,
+        ])
+        assert note_at(s.song, 0, 2, 4, 5) == .Some((2, 4))
+        assert note_at(s.song, 0, 2, 4, 6) == .Some((6, 1))
+        // Clicking anywhere on a note removes the whole note.
+        send_all(mut s, [.CellDown { row: 4, step: 5, accent: false }, .Release])
+        assert note_at(s.song, 0, 2, 4, 2) == .None
+        let _ = engine_copy(engine.Project.empty())
+    }
+}
+
+test "saving writes a song that loads back" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.json")
+        send_all(mut s, [.Edit(.Tempo(99.0))])
+        assert s.dirty
+        send_all(mut s, [.Save])
+        assert !s.dirty
+        assert load("s.json") == .Some(s.song)
+        let _ = engine_copy(engine.Project.demo())
+    }
+}
+
+test "the window draws, and real presses reach the grid, the knobs and the keys" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.empty(), "s.json")
+        let w = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+
+        // Bass, bottom row, third step: drag two steps to the right.
+        let .Some(gi) = w.slab.shown.find(ui.key("root").child("middle").child("editor").child("grid")) else { assert false; return }
+        let g = w.slab.shown.presented[gi]
+        assert g.w == 832.0
+        let y = g.y + g.h - 5.0
+        w.input_with(mut s, ui.Input.Down { x: g.x + 52.0 * 2.5, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Move { x: g.x + 52.0 * 4.5, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: g.x + 52.0 * 4.5, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert note_at(s.song, 0, 1, 0, 3) == .Some((2, 3))
+        assert s.gesture == .None
+
+        // Drag the bass cutoff up by 32 points: a fifth of its range.
+        let p = engine.param(1, 2)
+        let .Some(ki) = w.slab.shown.find(ui.key("root").child("strips").child("track").child("knobs").child("k$p")) else { assert false; return }
+        let k = w.slab.shown.presented[ki]
+        let before = s.song.params[p]
+        w.input_with(mut s, ui.Input.Down { x: k.x + 30.0, y: k.y + 40.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Move { x: k.x + 30.0, y: k.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: k.x + 30.0, y: k.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert (s.song.params[p] - before - 0.2).abs() < 0.001
+
+        w.input_with(mut s, ui.Input.Key { key: .Space }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.playing
+        let _ = engine_copy(engine.Project.empty())
+    }
+}

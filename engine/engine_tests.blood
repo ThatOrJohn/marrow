@@ -1,0 +1,149 @@
+namespace engine
+
+priv fn render_n(mut e: Engine, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    e.render(mut out)
+    out
+}
+
+priv fn peak_of(xs: [f32]) -> f32 {
+    let p: f32 = 0.0
+    for x in xs { p = std.num.max(p, x.abs()) }
+    p
+}
+
+test "commands survive the queue encoding" {
+    let all: Vec<Cmd> = [
+        .Param { p: 39, v: 0.375 }, .Depth { m: 3, p: 12, v: -0.5 }, .Cell { at: CELLS - 1, v: 16 },
+        .Tempo(133.5), .Key(11), .Scale(3), .Shape { m: 2, v: 5 }, .Rate { m: 1, v: 6 },
+        .Mute { t: 3, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Scene(3),
+        .Preview { t: 2, row: 13 },
+    ]
+    for c in all {
+        assert c.encode() != 0
+        assert Cmd.decode(c.encode()) == .Some(c)
+    }
+    assert Cmd.decode(0) == .None
+}
+
+test "undoing an edit restores the song exactly" {
+    let edits: Vec<Cmd> = [
+        .Param { p: 3, v: 0.9 }, .Depth { m: 1, p: 5, v: 0.4 }, .Cell { at: 100, v: 3 }, .Tempo(99.0),
+        .Key(2), .Scale(1), .Shape { m: 0, v: 3 }, .Rate { m: 0, v: 1 }, .Mute { t: 1, on: true },
+        .Solo { t: 2, on: true },
+    ]
+    for c in edits {
+        let p = Project.demo()
+        let back = p.inverse(c)
+        p.apply(c)
+        assert p != Project.demo()
+        if back is .Some(u) { p.apply(u) }
+        assert p == Project.demo()
+    }
+}
+
+test "out-of-range edits are ignored" {
+    let p = Project.demo()
+    let bad: Vec<Cmd> = [
+        .Param { p: 9999, v: 1.0 }, .Cell { at: 65535, v: 1 }, .Cell { at: 0, v: 99 }, .Key(12),
+        .Mute { t: 200, on: true },
+    ]
+    for c in bad {
+        p.apply(c)
+        let _ = p.inverse(c)
+    }
+    assert p == Project.demo()
+}
+
+test "a project survives a save and load" {
+    let p = Project.demo()
+    let back: Project = std.json.decode<Project>(std.json.encode(p))?
+    assert back == p
+    assert back.valid()
+}
+
+test "a damaged project is refused" {
+    let p = Project.demo()
+    p.cells = []
+    assert !p.valid()
+    let q = Project.demo()
+    q.params[0] = 7.0
+    assert !q.valid()
+}
+
+test "a stopped engine is silent and a playing one is not" {
+    let e = Engine.new(Project.demo())
+    assert peak_of(render_n(mut e, 4800)) < 0.0001
+    e.apply(.Play(true))
+    assert peak_of(render_n(mut e, 24000)) > 0.05
+}
+
+test "steps land on the exact frame" {
+    // 120 BPM without swing: a sixteenth is 6000 frames.
+    let e = Engine.new(Project.empty())
+    e.apply(.Play(true))
+    let _ = render_n(mut e, 6000)
+    assert e.step == 1
+    let _ = render_n(mut e, 1)
+    assert e.step == 2
+    let _ = render_n(mut e, 6000 * 14)
+    assert e.step == 0
+}
+
+test "a queued scene waits for the bar line" {
+    let e = Engine.new(Project.empty())
+    e.apply(.Play(true))
+    let _ = render_n(mut e, 100)
+    e.apply(.Scene(2))
+    let _ = render_n(mut e, 6000 * 15)
+    assert e.scene == 0
+    let _ = render_n(mut e, 6000)
+    assert e.scene == 2
+}
+
+test "muting silences a track and soloing silences the rest" {
+    let p = Project.demo()
+    for t in 0..TRACKS { p.apply(.Mute { t, on: true }) }
+    let e = Engine.new(move p)
+    e.apply(.Play(true))
+    assert peak_of(render_n(mut e, 48000)) < 0.001
+    e.apply(.Solo { t: 0, on: true })
+    assert e.project.audible(0) && !e.project.audible(1)
+    assert peak_of(render_n(mut e, 48000)) > 0.05
+}
+
+test "modulators stay in range and move their target" {
+    for shape in 0..6u64 {
+        for i in 0..200u64 {
+            let v = mod_value(shape, 4.0, i.to_f64() * 0.13, 0.5, 1)
+            assert v >= -1.001 && v <= 1.001
+        }
+    }
+    // Same song, except that an LFO drives the keys' level.
+    let p = Project.demo()
+    p.apply(.Depth { m: 0, p: param(2, 0), v: 1.0 })
+    let a = Engine.new(Project.demo())
+    let b = Engine.new(move p)
+    a.apply(.Play(true))
+    b.apply(.Play(true))
+    assert render_n(mut a, 48000) != render_n(mut b, 48000)
+}
+
+test "every control at either end stays finite and under full scale" {
+    let ends: [f32; 2] = [0.0, 1.0]
+    for v in ends {
+        let p = Project.demo()
+        for i in 0..PARAMS { p.apply(.Param { p: i, v }) }
+        let e = Engine.new(move p)
+        e.apply(.Scene(3))
+        e.apply(.Play(true))
+        let out = render_n(mut e, 96000)
+        let ok = true
+        for x in out { if !(x.abs() <= 1.0) { ok = false } }
+        assert ok
+    }
+}
+
+test "the same song renders the same samples" {
+    assert bounce(Project.demo(), 1).samples == bounce(Project.demo(), 1).samples
+}

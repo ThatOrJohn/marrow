@@ -1,0 +1,372 @@
+/// Turns a `Project` into sound. `Engine.render` allocates nothing, and the same call drives the
+/// speakers and the offline bounce.
+namespace engine
+
+/// Frames between modulation updates.
+pub const BLOCK: u64 = 64
+const HELD: u64 = 64
+
+/// Telemetry slots the engine reports and the UI draws.
+pub const TEL_STEP: u64 = 0
+pub const TEL_SCENE: u64 = 1
+pub const TEL_QUEUED: u64 = 2
+pub const TEL_PEAK: u64 = 4
+pub const TEL_MOD: u64 = 12
+pub const TEL_LOAD: u64 = 16
+
+/// A sounding note. It ends after `steps` more sequencer steps, or `frames` more frames for a
+/// note played by hand.
+@derive(Copy)
+struct Held {
+    on: bool = false
+    track: u64 = 0
+    midi: f32 = 0.0
+    steps: u64 = 0
+    frames: u64 = 0
+}
+
+pub struct Engine {
+    pub project: Project
+    /// `project.params` plus modulation, refreshed every `BLOCK`.
+    priv eff: Vec<f32>
+    priv drums: audio.HybridDrumRack
+    priv synths: Vec<audio.AnalogPolySynth>
+    priv patches: Vec<audio.AnalogPatch>
+    priv delay: audio.PingPongDelay
+    priv reverb: audio.HouseholderFdnReverb
+    priv duck: audio.SidechainDucker
+    priv glue: audio.GlueCompressor
+    priv held: Vec<Held>
+    priv space: (f32, f32)
+    /// Smoothed left and right gain per track, so mutes and level moves don't click.
+    priv gain: [f32; 8]
+    priv master: f32
+    pub playing: bool
+    pub scene: u64
+    pub queued: u64
+    pub step: u64
+    priv to_step: f64
+    priv beats: f64
+    priv kick_env: f32
+    priv hits: u64
+    pub mods: [f32; 4]
+    pub peak: [f32; 5]
+}
+
+pub fn Engine.new(move project: Project) -> Engine {
+    let bass = audio.AnalogPatch { gain: 0.50, ..audio.AnalogPatch.moog_lead_or_bass() }
+    let keys = audio.AnalogPatch { gain: 0.30, amp_attack_ms: 12.0, ..audio.AnalogPatch.juno_strings() }
+    let lead = audio.AnalogPatch { glide_ms: 0.0, sub_level: 0.10, amp_sustain: 0.45, gain: 0.36, ..audio.AnalogPatch.moog_lead_or_bass() }
+    let patches: Vec<audio.AnalogPatch> = [bass, keys, lead]
+    let synths: Vec<audio.AnalogPolySynth> = Vec.with_capacity(3)
+    for i in 0..3u64 { synths.push(audio.AnalogPolySynth.with_config(patches[i], 8, SR, 0xDA0 + i)) }
+    let eff = project.params.clone()
+    let e = Engine {
+        project: move project
+        eff: move eff
+        drums: audio.HybridDrumRack.new()
+        synths: move synths
+        patches: move patches
+        delay: audio.PingPongDelay.new(375.0, 0.35)
+        reverb: audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45)
+        duck: audio.SidechainDucker.new(0.0)
+        glue: audio.GlueCompressor.new(-14.0, 4.0, 0.0, 0.5)
+        held: Vec.filled(HELD, Held {})
+        space: (-1.0, -1.0)
+        gain: [0.0; 8]
+        master: 0.0
+        playing: false
+        scene: 0
+        queued: 0
+        step: 0
+        to_step: 0.0
+        beats: 0.0
+        kick_env: 0.0
+        hits: 0
+        mods: [0.0; 4]
+        peak: [0.0; 5]
+    }
+    e.control(0)
+    e
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Engine.apply(mut e: Engine, c: Cmd) {
+    match c {
+        .Play(on) => {
+            if on && !e.playing {
+                e.step = 0
+                e.to_step = 0.0
+                e.beats = 0.0
+                e.scene = e.queued
+            }
+            if !on { e.release_all() }
+            e.playing = on
+        }
+        .Scene(s) => if s < SCENES {
+            e.queued = s
+            if !e.playing { e.scene = s }
+        }
+        .Preview { t, row } => if t < TRACKS && row < rows_of(t) { e.start(t, row, 0.9, 0, 12000) }
+        _ => e.project.apply(c)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.release_all(mut e: Engine) {
+    for i in 0..HELD { e.held[i].on = false }
+    for i in 0..3u64 { e.synths[i].all_notes_off() }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.start(mut e: Engine, track: u64, row: u64, vel: f32, steps: u64, frames: u64) {
+    if track == 0 {
+        let role: audio.PadRole = match row {
+            0 => .Kick
+            1 => .Clap
+            2 => .ClosedHat
+            3 => .OpenHat
+            _ => .Rim
+        }
+        let k = param(0, 0)
+        e.hits = e.hits.wrapping_add(1)
+        e.drums.trigger(
+            role, [], [], vel, (e.eff[k + 2] - 0.5) * 24.0, .None,
+            e.eff[k + 4], e.eff[k + 3], e.eff[k + 5], 0.0, e.hits,
+        )
+        if row == 0 {
+            e.kick_env = 1.0
+            e.duck.trigger_kick(vel)
+        }
+        return
+    }
+    let midi = e.project.note(track, row)
+    let slot: u64 = 0
+    for i in 0..HELD {
+        if !e.held[i].on { slot = i }
+        if e.held[i].on && e.held[i].track == track && e.held[i].midi == midi {
+            slot = i
+            break
+        }
+    }
+    if e.held[slot].on { e.synths[e.held[slot].track - 1].note_off_midi(e.held[slot].midi) }
+    e.synths[track - 1].note_on_midi(midi, vel)
+    e.held[slot] = Held { on: true, track, midi, steps, frames }
+}
+
+/// Runs one sequencer step: ends due notes, then starts new ones.
+@budget(max_heap_allocs: 0)
+priv fn Engine.tick(mut e: Engine) {
+    if e.step == 0 { e.scene = e.queued }
+    for i in 0..HELD {
+        if e.held[i].on && e.held[i].steps > 0 {
+            e.held[i].steps -= 1
+            if e.held[i].steps == 0 {
+                e.held[i].on = false
+                e.synths[e.held[i].track - 1].note_off_midi(e.held[i].midi)
+            }
+        }
+    }
+    for t in 0..TRACKS {
+        for row in 0..rows_of(t) {
+            let v = e.project.cells[cell(e.scene, t, row, e.step)]
+            if v == 0 { continue }
+            if t == 0 {
+                e.start(0, row, if v >= 2 { 1.0 } else { 0.62 }, 0, 0)
+            } else {
+                e.start(t, row, 0.8, v, 0)
+            }
+        }
+    }
+    // Swing lengthens on-beat sixteenths and shortens the ones after them.
+    let base = SR.to_f64() * 15.0 / e.project.tempo.to_f64()
+    let swing = e.eff[param(MASTER, 1)].to_f64() * 0.34
+    e.to_step += if e.step % 2 == 0 { base * (1.0 + swing) } else { base * (1.0 - swing) }
+    e.step = (e.step + 1) % STEPS
+}
+
+/// A modulator's value, `-1..1` (`0..1` for `Kick`), at `beats` into the song.
+@budget(max_heap_allocs: 0)
+pub fn mod_value(shape: u64, cycle_beats: f32, beats: f64, kick: f32, seed: u64) -> f32 {
+    let turns = beats / cycle_beats.to_f64()
+    let whole = turns.to_u64()
+    let x = (turns - whole.to_f64()).to_f32()
+    match shape {
+        0 => audio.fast_sin01(x)
+        1 => if x < 0.5 { 4.0 * x - 1.0 } else { 3.0 - 4.0 * x }
+        2 => 1.0 - 2.0 * x
+        3 => if x < 0.5 { 1.0 } else { -1.0 }
+        4 => {
+            let h = audio.hash_event_seed(seed, 77, (whole & 0xFFFF_FFFF).to_u32())
+            audio.rng_bipolar(mut h)
+        }
+        _ => kick
+    }
+}
+
+/// Refreshes modulation and everything derived from the controls, `frames` further on.
+@budget(max_heap_allocs: 0)
+priv fn Engine.control(mut e: Engine, frames: u64) {
+    e.beats += frames.to_f64() * e.project.tempo.to_f64() / (60.0 * SR.to_f64())
+    e.kick_env *= 0.9905
+    for m in 0..MODS {
+        e.mods[m] = mod_value(e.project.shape[m], RATE_BEATS[e.project.rate[m]], e.beats, e.kick_env, m)
+    }
+    for p in 0..PARAMS {
+        let v = e.project.params[p]
+        for m in 0..MODS { v += e.project.depth[m * PARAMS + p] * e.mods[m] }
+        e.eff[p] = clamp(v, 0.0, 1.0)
+    }
+    for i in 0..3u64 {
+        let k = param(i + 1, 0)
+        e.patches[i].lpf_cutoff_hz = 60.0 * audio.fast_exp2(e.eff[k + 2] * 7.6)
+        e.patches[i].lpf_res = e.eff[k + 3] * 0.92
+        e.patches[i].lpf_env_oct = e.eff[k + 4] * 6.0
+        let rel = 20.0 * audio.fast_exp2(e.eff[k + 5] * 7.5)
+        e.patches[i].amp_release_ms = rel
+        e.patches[i].mod_release_ms = rel
+        e.synths[i].set_patch(e.patches[i])
+    }
+    let m = param(MASTER, 0)
+    e.delay.set_params(45000.0 / e.project.tempo, e.eff[m + 4] * 0.8)
+    let space = (e.eff[m + 2], e.eff[m + 3])
+    if (space.0 - e.space.0).abs() > 0.002 || (space.1 - e.space.1).abs() > 0.002 {
+        e.space = space
+        e.reverb.set_params(0.3 + space.0 * space.0 * 9.0, 12.0, space.1)
+    }
+    e.duck.set_pump_db(e.eff[m + 6] * 18.0)
+    e.glue.thresh_db = -4.0 - e.eff[m + 5] * 20.0
+    e.glue.makeup_lin = audio.db_to_lin(e.eff[m + 5] * 6.0)
+    for i in 0..HELD {
+        if e.held[i].on && e.held[i].frames > 0 {
+            e.held[i].frames = if e.held[i].frames > frames { e.held[i].frames - frames } else { 0 }
+            if e.held[i].frames == 0 {
+                e.held[i].on = false
+                e.synths[e.held[i].track - 1].note_off_midi(e.held[i].midi)
+            }
+        }
+    }
+}
+
+/// Transparent up to about -3 dBFS, then bends so the output never passes full scale.
+@budget(max_heap_allocs: 0)
+pub fn soft_clip(x: f32) -> f32 {
+    let a = x.abs()
+    if !(a > 0.7) { return if a >= 0.0 { x } else { 0.0 } }
+    let y = 1.0 - 0.09 / (a - 0.4)
+    if x < 0.0 { -y } else { y }
+}
+
+/// Fills `out` (interleaved stereo) with the next frames.
+@budget(max_heap_allocs: 0)
+pub fn Engine.render(mut e: Engine, mut out: [f32]) {
+    let total = out.len() / 2
+    let at: u64 = 0
+    while at < total {
+        let n = if total - at < BLOCK { total - at } else { BLOCK }
+        e.block(mut out[at * 2..(at + n) * 2], n)
+        at += n
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.block(mut e: Engine, mut out: [f32], frames: u64) {
+    e.control(frames)
+    let goal: [f32; 8] = [0.0; 8]
+    for t in 0..TRACKS {
+        if e.project.audible(t) {
+            let lv = e.eff[param(t, 0)]
+            let (l, r) = audio.equal_power_pan(e.eff[param(t, 1)] * 2.0 - 1.0)
+            goal[t * 2] = lv * lv * 1.6 * l
+            goal[t * 2 + 1] = lv * lv * 1.6 * r
+        }
+    }
+    let rev: [f32; 4] = [0.0; 4]
+    let dly: [f32; 4] = [0.0; 4]
+    for t in 0..TRACKS {
+        rev[t] = e.eff[param(t, 6)] * e.eff[param(t, 6)]
+        dly[t] = e.eff[param(t, 7)] * e.eff[param(t, 7)]
+    }
+    let m_lv = e.eff[param(MASTER, 0)]
+    let m_goal = m_lv * m_lv * 1.6
+    let width = e.eff[param(MASTER, 7)] * 2.0
+    let peak: [f32; 5] = [0.0; 5]
+
+    for i in 0..frames {
+        if e.playing {
+            if e.to_step <= 0.0 { e.tick() }
+            e.to_step -= 1.0
+        }
+        let mix_l: f32 = 0.0
+        let mix_r: f32 = 0.0
+        let rv_l: f32 = 0.0
+        let rv_r: f32 = 0.0
+        let dl_l: f32 = 0.0
+        let dl_r: f32 = 0.0
+        for t in 0..TRACKS {
+            let l: f32 = 0.0
+            let r: f32 = 0.0
+            if t == 0 {
+                let (a, b, _, _, _, _) = e.drums.step([], false)
+                l = a
+                r = b
+            } else {
+                let (a, b) = e.synths[t - 1].step_stereo()
+                l = a
+                r = b
+            }
+            e.gain[t * 2] += (goal[t * 2] - e.gain[t * 2]) * 0.004
+            e.gain[t * 2 + 1] += (goal[t * 2 + 1] - e.gain[t * 2 + 1]) * 0.004
+            l *= e.gain[t * 2]
+            r *= e.gain[t * 2 + 1]
+            peak[t] = std.num.max(peak[t], std.num.max(l.abs(), r.abs()))
+            rv_l += l * rev[t]
+            rv_r += r * rev[t]
+            dl_l += l * dly[t]
+            dl_r += r * dly[t]
+            if t > 0 {
+                // The kick pumps everything but the drums; added to the mix below.
+                mix_l += l
+                mix_r += r
+            } else {
+                out[i * 2] = l
+                out[i * 2 + 1] = r
+            }
+        }
+        let (d_l, d_r) = e.delay.step(dl_l, dl_r)
+        let (w_l, w_r) = e.reverb.step(rv_l + d_l * 0.2, rv_r + d_r * 0.2, false)
+        let (p_l, p_r) = e.duck.step(mix_l + d_l + w_l, mix_r + d_r + w_r)
+        let (g_l, g_r) = e.glue.step(out[i * 2] + p_l, out[i * 2 + 1] + p_r)
+        e.master += (m_goal - e.master) * 0.004
+        let mid = (g_l + g_r) * 0.5
+        let side = (g_l - g_r) * 0.5 * width
+        let o_l = soft_clip((mid + side) * e.master)
+        let o_r = soft_clip((mid - side) * e.master)
+        peak[MASTER] = std.num.max(peak[MASTER], std.num.max(o_l.abs(), o_r.abs()))
+        out[i * 2] = o_l
+        out[i * 2 + 1] = o_r
+    }
+    // Meters fall about 20 dB a second.
+    for t in 0..5u64 { e.peak[t] = std.num.max(peak[t], e.peak[t] * 0.997) }
+}
+
+/// Renders every scene for `bars_each` bars, plus two seconds of tail, as 48 kHz stereo.
+pub fn bounce(project: Project, bars_each: u64) -> audio.Buffer {
+    let e = Engine.new(project.clone())
+    let bar = (SR.to_f64() * 240.0 / project.tempo.to_f64()).to_u64()
+    let song = bar * bars_each * SCENES
+    let frames = song + SR.to_u64() * 2
+    let buf = audio.Buffer.silent(SR.to_u32(), frames)
+    e.apply(.Play(true))
+    let at: u64 = 0
+    while at < frames {
+        // Queue early in the bar before: the engine switches on the downbeat.
+        let next = (at + bar / 2) / (bar * bars_each)
+        e.apply(.Scene(if next < SCENES { next } else { SCENES - 1 }))
+        if at >= song && e.playing { e.apply(.Play(false)) }
+        let n = if frames - at < BLOCK { frames - at } else { BLOCK }
+        e.render(mut buf.samples.slice_mut(at * 2, (at + n) * 2))
+        at += n
+    }
+    buf
+}

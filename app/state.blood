@@ -1,0 +1,235 @@
+/// What the window knows and how it reacts. `update` is the only place that edits the song: it
+/// records the undo step, applies the edit here, and queues the same edit for the engine.
+namespace app
+
+@derive(Copy, Eq)
+pub enum Gesture {
+    None
+    Knob { p: u64, from: f32 }
+    Tempo { from: f32 }
+    /// Painting or erasing cells, one per cell crossed.
+    Paint { on: bool, row: u64 }
+    /// Stretching the note that starts at `step`.
+    Stretch { row: u64, step: u64 }
+}
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Edit(engine.Cmd)
+    TogglePlay
+    Launch(u64)
+    Track(u64)
+    /// Arm a modulator, so knobs set how far it moves them.
+    Arm(u64)
+    KnobDown(u64)
+    TempoDown
+    /// Points dragged up since the press.
+    DragTo(f32)
+    CellDown { row: u64, step: u64, accent: bool }
+    CellMove { row: u64, step: u64 }
+    Release
+    Hit(u64)
+    Undo
+    Redo
+    Save
+    Tick
+}
+
+pub struct State {
+    pub song: engine.Project
+    pub path: str
+    pub track: u64 = 1
+    pub scene: u64 = 0
+    pub playing: bool = false
+    pub armed: Option<u64> = .None
+    pub gesture: Gesture = .None
+    pub status: str = ""
+    pub dirty: bool = false
+    /// Each undo step is the edits that take the song back, newest last.
+    priv undo: Vec<Vec<engine.Cmd>> = []
+    priv redo: Vec<Vec<engine.Cmd>> = []
+    /// Commands the engine's queue had no room for yet.
+    priv outbox: Vec<engine.Cmd> = []
+    pub ticking: bool = false
+    priv quiet_ticks: u64 = 0
+    pub tel: [f32; 24] = [0.0; 24]
+}
+
+pub fn State.new(move song: engine.Project, path: str) -> State {
+    State { song: move song, path: path.clone() }
+}
+
+pub fn State.can_undo(s: State) -> bool { !s.undo.is_empty() }
+pub fn State.can_redo(s: State) -> bool { !s.redo.is_empty() }
+
+/// The note covering `step` on `row` as `(start, length)`, if there is one.
+pub fn note_at(p: engine.Project, scene: u64, track: u64, row: u64, step: u64) -> Option<(u64, u64)> {
+    for back in 0..step + 1 {
+        let at = step - back
+        let v = p.cells[engine.cell(scene, track, row, at)]
+        if v > 0 {
+            let len: u64 = if track == 0 { 1 } else { v }
+            return if at + len > step { .Some((at, len)) } else { .None }
+        }
+    }
+    .None
+}
+
+priv fn flush(mut s: State) needs { device.Sys } {
+    let sent: u64 = 0
+    for c in s.outbox {
+        if device.Sys.cmd_push(c.encode()) == 0 { break }
+        sent += 1
+    }
+    if sent == s.outbox.len() {
+        s.outbox.clear()
+    } else {
+        s.outbox = s.outbox.slice(sent, s.outbox.len())
+    }
+}
+
+priv fn send(mut s: State, c: engine.Cmd) needs { device.Sys } {
+    s.outbox.push(c)
+    flush(mut s)
+}
+
+/// Starts an undo step. Edits until the next one undo together.
+priv fn open_step(mut s: State) { s.undo.push([]) }
+
+priv fn edit(mut s: State, c: engine.Cmd) needs { device.Sys } {
+    let back = s.song.inverse(c)
+    if back is .Some(b) {
+        if b == c { return }
+        if s.undo.is_empty() { open_step(mut s) }
+        let top = s.undo.len() - 1
+        s.undo[top].push(b)
+        s.redo.clear()
+        s.dirty = true
+        s.song.apply(c)
+        send(mut s, c)
+    }
+}
+
+/// Plays back the newest step of one history and records its opposite in the other.
+priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
+    let step: Vec<engine.Cmd> = []
+    // A press that changed nothing leaves an empty step: skip it.
+    while step.is_empty() {
+        let popped = if undo { (try s.undo.pop()).ok() } else { (try s.redo.pop()).ok() }
+        match move popped {
+            .Some(x) => step = move x
+            .None => return
+        }
+    }
+    let back: Vec<engine.Cmd> = []
+    step.reverse()
+    for c in step {
+        if s.song.inverse(c) is .Some(b) { back.push(b) }
+        s.song.apply(c)
+        send(mut s, c)
+    }
+    if undo { s.redo.push(move back) } else { s.undo.push(move back) }
+    s.dirty = true
+}
+
+/// Keeps redrawing while there is something to show, and stops when there isn't.
+priv fn wake(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.quiet_ticks = 0
+    if !s.ticking {
+        s.ticking = true
+        cmds.after(std.time.millis(16), .Tick)
+    }
+}
+
+pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
+    match msg {
+        .Edit(c) => {
+            open_step(mut s)
+            edit(mut s, c)
+        }
+        .TogglePlay => {
+            s.playing = !s.playing
+            send(mut s, .Play(s.playing))
+        }
+        .Launch(n) => {
+            s.scene = n
+            send(mut s, .Scene(n))
+        }
+        .Track(t) => s.track = t
+        .Arm(m) => s.armed = if s.armed == .Some(m) { .None } else { .Some(m) }
+        .KnobDown(p) => {
+            open_step(mut s)
+            let from = if s.armed is .Some(m) { s.song.depth[m * engine.PARAMS + p] } else { s.song.params[p] }
+            s.gesture = .Knob { p, from }
+        }
+        .TempoDown => {
+            open_step(mut s)
+            s.gesture = .Tempo { from: s.song.tempo }
+        }
+        .DragTo(up) => match s.gesture {
+            .Knob { p, from } => {
+                let v = from + up / 160.0
+                if s.armed is .Some(m) {
+                    edit(mut s, .Depth { m, p, v: engine.clamp(v, -1.0, 1.0) })
+                } else {
+                    edit(mut s, .Param { p, v: engine.clamp(v, 0.0, 1.0) })
+                }
+            }
+            .Tempo { from } => edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), 40.0, 240.0)))
+            _ => ()
+        }
+        .CellDown { row, step, accent } => {
+            open_step(mut s)
+            if note_at(s.song, s.scene, s.track, row, step) is .Some((at, _)) {
+                edit(mut s, .Cell { at: engine.cell(s.scene, s.track, row, at), v: 0 })
+                s.gesture = .Paint { on: false, row }
+            } else {
+                edit(mut s, .Cell { at: engine.cell(s.scene, s.track, row, step), v: if accent && s.track == 0 { 2 } else { 1 } })
+                if !s.playing { send(mut s, .Preview { t: s.track, row }) }
+                s.gesture = if s.track == 0 { .Paint { on: true, row } } else { .Stretch { row, step } }
+            }
+        }
+        .CellMove { row, step } => match s.gesture {
+            .Paint { on: true, row: from } => {
+                if note_at(s.song, s.scene, s.track, from, step) is .None {
+                    edit(mut s, .Cell { at: engine.cell(s.scene, s.track, from, step), v: 1 })
+                }
+            }
+            .Paint { on: false, .. } => {
+                if note_at(s.song, s.scene, s.track, row, step) is .Some((at, _)) {
+                    edit(mut s, .Cell { at: engine.cell(s.scene, s.track, row, at), v: 0 })
+                }
+            }
+            .Stretch { row: from, step: start } => {
+                // Up to the pointer, but never over the next note.
+                let len: u64 = 1
+                while start + len <= step && s.song.cells[engine.cell(s.scene, s.track, from, start + len)] == 0 { len += 1 }
+                edit(mut s, .Cell { at: engine.cell(s.scene, s.track, from, start), v: len })
+            }
+            _ => ()
+        }
+        .Release => s.gesture = .None
+        .Hit(row) => if row < engine.rows_of(s.track) { send(mut s, .Preview { t: s.track, row }) }
+        .Undo => travel(mut s, true)
+        .Redo => travel(mut s, false)
+        .Save => {
+            let ok = save(s.path, s.song)
+            if ok { s.dirty = false }
+            s.status = if ok { "Saved ${s.path}" } else { "Couldn't save ${s.path}" }
+        }
+        .Tick => {
+            flush(mut s)
+            let loud: f32 = 0.0
+            for i in 0..24u64 { s.tel[i] = device.Sys.tel_get(i.to_u32()) }
+            for t in 0..5u64 { loud = std.num.max(loud, s.tel[engine.TEL_PEAK + t]) }
+            s.quiet_ticks = if s.playing || loud > 0.002 || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            if s.quiet_ticks < 30 {
+                cmds.after(std.time.millis(16), .Tick)
+            } else {
+                s.ticking = false
+            }
+            return
+        }
+    }
+    wake(mut s, mut cmds)
+}

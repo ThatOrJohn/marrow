@@ -1,0 +1,30 @@
+/// Songs on disk: one JSON file each.
+namespace app
+
+/// The song in `path`, or `.None` if it can't be read or isn't a valid song.
+pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
+    let p: engine.Project = try { std.json.decode<engine.Project>(std.sys.Fs.read_text(path)?)? } catch {
+        _ => return .None
+    }
+    if p.valid() { .Some(p) } else { .None }
+}
+
+/// Replaces the file in one step, so a crash can't leave half a song.
+pub fn save(path: str, p: engine.Project) -> bool needs { std.sys.Fs } {
+    try {
+        let text = std.json.encode(p)
+        std.sys.Fs.write_atomic(path, text)?
+        true
+    } catch { _ => false }
+}
+
+test "a saved song loads back, and junk doesn't" {
+    provide { std.sys.MemFs } {
+        let p = engine.Project.demo()
+        assert save("a.json", p)
+        assert load("a.json") == .Some(p)
+        std.sys.write_text("b.json", "nope")?
+        assert load("b.json") == .None
+        assert load("missing.json") == .None
+    }
+}

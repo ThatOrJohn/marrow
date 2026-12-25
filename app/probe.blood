@@ -1,0 +1,31 @@
+/// Checks live audio on this machine without making a sound: plays the busiest scene for five
+/// seconds at zero volume and reports engine load and dropouts.
+/// `blood run --release app.probe.main`
+namespace app.probe
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { device.Sys, std.tasks.PoolTasks } {
+        let song = engine.Project.demo()
+        song.apply(.Param { p: engine.param(engine.MASTER, 0), v: 0.0 })
+        let _ = device.Sys.cmd_push(engine.Cmd.Scene(3).encode())
+        let _ = device.Sys.cmd_push(engine.Cmd.Play(true).encode())
+        let peak_load: f32 = 0.0
+        let moved = false
+        let early: u64 = 0
+        scope {
+            let audio_thread = fork { app.run_engine(song) }
+            for i in 0..100u64 {
+                std.tasks.sleep(std.time.millis(50)) ?? ()
+                // The first quarter second covers the device starting up.
+                if i == 4 { early = device.Sys.underruns() }
+                peak_load = std.num.max(peak_load, device.Sys.tel_get(engine.TEL_LOAD.to_u32()))
+                if device.Sys.tel_get(engine.TEL_STEP.to_u32()) > 0.0 { moved = true }
+            }
+            device.Sys.stop()
+            std.tasks.Task.join_ok(move audio_thread)
+        }
+        let late = device.Sys.underruns() - early
+        std.sys.Stdio.write_out("transport ran: $moved, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        if moved && late == 0 { 0 } else { 1 }
+    }
+}
