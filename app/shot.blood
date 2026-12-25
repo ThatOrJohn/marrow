@@ -238,9 +238,16 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let shelf = shoot("${args[0]}/presets.png", group_again(group))
         group.naming = .Some("Wide")
         let naming = shoot("${args[0]}/name.png", move group)
+        let start = mid_song(1, .Arrange)
+        start.songs = true
+        start.welcome = true
+        let hello = shoot("${args[0]}/welcome.png", move start)
+        let ways = mid_song(1, .Arrange)
+        ways.songs = true
+        let songs = shoot("${args[0]}/songs.png", move ways)
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

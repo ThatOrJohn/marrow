@@ -1,7 +1,95 @@
-// The parts of macOS that only speak Objective-C: choosing a file, and permission to use the microphone.
+// The parts of macOS that only speak Objective-C: choosing files, songs opened from Finder, and permission
+// to use the microphone.
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+// Copies a path out, and returns its length, or 0 if there is none or it doesn't fit.
+static uint64_t give(NSString *s, uint8_t *path, size_t cap) {
+  const char *c = s.UTF8String;
+  size_t n = c ? strlen(c) : 0;
+  if (n == 0 || n > cap) return 0;
+  memcpy(path, c, n);
+  return n;
+}
+
+static NSURL *folder_at(const uint8_t *home, size_t n) {
+  NSString *s = [[NSString alloc] initWithBytes:home length:n encoding:NSUTF8StringEncoding];
+  if (!s.length) return nil;
+  [NSFileManager.defaultManager createDirectoryAtPath:s withIntermediateDirectories:YES attributes:nil error:nil];
+  return [NSURL fileURLWithPath:s isDirectory:YES];
+}
+
+// Main thread. Asks which song to open, starting in the folder `home`. Songs are folders, but Finder shows
+// them as files where Marrow.app is installed, so both can be chosen.
+uint64_t daw_pick_song(const uint8_t *home, size_t home_len, uint8_t *path, size_t cap) {
+  @autoreleasepool {
+    NSOpenPanel *p = [NSOpenPanel openPanel];
+    p.canChooseDirectories = YES;
+    p.canChooseFiles = YES;
+    p.directoryURL = folder_at(home, home_len);
+    p.message = @"Choose a song. Their names end in .marrow.";
+    p.prompt = @"Open";
+    return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
+  }
+}
+
+// Main thread. Asks what to call a new song, and where to keep it.
+uint64_t daw_name_song(const uint8_t *home, size_t home_len, uint8_t *path, size_t cap) {
+  @autoreleasepool {
+    NSSavePanel *p = [NSSavePanel savePanel];
+    p.directoryURL = folder_at(home, home_len);
+    p.nameFieldStringValue = @"My song";
+    p.nameFieldLabel = @"Name:";
+    p.message = @"Name your new song";
+    p.prompt = @"Create";
+    return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
+  }
+}
+
+// The song that Finder last asked for, until the window takes it. Main thread only.
+static NSString *asked_for;
+
+@interface DawOpens : NSObject
+@end
+@implementation DawOpens
+- (void)ready:(NSNotification *)n {
+  (void)n;
+  [NSAppleEventManager.sharedAppleEventManager setEventHandler:self
+                                                   andSelector:@selector(open:reply:)
+                                                 forEventClass:kCoreEventClass
+                                                    andEventID:kAEOpenDocuments];
+}
+- (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+  (void)reply;
+  NSAppleEventDescriptor *files = [event paramDescriptorForKeyword:keyDirectObject];
+  if (!files) return;
+  // One thing comes by itself or as a list of one. There is only one window, so the last of several wins.
+  NSAppleEventDescriptor *one = files.descriptorType == typeAEList ? [files descriptorAtIndex:files.numberOfItems] : files;
+  NSString *p = one.fileURLValue.path;
+  if (p) asked_for = p;
+}
+@end
+
+// Main thread, before the window opens. From then on, songs double-clicked in Finder wait in `daw_opened`.
+void daw_catch_opens(void) {
+  static DawOpens *it;
+  if (it) return;
+  it = [DawOpens new];
+  // Any earlier, and AppKit would put its own handler in place of this one.
+  [NSNotificationCenter.defaultCenter addObserver:it
+                                         selector:@selector(ready:)
+                                             name:NSApplicationWillFinishLaunchingNotification
+                                           object:nil];
+}
+
+// Main thread. Takes the song that Finder asked for. 0 if there is none.
+uint64_t daw_opened(uint8_t *path, size_t cap) {
+  if (!asked_for) return 0;
+  NSString *p = asked_for;
+  asked_for = nil;
+  return give(p, path, cap);
+}
 
 // Main thread. Asks for a WAV file and waits. Writes its path to `path` and returns the length, or 0
 // if there is none.
@@ -11,12 +99,7 @@ uint64_t daw_pick_wav(uint8_t *path, size_t cap) {
     p.allowedContentTypes = @[ UTTypeWAV ];
     p.message = @"Choose a WAV file";
     p.prompt = @"Import";
-    if ([p runModal] != NSModalResponseOK || !p.URL.path) return 0;
-    const char *s = p.URL.path.UTF8String;
-    size_t n = strlen(s);
-    if (n > cap) return 0;
-    memcpy(path, s, n);
-    return n;
+    return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
   }
 }
 

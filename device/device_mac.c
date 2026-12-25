@@ -60,9 +60,12 @@ static _Atomic uint32_t jobs_left;
 static _Atomic uint32_t helpers;
 static dispatch_semaphore_t job_ready, jobs_done;
 static dispatch_once_t jobs_once;
+// Goes up with every song, because a thread that helped with one may be used again for the next.
+static _Atomic int song = 1;
 static uint64_t span_ns = 10 * NSEC_PER_MSEC;
 
 void daw_hear_mix(float *out, uint32_t n, int64_t out_ns); // hear_mac.c
+static void daw_midi_forget(void);
 
 static OSStatus pull(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts,
                      UInt32 bus, UInt32 n, AudioBufferList *io) {
@@ -200,6 +203,27 @@ void daw_audio_stop(void) {
   for (uint32_t i = 0; i < HELPERS_MAX; i++) dispatch_semaphore_signal(job_ready);
 }
 
+// Makes everything ready for another song after daw_audio_stop. Call it once the engine thread and its
+// helpers have ended, and nothing is listening to the input: they are the other ends of these queues.
+void daw_reset(void) {
+  jobs_init();
+  while (!dispatch_semaphore_wait(job_ready, DISPATCH_TIME_NOW)) {}
+  while (!dispatch_semaphore_wait(jobs_done, DISPATCH_TIME_NOW)) {}
+  atomic_store(&jobs, 0);
+  atomic_store(&jobs_left, 0);
+  atomic_store(&helpers, 0);
+  atomic_fetch_add(&song, 1);
+  atomic_store(&ring_w, 0);
+  atomic_store(&ring_r, 0);
+  atomic_store(&heard_from, 0);
+  atomic_store(&cmds.r, atomic_load(&cmds.w));
+  atomic_store(&takes.r, atomic_load(&takes.w));
+  for (uint32_t i = 0; i < TEL_SLOTS; i++) atomic_store(&tel[i], 0);
+  // CoreMIDI may be adding a note right now, so only the reading end moves.
+  daw_midi_forget();
+  atomic_store(&stopping, 0);
+}
+
 // Engine thread. Offers jobs 0..n to the helpers. The engine thread must take jobs too, then call
 // daw_jobs_wait, before it opens the next batch.
 void daw_jobs_open(uint32_t n) {
@@ -233,8 +257,8 @@ void daw_jobs_wait(void) { dispatch_semaphore_wait(jobs_done, DISPATCH_TIME_FORE
 int32_t daw_helper_wait(void) {
   static _Thread_local int joined;
   jobs_init();
-  if (!joined) {
-    joined = 1;
+  if (joined != atomic_load(&song)) {
+    joined = atomic_load(&song);
     go_realtime(span_ns / 2, span_ns);
     atomic_fetch_add(&helpers, 1);
   }
@@ -320,6 +344,12 @@ static struct { uint32_t msg; int64_t ns; } notes[MIDI_CAP];
 static _Atomic uint64_t note_w, note_r;
 // Set when a message was dropped or a source went away: a note-off may never come.
 static _Atomic int notes_lost;
+
+// Drops notes that nobody took.
+static void daw_midi_forget(void) {
+  atomic_store(&note_r, atomic_load(&note_w));
+  atomic_store(&notes_lost, 0);
+}
 
 static MIDIClientRef midi_client;
 static MIDIPortRef midi_port;

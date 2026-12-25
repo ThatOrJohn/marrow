@@ -2,13 +2,28 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), inspired by Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation. It isn't connected with any of them. macOS on Apple Silicon.
 
-There is no app to download yet, so you run it from source. Install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then run `blood pkg fetch` once in this folder.
+There is no app to download yet, but you can build one, or run Marrow from source. Either way, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then run `blood pkg fetch` once in this folder.
+
+## The app
+
+```sh
+tools/make_app.sh    # makes build/Marrow.app, and a zip of it to share; needs Xcode's command line tools
+open build/Marrow.app
+```
+
+It opens on a choice of the tutorial, a new song, one of yours, or the demo. **Songs**, at the top left, brings that back. Songs are kept in the Marrow folder inside Music unless you choose another place, and double-clicking one in Finder opens it.
+
+A copy that Apple hasn't notarized is stopped the first time it is opened on another Mac. To open it anyway, try once, then go to System Settings, Privacy & Security, scroll down, and press **Open Anyway**. Only do this with a copy from somewhere you trust.
+
+## From source
 
 New to music software? Start with the tutorial, which takes you from an empty window to a short song:
 
 ```sh
 blood run --release app.learn.main
 ```
+
+In the app, press **Tutorial** instead.
 
 Otherwise:
 
@@ -56,6 +71,8 @@ blood run --release app.bounce.main -- first-song.marrow first-song.wav
 
 | Key | Does |
 |---|---|
+| Cmd-N | Start a new song |
+| Cmd-O | Open a song |
 | Space | Play or stop |
 | R | Record into the selected track, or stop |
 | I | Import a WAV file into the selected audio or sampler track |
