@@ -130,6 +130,8 @@ pub fn main() -> u8 {
             }
         }
         let state = State.new(song.clone(), place.folder)
+        // Where macOS wants programs to keep such things, so it needs no permission.
+        if std.sys.Env.var("HOME") is .Some(home) { state.presets = "$home/Library/Application Support/Blood DAW/Presets" }
         state.bring(load_sounds(place.folder, song))
         let lanes = engine.Lanes.new(song)
         hand_over(mut state, lanes)

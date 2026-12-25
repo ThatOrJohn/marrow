@@ -179,9 +179,9 @@ test "a version 8 song opens with nothing inside its devices" {
     for c in p.reroute(2, 2) ?? [] { p.apply(c) }
     let old = p.as_v8()
     assert !old.valid()
-    assert Project.from_v8(old) == .Some(p.clone())
+    assert Project.from_v9(old) == .Some(p.clone())
     old.lanes.clear()
-    assert Project.from_v8(old) is .None
+    assert Project.from_v9(old) is .None
     // Nothing can be inside a mixer.
     p.inner_depth[inner(2, 0, 0) * KNOBS] = 0.5
     assert !p.valid()

@@ -92,11 +92,23 @@ An effect can only hear ones before it in the line, so there can't be a loop. `e
 
 An effect's last knob, `LEVEL`, is how loud it is, and only counts in a branch. It is an ordinary slot in `params`, so it can be modulated and automated. Installing another effect leaves it alone.
 
+`Project.group` marks neighboring effects as a group. The engine never reads it. A group has at least two slots and never holds part of a split, and `regroup` in `engine/group.blood` keeps it so: whatever edits a rack has to pass its commands through that last. `move_back` moves groups and splits past each other whole, and refuses a move that would make two splits touch, because they would become one.
+
 Slots are places, not devices. Moving an effect along copies everything in its slot, and the engine gets a new `Unit`, so what was ringing in an echo or reverb fades out. `split`, `reroute` and `take_out` in `engine/project.blood` work out those edits.
+
+## Presets
+
+A `Preset`, in `engine/preset.blood`, is a run of rack slots: for each, its device, branch, group, knobs and inner modulators. With `instrument` it is a track's whole rack, and otherwise one effect or a group. It holds only what belongs to the devices. The song's modulators, automation and the mixer stay behind, and what they did to a slot is cleared when a preset is put there, as with any new device.
+
+1. `preset_of` makes one from a song. `use_rack` and `use_effects` work out the `Cmd`s that put one in, so it is undone and reaches the engine like any other edit.
+2. `use_effects` moves later effects to fit, leaves an empty slot where two splits would touch, and refuses a preset with branches inside a branch.
+3. On disk, a preset is `NAME.dawpreset`, a folder with `preset.json` and a sampler's sound in `audio`: see `app/presets.blood`. A sound is copied into the song when the preset is used, so songs never depend on presets.
+
+`Preset.valid` must accept a file before anything else sees it. Presets have a version of their own, and store kinds and knobs by number as songs do. When what a slot holds changes, raise it, and convert old ones as songs are.
 
 ## Modulators inside a device
 
-Every slot but the mixer's has three modulators of its own, numbered by `inner(strip, slot, i)`, in `engine/inner.blood`. They reach only that slot's knobs, so `copy_slot` takes them along, and `install` and `vacate` reset them. A preset can carry them for the same reason.
+Every slot but the mixer's has three modulators of its own, numbered by `inner(strip, slot, i)`, in `engine/inner.blood`. They reach only that slot's knobs, so `copy_slot` takes them along, and `install` and `vacate` reset them. Presets carry them for the same reason.
 
 1. `Engine.control` works out automation and the song's modulators at the start of a block, and finishes only the mixers' knobs, which the sequencer needs.
 2. The block's notes are found next. `Engine.strike` tells a track's modulators, and the master's, about each one.

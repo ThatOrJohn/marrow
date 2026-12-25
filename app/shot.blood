@@ -72,6 +72,15 @@ priv fn with_audio(move s: app.State) -> app.State {
     move s
 }
 
+/// The same rack, presets and choice, for another picture.
+priv fn group_again(from: app.State) -> app.State {
+    let s = mid_song(3, .Arrange)
+    s.song = from.song.clone()
+    s.picking = from.picking
+    for x in from.shelf { s.shelf.push(app.Shelved { name: x.name.clone(), what: x.what.clone() }) }
+    s
+}
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     if args.len() != 1 {
@@ -180,9 +189,22 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         for (i, k, v) in [(0u64, 0u64, 0.35f32), (1, 1, 0.2), (2, 0, -0.1)] { deep.song.apply(.InnerDepth { n: engine.inner(3, 2, i), k, v }) }
         for i in 0..3u64 { deep.tel[engine.TEL_INNER + 2 * engine.INNER + i] = mods_now[i] }
         let x = shoot("${args[0]}/inside.png", move deep)
+        // Two groups in one rack, and what can be put in place of the first.
+        let group = mid_song(3, .Arrange)
+        for (slot, kind) in [(2u64, 1u64), (3, 2), (4, 3), (5, 4), (6, 5)] { for c in group.song.install(3, slot, kind) { group.song.apply(c) } }
+        for c in group.song.reroute(3, 3) ?? [] { group.song.apply(c) }
+        for slot in [4u64, 7] { for c in group.song.group_back(3, slot) { group.song.apply(c) } }
+        for name in ["Wide", "Dirt beside clean, for a bass", "Slow swell", "Telephone", "Underwater"] {
+            if group.song.preset_of(3, 3) is .Some(what) { group.shelf.push(app.Shelved { name: name.clone(), what: what.clone() }) }
+        }
+        let trays = shoot("${args[0]}/groups.png", group_again(group))
+        group.picking = .Some(.Slot { strip: 3, slot: 7 })
+        let shelf = shoot("${args[0]}/presets.png", group_again(group))
+        group.naming = .Some("Wide")
+        let naming = shoot("${args[0]}/name.png", move group)
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

@@ -28,7 +28,7 @@ A Sonnet task should be started with: the item below, `docs/ARCHITECTURE.md`, an
 
 | Borrowed from | Works now | Biggest gap |
 |---|---|---|
-| Reason | One instrument and twelve effects per track, in a chain that can split into four branches | Presets, and splits inside splits |
+| Reason | One instrument and twelve effects per track, in a chain that can split into four branches | Splits inside splits, and knobs that turn several others |
 | Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation, audio tracks | Buses, EQ, comping takes |
 | FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Sliced audio |
 | Bitwig | Four song-wide modulators that can move any knob, and three inside each device | Modulation per voice, clip launching |
@@ -98,8 +98,8 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 - Up to twelve effects per track, in a chain that can split into parallel branches, as in Bitwig. Built on 2026-12-25. Tested by adding up branches rendered alone, by rewiring a steady tone, and by comparing two version 7 songs from before and after, which bounce to the same bytes. Still to do: follow the steps for splitting in the README, and listen. A branch can't be split again yet.
 - Three modulators inside every device, which can follow its notes. Built on 2026-12-25. Tested by following them block by block, and by comparing two songs from before and after, which bounce to the same bytes. Still to do: follow the steps for **Mod** in the README, and listen. They act on a whole track, not on each voice.
-- **[Opus]** Device groups, and what a preset file holds.
-- **[Sonnet]** Saving, loading and browsing presets, once the file is settled. Pattern: `app/song_file.blood`.
+- Groups of effects, and presets of an effect, a group or a track's whole rack. Built on 2026-12-25. Tested by loading a preset into another song and comparing the sound, sample for sample, by editing a rack at random and checking its groups after each edit, and by comparing the demo from before and after, which bounces to the same bytes. Still to do: follow the steps for presets in the README, and listen. No presets come with the app yet: someone has to make some that sound good. A group has no name or knobs of its own.
+- **[Opus]** Knobs on a group that each turn several of its devices' knobs, as in Reason's Combinator. They need slots in `params`, so the song and preset formats both change.
 - **[Sonnet]** More devices, one at a time. "Adding a device" in the architecture notes is the recipe, and the engine tests loop over every device. Someone still has to listen to each.
 
 **Done when** a track can run two effect branches side by side, a preset of it loads into another song, and every version 7 song still sounds the same.

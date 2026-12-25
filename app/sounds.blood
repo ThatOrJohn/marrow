@@ -72,12 +72,7 @@ pub fn hand_over(mut s: State, lanes: engine.Lanes) needs { device.Sys } {
 /// A file name like `stem` that nothing in the song or its folder has, whatever its capitals: most Macs
 /// can't tell those apart.
 priv fn State.free_name(s: State, stem: str) -> str needs { std.sys.Fs } {
-    let letters = std.bytes.of_str(stem)
-    for i in 0..letters.len() { if letters[i] == '/' || letters[i] == '\\' || letters[i] == ':' || letters[i] < 32 { letters[i] = '-' } }
-    let plain: str = try { std.text.from_utf8_slice(letters)? } catch { _ => "" }
-    if plain.len() > 100 { plain = plain[0..plain.floor_char_boundary(100)].clone() }
-    while plain.starts_with(".") { plain = plain[1..plain.len()].clone() }
-    if plain.trim().len() == 0 { plain = "Sound" }
+    let plain = plain_name(stem)
     let n: u64 = 1
     while true {
         let name = if n == 1 { "$plain.wav" } else { "$plain $n.wav" }
@@ -87,6 +82,16 @@ priv fn State.free_name(s: State, stem: str) -> str needs { std.sys.Fs } {
         n += 1
     }
     ""
+}
+
+/// `stem` without what a file name can't have.
+fn plain_name(stem: str) -> str {
+    let letters = std.bytes.of_str(stem)
+    for i in 0..letters.len() { if letters[i] == '/' || letters[i] == '\\' || letters[i] == ':' || letters[i] < 32 { letters[i] = '-' } }
+    let plain: str = try { std.text.from_utf8_slice(letters)? } catch { _ => "" }
+    if plain.len() > 100 { plain = plain[0..plain.floor_char_boundary(100)].clone() }
+    while plain.starts_with(".") { plain = plain[1..plain.len()].clone() }
+    if plain.trim().len() == 0 { "Sound" } else { plain.trim().clone() }
 }
 
 /// Puts a sound's file in the song's folder.
@@ -100,7 +105,7 @@ priv fn write_sound(folder: str, name: str, bytes: Vec<u8>) -> bool needs { std.
 
 /// Adds a sound to the song and its folder, and returns its number. If the file can't be written it
 /// is kept, and saving tries again.
-priv fn add_sound(mut s: State, stem: str, move bytes: Vec<u8>, move samples: Vec<f32>) -> u64 needs { std.sys.Fs } {
+fn add_sound(mut s: State, stem: str, move bytes: Vec<u8>, move samples: Vec<f32>) -> u64 needs { std.sys.Fs } {
     let name = s.free_name(stem)
     let slot = s.song.sounds.len()
     if !write_sound(s.path, name, bytes) {

@@ -14,6 +14,8 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 
 - Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush or duck). The master takes twelve effects too.
 - Effects in a chain, or split into as many as four branches that play side by side, each with its own level.
+- Groups of effects that move, leave and are saved as one.
+- Presets of an effect, a group, or a track's instrument with all its effects, which any song can use.
 - Eight patterns per track, each 1, 2, 4 or 8 bars long. A note can have any pitch, start, length and velocity, and its own place between left and right.
 - Slides: a note can glide to another pitch while it sounds, and a chord to another chord.
 - A piano roll to draw, select, move, stretch, copy and quantize notes, with a velocity lane. It shades the song's scale but doesn't hold you to it.
@@ -84,6 +86,36 @@ Why split? An effect in a chain changes everything that goes through it. In a br
 4. Press **Dry** and choose **Chorus**. Now both branches change the sound, without either hearing the other.
 
 If you hear no difference, make sure that the song is somewhere the bass plays, such as bars 3 to 8.
+
+Effects that belong together can be a group. Press the name of the second one, then **Group with** the one before it. A group shares a tray on the line above the rack, and always holds a split whole.
+
+| On a group, press | To |
+|---|---|
+| **<** on its first effect | Move the whole group past what comes before it. On its other effects, **<** only moves them inside the group |
+| An effect's name, then **Ungroup** | Leave the effects where they are, but apart |
+| An effect's name, then **Remove group** | Take all of them out |
+
+A preset is a sound you keep, to use in any song. Press a device's name to save one or to choose one:
+
+| Press the name of | Then **Save preset** keeps | And a preset you choose replaces |
+|---|---|---|
+| An instrument | It and all of its track's effects | The same. The notes and the **Mix** card stay |
+| An effect | That effect | That effect |
+| An effect in a group | The whole group | The whole group |
+
+**Add track** and **Add effect** offer presets too. A preset holds every knob on its cards, what is behind **Mod**, and a sampler's sound. It leaves out the song's four modulators, automation and the **Mix** card, because those belong to the song.
+
+Why use them? Building a good sound takes a while, and you will want it again. To try it on the demo:
+
+1. Press **Bass** in the track list, then **Add effect**, then **Drive**. Press **Add effect** again, then **Echo**. The line above the rack now ends in Drive and Echo.
+2. Press **Echo** on its card, then **Group with Drive**. Both names now sit in one tray.
+3. Press **Save preset**, type `Dirty echo`, and press Return.
+4. Press **Close**, then **Lead** in the track list, then **Add effect**. `Dirty echo` is beside **Presets**: press it. The lead now has both effects, set the way the bass had them.
+5. Press **Close**, then **S** beside Lead to hear it alone. Click bar 5 on the ruler and press Space. The lead is rougher than before, and repeats itself. Press **Undo** to hear it without.
+
+After you press a preset the choice stays open, so you can press one after another while the music plays. If you see no preset, check that you pressed an effect and not an instrument, because each only offers its own kind.
+
+Presets are folders in `~/Library/Application Support/Blood DAW/Presets`. In Finder, press Shift-Cmd-G and paste that to rename or delete them, or to copy them to another Mac.
 
 A modulator moves a knob for you, over and over. The song's four can move any knob. The three behind **Mod** belong to one device, and are the only ones that can follow its track's notes:
 
