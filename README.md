@@ -1,4 +1,4 @@
-# Blood DAW
+# Marrow
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), aiming for Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation in one program. macOS on Apple Silicon.
 
@@ -11,9 +11,9 @@ blood run --release app.learn.main
 Otherwise:
 
 ```sh
-blood run --release app.main                  # opens song.daw, or the demo if there isn't one
-blood run --release app.main -- my.daw        # opens or creates my.daw
-blood run --release app.bounce.main -- my.daw out.wav    # renders a WAV without a window
+blood run --release app.main                  # opens song.marrow, or the demo if there isn't one
+blood run --release app.main -- my.marrow     # opens or creates my.marrow
+blood run --release app.bounce.main -- my.marrow out.wav    # renders a WAV without a window
 blood run --release app.probe.main            # silent check for MIDI input, recording, automation and audio dropouts (it never opens the microphone); add "-- full" for 16 busy tracks
 blood run --release app.mic.main              # opens the microphone for ten seconds and reports how late you hear yourself
 ```
@@ -22,10 +22,10 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 
 It explains each step in a strip across the window, and outlines what to press in yellow. It notices when you have done a step and moves on, and says so if you stray. You write a beat, a bass line and a tune, lay them along the timeline, add an echo, mix a little, and save. No keyboard or music knowledge is needed, but headphones help.
 
-The song is saved as `first-song.daw` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.daw`, to start again. To turn the song into a WAV file that you can send to people:
+The song is saved as `first-song.marrow` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.marrow`, to start again. To turn the song into a WAV file that you can send to people:
 
 ```sh
-blood run --release app.bounce.main -- first-song.daw first-song.wav
+blood run --release app.bounce.main -- first-song.marrow first-song.wav
 ```
 
 ## What works
@@ -50,7 +50,7 @@ blood run --release app.bounce.main -- first-song.daw first-song.wav
 - Mute, solo, shared reverb and delay, kick-driven pumping, glue compression, stereo width.
 - Undo and redo for every edit, and songs from earlier versions still open.
 - Closing the window or quitting with unsaved work asks whether to save it first.
-- A song is a folder, `NAME.daw`, with its sounds inside, so copying the folder to another Mac copies everything. Opening an older `NAME.json` and saving makes `NAME.daw` beside it, and leaves the old file alone.
+- A song is a folder, `NAME.marrow`, with its sounds inside, so copying the folder to another Mac copies everything. Opening an older `NAME.json` and saving makes `NAME.marrow` beside it, and leaves the old file alone. Songs called `NAME.daw`, from before the program was called Marrow, still open, and save where they are.
 
 | Key | Does |
 |---|---|
@@ -133,7 +133,7 @@ Why use them? Building a good sound takes a while, and you will want it again. T
 
 After you press a preset the choice stays open, so you can press one after another while the music plays. If you see no preset, check that you pressed an effect and not an instrument, because each only offers its own kind.
 
-Presets are folders in `~/Library/Application Support/Blood DAW/Presets`. In Finder, press Shift-Cmd-G and paste that to rename or delete them, or to copy them to another Mac.
+Presets are folders in `~/Library/Application Support/Marrow/Presets`. In Finder, press Shift-Cmd-G and paste that to rename or delete them, or to copy them to another Mac.
 
 A modulator moves a knob for you, over and over. The song's four can move any knob. The three behind **Mod** belong to one device, and are the only ones that can follow its track's notes:
 

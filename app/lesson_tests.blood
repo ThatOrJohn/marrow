@@ -1,7 +1,7 @@
 namespace app
 
 priv fn learner() -> State {
-    let s = State.new(engine.Project.empty(), "first-song.daw")
+    let s = State.new(engine.Project.empty(), "first-song.marrow")
     begin_lesson(mut s)
     s
 }
@@ -41,7 +41,7 @@ test "pressing what is outlined finishes every step, and leaves a song" {
         }
         assert s.lesson is .None
         assert s.song.length() == 16 && s.song.valid() && !s.dirty
-        assert load("first-song.daw/song.json") == .Some(s.song.clone())
+        assert load("first-song.marrow/song.json") == .Some(s.song.clone())
         assert engine_copy_with_devices(mut s, engine.Project.empty()) == s.song
     }
 }
@@ -127,7 +127,7 @@ test "opening the song again carries on after the last thing done" {
         for (task, then) in [(Task.AddDrums, Task.OpenNotes), (.Kick, .Loop), (.LayBells, .Listen), (.Pan, .SaveIt)] {
             follow_to(mut s, task)
             follow_step(mut s)
-            let again = State.new(s.song.clone(), "first-song.daw")
+            let again = State.new(s.song.clone(), "first-song.marrow")
             begin_lesson(mut again)
             assert step_of(again) == then
         }

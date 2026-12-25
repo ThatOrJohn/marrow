@@ -10,7 +10,7 @@ priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
     for _ in 0..4u64 {
         let _ = r.next(
             mut s,
-            { s, mut sh => sh.window(ui.app.MAIN, "Blood DAW", app.WIN_W, app.window_h(s)) },
+            { s, mut sh => sh.window(ui.app.MAIN, "Marrow", app.WIN_W, app.window_h(s)) },
             { _, s, mut v => app.draw(s, mut v) },
             { mut _s, move _m, mut _c => () },
         )
@@ -84,7 +84,7 @@ priv fn group_again(from: app.State) -> app.State {
 
 /// The tutorial at step `task`, with everything before it done.
 priv fn learning(task: app.Task, page: app.Page) -> app.State needs { device.Sys, std.sys.Fs } {
-    let s = app.State.new(engine.Project.empty(), "first-song.daw")
+    let s = app.State.new(engine.Project.empty(), "first-song.marrow")
     s.tel[engine.TEL_LOAD] = 0.12
     let at: u64 = 0
     while app.TASKS[at] != task { at += 1 }

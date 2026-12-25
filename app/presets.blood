@@ -1,9 +1,9 @@
-/// Presets on disk, and what the window does with them. Each is a folder, `NAME.dawpreset`, holding
+/// Presets on disk, and what the window does with them. Each is a folder, `NAME.marrowpreset`, holding
 /// `preset.json` and, for a sampler, its sound in `audio`. They are kept outside any song, so every song can
 /// use them, and copying the folder to another Mac copies all of a preset.
 namespace app
 
-const PRESET_END: str = ".dawpreset"
+const PRESET_END: str = ".marrowpreset"
 /// How many are on show at once while choosing.
 pub const SHELF: u64 = 4
 

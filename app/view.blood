@@ -199,7 +199,7 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
     let big = v.style(words(18.0, ui.FACE_TABULAR_MONO, TEXT))
     let moves = v.style(words(12.0, ui.FACE_REGULAR, 0x4FC3A1))
     v.row("transport", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        v.text("title", "Blood DAW", title)
+        v.text("title", "Marrow", title)
         chip(mut v, s, "play", if s.playing { "Stop" } else { "Play" }, 58.0, if s.playing { .Some(0x4FC3A1) } else { .None }, .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
         chip(mut v, s, "record", if s.recording && left > 0 { "In $left" } else { "Record" }, 66.0, if s.recording { .Some(0xF25555) } else { .None }, .Record)

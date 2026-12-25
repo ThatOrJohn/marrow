@@ -1,5 +1,5 @@
 /// Opens the window on the main thread and renders audio on another:
-/// `blood run --release app.main -- [SONG.daw]`
+/// `blood run --release app.main -- [SONG.marrow]`
 namespace app
 
 /// Queued audio, in frames at 48 kHz: 512 is about 11 ms.
@@ -97,7 +97,7 @@ priv fn run_window(move state: State, lanes: engine.Lanes) -> u8 needs { ui.Wind
     while r.next(
         mut s,
         { s, mut sh =>
-            sh.window(ui.app.MAIN, "Blood DAW", WIN_W, window_h(s))
+            sh.window(ui.app.MAIN, "Marrow", WIN_W, window_h(s))
             // The close button and Cmd-Q both ask here, so unsaved work isn't lost.
             sh.on_close(.Close)
             // Nothing tells the window about MIDI, so while it isn't redrawing it looks now and then.
@@ -119,7 +119,7 @@ pub fn main() -> u8 { provide { std.sys.Host, device.Sys, std.tasks.PoolTasks, u
 /// Opens a song in the window, or the tutorial's song with the tutorial beside it.
 pub fn open_app(learn: bool) -> u8 needs { std.sys.Host, device.Sys, std.tasks.Tasks, ui.WindowHost } {
     let args = std.os.args()
-    let path = if args.len() > 0 { args[0].clone() } else if learn { "first-song.daw" } else { "song.daw" }
+    let path = if args.len() > 0 { args[0].clone() } else if learn { "first-song.marrow" } else { "song.marrow" }
     let song = if learn { engine.Project.empty() } else { engine.Project.demo() }
     let place = find_song(path)
     if place.file is .Some(file) {
@@ -133,7 +133,7 @@ pub fn open_app(learn: bool) -> u8 needs { std.sys.Host, device.Sys, std.tasks.T
     }
     let state = State.new(song.clone(), place.folder)
     // Where macOS wants programs to keep such things, so it needs no permission.
-    if std.sys.Env.var("HOME") is .Some(home) { state.presets = "$home/Library/Application Support/Blood DAW/Presets" }
+    if std.sys.Env.var("HOME") is .Some(home) { state.presets = "$home/Library/Application Support/Marrow/Presets" }
     state.bring(load_sounds(place.folder, song))
     if learn { begin_lesson(mut state) }
     let lanes = engine.Lanes.new(song)

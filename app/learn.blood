@@ -1,4 +1,4 @@
-/// Opens the tutorial, in a song of its own: `blood run --release app.learn.main -- [SONG.daw]`
+/// Opens the tutorial, in a song of its own: `blood run --release app.learn.main -- [SONG.marrow]`
 namespace app.learn
 
 pub fn main() -> u8 { provide { std.sys.Host, device.Sys, std.tasks.PoolTasks, ui.WindowHost } { app.open_app(true) } }
