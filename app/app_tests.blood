@@ -496,16 +496,16 @@ test "pressing the timeline lays and clears clips, and the ruler moves the cue" 
         let .Some(ci) = w.slab.shown.find(editor.child("clips")) else { assert false; return }
         let c = w.slab.shown.presented[ci]
         for _ in 0..2u64 {
-            w.input_with(mut s, ui.Input.Down { x: c.x + BAR_W * 3.5, y: c.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
-            w.input_with(mut s, ui.Input.Move { x: c.x + BAR_W * 4.5, y: c.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
-            w.input_with(mut s, ui.Input.Up { x: c.x + BAR_W * 4.5, y: c.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            w.input_with(mut s, ui.Input.Down { x: c.x + s.bar_w() * 3.5, y: c.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            w.input_with(mut s, ui.Input.Move { x: c.x + s.bar_w() * 4.5, y: c.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            w.input_with(mut s, ui.Input.Up { x: c.x + s.bar_w() * 4.5, y: c.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
             if s.song.length() == 0 { break }
             assert s.song.timeline.slice(2, 6) == [0, 3, 3, 0]
         }
         assert s.song.length() == 0
         let .Some(ri) = w.slab.shown.find(editor.child("ruler")) else { assert false; return }
         let r = w.slab.shown.presented[ri]
-        w.input_with(mut s, ui.Input.Down { x: r.x + BAR_W * 9.5, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Down { x: r.x + s.bar_w() * 9.5, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         assert s.cue == 9
         let _ = engine_copy(one_bass())
     }

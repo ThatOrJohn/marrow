@@ -10,7 +10,7 @@ const LABEL_W: f32 = 74.0
 const MIDDLE_H: f32 = 484.0
 const HEAD_H: f32 = 30.0
 const LINE_H: f32 = 25.0
-pub const BAR_W: f32 = 14.0
+pub const TIMELINE_W: f32 = 896.0
 const KNOB_W: f32 = 49.0
 const RACK_H: f32 = 126.0
 const RACK_GAP: f32 = 8.0
@@ -179,12 +179,22 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
     } }
 }
 
+/// How far along a meter `level` reaches, `0..1`. Square root spreads the quiet end out, roughly like
+/// a decibel scale.
+priv fn loudness(level: f32) -> f32 { std.f32.sqrt(engine.clamp(level, 0.0, 1.0)) }
+
+/// A playhead `x` across and `h` tall, with a glow around it.
+fn playline(mut c: ui.canvas.Ctx, x: f32, h: f32, rgb: u32) {
+    let (top, foot) = (ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h))
+    c.line(top, foot, ui.canvas.StrokeStyle { width: 10.0, ink: ui.Color.from_rgb(rgb, 0.12) })
+    c.line(top, foot, ui.canvas.StrokeStyle { width: 2.0, ink: ink(rgb) })
+}
+
 priv fn meter(mut v: ui.View<Msg>, level: f32, w: f32, rgb: u32) {
     let back = v.style(ui.Style { bg: .Some(ink(LINE)), radius: 2.0, clip_children: true })
     let hot = v.style(ui.Style { bg: .Some(ink(if level > 0.95 { 0xF25555 } else { rgb })), radius: 2.0 })
-    // Square root spreads the quiet end out, roughly like a decibel scale.
-    let len = w * engine.clamp(std.f32.sqrt(engine.clamp(level, 0.0, 1.0)), 0.0, 1.0)
-    v.row("meter", ui.Box { w: .Fixed(w), h: .Fixed(4.0), style: back }) { mut v =>
+    let len = w * loudness(level)
+    v.row("meter", ui.Box { w: .Fixed(w), h: .Fixed(7.0), style: back }) { mut v =>
         v.rect("level", ui.Box { w: .Fixed(len), h: .Fill, style: hot })
     }
 }
@@ -237,7 +247,9 @@ priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
     let on = s.track == strip
     let rgb = strip_ink(strip)
     let heard = strip == engine.MASTER || s.song.audible(strip)
-    let st = v.style(ui.Style { bg: .Some(ink(if on { LINE } else { PANEL })), radius: 5.0, pad: ui.Insets.xy(6.0, 0.0) })
+    // A row takes on its track's color when selected, and pulses with what it plays.
+    let glow = (if on { 0.16 } else { 0.0 }) + 0.22 * loudness(s.tel[engine.TEL_PEAK + strip])
+    let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(if on { LINE } else { PANEL }), ink(rgb), glow)), radius: 5.0, pad: ui.Insets.xy(6.0, 0.0) })
     v.row("t$strip", ui.Box { h: .Fixed(LINE_H), gap: 5.0, align: .Center, style: st }) { mut v =>
         let aim = s.aims_at(.Track(strip))
         let name = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(if aim { 5.0 } else { 0.0 }, 3.0), radius: 4.0, border_w: if aim { 2.0 } else { 0.0 }, border: .Some(ink(AIM)), ..words(12.5, ui.FACE_SEMIBOLD, if heard { rgb } else { DIM }) })
@@ -280,15 +292,28 @@ pub fn track_on_row(p: engine.Project, i: u64) -> Option<u64> {
     .None
 }
 
-/// The bar and row `(x, y)` points into the timeline fall on.
-pub fn clip_at(x: f32, y: f32) -> (u64, u64) {
-    let bar = std.num.min((std.num.max(x, 0.0) / BAR_W).to_u64(), engine.BARS - 1)
+/// The bars that fit the song with room to carry on: at least 16, in eights.
+pub fn State.fitted_bars(s: State) -> u64 {
+    std.num.min(std.num.max((s.song.length() + 4 + 7) / 8 * 8, 16), engine.BARS)
+}
+
+/// The bars the timeline shows.
+pub fn State.arrange_bars(s: State) -> u64 {
+    if s.gesture is .Clips { .. } || s.gesture is .Tape { .. } { s.held } else { s.fitted_bars() }
+}
+
+/// How wide the timeline draws a bar.
+pub fn State.bar_w(s: State) -> f32 { TIMELINE_W / s.arrange_bars().to_f32() }
+
+/// The bar and row `(x, y)` points into the timeline fall on, when a bar is `bar_w` wide.
+pub fn clip_at(x: f32, y: f32, bar_w: f32) -> (u64, u64) {
+    let bar = std.num.min((std.num.max(x, 0.0) / bar_w).to_u64(), engine.BARS - 1)
     (bar, (std.num.max(y, 0.0) / LINE_H).to_u64())
 }
 
 /// Bar numbers and the cue over `span` bars from `left`. Clicking one moves the cue there.
 fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
-    let w = BAR_W * engine.BARS.to_f32()
+    let w = TIMELINE_W
     let bar_w = w / span.to_f32()
     let small = v.style(words(10.5, ui.FACE_TABULAR_MONO, DIM))
     let each: u64 = if span > 16 { 4 } else { 1 }
@@ -311,7 +336,7 @@ fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
 
 /// Track `t`'s clips over `span` bars from `left`.
 fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
-    let bar_w = BAR_W * engine.BARS.to_f32() / span.to_f32()
+    let bar_w = TIMELINE_W / span.to_f32()
     let num = v.style(ui.Style { font: ui.Font.aligned(10.0, ui.FACE_SEMIBOLD, .Center), color: .Some(ink(BG)) })
     let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
     let clip = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(rgb), ink(PANEL), 0.15)), radius: 3.0, pad: ui.Insets.xy(0.0, 4.0) })
@@ -329,7 +354,11 @@ fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
                 if if long { s.song.part(t, bar + len) == 0 } else { (bar + len) % 4 == 0 } { break }
                 len += 1
             }
-            let look = if val > 0 { clip } else if (bar / 4) % 2 == 0 { light } else { dark }
+            // The block being heard brightens with its track's level.
+            let now = s.tel[engine.TEL_BAR].to_u64()
+            let heard = s.playing && s.follow && val > 0 && now >= bar && now < bar + len
+            let lit = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.15 + 0.4 * loudness(s.tel[engine.TEL_PEAK + t]))), radius: 3.0, pad: ui.Insets.xy(0.0, 4.0), border_w: 1.0, border: .Some(ink(TEXT)) })
+            let look = if heard { lit } else if val > 0 { clip } else if (bar / 4) % 2 == 0 { light } else { dark }
             v.row("c$bar", ui.Box { w: .Fixed(bar_w * len.to_f32()), h: .Fill, pad: ui.Insets.all(1.0) }) { mut v =>
                 v.row("f", ui.Box { w: .Fill, h: .Fill, style: look, justify: .Center }) { mut v =>
                     if val > 0 { v.text("n", "$val", num) }
@@ -342,31 +371,33 @@ fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
 
 priv fn timeline(mut v: ui.View<Msg>, s: State) {
     let st = panel(mut v)
-    let w = BAR_W * engine.BARS.to_f32()
+    let w = TIMELINE_W
+    let span = s.arrange_bars()
+    let bar_w = s.bar_w()
     let small = v.style(words(10.5, ui.FACE_TABULAR_MONO, DIM))
     let rows: u64 = 0
     for t in 0..engine.TRACKS { if s.song.used(t) { rows += 1 } }
     let h = LINE_H * rows.to_f32()
     v.col("editor", ui.Box { w: .Fixed(LABEL_W + CELL_W * 16.0 + 24.0), h: .Fill, style: st }) { mut v =>
-        ruler(mut v, s, 0, engine.BARS)
+        ruler(mut v, s, 0, span)
         v.stack("clips", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
             v.col("rows", ui.Box { w: .Fixed(w) }) { mut v =>
                 for t in 0..engine.TRACKS {
                     if !s.song.used(t) { continue }
-                    if s.song.device(t, 1) == engine.AUDIO { tape_row(mut v, s, t, 0, engine.BARS) } else { clip_row(mut v, s, t, 0, engine.BARS) }
+                    if s.song.device(t, 1) == engine.AUDIO { tape_row(mut v, s, t, 0, span) } else { clip_row(mut v, s, t, 0, span) }
                 }
             }
             v.canvas("head", ui.Size { w, h }) { mut c, _ =>
                 if s.playing && s.follow {
-                    let x = BAR_W * (s.tel[engine.TEL_BAR] + s.tel[engine.TEL_STEP] / 16.0)
-                    c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) })
+                    let x = bar_w * (s.tel[engine.TEL_BAR] + s.tel[engine.TEL_STEP] / 16.0)
+                    playline(mut c, x, h, TEXT)
                 }
                 aim_bars(mut c, s)
             }
             v.on_input { move e =>
-                let (bar, i) = clip_at(e.x, e.y)
+                let (bar, i) = clip_at(e.x, e.y, bar_w)
                 let t = track_on_row(s.song, i)
-                let tick = std.num.min((std.num.max(e.x, 0.0) / BAR_W * engine.BAR.to_f32()).to_u64(), engine.SONG_TICKS - 1)
+                let tick = std.num.min((std.num.max(e.x, 0.0) / bar_w * engine.BAR.to_f32()).to_u64(), engine.SONG_TICKS - 1)
                 match e.kind {
                     .Down { button, .. } => if t is .Some(t) {
                         if s.song.device(t, 1) == engine.AUDIO {

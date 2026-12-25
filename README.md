@@ -55,7 +55,7 @@ blood run --release app.bounce.main -- first-song.marrow first-song.wav
 - Slides: a note can glide to another pitch while it sounds, and a chord to another chord.
 - A piano roll to draw, select, move, stretch, copy and quantize notes, with a velocity lane. It shades the song's scale but doesn't hold you to it.
 - Recording from a MIDI keyboard into the current pattern, with a bar of count-in. It loops and adds to what is there, keeps your timing and dynamics unless you ask it to quantize, and undoes in one step.
-- A 64-bar timeline of patterns. A long pattern plays through the bars you lay it over, then repeats. **Song** plays it; **Pattern** loops each track's current pattern instead.
+- A 64-bar timeline of patterns, which zooms out as the song grows. What is playing lights up. A long pattern plays through the bars you lay it over, then repeats. **Song** plays it; **Pattern** loops each track's current pattern instead.
 - Four modulators (LFOs, random, kick follower). Press **Assign**, then drag any knob to set how far it moves.
 - Three more modulators inside every instrument and effect, which move only its own knobs and go where it goes. They can also follow the notes: falling from each one, or picking somewhere new for each.
 - Automation for any knob, with a lane along the song. Record it by moving the knob while the song plays, or draw it. Select several points to move, copy or erase them together. Bounces include it.
