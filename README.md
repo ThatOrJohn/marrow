@@ -2,12 +2,30 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), aiming for Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation in one program. macOS on Apple Silicon.
 
+New to music software? Start with the tutorial, which takes you from an empty window to a short song:
+
+```sh
+blood run --release app.learn.main
+```
+
+Otherwise:
+
 ```sh
 blood run --release app.main                  # opens song.daw, or the demo if there isn't one
 blood run --release app.main -- my.daw        # opens or creates my.daw
 blood run --release app.bounce.main -- my.daw out.wav    # renders a WAV without a window
 blood run --release app.probe.main            # silent check for MIDI input, recording, automation and audio dropouts (it never opens the microphone); add "-- full" for 16 busy tracks
 blood run --release app.mic.main              # opens the microphone for ten seconds and reports how late you hear yourself
+```
+
+## The tutorial
+
+It explains each step in a strip across the window, and outlines what to press in yellow. It notices when you have done a step and moves on, and says so if you stray. You write a beat, a bass line and a tune, lay them along the timeline, add an echo, mix a little, and save. No keyboard or music knowledge is needed, but headphones help.
+
+The song is saved as `first-song.daw` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.daw`, to start again. To turn the song into a WAV file that you can send to people:
+
+```sh
+blood run --release app.bounce.main -- first-song.daw first-song.wav
 ```
 
 ## What works
@@ -186,7 +204,7 @@ A copy takes the place of whatever was in the stretch it lands on. Lanes play wi
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app
-blood run app.shot.main -- DIR   # saves pictures of the window
+blood run app.shot.main -- DIR   # saves pictures of the window; add "app" or "lesson" for only the app or the tutorial
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub runs these on every pull request.

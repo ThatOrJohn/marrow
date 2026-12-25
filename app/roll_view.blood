@@ -36,12 +36,12 @@ priv fn tools(mut v: ui.View<Msg>, s: State) {
     let grid: u64 = 0
     while GRIDS[grid] != s.grid { grid += 1 }
     v.row("tools", ui.Box { h: .Fixed(TOOLS_H), gap: 6.0 }) { mut v =>
-        dot(mut v, "length", if bars == 1 { "1 bar long" } else { "$bars bars long" }, 80.0, .None, .NextLength)
-        if bars > 1 { dot(mut v, "zoom", if s.zoom == 0 || s.zoom >= bars { "Show all" } else if s.zoom == 1 { "Show 1 bar" } else { "Show ${s.zoom} bars" }, 84.0, .None, .NextZoom) }
-        dot(mut v, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
-        dot(mut v, "quantize", "Quantize", 70.0, .None, .Quantize)
-        if !s.drums() { dot(mut v, "slide", "Slide", 46.0, if s.all_slides() { .Some(strip_ink(s.track)) } else { .None }, .ToggleSlide) }
-        dot(mut v, "auto", "Quantize as I record", 138.0, if s.auto_quantize { .Some(0x4FC3A1) } else { .None }, .ToggleAutoQuantize)
+        dot(mut v, s, "length", if bars == 1 { "1 bar long" } else { "$bars bars long" }, 80.0, .None, .NextLength)
+        if bars > 1 { dot(mut v, s, "zoom", if s.zoom == 0 || s.zoom >= bars { "Show all" } else if s.zoom == 1 { "Show 1 bar" } else { "Show ${s.zoom} bars" }, 84.0, .None, .NextZoom) }
+        dot(mut v, s, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
+        dot(mut v, s, "quantize", "Quantize", 70.0, .None, .Quantize)
+        if !s.drums() { dot(mut v, s, "slide", "Slide", 46.0, if s.all_slides() { .Some(strip_ink(s.track)) } else { .None }, .ToggleSlide) }
+        dot(mut v, s, "auto", "Quantize as I record", 138.0, if s.auto_quantize { .Some(0x4FC3A1) } else { .None }, .ToggleAutoQuantize)
         v.space()
         let n = s.picked().len()
         if n > 0 { v.text("count", "$n selected", dim) }
@@ -156,6 +156,7 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
                     if playhead(s) is .Some(x) {
                         c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, ROLL_H), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
                     }
+                    aim_notes(mut c, s)
                 }
             }
             v.on_input { move e =>
@@ -172,7 +173,7 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
         }
         v.spacer("gap", .Fixed(1.0), .Fixed(6.0))
         v.row("dynamics", ui.Box { h: .Fixed(VELOCITY_H) }) { mut v =>
-            v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => dot(mut v, "which", if s.pans { "Pan" } else { "Velocity" }, 58.0, .None, .TogglePans) }
+            v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => dot(mut v, s, "which", if s.pans { "Pan" } else { "Velocity" }, 58.0, .None, .TogglePans) }
             v.stack("velocity", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(VELOCITY_H) }) { mut v =>
                 let bars: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
                 slab(mut bars, 0.0, 0.0, ROLL_W, VELOCITY_H, ink(0x212329))

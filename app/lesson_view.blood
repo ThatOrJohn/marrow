@@ -1,0 +1,210 @@
+/// Draws the tutorial: a strip with the step's words and a moving picture, and outlines where notes and
+/// bars should go. Buttons and knobs outline themselves: see `State.aims_at`.
+namespace app
+
+const LESSON_H: f32 = 108.0
+/// What the strip stands in for.
+const MODS_H: f32 = 52.0
+const PIC_W: f32 = 168.0
+const PIC_H: f32 = 84.0
+const LESSON_GREEN: u32 = 0x4FC3A1
+
+/// How tall the window opens.
+pub fn window_h(s: State) -> f32 { if s.lesson is .Some(_) { WIN_H + LESSON_H - MODS_H } else { WIN_H } }
+
+priv fn box_in(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, shade: ui.Color) {
+    if w <= 0.0 || h <= 0.0 { return }
+    let (a, b) = (ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + w, y))
+    let (p, q) = (ui.canvas.Pt.new(x + w, y + h), ui.canvas.Pt.new(x, y + h))
+    c.tri_solid(a, b, p, shade, ui.engine.TRI_SHARP_CA)
+    c.tri_solid(a, p, q, shade, ui.engine.TRI_SHARP_AB)
+}
+
+/// An empty box in the color that says "here".
+priv fn outline(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32) {
+    let shade = ink(AIM)
+    box_in(mut c, x, y, w, 2.0, shade)
+    box_in(mut c, x, y + h - 2.0, w, 2.0, shade)
+    box_in(mut c, x, y, 2.0, h, shade)
+    box_in(mut c, x + w - 2.0, y, 2.0, h, shade)
+}
+
+/// Outlines the notes that the step still asks for, if they belong in the pattern on show.
+fn aim_notes(mut c: ui.canvas.Ctx, s: State) {
+    if s.lesson is .None || s.detour() is .Some(_) { return }
+    let .Some(task) = s.task() else { return }
+    if s.track_of(instrument_of(task)) != .Some(s.track) { return }
+    let rows = s.roll_rows()
+    let row_h = ROLL_H / rows.to_f32()
+    for n in s.notes_left() {
+        let (a, b) = (engine.clamp(roll_x(s, n.start), 0.0, ROLL_W), engine.clamp(roll_x(s, n.start + n.len), 0.0, ROLL_W))
+        let down = row_down(s, s.row_of(n))
+        if b <= a || down < 0.0 || down >= rows.to_f32() { continue }
+        outline(mut c, a + 1.0, down * row_h, b - a - 1.0, row_h - 1.0)
+    }
+}
+
+/// Outlines the bars that the step asks to be filled.
+fn aim_bars(mut c: ui.canvas.Ctx, s: State) {
+    let .Some(task) = s.task() else { return }
+    let (from, to) = bars_of(task)
+    let .Some(t) = s.track_of(instrument_of(task)) else { return }
+    if to == from || s.step_done() { return }
+    let row: u64 = 0
+    for i in 0..t { if s.song.used(i) { row += 1 } }
+    outline(mut c, BAR_W * from.to_f32(), LINE_H * row.to_f32(), BAR_W * (to - from).to_f32(), LINE_H)
+}
+
+/// How far `now` is from `from` to `to`, `0..1`.
+priv fn between(now: f32, from: f32, to: f32) -> f32 { engine.clamp((now - from) / (to - from), 0.0, 1.0) }
+
+/// A bar of drums, lighting up as it plays. It takes two seconds, as it does in the song.
+priv fn picture_beat(mut c: ui.canvas.Ctx, clock: u64) {
+    let hits: [[u64; 16]; 3] = [
+        [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+        [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
+        [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0]
+    ]
+    let now = (clock % 125).to_f32() / 125.0 * 16.0
+    for row in 0..3u64 {
+        for i in 0..16u64 {
+            let x = 4.0 + 10.0 * i.to_f32()
+            let y = 10.0 + 22.0 * row.to_f32()
+            let since = now - i.to_f32()
+            let shade = if hits[row][i] == 0 { ink(if i % 4 == 0 { LINE } else { WELL }) } else if since >= 0.0 && since < 1.5 { ink(TEXT) } else { ink(INKS[0]) }
+            box_in(mut c, x, y, 8.0, 18.0, shade)
+        }
+    }
+    box_in(mut c, 4.0 + 10.0 * now, 6.0, 2.0, 70.0, ink(TEXT))
+}
+
+/// A note being dragged out to the length it should have.
+priv fn picture_drag(mut c: ui.canvas.Ctx, clock: u64) {
+    let now = (clock % 150).to_f32()
+    let far = between(now, 25.0, 95.0)
+    for i in 0..5u64 { box_in(mut c, 20.0 + 32.0 * i.to_f32(), 8.0, 1.0, 68.0, ink(LINE)) }
+    outline(mut c, 20.0, 30.0, 128.0, 22.0)
+    if now >= 20.0 { box_in(mut c, 22.0, 32.0, 10.0 + 114.0 * far, 18.0, ink(INKS[2])) }
+    // The pointer: an arrow, with a ring while the button is down.
+    let x = 30.0 + 112.0 * far
+    let y: f32 = 42.0
+    if now >= 20.0 && now < 105.0 { c.arc(ui.canvas.Pt.new(x, y), 9.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) }) }
+    c.tri_solid(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + 11.0, y + 11.0), ui.canvas.Pt.new(x, y + 16.0), ink(TEXT), 0)
+}
+
+/// Patterns being copied down onto a timeline until they are a song, which then plays.
+priv fn picture_song(mut c: ui.canvas.Ctx, clock: u64) {
+    let now = (clock % 400).to_f32()
+    let cell: f32 = 40.0
+    for t in 0..3u64 {
+        let x = 4.0 + 56.0 * t.to_f32()
+        box_in(mut c, x, 4.0, cell - 2.0, 14.0, ink(INKS[t]))
+        // Notes, each pattern's its own.
+        for i in 0..4u64 { box_in(mut c, x + 4.0 + 8.0 * i.to_f32(), 6.0 + ((i * (t + 1)) % 4).to_f32() * 2.5, 5.0, 2.0, ink(BG)) }
+        box_in(mut c, 4.0, 32.0 + 16.0 * t.to_f32(), cell * 4.0 - 2.0, 14.0, ink(WELL))
+    }
+    // Nine blocks, one after another: the drums play four, the bass three, and the bells two.
+    let n: u64 = 0
+    for t in 0..3u64 {
+        for i in t..4 {
+            let far = between(now, 20.0 + 24.0 * n.to_f32(), 42.0 + 24.0 * n.to_f32())
+            n += 1
+            if far <= 0.0 { continue }
+            let from = 4.0 + 56.0 * t.to_f32()
+            let to = 4.0 + cell * i.to_f32()
+            box_in(mut c, from + (to - from) * far, 4.0 + (28.0 + 16.0 * t.to_f32()) * far, cell - 2.0, 14.0, ink(INKS[t]))
+        }
+    }
+    if now > 260.0 { box_in(mut c, 4.0 + 158.0 * between(now, 260.0, 390.0), 28.0, 2.0, 54.0, ink(TEXT)) }
+}
+
+/// A note, and its echoes dying away.
+priv fn picture_echo(mut c: ui.canvas.Ctx, clock: u64) {
+    let now = (clock % 180).to_f32()
+    box_in(mut c, 4.0, 72.0, 160.0, 1.0, ink(LINE))
+    let tall: f32 = 60.0
+    for i in 0..6u64 {
+        let at = 10.0 + 20.0 * i.to_f32()
+        if now >= at {
+            let shade = if now < at + 8.0 { ink(TEXT) } else if i == 0 { ink(INKS[2]) } else { ui.Color.mix_srgb(ink(PANEL), ink(INKS[2]), 0.7) }
+            box_in(mut c, 10.0 + 27.0 * i.to_f32(), 72.0 - tall, 14.0, tall, shade)
+        }
+        tall *= 0.62
+    }
+}
+
+/// Three tracks' loudness, with one that comes down to sit among the rest.
+priv fn picture_level(mut c: ui.canvas.Ctx, clock: u64) {
+    let now = (clock % 220).to_f32()
+    let far = between(now, 50.0, 130.0)
+    for t in 0..3u64 {
+        let top: f32 = if t == 2 { 1.0 - 0.45 * far } else { 0.55 + 0.1 * t.to_f32() }
+        // Music moves, so the meters do.
+        let h = 66.0 * top * (0.9 + 0.1 * std.f32.sin(now * 0.2857 + t.to_f32() * 2.0))
+        let x = 36.0 + 36.0 * t.to_f32()
+        box_in(mut c, x, 8.0, 24.0, 68.0, ink(WELL))
+        box_in(mut c, x, 76.0 - h, 24.0, h, ink(INKS[t]))
+    }
+}
+
+/// A head from above, and a sound that wanders from one ear to the other.
+priv fn picture_pan(mut c: ui.canvas.Ctx, clock: u64) {
+    let turn = (clock % 300).to_f32() / 300.0 * 6.2832
+    let side = std.f32.sin(turn)
+    let mid = ui.canvas.Pt.new(84.0, 58.0)
+    c.arc(mid, 14.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 3.0, ink: ink(DIM) })
+    // Each ear is as bright as the sound is loud there.
+    for (x, loud) in [(66.0f32, 0.5 - 0.5 * side), (98.0, 0.5 + 0.5 * side)] {
+        box_in(mut c, x, 51.0, 4.0, 14.0, ui.Color.mix_srgb(ink(LINE), ink(INKS[2]), loud))
+    }
+    let at = ui.canvas.Pt.new(84.0 + 62.0 * side, 58.0 - 42.0 * std.f32.sqrt(engine.clamp(1.0 - side * side * 0.8, 0.0, 1.0)))
+    c.arc(at, 4.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 8.0, ink: ink(INKS[2]) })
+}
+
+/// The picture for a step. It rests after a while, so it doesn't pull at the eye.
+priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
+    let now = std.num.min(clock, PICTURE_TICKS - 1)
+    match task {
+        .OpenNotes | .Kick | .Loop | .ClapAndHat | .AddDrums => picture_beat(mut c, now)
+        .AddBass | .BassLine | .AddBells | .Melody => picture_drag(mut c, now)
+        .AddEcho => picture_echo(mut c, now)
+        .Level => picture_level(mut c, now)
+        .Pan => picture_pan(mut c, now)
+        _ => picture_song(mut c, now)
+    }
+}
+
+/// The step in hand: its picture, its words, and the ways out of it.
+priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
+    let task = TASKS[l.step]
+    let (name, what, why) = words_of(task)
+    let done = s.step_done()
+    let warning = s.lesson_warning()
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(ink(if done { LESSON_GREEN } else { LINE })) })
+    let title = v.style(words(13.5, ui.FACE_SEMIBOLD, TEXT))
+    let count = v.style(words(12.0, ui.FACE_MEDIUM, if done { LESSON_GREEN } else { DIM }))
+    let ask = v.style(words(13.0, ui.FACE_MEDIUM, TEXT))
+    let because = v.style(words(12.0, ui.FACE_REGULAR, if warning is .Some(_) && !done { AIM } else { DIM }))
+    v.row("lesson", ui.Box { h: .Fixed(LESSON_H), gap: 16.0, align: .Center, style: st }) { mut v =>
+        v.canvas("picture", ui.Size { w: PIC_W, h: PIC_H }) { mut c, _ => picture(mut c, task, l.clock) }
+        v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            v.row("head", ui.Box { gap: 10.0, align: .Baseline }) { mut v =>
+                v.text("name", name, title)
+                let (got, all) = s.lesson_count()
+                let where = "Step ${l.step + 1} of ${TASKS.len()}"
+                v.text("count", if done { "Done" } else if all > 0 { "$where, $got of $all" } else { where }, count)
+            }
+            v.text("what", what, ask)
+            v.text("why", if done { why } else { warning ?? why }, because)
+        }
+        v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
+            let last = l.step + 1 == TASKS.len()
+            let read = task == .Welcome || last || done
+            chip(mut v, s, "next", if last { "Finish" } else if read { "Next" } else { "Skip this step" }, 132.0, .None, .NextStep)
+            v.row("less", ui.Box { gap: 6.0 }) { mut v =>
+                if l.step > 0 { chip(mut v, s, "back", "Back", 50.0, .None, .LastStep) }
+                if !last { chip(mut v, s, "leave", "Leave", 60.0, .None, .EndLesson) }
+            }
+        }
+    }
+}
