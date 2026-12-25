@@ -1,0 +1,260 @@
+/// Getting sound into a song: importing files, and recording takes.
+///
+/// A sound goes into the song's folder as soon as there is one, not when the song is saved, so a take
+/// survives a crash. Nothing here ever deletes one.
+namespace app
+
+/// Frames that share one peak of a waveform.
+const PEAK: u64 = 128
+
+/// What the window keeps of a sound: how long it is, and how loud each stretch of it is.
+pub struct Wave {
+    pub frames: u64 = 0
+    peaks: Vec<f32> = []
+}
+
+/// Adds interleaved stereo to the end.
+pub fn Wave.add(mut w: Wave, samples: [f32]) {
+    for i in 0..samples.len() / 2 {
+        if w.frames % PEAK == 0 { w.peaks.push(0.0) }
+        let last = w.peaks.len() - 1
+        w.peaks[last] = std.num.max(w.peaks[last], std.num.max(samples[i * 2].abs(), samples[i * 2 + 1].abs()))
+        w.frames += 1
+    }
+}
+
+pub fn Wave.of(samples: [f32]) -> Wave {
+    let w = Wave {}
+    w.add(samples)
+    w
+}
+
+/// The loudest it gets between two frames.
+pub fn Wave.over(w: Wave, from: u64, to: u64) -> f32 {
+    let top: f32 = 0.0
+    let i = from / PEAK
+    while i < w.peaks.len() && i * PEAK < std.num.max(to, from + 1) {
+        top = std.num.max(top, w.peaks[i])
+        i += 1
+    }
+    top
+}
+
+/// Which channels of the input a recording keeps.
+pub const INPUT_NAMES: [str; 3] = ["Input 1", "Input 2", "Inputs 1+2"]
+
+/// Takes in the sounds of a song that was just opened, one for each it names.
+pub fn State.bring(mut s: State, move sounds: Vec<Vec<f32>>) {
+    let lost: u64 = 0
+    for i in 0..sounds.len() {
+        if sounds[i].is_empty() { lost += 1 }
+        s.waves.push(Wave.of(sounds[i]))
+        s.arrivals.push(Arrival { slot: i, samples: std.mem.take(mut sounds[i]) })
+    }
+    if lost > 0 { s.notice = if lost == 1 { "One of this song's sounds is missing from its audio folder, so it stays silent" } else { "$lost of this song's sounds are missing from its audio folder, so they stay silent" } }
+}
+
+/// Gives the engine every sound that has come in since the last time.
+pub fn hand_over(mut s: State, lanes: engine.Lanes) {
+    for i in 0..s.arrivals.len() { lanes.put(s.arrivals[i].slot, std.mem.take(mut s.arrivals[i].samples)) }
+    s.arrivals.clear()
+}
+
+/// A file name like `stem` that nothing in the song or its folder has, whatever its capitals: most Macs
+/// can't tell those apart.
+priv fn State.free_name(s: State, stem: str) -> str needs { std.sys.Fs } {
+    let letters = std.bytes.of_str(stem)
+    for i in 0..letters.len() { if letters[i] == '/' || letters[i] == '\\' || letters[i] == ':' || letters[i] < 32 { letters[i] = '-' } }
+    let plain: str = try { std.text.from_utf8_slice(letters)? } catch { _ => "" }
+    if plain.len() > 100 { plain = plain[0..plain.floor_char_boundary(100)].clone() }
+    while plain.starts_with(".") { plain = plain[1..plain.len()].clone() }
+    if plain.trim().len() == 0 { plain = "Sound" }
+    let n: u64 = 1
+    while true {
+        let name = if n == 1 { "$plain.wav" } else { "$plain $n.wav" }
+        let taken = std.sys.Fs.exists("${s.path}/audio/$name") ?? false
+        for x in s.song.sounds { if std.text.eq_ignore_ascii_case(x, name) { taken = true } }
+        if !taken { return name }
+        n += 1
+    }
+    ""
+}
+
+/// Puts a sound's file in the song's folder.
+priv fn write_sound(folder: str, name: str, bytes: Vec<u8>) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all("$folder/audio")?
+        std.sys.Fs.write("$folder/audio/$name", bytes)?
+        true
+    } catch { _ => false }
+}
+
+/// Adds a sound to the song and its folder, and returns its number. If the file can't be written it
+/// is kept, and saving tries again.
+priv fn add_sound(mut s: State, stem: str, move bytes: Vec<u8>, move samples: Vec<f32>) -> u64 needs { std.sys.Fs } {
+    let name = s.free_name(stem)
+    let slot = s.song.sounds.len()
+    if !write_sound(s.path, name, bytes) {
+        s.notice = "Couldn't write to ${s.path}. The sound is only in memory until you save."
+        s.unwritten.push(Unwritten { name: name.clone(), bytes: move bytes })
+    }
+    s.waves.push(Wave.of(samples))
+    s.song.sounds.push(name)
+    s.arrivals.push(Arrival { slot, samples: move samples })
+    s.dirty = true
+    slot
+}
+
+/// Writes the sounds that couldn't be written before. True if none are left.
+fn write_rest(mut s: State) -> bool needs { std.sys.Fs } {
+    let left: Vec<Unwritten> = []
+    for x in s.unwritten { if !write_sound(s.path, x.name, x.bytes) { left.push(Unwritten { name: x.name.clone(), bytes: x.bytes.clone() }) } }
+    s.unwritten = move left
+    s.unwritten.is_empty()
+}
+
+/// Whether there is room for another sound, and for a region on an audio track.
+priv fn has_room(mut s: State) -> bool {
+    if s.song.sounds.len() >= engine.SOUNDS {
+        s.notice = "This song can't hold any more sounds"
+    } else if s.tape() && s.song.free_regions(1).is_empty() {
+        s.notice = "This song can't hold any more clips"
+    } else {
+        return true
+    }
+    false
+}
+
+/// Asks for a WAV file. Waits for the answer, while the engine plays on.
+fn ask_for_sound(mut s: State) needs { device.Sys, std.sys.Fs } {
+    if !s.tape() && !s.samples() {
+        s.notice = "Select an audio or sampler track to import into"
+        return
+    }
+    if !has_room(mut s) { return }
+    let buf: Vec<u8> = Vec.filled(4096, 0)
+    let n = device.Sys.pick_wav(mut buf)
+    if n == 0 { return }
+    let path: str = try { std.text.from_utf8_slice(buf[0..n])? } catch { _ => return }
+    import(mut s, path)
+}
+
+/// Copies a WAV file into the song: onto an audio track at the cue, or into a sampler.
+pub fn import(mut s: State, path: str) needs { device.Sys, std.sys.Fs } {
+    if !has_room(mut s) { return }
+    let parts = path.split("/")
+    let file = parts[parts.len() - 1].clone()
+    let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { _ => {
+        s.notice = "Couldn't read $file"
+        return
+    } }
+    let .Some(samples) = decode_sound(bytes) else {
+        s.notice = "$file isn't a WAV file of ten minutes or less that this can read"
+        return
+    }
+    let len = samples.len() / 2
+    let stem = if std.text.ascii_lower_str(file).ends_with(".wav") { file[0..file.len() - 4].clone() } else { file.clone() }
+    let slot = add_sound(mut s, stem, move bytes, move samples)
+    if s.samples() {
+        edit_all(mut s, [.Sample { t: s.track, v: slot + 1 }])
+        return
+    }
+    let r = s.song.free_regions(1)[0]
+    edit_all(mut s, s.song.reshape(r, engine.Region { track: s.track, at: s.cue * engine.BAR, sound: slot, len }))
+    s.clip = .Some(r)
+}
+
+/// Opens the input for a take. False, with a reason on show, if that can't be done.
+fn open_tape(mut s: State) -> bool needs { device.Sys } {
+    if !has_room(mut s) { return false }
+    let e = device.Sys.in_start()
+    if e != 0 {
+        s.notice = match e {
+            1 => "There is no microphone or other input to record from"
+            2 => "Allow the microphone for the app you started this from, in System Settings, Privacy & Security, Microphone"
+            3 => "macOS is asking to use the microphone. Allow it, then press Record again."
+            _ => "Couldn't open the input (error $e)"
+        }
+        return false
+    }
+    s.taping = true
+    s.tape_track = s.track
+    s.began = .None
+    s.lead = std.i64.MIN
+    s.captured.clear()
+    s.live = Wave {}
+    true
+}
+
+/// Takes in what the input has heard since last time.
+fn listen_in(mut s: State) needs { device.Sys } {
+    if !s.taping { return }
+    let buf: Vec<f32> = Vec.filled(16384, 0.0)
+    while true {
+        let n = device.Sys.in_read(mut buf).to_u64()
+        if n == 0 { break }
+        // Keep the channels that were asked for, on both sides if it is only one.
+        for i in 0..n {
+            if s.input == 0 { buf[i * 2 + 1] = buf[i * 2] }
+            if s.input == 1 { buf[i * 2] = buf[i * 2 + 1] }
+        }
+        s.captured.append_copy(buf.slice(0, n * 2))
+        s.live.add(buf[0..n * 2])
+    }
+    s.lead = device.Sys.in_lead()
+}
+
+/// The take so far as a region, once it has begun.
+pub fn State.live_region(s: State) -> Option<engine.Region> {
+    let .Some(bar) = s.began else { return .None }
+    if !s.taping || s.lead == std.i64.MIN || s.live.frames.to_i64() <= s.lead { return .None }
+    let from = std.num.max(s.lead, 0).to_u64()
+    .Some(engine.Region { track: s.tape_track, at: bar * engine.BAR, from, len: s.live.frames - from })
+}
+
+/// The recording is over: makes a sound of it, and puts that on the track in place of what was there.
+/// What came in before the first bar is kept too, ahead of where the region starts.
+fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
+    device.Sys.in_stop()
+    listen_in(mut s)
+    s.taping = false
+    let got = std.mem.replace(mut s.captured, [])
+    let .Some(bar) = s.began else { return }
+    if s.lead == std.i64.MIN || (got.len() / 2).to_i64() - s.lead <= engine.EDGE.to_i64() {
+        s.notice = "Nothing came in from the input"
+        return
+    }
+    if s.lead < 0 {
+        // The input was slow to start: fill in what it missed.
+        let late: Vec<f32> = Vec.filled((-s.lead).to_u64() * 2, 0.0)
+        late.append_copy(got)
+        got = move late
+        s.lead = 0
+    }
+    if got.len() / 2 > engine.SOUND_FRAMES { got.truncate(engine.SOUND_FRAMES * 2) }
+    let top: f32 = 0.0
+    for x in got { top = std.num.max(top, x.abs()) }
+    if top == 0.0 {
+        s.notice = "Only silence came in. Check the input in System Settings, Sound, and that the app you started this from may use the microphone."
+        return
+    }
+    let one: Vec<f32> = []
+    if s.input < 2 { for i in 0..got.len() / 2 { one.push(got[i * 2]) } }
+    let from = s.lead.to_u64()
+    let len = got.len() / 2 - from
+    // Float, so that the file holds exactly what was heard.
+    let bytes: Vec<u8> = try {
+        if s.input < 2 { audio.encode_wav_mono_f32(one, 48000)? } else { audio.encode_wav_f32(audio.Buffer { sample_rate: 48000, samples: got.clone() })? }
+    } catch { _ => {
+        s.notice = "The input sent something that isn't sound"
+        return
+    } }
+    let slot = add_sound(mut s, "${strip_name(s.song, s.tape_track)} take", move bytes, move got)
+    if top >= 0.999 && s.notice.len() == 0 { s.notice = "The input was too loud, and clipped. Turn it down and try again." }
+    let now = engine.Region { track: s.tape_track, at: bar * engine.BAR, sound: slot, from, len }
+    let r = s.song.free_regions(1)[0]
+    let cmds = s.song.clear_stretch(now.track, now.at, std.f64.ceil(s.song.region_end(now)).to_u64(), 1)
+    cmds.append_copy(s.song.reshape(r, now))
+    for c in cmds { if make(mut s, c) is .Some(back) { s.take.push(back) } }
+    s.clip = .Some(r)
+}

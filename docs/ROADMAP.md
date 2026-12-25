@@ -4,13 +4,33 @@ The goal is one program with Reason's rack, Logic's arranging and mixing, FL Stu
 
 Milestones are in order, without dates. Each should leave something you can play, and is finished when its "Done when" line is true. Change the order here when priorities change.
 
+## Which model does what
+
+Work that isn't done yet is marked **[Sonnet]** or **[Opus]**. The split is a judgment from building milestones 1 to 4, not a measurement, so move an item if it turns out wrong.
+
+**Sonnet** gets work that has a pattern in the code to copy, stays mostly in one package, and has a test that proves it. **Opus** gets work where a mistake is easy to make and hard to see:
+
+- the audio callback, threads, or anything that must not lock or allocate
+- lining things up in time: recording, latency, tempo
+- the song format, or how `Cmd` packs an edit into 64 bits
+- design that later milestones build on
+- anything where the tests could pass and the sound still be wrong
+
+Where a milestone has both, Opus goes first, and leaves an interface and one worked example for Sonnet to follow.
+
+A Sonnet task should be started with: the item below, `docs/ARCHITECTURE.md`, and the file named as its pattern. It is finished when the checks in the README pass and `app.probe.main -- full` reports no dropouts. It should stop and hand over to Opus if it finds it has to:
+
+- add a `Cmd`, or change `Project` or its version
+- edit `device_mac.c`, or the scheduling in `engine/engine.blood`
+- remove a `@budget`, or loosen a test to make it pass
+
 ## Where we are
 
 | Borrowed from | Works now | Biggest gap |
 |---|---|---|
 | Reason | One instrument and three reorderable effects per track | Longer chains with parallel branches |
-| Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation | Audio tracks |
-| FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording | Per-note pan and slides, sliced audio |
+| Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation, audio tracks | Buses, EQ, comping takes |
+| FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Per-note pan and slides, sliced audio |
 | Bitwig | Four song-wide modulators that can move any knob | Per-device modulators, clip launching |
 
 Known limits: 16 tracks, 64 bars, 4/4 only, a fixed window size, and macOS on Apple Silicon only.
@@ -62,38 +82,72 @@ Built on 2026-12-25. A test records a sweep through the window and the engine, s
 
 **Done when** you can record a vocal over a beat, trim it, and reopen the song on another Mac.
 
+Built on 2026-12-25. A test records a made-up input over a beat through the window and the engine, checks that the take lines up to the frame, trims it, and gets the same samples from a copy of the folder. Still to do: record a real voice, choose a file in the open panel, open a song on another Mac, and listen. Things to know:
+
+- You can't hear the input through the app while recording.
+- A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
+- Changing the tempo moves clips but doesn't stretch them.
+- Only WAV files can be imported.
+
+### Loose ends from milestones 1 to 4
+
+- **[Sonnet]** Select, move and copy several automation points. Pattern: selection in `app/roll.blood`; the edits already exist as `.Point` and `.Unpoint`.
+- **[Sonnet]** Warn before closing or replacing unsaved work. `State.dirty` already knows.
+- **[Sonnet]** Show the sampler's waveform on its card, with the Start and End knobs marked. Pattern: `paint_region` in `app/tape_view.blood`.
+- **[Sonnet]** CI that runs the README's checks on pull requests, except the probe, which needs real audio hardware.
+- **[Opus]** Hear the input while recording, with little enough delay to sing to.
+- **[Opus]** Automate tempo. Regions, recording and `frame_at` all assume it is constant.
+- **[Opus]** Build new devices away from the engine thread and hand them over, so that swapping one can't click.
+- **[Opus]** Per-note pan and slides. `Note` commands have no spare bits, so this needs a new way to send them.
+
 ## Later
 
 ### 5. The patchable rack
 
-- Any number of devices per track, in a chain that can split into parallel branches, as in Bitwig.
-- Device groups and saved presets.
-- Modulators that live inside a device.
+- **[Opus]** Any number of devices per track, in a chain that can split into parallel branches, as in Bitwig. This changes the song format, and how `param` numbers every knob, which modulation and automation both rely on.
+- **[Opus]** Modulators that live inside a device.
+- **[Opus]** Device groups, and what a preset file holds.
+- **[Sonnet]** Saving, loading and browsing presets, once the file is settled. Pattern: `app/song_file.blood`.
+- **[Sonnet]** More devices, one at a time. "Adding a device" in the architecture notes is the recipe, and the engine tests loop over every device. Someone still has to listen to each.
+
+**Done when** a track can run two effect branches side by side, a preset of it loads into another song, and every version 5 song still sounds the same.
 
 ### 6. Plugins
 
-- Host Audio Units first, then CLAP or VST3.
-- Blood has no plugin hosting, so this needs a C or Objective-C layer like the one in `device/`.
-- A crashing plugin should not take the song with it. That may mean running plugins in a separate process.
+- **[Opus]** Host Audio Units first, then CLAP or VST3. Blood has no plugin hosting, so this needs a C or Objective-C layer like the one in `device/`.
+- **[Opus]** Keep a crashing plugin from taking the song with it. That may mean running plugins in a separate process, so decide it before writing the host.
+- **[Opus]** Make up for the delay that plugins add, so that tracks stay in time.
+- **[Sonnet]** A plugin browser with search and favorites, once the host can list what is installed.
+- **[Sonnet]** Plain knobs for a plugin without a window of its own. Pattern: the device cards in `app/view.blood`.
+
+**Done when** a song with an Audio Unit instrument and effect plays, saves, reopens and bounces the same, and killing the plugin doesn't stop the music.
 
 ### 7. Mixing and finishing
 
-- Buses, routing, sidechain inputs, EQ and a limiter.
-- Export stems, and loudness targets.
+- **[Opus]** Buses, routing and sidechain inputs. Tracks are rendered in parallel because they share nothing; routing ends that, so it needs a new order of work.
+- **[Opus]** A limiter that looks ahead, with its delay made up for.
+- **[Sonnet]** An EQ, as an effect. Pattern: the filter in `engine/lane.blood`. An effect card has room for three knobs, so start with low, mid and high.
+- **[Sonnet]** Export stems: one bounce per track. Pattern: `app/bounce.blood`. Decide first what happens to the shared reverb, delay and master, and say so in the README.
+- **[Sonnet]** Loudness targets for bounces. `app.bounce.main` already measures loudness and true peak.
+- **[Sonnet]** A mixer page with every track's level, pan, sends and meter. The knobs all exist already.
+
+**Done when** a song can be mixed through buses, and its stems add up to the mix before the master.
 
 ### 8. Live performance
 
-- Launch clips and scenes from a grid, and record the result to the timeline.
-- Map MIDI controllers to any knob.
+- **[Opus]** Launch clips and scenes from a grid, in time, and record the result to the timeline.
+- **[Opus]** Let controller messages through from `device_mac.c`, which drops all but the pedal now, and play them on the engine thread.
+- **[Sonnet]** Choosing which controller moves which knob, and saving that, once the messages arrive. Pattern: **Assign** for modulators.
+- **[Sonnet]** The grid's drawing and mouse handling, once launching works. Pattern: the timeline in `app/view.blood`.
+
+**Done when** you can perform a song from the grid, and the recording of it plays back the same.
 
 ## Alongside every milestone
 
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
-- **Swap devices without clicks.** Installing one allocates memory on the engine thread. Build it elsewhere and hand it over.
-- **Window basics.** Resizing, scrolling, open and save dialogs, a warning before closing unsaved work, autosave, and accessibility.
-- **CI.** Nothing runs the checks on pull requests yet.
-- **Old songs open.** Each format change comes with a conversion and a test.
+- **Window basics.** **[Sonnet]** for scrolling, open and save dialogs (pattern: `device/panel_mac.m`), autosave and accessibility, one at a time. **[Opus]** for resizing, because the drawing and the mouse handling both assume fixed sizes.
+- **Old songs open.** Each format change comes with a conversion and a test. **[Opus]**, always.
 
 ## Decisions
 

@@ -66,7 +66,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 4
+    pub version: u64 = 5
     pub tempo: f32 = 120.0
     pub key: u64 = 0
     pub scale: u64 = 0
@@ -92,6 +92,13 @@ pub struct Project {
     pub timeline: Vec<u64>
     pub mute: Vec<bool>
     pub solo: Vec<bool>
+    /// Audio on the timeline. Only tracks that hold `AUDIO` play theirs.
+    pub regions: Vec<Region>
+    /// Per track: the sound its sampler plays plus one, or zero.
+    pub samples: Vec<u64>
+    /// The sounds the song carries, by file name. The list only grows while a song is open, and only
+    /// the window keeps it, so it isn't edited by `Cmd`: the engine has the audio itself in `Lanes`.
+    pub sounds: Vec<str>
 }
 
 @derive(Copy, Eq, Show)
@@ -117,6 +124,10 @@ pub enum Cmd {
     Point { p: u64, at: u64, v: u64 }
     /// Take the point at `at` out of control `p`'s lane.
     Unpoint { p: u64, at: u64 }
+    /// Change one field of region `r`.
+    Region { r: u64, part: Part, v: u64 }
+    /// Give track `t`'s sampler sound `v - 1`, or none.
+    Sample { t: u64, v: u64 }
     // Transport: changes what plays, not the song.
     Play(bool)
     /// Follow the timeline, or loop whichever patterns are launched.
@@ -131,7 +142,8 @@ pub enum Cmd {
     /// The track a MIDI keyboard plays, or `MASTER` for none.
     Focus(u64)
     /// Record the keyboard into the pattern track `t` is looping, or stop. Counts in for a bar
-    /// unless the patterns are already looping.
+    /// unless the patterns are already looping. An audio track records along the timeline instead,
+    /// from the next bar if that is playing, or from the cue after a count-in.
     Record { t: u64, on: bool }
     /// Move recorded notes to the nearest multiple of this many ticks, or leave them with `0`.
     Quantize(u64)
@@ -140,6 +152,8 @@ pub enum Cmd {
     Touch { p: u64, write: bool }
     /// The hand let go. The engine sends this back when a recorded move is over.
     Untouch
+    /// From the engine only: an audio recording starts here, at this bar.
+    Began(u64)
 }
 
 @budget(max_heap_allocs: 0)
@@ -182,6 +196,9 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Unpoint { p, at } => 24 | ((p & 1023) << 8) | ((at & 262143) << 18)
         .Touch { p, write } => pack(25, 0, p, if write { 1 } else { 0 })
         .Untouch => 26
+        .Region { r, part, v } => pack(27, part.code(), r, v.to_u32())
+        .Sample { t, v } => pack(28, t, 0, v.to_u32())
+        .Began(bar) => pack(29, 0, 0, bar.to_u32())
     }
 }
 
@@ -217,6 +234,9 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         24 => .Some(.Unpoint { p: (w >> 8) & 1023, at: (w >> 18) & 262143 })
         25 => .Some(.Touch { p: a, write: hi != 0 })
         26 => .Some(.Untouch)
+        27 => if b < PARTS.len() { .Some(.Region { r: a, part: PARTS[b], v: hi }) } else { .None }
+        28 => .Some(.Sample { t: b, v: hi })
+        29 => .Some(.Began(hi))
         _ => .None
     }
 }
@@ -247,6 +267,9 @@ pub fn Project.empty() -> Project {
         timeline: Vec.filled(TRACKS * BARS, 0)
         mute: Vec.filled(TRACKS, false)
         solo: Vec.filled(TRACKS, false)
+        regions: Vec.filled(REGIONS, Region {})
+        samples: Vec.filled(TRACKS, 0)
+        sounds: []
     }
 }
 
@@ -296,12 +319,18 @@ pub fn Project.length(p: Project) -> u64 {
     for i in 0..TRACKS * BARS {
         if p.timeline[i] > 0 && p.used(i / BARS) { end = std.num.max(end, i % BARS + 1) }
     }
+    for r in p.regions {
+        if r.len == 0 || p.device(r.track, 1) != AUDIO { continue }
+        // Less than a tick over the line isn't worth another bar.
+        let bars = std.f64.ceil((p.region_end(r) - 1.0) / BAR.to_f64()).to_u64()
+        end = std.num.max(end, std.num.min(std.num.max(bars, 1), BARS))
+    }
     end
 }
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 4 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 5 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= 40.0 && p.tempo <= 240.0) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != PARAMS { return false }
@@ -309,6 +338,10 @@ pub fn Project.valid(p: Project) -> bool {
     if p.devices.len() != STRIPS * SLOTS || p.timeline.len() != TRACKS * BARS { return false }
     if p.shape.len() != MODS || p.rate.len() != MODS { return false }
     if p.mute.len() != TRACKS || p.solo.len() != TRACKS { return false }
+    if p.regions.len() != REGIONS || p.samples.len() != TRACKS || p.sounds.len() > SOUNDS { return false }
+    for r in p.regions { if !r.sound_enough() || (r.len > 0 && r.sound >= p.sounds.len()) { return false } }
+    for x in p.samples { if x > p.sounds.len() { return false } }
+    for x in p.sounds { if !sound_name_fits(x) { return false } }
     for i in 0..p.devices.len() { if !device_fits(i / SLOTS, i % SLOTS, p.devices[i]) { return false } }
     for x in p.params { if !(x >= 0.0 && x <= 1.0) { return false } }
     for x in p.depth { if !(x >= -1.0 && x <= 1.0) { return false } }
@@ -392,6 +425,8 @@ pub fn Project.apply(mut p: Project, c: Cmd) {
             let (i, there) = find_point(p.lanes[from], at)
             if there { let _ = p.lanes[from].try_remove(i) }
         }
+        .Region { r, part, v } => if r < REGIONS && v <= part.top() { p.regions[r].set(part, v) }
+        .Sample { t, v } => if t < TRACKS && v <= SOUNDS { p.samples[t] = v }
         _ => ()
     }
 }
@@ -441,6 +476,8 @@ pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
             let (i, there) = find_point(p.lanes[from], at)
             if there { .Some(.Point { p: from, at, v: p.lanes[from][i].v }) } else { .Some(c) }
         }
+        .Region { r, part, .. } => if r < REGIONS { .Some(.Region { r, part, v: p.regions[r].get(part) }) } else { .None }
+        .Sample { t, .. } => if t < TRACKS { .Some(.Sample { t, v: p.samples[t] }) } else { .None }
         _ => .None
     }
 }
@@ -498,6 +535,8 @@ pub fn Project.add_track(p: Project, t: u64, kind: u64) -> Vec<Cmd> {
         if p.bars[at] != 1 { out.push(.Length { at, bars: 1 }) }
     }
     for bar in 0..BARS { if p.timeline[t * BARS + bar] != 0 { out.push(.Clip { t, bar, v: 0 }) } }
+    for r in 0..REGIONS { if p.regions[r].track == t && p.regions[r].len > 0 { out.push(.Region { r, part: .Len, v: 0 }) } }
+    if p.samples[t] != 0 { out.push(.Sample { t, v: 0 }) }
     if p.mute[t] { out.push(.Mute { t, on: false }) }
     if p.solo[t] { out.push(.Solo { t, on: false }) }
     for slot in 2..SLOTS { if p.device(t, slot) != 0 { out.push(.Device { strip: t, slot, kind: 0 }) } }

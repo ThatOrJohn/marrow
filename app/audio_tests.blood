@@ -1,0 +1,303 @@
+namespace app
+
+priv fn act(mut s: State, msgs: Vec<Msg>) needs { device.Sys, std.sys.Fs } {
+    for m in msgs {
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, m, mut cmds)
+    }
+}
+
+/// A beat, and an audio track, selected.
+priv fn beat() -> engine.Project {
+    let p = engine.Project.empty()
+    for c in p.add_track(0, engine.DRUMS) { p.apply(c) }
+    for c in p.add_track(1, engine.AUDIO) { p.apply(c) }
+    for i in 0..4u64 { p.apply(.Note { at: 0, n: engine.Note { start: i * engine.BEAT, len: 240, pitch: 36 + i % 2 * 3, vel: 110 } }) }
+    for bar in 0..4u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    p
+}
+
+/// The song and engine as `app.main` joins them, with an input that hears the speakers and nothing
+/// else. What was played is added to `heard`.
+priv fn roll_tape(mut s: State, mut e: engine.Engine, lanes: engine.Lanes, blocks: u64, mut heard: Vec<f32>) needs { device.Sys, std.sys.Fs } {
+    let out: Vec<f32> = Vec.filled(engine.BLOCK * 2, 0.0)
+    for i in 0..blocks {
+        while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+        e.render(lanes, mut out)
+        if e.mark >= 0 {
+            device.Sys.mark(e.mark.to_u32())
+            e.mark = -1
+        }
+        device.Sys.write(out)
+        // Frames are heard one after another from time 0.
+        let at = heard.len() / 2
+        heard.append_copy(out)
+        if s.taping { device.Sys.in_feed(out, (at * 1000000000 / 48000).to_i64()) }
+        for c in e.taken { let _ = device.Sys.take_push(c.encode()) }
+        e.taken.clear()
+        device.Sys.tel_set(engine.TEL_SPOT.to_u32(), e.spot.to_f32())
+        if i % 12 == 11 {
+            act(mut s, [.Tick])
+            hand_over(mut s, lanes)
+        }
+    }
+}
+
+priv fn same(a: [f32], b: [f32]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if (a[i] - b[i]).abs() > 0.00001 { return false } }
+    true
+}
+
+test "a take recorded over a beat lines up with it, trims, and reopens from a copy of the folder" {
+    provide { device.Sys, std.sys.MemFs } {
+        device.Sys.in_pretend()
+        let s = State.new(beat(), "song.daw")
+        s.track = 1
+        s.input = 2
+        s.cue = 1
+        let e = engine.Engine.new(s.song)
+        let lanes = engine.Lanes.new(s.song)
+        let heard: Vec<f32> = []
+        act(mut s, [.Seek(1), .Record])
+        assert s.recording && s.taping && s.playing && s.follow && s.page == .Notes
+        // A bar of counting in, then two bars and a bit. 120 BPM: a bar is 1500 blocks.
+        roll_tape(mut s, mut e, lanes, 5000, mut heard)
+        assert s.began == .Some(1) && s.live_region() is .Some(_)
+        assert s.song.sounds.is_empty()
+        act(mut s, [.Record])
+        roll_tape(mut s, mut e, lanes, 24, mut heard)
+        assert !s.recording && !s.taping && s.song.sounds == ["Audio take.wav"]
+        let .Some(i) = s.picked_region() else { assert false; return }
+        let r = s.song.regions[i]
+        // It starts on the bar, and the count-in is still there in front.
+        assert r.at == engine.BAR && r.from == 96000 && r.len > 3500 * 64 && r.len < 3600 * 64
+        assert e.project.regions[i] == r
+
+        // What is in the file is what was heard, to the frame.
+        let sounds = load_sounds("song.daw", s.song)
+        assert same(sounds[0][96000 * 2..300000 * 2], heard[96000 * 2..300000 * 2])
+
+        // All of it is one undo step.
+        act(mut s, [.Undo])
+        assert s.song.regions == beat().regions
+        act(mut s, [.Redo])
+        assert s.song.regions[i] == r
+
+        // Trim a bar off the end and a beat off the start, and save.
+        act(mut s, [.TogglePlay])
+        // Close up, where the grid is fine enough for beats.
+        s.span = 4
+        let end = s.song.region_end(r).to_u64()
+        act(mut s, [
+            .TapeDown { t: 1, tick: end - 20, y: 0.5, grab: 100, how: .Plain }, .TapeMove(end - engine.BAR), .Release
+            .TapeDown { t: 1, tick: engine.BAR + 20, y: 0.5, grab: 100, how: .Plain }, .TapeMove(engine.BAR + engine.BEAT + 20), .Release
+        ])
+        let cut = s.song.regions[i]
+        assert cut.at == engine.BAR + engine.BEAT && cut.from == 96000 + 24000 && cut.len < r.len - 100000
+        act(mut s, [.Save])
+        assert !s.dirty
+        lanes.close()
+
+        // Another Mac: the same folder under another name, and nothing else.
+        std.sys.Fs.make_dir_all("else/where.daw/audio")?
+        std.sys.Fs.write("else/where.daw/song.json", std.sys.Fs.read("song.daw/song.json")?)?
+        std.sys.Fs.write("else/where.daw/audio/Audio take.wav", std.sys.Fs.read("song.daw/audio/Audio take.wav")?)?
+        let place = find_song("else/where.daw")
+        let .Some(p) = load(place.file ?? "") else { assert false; return }
+        assert p.regions[i].len == cut.len && p.sounds == s.song.sounds
+        let there = engine.bounce_with(p, load_sounds(place.folder, p))
+        assert there.samples == engine.bounce_with(s.song, load_sounds("song.daw", s.song)).samples
+        // And the take can be heard in it.
+        assert there.samples != engine.bounce(p).samples
+    }
+}
+
+test "a second take replaces what it covers, and undo during one takes it back" {
+    provide { device.Sys, std.sys.MemFs } {
+        device.Sys.in_pretend()
+        let p = beat()
+        p.sounds = ["old.wav"]
+        for c in p.reshape(0, engine.Region { track: 1, at: 0, len: 4 * 96000 }) { p.apply(c) }
+        let s = State.new(p.clone(), "song.daw")
+        s.track = 1
+        let wave: Vec<f32> = Vec.filled(4 * 96000 * 2, 0.1)
+        s.bring([move wave])
+        let e = engine.Engine.new(s.song)
+        let lanes = engine.Lanes.new(s.song)
+        hand_over(mut s, lanes)
+        let heard: Vec<f32> = []
+        act(mut s, [.Seek(1), .Record])
+        roll_tape(mut s, mut e, lanes, 3000, mut heard)
+        // Stopping the song stops the take.
+        act(mut s, [.TogglePlay])
+        roll_tape(mut s, mut e, lanes, 24, mut heard)
+        assert !s.recording && !s.taping && s.song.sounds.len() == 2
+        assert s.song.regions[0].len == 96000
+        let left: u64 = 0
+        for r in s.song.regions { if r.len > 0 { left += 1 } }
+        assert left == 3
+        act(mut s, [.Undo])
+        assert s.song.regions == p.regions
+        act(mut s, [.Record])
+        roll_tape(mut s, mut e, lanes, 2400, mut heard)
+        act(mut s, [.Undo])
+        roll_tape(mut s, mut e, lanes, 24, mut heard)
+        assert s.song.regions == p.regions && !s.taping
+        // Stopped during the count-in, there is nothing to keep.
+        let n = s.song.sounds.len()
+        act(mut s, [.TogglePlay, .TogglePlay, .TogglePlay, .Record])
+        roll_tape(mut s, mut e, lanes, 600, mut heard)
+        act(mut s, [.Record])
+        roll_tape(mut s, mut e, lanes, 24, mut heard)
+        assert s.song.sounds.len() == n && !s.taping && !s.taking
+        lanes.close()
+    }
+}
+
+test "importing copies a file into the song, for an audio track or a sampler" {
+    provide { device.Sys, std.sys.MemFs } {
+        let tone: Vec<f32> = Vec.filled(22050, 0.25)
+        let bytes = audio.encode_wav_mono_i16(tone, 22050)?
+        std.sys.Fs.make_dir_all("/tmp/x")?
+        std.sys.Fs.write("/tmp/x/Snare.WAV", bytes)?
+        std.sys.write_text("/tmp/x/notes.txt", "hello")?
+        let s = State.new(beat(), "song.daw")
+        s.track = 1
+        s.cue = 2
+        import(mut s, "/tmp/x/Snare.WAV")
+        assert s.song.sounds == ["Snare.wav"]
+        assert s.song.regions[0] == engine.Region { track: 1, at: 2 * engine.BAR, len: 48000 }
+        // The very same file, and the next one gets a name of its own.
+        assert std.sys.Fs.read("song.daw/audio/Snare.wav")? == bytes
+        for c in s.song.add_track(2, engine.SAMPLER) { s.song.apply(c) }
+        s.track = 2
+        import(mut s, "/tmp/x/Snare.WAV")
+        assert s.song.sounds == ["Snare.wav", "Snare 2.wav"] && s.song.samples[2] == 2
+        act(mut s, [.Undo])
+        assert s.song.samples[2] == 0
+        import(mut s, "/tmp/x/notes.txt")
+        assert s.notice.len() > 0 && s.song.sounds.len() == 2
+        import(mut s, "/tmp/x/missing.wav")
+        assert s.notice.len() > 0
+        // Saving and opening forgets the one nothing plays. A lost file is said, not fatal.
+        act(mut s, [.Save])
+        let .Some(p) = load("song.daw/song.json") else { assert false; return }
+        assert p.sounds == ["Snare.wav"]
+        std.sys.Fs.remove("song.daw/audio/Snare.wav")?
+        let again = State.new(p.clone(), "song.daw")
+        again.bring(load_sounds("song.daw", p))
+        assert again.notice.len() > 0 && again.waves.len() == 1
+    }
+}
+
+/// A press on the audio track.
+priv fn down(tick: u64, y: f32, how: Press) -> Msg { .TapeDown { t: 1, tick, y, grab: 100, how } }
+
+test "clips move, trim, split, fade, copy and erase by hand" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = beat()
+        p.sounds = ["a.wav"]
+        // Two bars from the middle of an eight-second sound.
+        let first = engine.Region { track: 1, at: 2 * engine.BAR, from: 48000, len: 2 * 96000 }
+        for c in p.reshape(0, first) { p.apply(c) }
+        let s = State.new(p.clone(), "s.daw")
+        s.bring([Vec.filled(48000 * 8 * 2, 0.5)])
+        s.track = 1
+        s.page = .Notes
+        s.span = 16
+        let bar = engine.BAR
+        // A press alone selects, and changes nothing.
+        act(mut s, [down(3 * bar, 0.5, .Plain), .Release])
+        assert s.picked_region() == .Some(0) && s.song == p && !s.can_undo()
+        // Off the grid line it was grabbed by, but onto one.
+        act(mut s, [down(3 * bar, 0.5, .Plain), .TapeMove(4 * bar + 70)])
+        assert s.song == p && s.preview_regions(1)[0].0.at == 3 * bar
+        act(mut s, [.Release])
+        assert s.song.regions[0].at == 3 * bar
+        act(mut s, [.Undo])
+        // The start can't go back past the sound's: half a bar.
+        act(mut s, [down(2 * bar + 9, 0.5, .Plain), .TapeMove(0), .Release])
+        assert s.song.regions[0] == engine.Region { track: 1, at: 3 * bar / 2, from: 0, len: 2 * 96000 + 48000 }
+        act(mut s, [.Undo])
+        // Nor the end past its end.
+        act(mut s, [down(4 * bar - 9, 0.5, .Plain), .TapeMove(60 * bar), .Release])
+        assert s.song.regions[0].len == 48000 * 7
+        act(mut s, [.Undo])
+        // The top corners fade.
+        act(mut s, [down(2 * bar + 9, 0.05, .Plain), .TapeMove(2 * bar + bar / 2), .Release])
+        act(mut s, [down(4 * bar - 9, 0.05, .Plain), .TapeMove(bar), .Release])
+        assert s.song.regions[0].fade_in == 48000 && s.song.regions[0].fade_out == 96000 + 48000
+        act(mut s, [.Undo, .Undo])
+        assert s.song == p
+        // Split, then copy the second half and nudge the copy.
+        act(mut s, [down(3 * bar + 30, 0.5, .Extend)])
+        assert s.song.regions[0].len == 96000
+        assert s.song.regions[1] == engine.Region { track: 1, at: 3 * bar, from: 48000 + 96000, len: 96000 }
+        act(mut s, [down(3 * bar + 500, 0.5, .Copy), .TapeMove(6 * bar + 500), .Release])
+        assert s.song.regions[2].at == 6 * bar && s.song.regions[1].at == 3 * bar && s.picked_region() == .Some(2)
+        // Lines a sixteenth apart are too close to see here, so it goes by beats.
+        act(mut s, [.Nudge { dt: 1, dr: 0 }])
+        assert s.song.regions[2].at == 6 * bar + engine.BEAT
+        // Six points up is a decibel and a bit; a long way down is silence.
+        act(mut s, [.GainDown, .DragTo(5.0), .Release])
+        assert s.song.regions[2].gain == engine.UNITY + 10 && decibels(s.song.regions[2].gain) == "+1.0 dB"
+        act(mut s, [.GainDown, .DragTo(-900.0), .Release])
+        assert s.song.regions[2].gain == 0 && decibels(0) == "-60.0 dB"
+        act(mut s, [.EraseSelected])
+        assert s.song.regions[2].len == 0 && s.picked_region() is .None
+        act(mut s, [down(2 * bar + 500, 0.5, .Erase)])
+        assert s.song.regions[0].len == 0 && s.song.regions[1].len > 0
+        // Every step undoes, and the engine heard all of it.
+        while s.can_undo() { act(mut s, [.Undo]) }
+        assert s.song == p
+        while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { p.apply(c) }
+        assert p == s.song
+    }
+}
+
+test "real presses reach the clips, on their own page and on the timeline" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = beat()
+        p.sounds = ["a.wav"]
+        for c in p.reshape(0, engine.Region { track: 1, at: 0, len: 4 * 96000 }) { p.apply(c) }
+        let s = State.new(p, "s.daw")
+        s.bring([Vec.filled(4 * 96000 * 2, 0.5)])
+        s.track = 1
+        s.page = .Notes
+        s.span = 16
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let editor = ui.key("root").child("middle").child("editor")
+        let .Some(ti) = w.slab.shown.find(editor.child("tape")) else { assert false; return }
+        let t = w.slab.shown.presented[ti]
+        // It all has to fit in the panel.
+        assert t.w == 896.0 && t.y + t.h <= 14.0 + 28.0 + 12.0 + 484.0 - 12.0
+        // 56 points to a bar: move it two bars.
+        w.input_with(mut s, ui.Input.Down { x: t.x + 100.0, y: t.y + 200.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Move { x: t.x + 212.0, y: t.y + 200.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: t.x + 212.0, y: t.y + 200.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song.regions[0].at == 2 * engine.BAR
+        w.input_with(mut s, ui.Input.Key { key: .Left }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song.regions[0].at == 2 * engine.BAR - engine.BEAT
+        // On the timeline, from another track, by bars.
+        s.page = .Arrange
+        s.track = 0
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, text, draw)
+        let .Some(ci) = w.slab.shown.find(editor.child("clips")) else { assert false; return }
+        let c = w.slab.shown.presented[ci]
+        w.input_with(mut s, ui.Input.Down { x: c.x + BAR_W * 3.0, y: c.y + 35.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Move { x: c.x + BAR_W * 6.0, y: c.y + 35.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: c.x + BAR_W * 6.0, y: c.y + 35.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.track == 1 && s.song.regions[0].at == 5 * engine.BAR
+        // The next frame gives the track its keys.
+        let _ = w.step_with(s, mut sh, text, draw)
+        w.input_with(mut s, ui.Input.Key { key: .Delete }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song.regions[0].len == 0
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

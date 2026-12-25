@@ -1,4 +1,4 @@
-/// Live audio out, MIDI in, and the lanes between threads. `device_mac.c` says who may call what.
+/// Live audio in and out, MIDI in, and the lanes between threads. `device_mac.c` says who may call what.
 namespace device
 
 pub shareable extern service Sys {
@@ -23,6 +23,14 @@ pub shareable extern service Sys {
     fn midi_sources() -> u32 = "daw_midi_sources"
     fn midi_feed(ump: [u32]) = "daw_midi_feed"
     fn midi_pop() -> u64 = "daw_midi_pop"
+    fn in_start() -> i32 = "daw_in_start"
+    fn in_stop() = "daw_in_stop"
+    fn in_pretend() = "daw_in_pretend"
+    fn in_feed(lr: [f32], ns: i64) = "daw_in_feed"
+    fn in_read(mut lr: [f32]) -> u32 = "daw_in_read"
+    fn in_lead() -> i64 = "daw_in_lead"
+    fn mark(frame: u32) = "daw_mark"
+    fn pick_wav(mut path: [u8]) -> u64 = "daw_pick_wav"
 }
 
 test "commands come out in the order they went in" {
@@ -84,5 +92,31 @@ test "losing MIDI to a full queue ends by letting go of every note" {
         for _ in 0..1024u64 { assert Sys.midi_pop() == 0x903C64 }
         assert Sys.midi_pop() == 0xB07B00
         assert Sys.midi_pop() == 0
+    }
+}
+
+test "what the input hears is lined up with what the output played" {
+    provide { Sys } {
+        Sys.in_pretend()
+        assert Sys.in_start() == 0
+        let out: Vec<f32> = Vec.filled(200, 0.25)
+        let got: Vec<f32> = Vec.filled(1000, 0.0)
+        assert Sys.in_read(mut got) == 0
+        // Without an output, the frames written are heard one after another from time 0. The take
+        // starts 20 frames into the second hundred.
+        Sys.in_feed(out, 1000000)
+        assert Sys.in_lead() < -1000000000
+        Sys.write(out)
+        Sys.mark(20)
+        Sys.in_feed(out, 1000000 + 100 * 1000000000 / 48000)
+        // The input started a millisecond, or 48 frames, after the output.
+        assert Sys.in_lead() == 120 - 48
+        assert Sys.in_read(mut got) == 200
+        assert got[399] == 0.25 && got[400] == 0.0
+        Sys.in_stop()
+        // The next recording starts afresh.
+        assert Sys.in_start() == 0
+        assert Sys.in_read(mut got) == 0 && Sys.in_lead() < -1000000000
+        Sys.in_stop()
     }
 }

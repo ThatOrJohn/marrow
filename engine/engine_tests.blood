@@ -39,6 +39,7 @@ test "commands survive the queue encoding" {
         .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
         .Point { p: PARAMS - 1, at: SONG_TICKS - 1, v: FULL }, .Point { p: 0, at: 0, v: 0 }, .Unpoint { p: PARAMS - 1, at: SONG_TICKS - 1 },
         .Touch { p: PARAMS - 1, write: true }, .Touch { p: 0, write: false }, .Untouch,
+        .Region { r: REGIONS - 1, part: .Len, v: SOUND_FRAMES }, .Region { r: 0, part: .Track, v: 0 }, .Sample { t: 15, v: SOUNDS }, .Began(63),
     ]
     for c in all {
         assert c.encode() != 0
@@ -55,6 +56,7 @@ test "undoing an edit restores the song exactly" {
         .Key(2), .Scale(1), .Shape { m: 0, v: 3 }, .Rate { m: 0, v: 1 }, .Mute { t: 1, on: true },
         .Solo { t: 2, on: true }, .Device { strip: 1, slot: 1, kind: 5 }, .Device { strip: MASTER, slot: 2, kind: 1 },
         .Clip { t: 0, bar: 20, v: 2 }, .Point { p: 9, at: 77, v: 5 },
+        .Region { r: 3, part: .Len, v: 5 }, .Region { r: 3, part: .Gain, v: 0 }, .Sample { t: 3, v: 1 },
     ]
     for c in edits {
         let p = Project.demo()
@@ -141,7 +143,8 @@ test "a stopped engine is silent and a playing one is not" {
 }
 
 test "every instrument makes a sound" {
-    for kind in 1..INSTRUMENT_NAMES.len() {
+    // The audio and sampler tracks need something to play: see `audio_tests`.
+    for kind in 1..AUDIO {
         let p = Project.empty()
         for c in p.add_track(3, kind) { p.apply(c) }
         p.apply(.Note { at: clip_slot(3, 0), n: Note { start: 0, len: BEAT, pitch: 48, vel: 100 } })
@@ -291,7 +294,7 @@ priv fn one_track(kind: u64) -> Project {
 
 test "a keyboard plays every instrument, at any pitch" {
     let keys: [u32; 7] = [0, 21, 36, 61, 66, 108, 127]
-    for kind in 1..INSTRUMENT_NAMES.len() {
+    for kind in 1..AUDIO {
         for key in keys {
             let e = Engine.new(one_track(kind))
             let lanes = Lanes.new(e.project)
@@ -306,7 +309,7 @@ test "a keyboard plays every instrument, at any pitch" {
 }
 
 test "velocity sets how loud a key is" {
-    for kind in 1..INSTRUMENT_NAMES.len() {
+    for kind in 1..AUDIO {
         let peaks: [f32; 2] = [0.0; 2]
         let words: [u32; 2] = [0x902418, 0x90247F]
         for i in 0..2u64 {
@@ -732,6 +735,18 @@ test "a version 3 song opens unchanged" {
     assert Project.from_v3(old) == .Some(d)
     old.bars.push(1)
     assert Project.from_v3(old) is .None
+}
+
+test "a version 4 song opens unchanged" {
+    let d = Project.demo()
+    let old = ProjectV4 {
+        version: 4, tempo: d.tempo, key: d.key, scale: d.scale, devices: d.devices.clone(), params: d.params.clone(), depth: d.depth.clone(), lanes: d.lanes.clone()
+        shape: d.shape.clone(), rate: d.rate.clone(), notes: d.notes.clone(), bars: d.bars.clone(), timeline: d.timeline.clone()
+        mute: d.mute.clone(), solo: d.solo.clone()
+    }
+    assert Project.from_v4(old) == .Some(d)
+    old.bars.push(1)
+    assert Project.from_v4(old) is .None
 }
 
 /// Strings through a filter, held for four bars.

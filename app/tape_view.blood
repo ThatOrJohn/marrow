@@ -1,0 +1,131 @@
+/// Draws an audio track: its clips along the song, close up, and the tools for them.
+namespace app
+
+const TAPE_H: f32 = 372.0
+/// How wide one bar of a waveform is.
+const COLUMN: f32 = 2.0
+
+/// Gain as it reads: "+1.5 dB".
+pub fn decibels(gain: u64) -> str {
+    let up = gain >= engine.UNITY
+    let n = if up { gain - engine.UNITY } else { engine.UNITY - gain }
+    "${if n == 0 { "" } else if up { "+" } else { "-" }}${n / 10}.${n % 10} dB"
+}
+
+/// One clip, over `span` ticks from `left`, in a strip `h` high starting `top` down.
+fn paint_region(p: engine.Project, r: engine.Region, wave: Wave, left: f32, span: f32, top: f32, h: f32, rgb: u32, picked: bool, close: bool, mut out: Vec<ui.engine.TriInst>) {
+    let x0 = (r.at.to_f32() - left) * LANE_W / span
+    let x1 = std.num.max((p.region_end(r).to_f32() - left) * LANE_W / span, x0 + 2.0)
+    if x1 <= 0.0 || x0 >= LANE_W { return }
+    slab_in(mut out, LANE_W, x0, top, x1 - x0 - 1.0, h, ui.Color.mix_srgb(ink(PANEL), ink(rgb), if picked { 0.42 } else { 0.26 }))
+    let light = if picked { ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.5) } else { ink(rgb) }
+    let each = r.len.to_f32() / (x1 - x0)
+    let gain = std.f32.pow(10.0, (r.gain.to_f32() - engine.UNITY.to_f32()) / 200.0)
+    let x = std.num.max(x0, 0.0)
+    while x < std.num.min(x1 - 1.0, LANE_W) {
+        let f = (x - x0) * each
+        let level = wave.over(r.from + f.to_u64(), r.from + (f + COLUMN * each).to_u64()) * gain
+        if f < r.fade_in.to_f32() { level *= f / r.fade_in.to_f32() }
+        if r.len.to_f32() - f < r.fade_out.to_f32() { level *= (r.len.to_f32() - f) / r.fade_out.to_f32() }
+        let tall = std.num.max(engine.clamp(level, 0.0, 1.0) * (h - 2.0), 1.0)
+        slab_in(mut out, LANE_W, x, top + (h - tall) / 2.0, COLUMN - if close { 0.5 } else { 0.0 }, tall, light)
+        x += COLUMN
+    }
+    if !close { return }
+    slab_in(mut out, LANE_W, x0, top, 2.0, h, light)
+    slab_in(mut out, LANE_W, x1 - 3.0, top, 2.0, h, light)
+    // The handles to drag for fades.
+    let a = x0 + r.fade_in.to_f32() / each
+    let b = x1 - r.fade_out.to_f32() / each
+    slab_in(mut out, LANE_W, a, top, 8.0, 8.0, ink(TEXT))
+    slab_in(mut out, LANE_W, b - 9.0, top, 8.0, 8.0, ink(TEXT))
+}
+
+/// Every clip on track `t`, and the take being recorded on it.
+fn paint_track(s: State, t: u64, left: u64, span: u64, h: f32, close: bool, mut out: Vec<ui.engine.TriInst>) {
+    let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
+    for (r, picked) in s.preview_regions(t) { paint_region(s.song, r, s.waves[r.sound], left.to_f32(), span.to_f32(), 1.0, h - 2.0, rgb, picked, close, mut out) }
+    if s.live_region() is .Some(r) { if r.track == t { paint_region(s.song, r, s.live, left.to_f32(), span.to_f32(), 1.0, h - 2.0, 0xF25555, false, false, mut out) } }
+}
+
+/// An audio track's row over `span` bars from `left`, in place of its patterns.
+fn tape_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
+    v.stack("r$t", ui.Box { w: .Fixed(LANE_W), h: .Fixed(LINE_H) }) { mut v =>
+        let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
+        let bar = left
+        while bar < left + span {
+            let n = std.num.min(4 - bar % 4, left + span - bar)
+            let w = LANE_W / span.to_f32()
+            slab_in(mut shapes, LANE_W, w * (bar - left).to_f32() + 1.0, 1.0, w * n.to_f32() - 2.0, LINE_H - 2.0, ink(if (bar / 4) % 2 == 0 { WELL } else { 0x24262C }))
+            bar += n
+        }
+        paint_track(s, t, left * engine.BAR, span * engine.BAR, LINE_H, false, mut shapes)
+        v.tris(shapes)
+    }
+}
+
+priv fn tape_tools(mut v: ui.View<Msg>, s: State) {
+    let title = v.style(words(13.0, ui.FACE_SEMIBOLD, strip_ink(s.track)))
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    let number = v.style(words(12.0, ui.FACE_TABULAR_MONO, TEXT))
+    let grid: u64 = 0
+    while GRIDS[grid] != s.grid { grid += 1 }
+    v.row("tools", ui.Box { h: .Fixed(28.0), gap: 6.0 }) { mut v =>
+        v.row("which", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("title", strip_name(s.song, s.track), title) }
+        dot(mut v, "import", "Import WAV", 84.0, .None, .Import)
+        dot(mut v, "input", INPUT_NAMES[s.input], 74.0, .None, .NextInput)
+        dot(mut v, "span", if s.span == 64 { "Show all" } else { "Show ${s.span} bars" }, 84.0, .None, .NextSpan)
+        dot(mut v, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
+        v.space()
+        if s.picked_region() is .Some(i) {
+            let r = s.song.regions[i]
+            let name = s.song.sounds[r.sound].clone()
+            if name.len() > 34 { name = "${name[0..name.floor_char_boundary(32)]}..." }
+            v.text("name", name, dim)
+            v.row("gain", ui.Box { w: .Fixed(118.0), gap: 6.0 }) { mut v =>
+                v.text("label", "Gain", dim)
+                v.text("value", decibels(r.gain), number)
+            }
+            v.on_drag { ev => match ev.kind {
+                .Start => .Some(.GainDown)
+                .Move => .Some(.DragTo(ev.start_y - ev.y))
+                _ => .Some(.Release)
+            } }
+        }
+    }
+}
+
+fn tape_editor(mut v: ui.View<Msg>, s: State) {
+    let st = panel(mut v)
+    let grab = (LANE_GRAB * (s.span * engine.BAR).to_f32() / LANE_W).to_u64()
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    v.col("editor", ui.Box { w: .Fixed(LABEL_W + CELL_W * 16.0 + 24.0), h: .Fill, style: st }) { mut v =>
+        tape_tools(mut v, s)
+        ruler(mut v, s, s.lane_left, s.span)
+        v.stack("tape", ui.Box { w: .Fixed(LANE_W), h: .Fixed(TAPE_H) }) { mut v =>
+            let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(2048)
+            lane_lines(s, TAPE_H, mut shapes)
+            paint_track(s, s.track, s.lane_left * engine.BAR, s.span * engine.BAR, TAPE_H, true, mut shapes)
+            v.tris(shapes)
+            v.canvas("head", ui.Size { w: LANE_W, h: TAPE_H }) { mut c, _ =>
+                let spot = s.tel[engine.TEL_SPOT]
+                let x = lane_x(s, spot)
+                if s.playing && spot >= 0.0 && x >= 0.0 && x <= LANE_W {
+                    c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, TAPE_H), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
+                }
+            }
+        }
+        v.on_input { move e =>
+            let tick = lane_tick(s, e.x / e.rect.w)
+            match e.kind {
+                .Down { button, .. } => if button == .Left || button == .Right { .Send(.TapeDown { t: s.track, tick, y: e.y / e.rect.h, grab, how: how(e.mods, button) }) } else { .Pass }
+                .Move => if s.gesture is .Tape { .. } { .Send(.TapeMove(tick)) } else { .Pass }
+                .Up { .. } | .Cancel => .Send(.Release)
+                .Wheel { dx, dy, .. } => .Send(.ScrollLane((if dx.abs() > dy.abs() { dx } else { dy }) / LANE_W))
+                _ => .Pass
+            }
+        }
+        v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
+        if s.preview_regions(s.track).is_empty() && !s.taping { v.text("none", "Nothing here yet. Press I to import a WAV file at the green mark, or R to record there.", dim) }
+    }
+}

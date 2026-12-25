@@ -1,11 +1,18 @@
-/// Songs on disk: one JSON file each.
+/// Songs on disk. A song is a folder, `NAME.daw`, holding `song.json` and its sounds as WAV files in
+/// `audio`, so copying the folder copies all of it. Before audio, a song was one JSON file.
 namespace app
 
-/// The song in `path`, converted if an earlier version saved it, or `.None` if it can't be read or isn't a valid song.
+/// The song in the file `path`, converted if an earlier version saved it, or `.None` if it can't be read or isn't a valid song.
 pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
     let text: str = try { std.sys.Fs.read_text(path)? } catch { _ => return .None }
     let now: Option<engine.Project> = try { .Some(std.json.decode<engine.Project>(text)?) } catch { _ => .None }
-    if now is .Some(p) { return if p.valid() { .Some(p) } else { .None } }
+    if now is .Some(p) {
+        if !p.valid() { return .None }
+        p.tidy()
+        return .Some(p)
+    }
+    let v4: Option<engine.ProjectV4> = try { .Some(std.json.decode<engine.ProjectV4>(text)?) } catch { _ => .None }
+    if v4 is .Some(old) { return engine.Project.from_v4(old) }
     let v3: Option<engine.ProjectV3> = try { .Some(std.json.decode<engine.ProjectV3>(text)?) } catch { _ => .None }
     if v3 is .Some(old) { return engine.Project.from_v3(old) }
     let v2: Option<engine.ProjectV2> = try { .Some(std.json.decode<engine.ProjectV2>(text)?) } catch { _ => .None }
@@ -14,22 +21,108 @@ pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
     if v1 is .Some(old) { engine.Project.from_v1(old) } else { .None }
 }
 
-/// Replaces the file in one step, so a crash can't leave half a song.
-pub fn save(path: str, p: engine.Project) -> bool needs { std.sys.Fs } {
+/// Saves the song into `folder`, replacing the file in one step, so a crash can't leave half a song.
+pub fn save(folder: str, p: engine.Project) -> bool needs { std.sys.Fs } {
     try {
         let text = std.json.encode(p)
-        std.sys.Fs.write_atomic(path, text)?
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.write_atomic("$folder/song.json", text)?
         true
     } catch { _ => false }
+}
+
+/// Where a song is, or would be saved, and the file to read it from if there is one.
+pub struct Place {
+    pub folder: str
+    pub file: Option<str>
+}
+
+/// Finds the song that `path` names: its folder, or the single file an earlier version saved. That
+/// file is left alone: saving makes a folder beside it, which is what opens from then on.
+pub fn find_song(path: str) -> Place needs { std.sys.Fs } {
+    let base = path.clone()
+    while base.len() > 1 && base.ends_with("/") { base = base[0..base.len() - 1].clone() }
+    let folder = base.clone()
+    let old = base.clone()
+    if base.ends_with(".daw") {
+        old = "${base[0..base.len() - 4]}.json"
+    } else if base.ends_with(".json") {
+        folder = "${base[0..base.len() - 5]}.daw"
+    } else if !(std.sys.Fs.exists("$base/song.json") ?? false) {
+        folder = "$base.daw"
+    }
+    for file in ["$folder/song.json", old] { if std.sys.Fs.exists(file) ?? true { return Place { folder, file: .Some(file.clone()) } } }
+    Place { folder, file: .None }
+}
+
+/// A WAV file's sound as interleaved stereo at 48 kHz, or `.None` if it isn't one we can read, is
+/// empty, or is longer than a sound can be. More than two channels are mixed down to one.
+pub fn decode_sound(bytes: Vec<u8>) -> Option<Vec<f32>> {
+    let got: Option<audio.Buffer> = try { .Some(audio.decode_wav(bytes)?) } catch { _ => .None }
+    let buf = if got is .Some(b) { b.clone() } else {
+        let mixed: Option<audio.WavClip> = try { .Some(audio.decode_wav_mono(bytes)?) } catch { _ => .None }
+        let .Some(m) = mixed else { return .None }
+        let both: Vec<f32> = Vec.with_capacity(m.samples.len() * 2)
+        for x in m.samples {
+            both.push(x)
+            both.push(x)
+        }
+        audio.Buffer { sample_rate: m.sample_rate, samples: move both }
+    }
+    let frames = audio.resampled_frames(buf.frames(), buf.sample_rate, 48000)
+    if frames == 0 || frames > engine.SOUND_FRAMES || buf.sample_rate > 768000 { return .None }
+    if buf.sample_rate == 48000 { return .Some(std.mem.take(mut buf.samples)) }
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    audio.mix_resampled(mut out, 48000, buf, 0, 0, buf.frames(), 0.0, 0.0, 0.0)
+    .Some(move out)
+}
+
+/// The song's sounds, in order. One that is missing or damaged comes back empty.
+pub fn load_sounds(folder: str, p: engine.Project) -> Vec<Vec<f32>> needs { std.sys.Fs } {
+    let out: Vec<Vec<f32>> = []
+    for name in p.sounds {
+        let bytes: Vec<u8> = try { std.sys.Fs.read("$folder/audio/$name")? } catch { _ => [] }
+        out.push(decode_sound(bytes) ?? [])
+    }
+    out
 }
 
 test "a saved song loads back, and junk doesn't" {
     provide { std.sys.MemFs } {
         let p = engine.Project.demo()
-        assert save("a.json", p)
-        assert load("a.json") == .Some(p)
+        assert save("a.daw", p)
+        assert load("a.daw/song.json") == .Some(p)
         std.sys.write_text("b.json", "nope")?
         assert load("b.json") == .None
         assert load("missing.json") == .None
     }
+}
+
+test "a song is found by its folder, its old file, or its name" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("old.json", "x")?
+        for path in ["old.json", "old.daw", "old.daw/"] {
+            let x = find_song(path)
+            assert x.folder == "old.daw" && x.file == .Some("old.json")
+        }
+        assert save("old.daw", engine.Project.demo())
+        for path in ["old.json", "old.daw", "old"] { assert find_song(path).file == .Some("old.daw/song.json") }
+        assert find_song("new").folder == "new.daw" && find_song("new").file is .None
+    }
+}
+
+test "sounds decode at any rate and width, and junk doesn't" {
+    let tone: Vec<f32> = []
+    for i in 0..44100u64 { tone.push(std.f32.sin(i.to_f32() * 0.05) * 0.5) }
+    let .Some(got) = decode_sound(audio.encode_wav_mono_i16(tone, 44100)?) else { assert false; return }
+    assert got.len() == 96000
+    // The same tone at the new rate, on both sides.
+    for i in 100..47900u64 {
+        assert (got[i * 2] - std.f32.sin(i.to_f32() * 0.05 * 44100.0 / 48000.0) * 0.5).abs() < 0.01
+        assert got[i * 2] == got[i * 2 + 1]
+    }
+    let same = audio.Buffer { sample_rate: 48000, samples: tone.clone() }
+    assert decode_sound(audio.encode_wav_f32(same)?) == .Some(tone)
+    assert decode_sound([1, 2, 3]) is .None
+    assert decode_sound(audio.encode_wav_mono_i16([], 44100)?) is .None
 }

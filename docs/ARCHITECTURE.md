@@ -3,7 +3,7 @@
 | Package | Holds |
 |---|---|
 | `engine/` | The song, sequencer, modulation, racks and mixer. No I/O, so tests and bounces run the same code as the speakers. |
-| `device/` | CoreAudio output, CoreMIDI input, and the lock-free queues between threads. |
+| `device/` | Audio output and input, CoreMIDI input, the open panel, and the lock-free queues between threads. |
 | `app/` | The window, song files, and the command-line tools. |
 
 ## Threads
@@ -13,6 +13,8 @@ window ──commands──> engine thread ──audio ring──> CoreAudio cal
 window <──telemetry── engine thread <──jobs──> three helper threads
 CoreMIDI ──notes──> engine thread
 window <──recorded notes and knob moves── engine thread
+window ──sounds──> engine thread
+audio input ──ring──> window
 ```
 
 - **Window:** draws the song and turns gestures into `Cmd`s. `update` in `app/state.blood` is the only place that edits its copy.
@@ -47,6 +49,21 @@ A quantized note can land ahead of where playback is. The engine skips it once, 
 
 While notes are dragged in the piano roll, only the drawing changes. Letting go makes the edit.
 
+## Audio
+
+`Project.regions` holds the clips on audio tracks. Each `Region` plays `len` frames of a sound, starting `from` frames into it, at tick `at`. Editing one never changes the sound. Its slot number never moves, and `len` 0 means the slot is free. A region's place is in ticks and its length in frames, so changing the tempo moves clips but doesn't stretch them.
+
+`Project.sounds` lists file names. Only the window uses them, so they aren't edited through `Cmd`. The samples go to the engine through `Lanes.put`, always as stereo at 48 kHz. A sound number means the same thing on both sides. Sounds that nothing uses are dropped from the list when a song is opened, never while it is open, because undo may need them. Their files are never deleted.
+
+Recording audio takes this path:
+
+1. `State` opens the input, then sends `Record`. The engine counts in a bar, or waits for the next bar if the song is playing.
+2. On the first frame of the take, `Engine.mark` gives its place in the block. The driver passes that to `Sys.mark` before writing the block, and `device_mac.c` works out when that frame will be heard. `Began` tells the window which bar it was.
+3. The window drains the input every tick. `Sys.in_lead` says how many frames came in before the marked one was heard, so the take lines up with what the player heard, not with when the engine rendered it.
+4. When the engine sends back `Record` off, the window writes the WAV file and adds the region, as one undo step. The count-in stays in the file, before `from`, so trimming the start outwards can bring back an early breath.
+
+Tests call `Sys.in_pretend` and feed samples in, so they never open a microphone.
+
 ## Automation
 
 `Project.lanes` has a list of points for every slot in `params`, sorted by time and joined by straight lines. `Engine.control` reads them once a block, at `Engine.spot`, in place of the knob's own value; modulation is added on top. `spot` is -1 while patterns loop, so lanes don't apply, and stays put when playback stops, so a fade-out's tail doesn't spring back.
@@ -62,7 +79,7 @@ A point's value is a whole number out of 65535, so that it fits in a command and
 
 ## Songs
 
-A song is a `Project` saved as JSON, with a `version`. `Project.valid` must accept a file before the engine sees it, because the engine indexes without checking again.
+A song is a folder. `song.json` in it is a `Project` with a `version`, and `audio` holds its WAV files. `find_song` turns whatever path was given into the folder and the file to read. `Project.valid` must accept a file before the engine sees it, because the engine indexes without checking again.
 
 When the format changes, raise the version, keep a copy of the old struct in `engine/old_songs.blood`, convert it there, and add a test. Songs store device kinds as numbers, so only add devices at the end of the tables.
 

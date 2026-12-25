@@ -1,0 +1,242 @@
+/// Audio on the timeline. A region plays part of a sound: where it starts is in ticks, so it follows
+/// the tempo, and everything about the sound is in frames, because audio doesn't stretch.
+///
+/// Region numbers never move, as with tracks: an unused region is one with no length. Taking one away
+/// only sets its length to nothing, so undo brings back the rest.
+namespace engine
+
+pub const REGIONS: u64 = 512
+/// The most sounds a song carries, and the longest one: ten minutes.
+pub const SOUNDS: u64 = 256
+pub const SOUND_FRAMES: u64 = 28800000
+/// How many frames a cut takes to fade, so that it doesn't click.
+pub const EDGE: u64 = 64
+/// A region's gain is in tenths of a decibel, from 60 dB down to 24 dB up.
+pub const UNITY: u64 = 600
+pub const GAIN_TOP: u64 = 840
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Region {
+    pub track: u64 = 0
+    /// Ticks into the song.
+    pub at: u64 = 0
+    /// Index into `Project.sounds`.
+    pub sound: u64 = 0
+    /// The part of the sound that plays, in frames.
+    pub from: u64 = 0
+    pub len: u64 = 0
+    pub gain: u64 = 600
+    /// Frames, measured inwards from either end.
+    pub fade_in: u64 = 0
+    pub fade_out: u64 = 0
+}
+
+/// One field of a region. Each has its own edit, because a whole region doesn't fit in a command.
+@derive(Copy, Eq, Show)
+pub enum Part { Track, At, Sound, From, Len, Gain, FadeIn, FadeOut }
+
+/// `Len` comes last, so a region being written doesn't play until it is complete.
+pub const PARTS: [Part; 8] = [.Track, .At, .Sound, .From, .Gain, .FadeIn, .FadeOut, .Len]
+
+@budget(max_heap_allocs: 0)
+fn Part.code(x: Part) -> u64 {
+    match x { .Track => 0, .At => 1, .Sound => 2, .From => 3, .Gain => 4, .FadeIn => 5, .FadeOut => 6, .Len => 7 }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Region.get(r: Region, part: Part) -> u64 {
+    match part {
+        .Track => r.track
+        .At => r.at
+        .Sound => r.sound
+        .From => r.from
+        .Len => r.len
+        .Gain => r.gain
+        .FadeIn => r.fade_in
+        .FadeOut => r.fade_out
+    }
+}
+
+/// The most each field can be, so that the engine can use it without checking.
+@budget(max_heap_allocs: 0)
+fn Part.top(x: Part) -> u64 {
+    match x {
+        .Track => TRACKS - 1
+        .At => SONG_TICKS - 1
+        .Sound => SOUNDS - 1
+        .Gain => GAIN_TOP
+        _ => SOUND_FRAMES
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn Region.set(mut r: Region, part: Part, v: u64) {
+    match part {
+        .Track => r.track = v
+        .At => r.at = v
+        .Sound => r.sound = v
+        .From => r.from = v
+        .Len => r.len = v
+        .Gain => r.gain = v
+        .FadeIn => r.fade_in = v
+        .FadeOut => r.fade_out = v
+    }
+}
+
+fn Region.sound_enough(r: Region) -> bool {
+    for x in PARTS { if r.get(x) > x.top() { return false } }
+    true
+}
+
+/// How many frames into the song `tick` is, at one tempo and swing.
+@budget(max_heap_allocs: 0)
+pub fn frame_of(tempo: f32, swing: f32, tick: f64) -> f64 {
+    let base = SR.to_f64() * 15.0 / tempo.to_f64()
+    let s = swing.to_f64() * 0.34
+    let pair = std.f64.floor(tick / 480.0)
+    let x = tick / 240.0 - pair * 2.0
+    pair * 2.0 * base + if x < 1.0 { x * base * (1.0 + s) } else { base * (1.0 + s) + (x - 1.0) * base * (1.0 - s) }
+}
+
+/// The other way around: how many ticks into the song `frame` is.
+@budget(max_heap_allocs: 0)
+pub fn tick_of(tempo: f32, swing: f32, frame: f64) -> f64 {
+    let base = SR.to_f64() * 15.0 / tempo.to_f64()
+    let long = base * (1.0 + swing.to_f64() * 0.34)
+    let pair = std.f64.floor(frame / (2.0 * base))
+    let x = frame - pair * 2.0 * base
+    pair * 480.0 + if x < long { x / long * 240.0 } else { 240.0 + (x - long) / (2.0 * base - long) * 240.0 }
+}
+
+/// Where `tick` is in the song as it stands, in frames, and back again.
+@budget(max_heap_allocs: 0)
+pub fn Project.frame_at(p: Project, tick: f64) -> f64 { frame_of(p.tempo, p.params[param(MASTER, 0, 1)], tick) }
+
+@budget(max_heap_allocs: 0)
+pub fn Project.tick_at(p: Project, frame: f64) -> f64 { tick_of(p.tempo, p.params[param(MASTER, 0, 1)], frame) }
+
+/// The tick where `r` stops, which can be past the end of the song.
+@budget(max_heap_allocs: 0)
+pub fn Project.region_end(p: Project, r: Region) -> f64 { p.tick_at(p.frame_at(r.at.to_f64()) + r.len.to_f64()) }
+
+/// The edits that turn region `i` into `now`.
+pub fn Project.reshape(p: Project, i: u64, now: Region) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for part in PARTS { if p.regions[i].get(part) != now.get(part) { out.push(.Region { r: i, part, v: now.get(part) }) } }
+    out
+}
+
+/// Unused region numbers, lowest first, up to `n` of them.
+pub fn Project.free_regions(p: Project, n: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..REGIONS { if p.regions[i].len == 0 && out.len() < n { out.push(i) } }
+    out
+}
+
+/// `r` from `tick` on, and what comes before it. They play as one: a cut crossfades with what the
+/// sound had there.
+pub fn Project.cut(p: Project, r: Region, tick: u64) -> (Region, Region) {
+    let left = (p.frame_at(tick.to_f64()) - p.frame_at(r.at.to_f64()) + 0.5).to_u64()
+    let n = std.num.min(left, r.len)
+    let a = Region { len: n, fade_in: std.num.min(r.fade_in, n), fade_out: 0, ..r }
+    let b = Region { at: tick, from: r.from + n, len: r.len - n, fade_in: 0, fade_out: std.num.min(r.fade_out, r.len - n), ..r }
+    (a, b)
+}
+
+/// The edits that empty `track` between two ticks, trimming and splitting what reaches in. The first
+/// `skip` unused regions are left for the caller.
+pub fn Project.clear_stretch(p: Project, track: u64, from: u64, to: u64, skip: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    let free = p.free_regions(REGIONS)
+    let next = skip
+    for i in 0..REGIONS {
+        let r = p.regions[i]
+        if r.len == 0 || r.track != track { continue }
+        let end = p.region_end(r)
+        if r.at >= to || end <= from.to_f64() { continue }
+        let keeps_end = end > to.to_f64()
+        if r.at < from {
+            out.append_copy(p.reshape(i, p.cut(r, from).0))
+            if keeps_end && next < free.len() {
+                out.append_copy(p.reshape(free[next], p.cut(r, to).1))
+                next += 1
+            }
+        } else {
+            out.append_copy(p.reshape(i, if keeps_end { p.cut(r, to).1 } else { Region { len: 0, ..r } }))
+        }
+    }
+    out
+}
+
+/// Whether a sound can have this file name. Songs come from other people, so it mustn't lead out of
+/// the song's folder.
+pub fn sound_name_fits(name: str) -> bool {
+    if name.len() == 0 || name.len() > 200 || name.starts_with(".") { return false }
+    for c in std.bytes.of_str(name) { if c == '/' || c == '\\' || c < 32 { return false } }
+    true
+}
+
+/// Forgets sounds that nothing plays, which undone and deleted takes leave behind. Only for a song that was just opened:
+/// it renumbers the rest.
+pub fn Project.tidy(mut p: Project) {
+    let used: Vec<bool> = Vec.filled(p.sounds.len(), false)
+    for i in 0..REGIONS { if p.regions[i].len == 0 { p.regions[i] = Region {} } else { used[p.regions[i].sound] = true } }
+    for x in p.samples { if x > 0 { used[x - 1] = true } }
+    let to: Vec<u64> = []
+    let kept: Vec<str> = []
+    for i in 0..used.len() {
+        to.push(kept.len())
+        if used[i] { kept.push(p.sounds[i].clone()) }
+    }
+    for i in 0..REGIONS { if p.regions[i].len > 0 { p.regions[i].sound = to[p.regions[i].sound] } }
+    for t in 0..TRACKS { if p.samples[t] > 0 { p.samples[t] = to[p.samples[t] - 1] + 1 } }
+    p.sounds = move kept
+}
+
+/// A region as a lane plays it for one block. Times are in frames from where the region starts.
+@derive(Copy)
+pub struct Voice {
+    pub what: Region
+    /// Where the block starts, which may be before the region does.
+    pub local: i64
+    /// Where playback came in, if that was partway through, and where it was cut off.
+    pub rise: i64
+    pub fall: i64
+}
+
+@budget(max_heap_allocs: 0)
+fn Voice.level(v: Voice, x: i64) -> f32 {
+    let r = v.what
+    let edge = EDGE.to_f32()
+    let len = r.len.to_i64()
+    let a: f32 = 1.0
+    if x < r.fade_in.to_i64() {
+        a = x.to_f32() / r.fade_in.to_f32()
+    } else if r.fade_in == 0 && r.from > 0 && x < EDGE.to_i64() {
+        // It starts partway through the sound, so ease in while whatever was cut there eases out.
+        a = x.to_f32() / edge
+    }
+    if x >= len {
+        a *= if r.fade_out > 0 { 0.0 } else { 1.0 - (x - len).to_f32() / edge }
+    } else if len - x < r.fade_out.to_i64() {
+        a *= (len - x).to_f32() / r.fade_out.to_f32()
+    }
+    if v.rise > 0 { a *= clamp((x - v.rise).to_f32() / edge, 0.0, 1.0) }
+    a * clamp(1.0 - (x - v.fall).to_f32() / edge, 0.0, 1.0)
+}
+
+/// Adds the voice's next `frames` to `out`. `data` is its whole sound, as interleaved stereo.
+@budget(max_heap_allocs: 0)
+fn Voice.play(v: Voice, data: [f32], mut out: [f32], frames: u64) {
+    let gain = audio.db_to_lin((v.what.gain.to_f32() - UNITY.to_f32()) / 10.0)
+    let end = std.num.min((v.what.len + EDGE).to_i64(), (data.len() / 2).to_i64() - v.what.from.to_i64())
+    for n in 0..frames {
+        let x = v.local + n.to_i64()
+        if x < 0 { continue }
+        if x >= end { break }
+        let at = (v.what.from + x.to_u64()) * 2
+        let g = gain * v.level(x)
+        out[n * 2] += data[at] * g
+        out[n * 2 + 1] += data[at + 1] * g
+    }
+}

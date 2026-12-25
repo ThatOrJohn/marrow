@@ -1,0 +1,172 @@
+/// Editing audio clips by hand: moving, trimming, splitting, fading.
+///
+/// As elsewhere, a drag only changes the drawing. Letting go makes the edit, as one undo step.
+namespace app
+
+/// What part of a clip a drag has hold of.
+@derive(Copy, Eq)
+pub enum Hold { Move, Copy, Start, End, FadeIn, FadeOut }
+
+/// How far down a clip its fade handles reach.
+const FADE_ZONE: f32 = 0.2
+
+/// Whether the selected track plays audio, or a sampler.
+pub fn State.tape(s: State) -> bool { s.track < engine.TRACKS && s.song.device(s.track, 1) == engine.AUDIO }
+pub fn State.samples(s: State) -> bool { s.track < engine.TRACKS && s.song.device(s.track, 1) == engine.SAMPLER }
+
+/// The selected clip, if it is still there and on the selected track.
+pub fn State.picked_region(s: State) -> Option<u64> {
+    let .Some(r) = s.clip else { return .None }
+    if s.tape() && s.song.regions[r].len > 0 && s.song.regions[r].track == s.track { .Some(r) } else { .None }
+}
+
+/// Track `t`'s clips, as the drag in progress would leave them, with whether each is selected.
+pub fn State.preview_regions(s: State, t: u64) -> Vec<(engine.Region, bool)> {
+    let out: Vec<(engine.Region, bool)> = []
+    let held: Option<(u64, Hold, engine.Region)> = if s.gesture is .Tape { r, hold, now, .. } { .Some((r, hold, now)) } else { .None }
+    for i in 0..engine.REGIONS {
+        let x = s.song.regions[i]
+        if x.len == 0 || x.track != t { continue }
+        if held is .Some(h) {
+            if h.0 == i && h.1 != .Copy {
+                out.push((h.2, true))
+                continue
+            }
+        }
+        out.push((x, s.clip == .Some(i)))
+    }
+    if held is .Some(h) { if h.1 == .Copy && h.2.track == t { out.push((h.2, true)) } }
+    out
+}
+
+/// Clips snap to bars on the timeline, and to the lane's grid close up.
+priv fn State.tape_snap(s: State, at: u64) -> u64 {
+    if s.page != .Arrange { return s.lane_snap(at) }
+    std.num.min((at + engine.BAR / 2) / engine.BAR * engine.BAR, engine.SONG_TICKS - engine.BAR)
+}
+
+/// The clip under a press: the selected one if it is there, or the newest.
+priv fn State.region_at(s: State, tick: u64, grab: u64) -> Option<u64> {
+    let got: Option<u64> = .None
+    for i in 0..engine.REGIONS {
+        let r = s.song.regions[i]
+        if r.len == 0 || r.track != s.track || tick + grab < r.at || tick.to_f64() > s.song.region_end(r) + grab.to_f64() { continue }
+        if s.clip == .Some(i) { return .Some(i) }
+        got = .Some(i)
+    }
+    got
+}
+
+/// What a press has hold of, `y` of the way down clip `r`.
+priv fn State.hold_at(s: State, r: engine.Region, tick: u64, y: f32, grab: u64) -> Hold {
+    let end = s.song.region_end(r)
+    // A short clip still needs a middle to move it by.
+    let near = std.num.min(grab.to_f64(), (end - r.at.to_f64()) / 4.0)
+    let start = s.song.frame_at(r.at.to_f64())
+    let here = tick.to_f64()
+    if y < FADE_ZONE {
+        let a = s.song.tick_at(start + r.fade_in.to_f64())
+        let b = s.song.tick_at(start + (r.len - std.num.min(r.fade_out, r.len)).to_f64())
+        if (here - a).abs() <= near { return .FadeIn }
+        if (here - b).abs() <= near { return .FadeOut }
+    }
+    if here <= r.at.to_f64() + near { .Start } else if here >= end - near { .End } else { .Move }
+}
+
+fn tape_down(mut s: State, t: u64, tick: u64, y: f32, grab: u64, how: Press) needs { device.Sys } {
+    s.track = t
+    s.picking = .None
+    s.gesture = .None
+    let .Some(i) = s.region_at(tick, grab) else {
+        s.clip = .None
+        return
+    }
+    let r = s.song.regions[i]
+    match how {
+        .Erase => edit_all(mut s, [.Region { r: i, part: .Len, v: 0 }])
+        .Extend => {
+            s.clip = .Some(i)
+            let at = s.tape_snap(tick)
+            // The line may be outside a clip that the pointer is inside.
+            if at <= r.at || at.to_f64() >= s.song.region_end(r) { at = tick }
+            split(mut s, i, at)
+        }
+        _ => {
+            s.clip = .Some(i)
+            let hold: Hold = if how == .Copy { .Copy } else if s.page == .Arrange { .Move } else { s.hold_at(r, tick, y, grab) }
+            s.gesture = .Tape { r: i, hold, tick, now: r }
+        }
+    }
+}
+
+priv fn split(mut s: State, i: u64, at: u64) needs { device.Sys } {
+    let free = s.song.free_regions(1)
+    if free.is_empty() {
+        s.notice = "This song can't hold any more clips"
+        return
+    }
+    let (a, b) = s.song.cut(s.song.regions[i], at)
+    if a.len < engine.EDGE || b.len < engine.EDGE { return }
+    let cmds = s.song.reshape(i, a)
+    cmds.append_copy(s.song.reshape(free[0], b))
+    edit_all(mut s, cmds)
+    s.clip = .Some(free[0])
+}
+
+priv fn round(x: f64) -> i64 { std.f64.floor(x + 0.5).to_i64() }
+
+fn tape_move(mut s: State, tick: u64) needs { device.Sys } {
+    let .Tape { r: i, hold, tick: from, .. } = s.gesture else { return }
+    let was = s.song.regions[i]
+    let now = was
+    let start = s.song.frame_at(was.at.to_f64())
+    let here = s.song.frame_at(tick.to_f64()) - start
+    let line = s.song.frame_at(s.tape_snap(tick).to_f64()) - start
+    match hold {
+        .Move | .Copy => {
+            let to = was.at.to_i64() + tick.to_i64() - from.to_i64()
+            if tick != from { now.at = s.tape_snap(std.num.max(to, 0).to_u64()) }
+        }
+        .Start => if tick != from {
+            let d = std.num.clamp(round(line), -was.from.to_i64(), (was.len - engine.EDGE).to_i64())
+            now.at = std.num.max(round(s.song.tick_at(start + d.to_f64())), 0).to_u64()
+            now.from = (was.from.to_i64() + d).to_u64()
+            now.len = (was.len.to_i64() - d).to_u64()
+        }
+        .End => if tick != from {
+            let most = std.num.max(s.waves[was.sound].frames.to_i64() - was.from.to_i64(), engine.EDGE.to_i64())
+            now.len = std.num.clamp(round(line), engine.EDGE.to_i64(), most).to_u64()
+        }
+        .FadeIn => now.fade_in = std.num.clamp(round(here), 0, (was.len - std.num.min(was.fade_out, was.len)).to_i64()).to_u64()
+        .FadeOut => now.fade_out = std.num.clamp(was.len.to_i64() - round(here), 0, (was.len - std.num.min(was.fade_in, was.len)).to_i64()).to_u64()
+    }
+    now.fade_in = std.num.min(now.fade_in, now.len)
+    now.fade_out = std.num.min(now.fade_out, now.len - now.fade_in)
+    s.gesture = .Tape { r: i, hold, tick: from, now }
+}
+
+/// Makes the edit that the finished drag was showing.
+fn tape_up(mut s: State) needs { device.Sys } {
+    let .Tape { r: i, hold, now, .. } = s.gesture else { return }
+    s.gesture = .None
+    if now == s.song.regions[i] { return }
+    if hold != .Copy {
+        edit_all(mut s, s.song.reshape(i, now))
+        return
+    }
+    let free = s.song.free_regions(1)
+    if free.is_empty() {
+        s.notice = "This song can't hold any more clips"
+        return
+    }
+    edit_all(mut s, s.song.reshape(free[0], now))
+    s.clip = .Some(free[0])
+}
+
+/// Moves the selected clip by grid lines.
+fn tape_nudge(mut s: State, dt: i64) needs { device.Sys } {
+    let .Some(i) = s.picked_region() else { return }
+    let to = s.song.regions[i].at.to_i64() + dt * s.lane_grid().to_i64()
+    if to < 0 || to >= engine.SONG_TICKS.to_i64() { return }
+    edit_all(mut s, [.Region { r: i, part: .At, v: to.to_u64() }])
+}

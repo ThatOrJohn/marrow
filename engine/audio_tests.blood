@@ -1,0 +1,329 @@
+namespace engine
+
+/// Two frames a sample apart in a smooth 200 Hz tone differ by less than this.
+const SMOOTH: f32 = 0.03
+
+priv fn tone(frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..frames {
+        let x = std.f32.sin(i.to_f32() * 0.0261799) * 0.4
+        out.push(x)
+        out.push(x)
+    }
+    out
+}
+
+/// Never the same twice, so that being a frame out shows.
+priv fn hiss(frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let x: u64 = 12345
+    for _ in 0..frames * 2 {
+        x = (x * 1103515245 + 12345) % 2147483648
+        out.push((x.to_f64() / 2147483648.0 - 0.5).to_f32() * 0.5)
+    }
+    out
+}
+
+/// One audio track with nothing on it, and a sound to use.
+priv fn tape() -> Project {
+    let p = Project.empty()
+    for c in p.add_track(1, AUDIO) { p.apply(c) }
+    p.sounds = ["a.wav"]
+    p
+}
+
+priv fn put(mut p: Project, i: u64, r: Region) { for c in p.reshape(i, r) { p.apply(c) } }
+
+priv fn frames_of(mut e: Engine, lanes: Lanes, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    e.render(lanes, mut out)
+    out
+}
+
+priv fn loudest(xs: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for x in xs { top = std.num.max(top, x.abs()) }
+    top
+}
+
+/// The biggest step from one frame to the next, on the left.
+priv fn roughest(xs: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for i in 1..xs.len() / 2 { top = std.num.max(top, (xs[i * 2] - xs[i * 2 - 2]).abs()) }
+    top
+}
+
+priv fn furthest(a: [f32], b: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for i in 0..std.num.min(a.len(), b.len()) { top = std.num.max(top, (a[i] - b[i]).abs()) }
+    top
+}
+
+test "ticks and frames convert both ways, swing and all" {
+    for i in 0..500u64 {
+        let tick = i.to_f64() * 37.0
+        assert (tick_of(97.0, 0.6, frame_of(97.0, 0.6, tick)) - tick).abs() < 0.0001
+    }
+    assert frame_of(120.0, 0.0, 240.0) == 6000.0
+    assert frame_of(120.0, 1.0, 240.0) == 6000.0 * 1.34
+    assert (frame_of(120.0, 1.0, 480.0) - 12000.0).abs() < 0.001
+}
+
+test "a region plays its sound from its place, and only on an audio track" {
+    let p = tape()
+    put(mut p, 0, Region { track: 1, at: BEAT, len: 24000 })
+    assert p.length() == 1
+    let out = bounce_with(p, [tone(48000)]).samples
+    // 120 BPM: a beat is 24000 frames.
+    assert loudest(out[0..24000 * 2]) == 0.0
+    assert loudest(out[24000 * 2 + 200..48000 * 2]) > 0.05
+    assert loudest(out[52800 * 2..90000 * 2]) < 0.001
+    let q = p.clone()
+    q.apply(.Device { strip: 1, slot: 1, kind: 2 })
+    assert loudest(bounce_with(q, [tone(48000)]).samples) == 0.0
+    // A sound that never arrived is silence.
+    assert loudest(bounce(p).samples) == 0.0
+}
+
+test "a split region sounds like the whole one" {
+    let p = tape()
+    p.apply(.Tempo(97.0))
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 0.7 })
+    let whole = Region { track: 1, at: 100, len: 200000, fade_in: 3000, fade_out: 5000 }
+    put(mut p, 0, whole)
+    let a = bounce_with(p, [tone(200000)]).samples
+    let q = p.clone()
+    for (i, at) in [(1u64, 1000u64), (2, 1777), (3, 4321)] {
+        let (l, r) = q.cut(q.regions[i - 1], at)
+        put(mut q, i - 1, l)
+        put(mut q, i, r)
+    }
+    assert q.regions[0].len + q.regions[1].len + q.regions[2].len + q.regions[3].len == 200000
+    let b = bounce_with(q, [tone(200000)]).samples
+    assert loudest(a) > 0.05
+    // A cut can only be placed to the nearest frame, which is at most one step of the tone.
+    assert furthest(a, b) < 0.02
+    assert roughest(b) < SMOOTH
+}
+
+test "playing from inside a region is in time with playing from its start" {
+    // The same sound from its second bar on, as one that began a bar ago and one that begins there.
+    let p = tape()
+    put(mut p, 0, Region { track: 1, at: 0, len: 300000 })
+    let q = tape()
+    put(mut q, 0, Region { track: 1, at: BAR, from: 96000, len: 204000 })
+    let outs: Vec<Vec<f32>> = []
+    for x in [p.clone(), q.clone()] {
+        let e = Engine.new(x)
+        let lanes = Lanes.new(x)
+        lanes.put(0, hiss(300000))
+        e.apply(lanes, .Seek(1))
+        e.apply(lanes, .Play(true))
+        outs.push(frames_of(mut e, lanes, 60000))
+        lanes.close()
+    }
+    assert loudest(outs[0]) > 0.05
+    assert furthest(outs[0], outs[1]) < 0.0001
+}
+
+test "stopping, jumping and editing never click" {
+    let p = tape()
+    put(mut p, 0, Region { track: 1, at: 0, len: 900000 })
+    // Four bars, then around again.
+    put(mut p, 1, Region { track: 1, at: 3 * BAR, from: 5000, len: 90000 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    lanes.put(0, tone(900000))
+    e.apply(lanes, .Play(true))
+    let _ = frames_of(mut e, lanes, 30011)
+    let edits: Vec<Cmd> = [
+        .Region { r: 0, part: .Gain, v: 400 }, .Region { r: 0, part: .At, v: 1234 }, .Region { r: 0, part: .From, v: 777 },
+        .Region { r: 0, part: .Gain, v: UNITY }, .Region { r: 0, part: .Len, v: 0 }, .Region { r: 0, part: .Len, v: 900000 }, .Tempo(133.0), .Tempo(120.0), .Seek(2),
+    ]
+    let all: Vec<f32> = []
+    for c in edits {
+        e.apply(lanes, c)
+        all.append_copy(frames_of(mut e, lanes, 5003))
+    }
+    all.append_copy(frames_of(mut e, lanes, 600000))
+    e.apply(lanes, .Play(false))
+    all.append_copy(frames_of(mut e, lanes, 3000))
+    assert loudest(all) > 0.1
+    assert roughest(all) < SMOOTH
+    assert loudest(all[all.len() - 2000..all.len()]) < 0.001
+    lanes.close()
+}
+
+test "gain and fades shape a region" {
+    let p = tape()
+    put(mut p, 0, Region { track: 1, len: 96000, fade_in: 48000 })
+    let faded = bounce_with(p, [tone(96000)]).samples
+    assert loudest(faded[0..4000]) < 0.05 * loudest(faded[60000 * 2..90000 * 2])
+    let q = tape()
+    put(mut q, 0, Region { track: 1, len: 96000, gain: UNITY - 200 })
+    let quiet = bounce_with(q, [tone(96000)]).samples
+    let ratio = loudest(quiet[70000 * 2..90000 * 2]) / loudest(faded[70000 * 2..90000 * 2])
+    // Twenty decibels, give or take the master's compressor.
+    assert ratio > 0.08 && ratio < 0.2
+}
+
+test "an audio recording counts in, says where it began, and runs past the song's end" {
+    let p = tape()
+    put(mut p, 0, Region { track: 1, at: 0, len: 96000 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    lanes.put(0, tone(96000))
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Record { t: 1, on: true })
+    assert e.follow && e.playing
+    let out: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    let at: i64 = -1
+    for i in 0..1600u64 {
+        e.render(lanes, mut out)
+        if e.mark >= 0 {
+            assert at < 0
+            at = i.to_i64() * 64 + e.mark
+            e.mark = -1
+        }
+    }
+    // A bar at 120 BPM.
+    assert at == 96000
+    assert e.taken == [.Began(0)]
+    // What the recording replaces is silent, and keys go nowhere.
+    let _ = frames_of(mut e, lanes, 20000)
+    assert loudest(frames_of(mut e, lanes, 20000)) < 0.001
+    e.midi(0x903C64, 0.0)
+    e.midi(0x803C64, 0.0)
+    let _ = frames_of(mut e, lanes, 96000)
+    assert e.bar == 1
+    e.apply(lanes, .Record { t: 1, on: false })
+    assert e.taken == [.Began(0), .Record { t: 1, on: false }]
+    e.taken.clear()
+    // Punched in while playing, it starts at the next bar. Moving the cue ends it.
+    e.apply(lanes, .Record { t: 1, on: true })
+    let _ = frames_of(mut e, lanes, 96000)
+    assert e.taken == [.Began(2)]
+    e.apply(lanes, .Seek(40))
+    let _ = frames_of(mut e, lanes, 96000)
+    assert e.taken == [.Began(2), .Record { t: 1, on: false }] && e.rec == MASTER
+    lanes.close()
+}
+
+test "a recording stops where the song has no more bars" {
+    let p = tape()
+    p.apply(.Tempo(240.0))
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Seek(62))
+    e.apply(lanes, .Record { t: 1, on: true })
+    let _ = frames_of(mut e, lanes, 48000 * 4)
+    assert e.taken == [.Began(62), .Record { t: 1, on: false }]
+    lanes.close()
+}
+
+test "the sampler plays its sound at the pitch of the key" {
+    let p = Project.empty()
+    for c in p.add_track(0, SAMPLER) { p.apply(c) }
+    p.sounds = ["a.wav"]
+    p.apply(.Sample { t: 0, v: 1 })
+    p.apply(.Param { p: param(0, 1, 4), v: 1.0 })
+    let lengths: Vec<u64> = []
+    for key in [48u32, 60, 72] {
+        let e = Engine.new(p)
+        let lanes = Lanes.new(p)
+        lanes.put(0, tone(24000))
+        e.midi(0x900064 | (key << 8), 0.0)
+        let out = frames_of(mut e, lanes, 60000)
+        assert loudest(out) > 0.05
+        let last: u64 = 0
+        for i in 0..60000u64 { if out[i * 2].abs() > 0.002 { last = i } }
+        lengths.push(last)
+        lanes.close()
+    }
+    assert lengths[0] > 47000 && lengths[0] < 48700
+    assert lengths[1] > 23500 && lengths[1] < 24700
+    assert lengths[2] > 11500 && lengths[2] < 12700
+    // With a short release, letting go ends the note.
+    p.apply(.Param { p: param(0, 1, 4), v: 0.1 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    lanes.put(0, tone(24000))
+    e.midi(0x903C64, 0.0)
+    let _ = frames_of(mut e, lanes, 4800)
+    e.midi(0x803C00, 0.0)
+    let _ = frames_of(mut e, lanes, 4800)
+    assert loudest(frames_of(mut e, lanes, 4800)) < 0.001
+    // The knobs at their ends stay sound, with nothing between start and end too.
+    for v in [0.0f32, 1.0] {
+        for k in 0..6u64 { e.apply(lanes, .Param { p: param(0, 1, k), v }) }
+        e.midi(0x907F64, 0.0)
+        e.midi(0x900064, 0.0)
+        assert loudest(frames_of(mut e, lanes, 9600)) <= 1.0
+    }
+    lanes.close()
+}
+
+test "clearing a stretch trims, splits and removes what is in the way" {
+    // 120 BPM: a bar is 96000 frames.
+    let p = tape()
+    put(mut p, 0, Region { track: 1, at: 0, len: 5 * 96000, fade_out: 10 })
+    put(mut p, 1, Region { track: 1, at: 2 * BAR, len: 96000 })
+    put(mut p, 2, Region { track: 1, at: 3 * BAR, len: 2 * 96000 })
+    put(mut p, 3, Region { track: 2, at: 2 * BAR, len: 96000 })
+    for c in p.clear_stretch(1, 2 * BAR, 4 * BAR, 1) { p.apply(c) }
+    assert p.regions[0] == Region { track: 1, at: 0, len: 2 * 96000 }
+    assert p.regions[1].len == 0
+    assert p.regions[2] == Region { track: 1, at: 4 * BAR, from: 96000, len: 96000 }
+    assert p.regions[3].len == 96000 && p.regions[4].len == 0
+    assert p.regions[5] == Region { track: 1, at: 4 * BAR, from: 4 * 96000, len: 96000, fade_out: 10 }
+}
+
+test "regions are checked, tidied, and cleared for a new track" {
+    let p = tape()
+    p.sounds = ["a.wav", "b.wav", "c.wav"]
+    put(mut p, 7, Region { track: 1, at: 5, sound: 2, len: 9 })
+    put(mut p, 8, Region { track: 1, at: 5, sound: 1, len: 9 })
+    p.apply(.Region { r: 8, part: .Len, v: 0 })
+    p.apply(.Sample { t: 4, v: 1 })
+    assert p.valid()
+    for c in [Cmd.Region { r: REGIONS, part: .Len, v: 1 }, .Region { r: 7, part: .Track, v: 16 }, .Region { r: 7, part: .Gain, v: 841 }, .Sample { t: 16, v: 1 }] {
+        let q = p.clone()
+        q.apply(c)
+        assert q == p
+    }
+    p.tidy()
+    assert p.sounds == ["a.wav", "c.wav"] && p.regions[7].sound == 1 && p.samples[4] == 1 && p.regions[8] == Region {}
+    assert p.valid()
+    for c in p.add_track(1, AUDIO) { p.apply(c) }
+    assert p.regions[7].len == 0
+    p.sounds[0] = "../../b.wav"
+    assert !p.valid()
+    p.sounds[0] = ".."
+    assert !p.valid()
+    p.sounds = []
+    assert !p.valid()
+}
+
+test "playing and editing audio never allocates in the engine" {
+    let p = tape()
+    for i in 0..100u64 { put(mut p, i, Region { track: 1, at: i * 500, from: i, len: 50000 }) }
+    for c in p.add_track(2, SAMPLER) { p.apply(c) }
+    p.apply(.Sample { t: 2, v: 1 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    lanes.put(0, tone(96000))
+    let out: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    e.apply(lanes, .Focus(2))
+    e.apply(lanes, .Play(true))
+    e.render(lanes, mut out)
+    let before = std.perf.heap_allocs()
+    for i in 0..2000u64 {
+        e.apply(lanes, .Region { r: i % 100, part: .Gain, v: i % 800 })
+        e.midi(0x900040 | ((i % 90).to_u32() << 8), 0.0)
+        e.render(lanes, mut out)
+    }
+    e.apply(lanes, .Play(false))
+    e.render(lanes, mut out)
+    assert std.perf.heap_allocs() == before
+    lanes.close()
+}

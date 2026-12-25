@@ -53,7 +53,7 @@ pub fn State.in_lane(s: State) -> bool {
 
 /// Moves knob `p`, which was at `from` when it was pressed. The first move tells the engine, so that
 /// a press alone never writes anything.
-priv fn turn(mut s: State, p: u64, from: f32, v: f32) needs { device.Sys } {
+priv fn turn(mut s: State, p: u64, from: f32, v: f32) needs { device.Sys, std.sys.Fs } {
     if !s.touching {
         if v == from { return }
         // An earlier move may still be on its way.
@@ -153,7 +153,7 @@ pub fn State.lane_grid(s: State) -> u64 {
     if s.grid >= least { s.grid } else if engine.BEAT >= least { engine.BEAT } else { engine.BAR }
 }
 
-priv fn State.lane_snap(s: State, at: u64) -> u64 {
+fn State.lane_snap(s: State, at: u64) -> u64 {
     let g = s.lane_grid()
     let x = (at + g / 2) / g * g
     // The end of the song isn't in it, so its last line is the tick before.

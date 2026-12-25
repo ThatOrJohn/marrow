@@ -1,10 +1,11 @@
-// CoreAudio output, CoreMIDI input and the lock-free lanes between threads.
+// CoreAudio output and input, CoreMIDI input and the lock-free lanes between threads.
 //
 //   UI thread --commands--> engine thread --audio ring--> CoreAudio callback
 //   UI thread <--telemetry (relaxed atomics)-- engine thread
 //   engine thread <--jobs--> helper threads
 //   CoreMIDI thread --notes--> engine thread
 //   UI thread <--recorded notes-- engine thread
+//   UI thread <--input ring-- AudioQueue thread
 //
 // The callback only copies from the ring: no locks, no allocation, no Blood code. Every queue has
 // one producer and one consumer.
@@ -415,3 +416,151 @@ int32_t daw_midi_start(void) {
 
 // How many MIDI sources are connected.
 uint32_t daw_midi_sources(void) { return atomic_load(&source_count); }
+
+// Sound from the input, as interleaved stereo at our rate. AudioQueue does the converting. Ten seconds,
+// because the UI thread empties it and can be held up by a menu.
+#define IN_FRAMES (1u << 19) // power of two
+#define IN_CHUNK 512u
+#define IN_BUFFERS 8u
+#define UNSET INT64_MIN
+static float in_ring[IN_FRAMES * 2];
+static _Atomic uint64_t in_w, in_r;
+static AudioQueueRef in_queue;
+static uint32_t in_channels = 1;
+static int in_pretend;
+// How long sound takes to get from the input to CoreAudio's timestamp.
+static int64_t input_ns;
+// When the song reached the start of the take, in host time as it was heard, and how many frames of
+// input came before that.
+static _Atomic int64_t mark_ns = UNSET, in_lead = UNSET;
+
+// The input's thread. `ns` is when the first of these frames was heard.
+static void in_take(const float *x, uint32_t n, uint32_t channels, int64_t ns) {
+  uint64_t w = atomic_load_explicit(&in_w, memory_order_relaxed);
+  int64_t mark = atomic_load_explicit(&mark_ns, memory_order_acquire);
+  // Worked out once, near the mark, so the two devices' clocks have no time to drift apart.
+  if (mark != UNSET && atomic_load_explicit(&in_lead, memory_order_relaxed) == UNSET) {
+    double lead = (double)(mark - (ns - input_ns)) * rate / 1e9;
+    atomic_store_explicit(&in_lead, (int64_t)w + (int64_t)(lead < 0 ? lead - 0.5 : lead + 0.5), memory_order_release);
+  }
+  uint64_t room_left = IN_FRAMES - (w - atomic_load_explicit(&in_r, memory_order_acquire));
+  if (n > room_left) n = (uint32_t)room_left;
+  for (uint32_t i = 0; i < n; i++) {
+    uint32_t at = (uint32_t)((w + i) & (IN_FRAMES - 1)) * 2;
+    in_ring[at] = x[i * channels];
+    in_ring[at + 1] = x[i * channels + (channels > 1)];
+  }
+  atomic_store_explicit(&in_w, w + n, memory_order_release);
+}
+
+static void in_ready(void *ctx, AudioQueueRef q, AudioQueueBufferRef b, const AudioTimeStamp *ts, UInt32 packets,
+                     const AudioStreamPacketDescription *desc) {
+  (void)ctx; (void)packets; (void)desc;
+  uint32_t n = b->mAudioDataByteSize / (4 * in_channels);
+  int64_t ns = ts->mFlags & kAudioTimeStampHostTimeValid
+                   ? (int64_t)AudioConvertHostTimeToNanos(ts->mHostTime)
+                   : (int64_t)AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()) - (int64_t)(n * 1e9 / rate);
+  if (n) in_take((const float *)b->mAudioData, n, in_channels, ns);
+  AudioQueueEnqueueBuffer(q, b, 0, NULL);
+}
+
+// UI thread. Makes daw_in_start open nothing, so that tests can use daw_in_feed without a microphone.
+void daw_in_pretend(void) { in_pretend = 1; }
+
+// Stands in for the input. `ns` is the host time of the first frame, or negative to end now.
+void daw_in_feed(const float *lr, size_t samples, int64_t ns) {
+  uint32_t n = (uint32_t)(samples / 2);
+  if (ns < 0) ns = (int64_t)AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()) - (int64_t)(n * 1e9 / rate);
+  in_take(lr, n, 2, ns);
+}
+
+int32_t daw_mic_allowed(void); // panel_mac.m
+
+void daw_in_stop(void) {
+  if (!in_queue) return;
+  // Waits for the callback to finish, so nothing writes to the ring after this.
+  AudioQueueStop(in_queue, true);
+  AudioQueueDispose(in_queue, true);
+  in_queue = NULL;
+}
+
+// UI thread. Starts listening to the default input, afresh. Returns 0, or 1 = no input, 2 = the user hasn't
+// allowed it, 3 = the system is asking them now, or a failing OSStatus.
+int32_t daw_in_start(void) {
+  daw_in_stop();
+  atomic_store(&in_r, 0);
+  atomic_store(&in_w, 0);
+  atomic_store(&in_lead, UNSET);
+  atomic_store(&mark_ns, UNSET);
+  input_ns = 0;
+  if (in_pretend) return 0;
+  AudioObjectPropertyAddress at = {kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal,
+                                   kAudioObjectPropertyElementMain};
+  AudioDeviceID dev = 0;
+  UInt32 size = sizeof dev;
+  if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &at, 0, NULL, &size, &dev) || !dev) return 1;
+  int32_t allowed = daw_mic_allowed();
+  if (allowed) return allowed;
+
+  at = (AudioObjectPropertyAddress){kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput,
+                                    kAudioObjectPropertyElementMain};
+  AudioStreamID stream = 0;
+  size = sizeof stream;
+  uint32_t frames = device_frames(dev, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeInput);
+  in_channels = 1;
+  if (!AudioObjectGetPropertyData(dev, &at, 0, NULL, &size, &stream) && size) {
+    frames += device_frames(stream, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal);
+    AudioStreamBasicDescription own = {0};
+    at = (AudioObjectPropertyAddress){kAudioStreamPropertyVirtualFormat, kAudioObjectPropertyScopeGlobal,
+                                      kAudioObjectPropertyElementMain};
+    size = sizeof own;
+    if (!AudioObjectGetPropertyData(stream, &at, 0, NULL, &size, &own)) {
+      if (own.mChannelsPerFrame > 1) in_channels = 2;
+      if (own.mSampleRate > 0) input_ns = (int64_t)(frames * 1e9 / own.mSampleRate);
+    }
+  }
+  AudioStreamBasicDescription f = {0};
+  f.mSampleRate = rate;
+  f.mFormatID = kAudioFormatLinearPCM;
+  f.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+  f.mBytesPerPacket = f.mBytesPerFrame = 4 * in_channels;
+  f.mFramesPerPacket = 1;
+  f.mChannelsPerFrame = in_channels;
+  f.mBitsPerChannel = 32;
+  OSStatus e = AudioQueueNewInput(&f, in_ready, NULL, NULL, NULL, 0, &in_queue);
+  if (e) { in_queue = NULL; return e; }
+  for (uint32_t i = 0; i < IN_BUFFERS && !e; i++) {
+    AudioQueueBufferRef b;
+    e = AudioQueueAllocateBuffer(in_queue, IN_CHUNK * f.mBytesPerFrame, &b);
+    if (!e) e = AudioQueueEnqueueBuffer(in_queue, b, 0, NULL);
+  }
+  if (!e) e = AudioQueueStart(in_queue, NULL);
+  if (e) daw_in_stop();
+  return e;
+}
+
+// UI thread. Takes what has come in, up to what fits in `lr`. Returns the number of frames.
+uint32_t daw_in_read(float *lr, size_t samples) {
+  uint64_t r = atomic_load_explicit(&in_r, memory_order_relaxed);
+  uint64_t have = atomic_load_explicit(&in_w, memory_order_acquire) - r;
+  uint32_t n = (uint32_t)(have < samples / 2 ? have : samples / 2);
+  for (uint32_t i = 0; i < n; i++) {
+    uint32_t at = (uint32_t)((r + i) & (IN_FRAMES - 1)) * 2;
+    lr[i * 2] = in_ring[at];
+    lr[i * 2 + 1] = in_ring[at + 1];
+  }
+  atomic_store_explicit(&in_r, r + n, memory_order_release);
+  return n;
+}
+
+// Engine thread. The take starts `frame` frames after the next one written. Without an output, frames
+// count as heard one after another from time 0.
+void daw_mark(uint32_t frame) {
+  double at = (double)(atomic_load_explicit(&ring_w, memory_order_relaxed) + frame);
+  atomic_store_explicit(&mark_ns, atomic_load_explicit(&heard_from, memory_order_relaxed) + (int64_t)(at * 1e9 / rate),
+                        memory_order_release);
+}
+
+// How many frames of input came before the mark: negative if the input started late, and INT64_MIN
+// until some has come in after it.
+int64_t daw_in_lead(void) { return atomic_load_explicit(&in_lead, memory_order_acquire); }

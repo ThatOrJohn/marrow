@@ -1,13 +1,13 @@
-/// Live audio out and MIDI in, plus the lock-free lanes between the UI and engine threads.
+/// Live audio in and out, MIDI in and the open panel, plus the lock-free lanes between the UI and engine threads.
 Package {
     name: "device"
     caps: []
     ffi: Ffi {
         symbols: ["daw_*"]
         macos: Link {
-            c_sources: ["device_mac.c"]
-            c_flags: ["-std=c17", "-O2"]
-            frameworks: ["AudioToolbox", "CoreAudio", "CoreFoundation", "CoreMIDI"]
+            c_sources: ["device_mac.c", "panel_mac.m"]
+            c_flags: ["-std=c17", "-O2", "-fobjc-arc"]
+            frameworks: ["AppKit", "AVFoundation", "UniformTypeIdentifiers", "AudioToolbox", "CoreAudio", "CoreFoundation", "CoreMIDI"]
         }
     }
 }
