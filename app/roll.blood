@@ -22,6 +22,8 @@ pub enum Press {
     /// Drag off a copy.
     Copy
     Erase
+    /// Select without changing anything: only lanes ask for this.
+    Select
 }
 
 pub fn State.drums(s: State) -> bool { s.track < engine.TRACKS && s.song.device(s.track, 1) == engine.DRUMS }

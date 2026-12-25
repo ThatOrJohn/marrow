@@ -17,13 +17,14 @@ blood run --release app.probe.main            # silent check for MIDI input, rec
 - Recording from a MIDI keyboard into the current pattern, with a bar of count-in. It loops and adds to what is there, keeps your timing and dynamics unless you ask it to quantize, and undoes in one step.
 - A 64-bar timeline of patterns. A long pattern plays through the bars you lay it over, then repeats. **Song** plays it; **Pattern** loops each track's current pattern instead.
 - Four modulators (LFOs, random, kick follower). Press **Assign**, then drag any knob to set how far it moves.
-- Automation for any knob, with a lane along the song. Record it by moving the knob while the song plays, or draw it. Bounces include it.
+- Automation for any knob, with a lane along the song. Record it by moving the knob while the song plays, or draw it. Select several points to move, copy or erase them together. Bounces include it.
 - Audio tracks: import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. None of that changes the recording itself.
-- A sampler that plays any WAV file across the keyboard. Middle C is its original pitch.
+- A sampler that plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
 - A metronome (**Click**), which bounces leave out.
 - Mute, solo, shared reverb and delay, kick-driven pumping, glue compression, stereo width.
 - Undo and redo for every edit, and songs from earlier versions still open.
+- Closing the window or quitting with unsaved work asks whether to save it first.
 - A song is a folder, `NAME.daw`, with its sounds inside, so copying the folder to another Mac copies everything. Opening an older `NAME.json` and saving makes `NAME.daw` beside it, and leaves the old file alone.
 
 | Key | Does |
@@ -69,12 +70,16 @@ On the Automate page, press a knob to see its lane. A mark under a knob means it
 | Do this | To |
 |---|---|
 | Drag, or click | Draw a curve, or add a point |
-| Drag a point | Move it |
+| Drag a point | Move it, with the rest of the selection |
+| Cmd-drag, Cmd-click, Cmd-A, Escape | Select a box, one more point, everything, nothing |
+| Option-drag, or Cmd-C and Cmd-V | Copy. Pasting into the same lane carries on after the original |
+| Arrow keys, Shift-Up, Shift-Down | Move the selection by a grid line, 1% or 10% |
+| Delete | Erase the selection |
 | Shift-drag | Draw a straight line |
 | Right-drag | Erase points |
 | Scroll | See other bars, when zoomed in |
 
-Lanes play with **Song**, not **Pattern**. Moving a knob without recording it overrides its lane until you let go.
+A copy takes the place of whatever was in the stretch it lands on. Lanes play with **Song**, not **Pattern**. Moving a knob without recording it overrides its lane until you let go.
 
 ## Docs
 
@@ -89,3 +94,5 @@ blood test engine --release   # optimized, because these render a lot of audio
 blood test device app
 blood run app.shot.main -- DIR   # saves pictures of the window
 ```
+
+On a new clone, run `blood pkg fetch` first. GitHub runs these on every pull request.

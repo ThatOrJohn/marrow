@@ -27,8 +27,11 @@ pub enum Gesture {
     Curve { last: engine.Point }
     /// Drawing a straight line in a lane.
     Ramp { from: engine.Point, to: engine.Point }
-    /// Moving the point that was at `from`.
-    Pin { from: engine.Point, to: engine.Point }
+    /// Moving the selected points, or a copy of them, held by the one that was at `from`, which
+    /// would now be at `to`.
+    Pin { from: engine.Point, to: engine.Point, copy: bool }
+    /// Selecting every point between two corners.
+    Lasso { from: engine.Point, to: engine.Point }
     /// Taking away every point crossed.
     Unpin { last: u64 }
     /// Dragging clip `r` by one of its parts from `tick`. It would become `now`.
@@ -134,6 +137,11 @@ pub enum Msg {
     Undo
     Redo
     Save
+    /// The window's close button, or Quit. Work that isn't saved is asked about first.
+    Close
+    /// The answers. `Cancel` carries on working.
+    SaveAndClose
+    CloseAnyway
     Tick
     /// While idle: see whether a keyboard came, went or is being played.
     Look
@@ -184,6 +192,10 @@ pub struct State {
     pub live: Wave = Wave {}
     pub status: str = ""
     pub dirty: bool = false
+    /// Asking whether to save before closing. Nothing else can be done until that is answered.
+    pub asking: bool = false
+    /// The window has been told to close.
+    pub closed: bool = false
     /// Each undo step is the edits that take the song back, newest last.
     priv undo: Vec<Vec<engine.Cmd>> = []
     priv redo: Vec<Vec<engine.Cmd>> = []
@@ -216,6 +228,11 @@ pub struct State {
     priv sweep: Vec<engine.Cmd> = []
     /// The curve being drawn in a lane.
     pub stroke: Vec<engine.Point> = []
+    /// Where the selected points of the lane on show are. Some may be gone: see `State.picked_points`.
+    priv psel: Vec<u64> = []
+    priv point_clipboard: Vec<engine.Point> = []
+    /// The lane the copied points came from.
+    priv points_from: u64 = 0
     /// Bars across the lane, and the first one on show.
     pub span: u64 = 64
     pub lane_left: u64 = 0
@@ -349,7 +366,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .RemoveTrack => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .NextInput | .GainDown => true
+        .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close => true
         .Quantize | .EraseSelected | .Paste | .Undo | .Redo => true
         _ => false
     }
@@ -391,6 +408,18 @@ priv fn choose_pattern(mut s: State, t: u64, n: u64) needs { device.Sys } {
     send(mut s, .Launch { t, v: n + 1 })
 }
 
+priv fn save_song(mut s: State) -> bool needs { std.sys.Fs } {
+    let ok = write_rest(mut s) && save(s.path, s.song)
+    if ok { s.dirty = false }
+    s.status = if ok { "Saved ${s.path}" } else { "Couldn't save ${s.path}" }
+    ok
+}
+
+priv fn close(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.closed = true
+    cmds.quit()
+}
+
 /// Refreshes what the engine and the MIDI inputs report. True if anything can be heard.
 priv fn listen(mut s: State) -> bool needs { device.Sys } {
     s.keyboards = device.Sys.midi_sources().to_u64()
@@ -417,8 +446,11 @@ priv fn State.on_show(s: State) -> (u64, u64) {
 pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
     let is_track = s.track < engine.TRACKS && s.song.used(s.track)
     let shown = s.on_show()
+    let lane_shown = s.lane()
     if !(msg is .Tick || msg is .Look) { s.notice = "" }
     if ends_recording(msg) { stop_recording(mut s) }
+    // A key that changes the lane or the selection under a drag drops the drag, which was fitted to them.
+    if s.in_lane() && (ends_recording(msg) || msg is .SelectAll || msg is .Escape || msg is .ClearLane) { s.gesture = .None }
     match msg {
         .Edit(c) => {
             open_step(mut s)
@@ -444,7 +476,10 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.picking = .None
         }
         .Ask(what) => s.picking = if s.picking == .Some(what) { .None } else { .Some(what) }
-        .Cancel => s.picking = .None
+        .Cancel => {
+            s.picking = .None
+            s.asking = false
+        }
         .Choose(kind) => {
             match s.picking {
                 .Some(.NewTrack) => {
@@ -573,20 +608,23 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .NextZoom => if is_track { s.zoom = if s.zoom == 0 { 1 } else if s.zoom * 2 >= s.song.bars[s.slot()] { 0 } else { s.zoom * 2 } }
         .Quantize => if is_track { quantize(mut s) }
-        .SelectAll => if is_track { s.sel = s.song.notes[s.slot()].clone() }
+        .SelectAll => if s.page == .Automate { select_points(mut s) } else if is_track { s.sel = s.song.notes[s.slot()].clone() }
         .Escape => {
             s.sel.clear()
+            s.psel.clear()
             s.picking = .None
         }
-        .EraseSelected => if s.tape() {
+        .EraseSelected => if s.page == .Automate { erase_points(mut s) } else if s.tape() {
             if s.picked_region() is .Some(r) { edit_all(mut s, [.Region { r, part: .Len, v: 0 }]) }
         } else if is_track { swap_notes(mut s, s.picked(), []) }
-        .Copy => if is_track && !s.picked().is_empty() {
+        .Copy => if s.page == .Automate {
+            copy_points(mut s)
+        } else if is_track && !s.picked().is_empty() {
             s.clipboard = s.picked()
             s.copied_from = s.slot()
         }
-        .Paste => if is_track { paste(mut s) }
-        .Nudge { dt, dr } => if s.tape() { tape_nudge(mut s, dt) } else if is_track { nudge(mut s, dt, dr) }
+        .Paste => if s.page == .Automate { paste_points(mut s) } else if is_track { paste(mut s) }
+        .Nudge { dt, dr } => if s.page == .Automate { nudge_points(mut s, dt, dr) } else if s.tape() { tape_nudge(mut s, dt) } else if is_track { nudge(mut s, dt, dr) }
         // A recording that is still coming in is the newest step, so wait for the end of it.
         .Undo => if s.taking || s.sweeping {
             s.undo_take = true
@@ -595,11 +633,21 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             travel(mut s, true)
         }
         .Redo => if !s.taking && !s.sweeping { travel(mut s, false) }
-        .Save => {
-            let ok = write_rest(mut s) && save(s.path, s.song)
-            if ok { s.dirty = false }
-            s.status = if ok { "Saved ${s.path}" } else { "Couldn't save ${s.path}" }
+        .Save => { let _ = save_song(mut s) }
+        .Close => {
+            // Whatever a drag was doing is dropped, and a take still coming in counts as unsaved.
+            s.gesture = .None
+            s.picking = .None
+            if s.dirty || s.taking || s.sweeping { s.asking = true } else { close(mut s, mut cmds) }
         }
+        .SaveAndClose => if s.taking || s.sweeping {
+            s.notice = "Still finishing the recording. Try again."
+        } else if save_song(mut s) {
+            close(mut s, mut cmds)
+        } else {
+            s.notice = "Couldn't save ${s.path}"
+        }
+        .CloseAnyway => close(mut s, mut cmds)
         .Tick => {
             flush(mut s)
             listen_in(mut s)
@@ -621,6 +669,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         s.left = 0
         show_notes(mut s)
     }
+    if s.lane() != lane_shown { s.psel.clear() }
     // However the drag ended, the engine has to hear that the hand is gone.
     if s.touching && !(s.gesture is .Knob { .. }) {
         s.touching = false

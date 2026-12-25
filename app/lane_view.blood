@@ -58,8 +58,11 @@ priv fn lane_tools(mut v: ui.View<Msg>, s: State) {
             .Ramp { to, .. } | .Pin { to, .. } => .Some(to)
             _ => .None
         }
+        let picked = s.picked_points().len()
         let note = if held is .Some(x) {
             "${percent(x.value())} at bar ${x.at / engine.BAR + 1}, beat ${x.at % engine.BAR / engine.BEAT + 1}"
+        } else if picked > 0 {
+            "$picked selected"
         } else if s.song.lanes[p].is_empty() && !s.sweeping {
             "Nothing here yet. Press another knob to see its lane."
         } else {
@@ -92,8 +95,14 @@ priv fn paint_lane(s: State, points: Vec<engine.Point>, mut c: ui.canvas.Ctx) {
 }
 
 priv fn paint_points(s: State, points: Vec<engine.Point>, mut out: Vec<ui.engine.TriInst>) {
+    if s.gesture is .Lasso { from, to } {
+        let (a, b) = (lane_x(s, std.num.min(from.at, to.at).to_f32()), lane_x(s, std.num.max(from.at, to.at).to_f32()))
+        let top = lane_y(std.num.max(from.value(), to.value()))
+        slab_in(mut out, LANE_W, a, top, std.num.max(b - a, 1.0), std.num.max(lane_y(std.num.min(from.value(), to.value())) - top, 1.0), ui.Color.from_rgb(0xFFFFFF, 0.07))
+    }
+    let lit = s.lit_points()
     for x in points {
-        let on = if s.gesture is .Pin { to, .. } { to == x } else { false }
+        let on = !lit.is_empty() && lit.contains(x.at)
         let r: f32 = if on { 5.0 } else { 3.5 }
         let at = lane_x(s, x.at.to_f32())
         if at < -r || at > LANE_W + r { continue }
@@ -129,7 +138,7 @@ fn lane_editor(mut v: ui.View<Msg>, s: State) {
             let at = lane_tick(s, e.x / e.rect.w)
             let to = engine.clamp(1.0 - (e.y - 5.0) / (LANE_H - 10.0), 0.0, 1.0)
             match e.kind {
-                .Down { button, .. } => if button == .Left || button == .Right { .Send(.LaneDown { at, v: to, grab, how: how(e.mods, button) }) } else { .Pass }
+                .Down { button, .. } => if button == .Left || button == .Right { .Send(.LaneDown { at, v: to, grab, how: if e.mods.cmd && button == .Left { .Select } else { how(e.mods, button) } }) } else { .Pass }
                 .Move => if s.in_lane() { .Send(.LaneMove { at, v: to, grab }) } else { .Pass }
                 .Up { .. } | .Cancel => .Send(.Release)
                 .Wheel { dx, dy, .. } => .Send(.ScrollLane((if dx.abs() > dy.abs() { dx } else { dy }) / LANE_W))

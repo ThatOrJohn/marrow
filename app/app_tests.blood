@@ -547,6 +547,215 @@ test "real presses reach the lane and its ruler, close up and scrolled" {
     }
 }
 
+/// A bass with a lane on knob 1 that has a point every four bars, shown on the Automate page.
+priv fn with_points() -> engine.Project {
+    let p = one_bass()
+    let values: [u64; 5] = [1000, 20000, 60000, 30000, 5000]
+    for i in 0..5u64 { p.apply(.Point { p: 1, at: i * 4 * engine.BAR, v: values[i] }) }
+    p
+}
+
+priv fn point(bar: u64, v: u64) -> engine.Point { engine.Point { at: bar * engine.BAR, v } }
+
+priv fn lane_page() -> State {
+    let s = State.new(with_points(), "s.json")
+    s.page = .Automate
+    s.knob = 1
+    s
+}
+
+/// A box drawn around the points at bars 4 and 8, which also covers their neighbours' values.
+priv fn box_two() -> Vec<Msg> {
+    [.LaneDown { at: 3 * engine.BAR, v: 1.0, grab: 100, how: .Select }, .LaneMove { at: 9 * engine.BAR, v: 0.0, grab: 100 }, .Release]
+}
+
+test "several lane points can be selected, moved together and erased" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = lane_page()
+        let was = s.song.clone()
+        send_all(mut s, box_two())
+        assert s.picked_points() == [point(4, 20000), point(8, 60000)]
+        assert s.song == was && !s.dirty
+        // A second Cmd-click on one takes it out, and another puts it back.
+        let one: Vec<Msg> = [.LaneDown { at: 8 * engine.BAR, v: point(8, 60000).value(), grab: 100, how: .Select }, .Release]
+        send_all(mut s, one)
+        assert s.picked_points() == [point(4, 20000)]
+        send_all(mut s, [.LaneDown { at: 8 * engine.BAR, v: point(8, 60000).value(), grab: 100, how: .Select }, .Release])
+        assert s.picked_points().len() == 2
+
+        // Dragged by one of them, both move. They stop short of the points that stay put.
+        let held = point(4, 20000).value()
+        send_all(mut s, [.LaneDown { at: 4 * engine.BAR, v: held, grab: 100, how: .Plain }, .LaneMove { at: 30 * engine.BAR, v: 1.0, grab: 100 }])
+        assert s.song == was
+        assert s.preview_lane()[2].at == 12 * engine.BAR - 1
+        send_all(mut s, [.Release])
+        let lane = s.song.lanes[1].clone()
+        assert lane.len() == 5 && lane[3] == point(12, 30000)
+        assert lane[2].at == 12 * engine.BAR - 1 && lane[1].at == 8 * engine.BAR - 1
+        // The higher one reached the top, so the other keeps the same distance below it.
+        assert lane[2].v == engine.FULL && lane[1].v == engine.FULL - 40000
+        assert s.picked_points() == [lane[1], lane[2]]
+        send_all(mut s, [.Undo])
+        assert s.song == was
+
+        // Arrows: a grid line along, then a tenth down. A move that doesn't fit is refused.
+        send_all(mut s, box_two())
+        send_all(mut s, [.Nudge { dt: 1, dr: 0 }, .Nudge { dt: 0, dr: -10 }])
+        let at = 4 * engine.BAR + s.lane_grid()
+        assert s.picked_points()[0] == engine.Point { at, v: 20000 - 6553 }
+        let moved = s.song.clone()
+        send_all(mut s, [.Nudge { dt: 0, dr: -50 }])
+        assert s.song == moved
+
+        send_all(mut s, [.EraseSelected])
+        assert s.song.lanes[1] == [point(0, 1000), point(12, 30000), point(16, 5000)]
+        send_all(mut s, [.Undo])
+        assert s.song == moved
+        send_all(mut s, [.SelectAll])
+        assert s.picked_points().len() == 5
+        send_all(mut s, [.Escape])
+        assert s.picked_points().is_empty()
+        // A click picks one out, and changes nothing.
+        send_all(mut s, [.LaneDown { at: 12 * engine.BAR, v: point(12, 30000).value(), grab: 100, how: .Plain }, .Release])
+        assert s.picked_points() == [point(12, 30000)] && s.song == moved
+        // Another knob's lane starts with nothing selected.
+        send_all(mut s, [.KnobDown(2), .Release, .KnobDown(1), .Release])
+        assert s.picked_points().is_empty()
+        assert engine_copy(with_points()) == s.song
+    }
+}
+
+test "lane points copy by dragging, and paste after themselves or into another lane" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = lane_page()
+        let was = s.song.clone()
+        send_all(mut s, box_two())
+        // Option-drag to bar 24, past the end of the lane: the originals stay.
+        send_all(mut s, [
+            .LaneDown { at: 4 * engine.BAR, v: point(4, 20000).value(), grab: 100, how: .Copy }
+            .LaneMove { at: 24 * engine.BAR, v: point(4, 20000).value(), grab: 100 }, .Release,
+        ])
+        let lane = s.song.lanes[1].clone()
+        assert lane[1] == point(4, 20000) && lane[2] == point(8, 60000)
+        assert s.picked_points() == [point(24, 20000), point(28, 60000)]
+        send_all(mut s, [.Undo])
+        assert s.song == was
+
+        // Pasting into the same lane starts where the copied points ended.
+        send_all(mut s, box_two())
+        send_all(mut s, [.Copy, .Paste])
+        assert s.picked_points() == [point(8, 20000), point(12, 60000)]
+        let once = s.song.lanes[1].clone()
+        // The value it was at is held right up to the pasted shape, and it takes over that stretch.
+        assert once.contains(engine.Point { at: 8 * engine.BAR - 1, v: engine.Point.new(0.0, engine.value_at(was.lanes[1], (8 * engine.BAR - 1).to_f64())).v })
+        assert once.contains(point(16, 5000))
+        send_all(mut s, [.Paste])
+        assert s.picked_points() == [point(12, 20000), point(16, 60000)]
+        send_all(mut s, [.Undo, .Undo])
+        assert s.song == was
+
+        // Into another knob's lane, it goes to the same place.
+        send_all(mut s, box_two())
+        send_all(mut s, [.Copy, .KnobDown(2), .Release, .Paste])
+        assert s.song.lanes[2] == [point(4, 20000), point(8, 60000)]
+        assert s.song.lanes[1] == was.lanes[1]
+        assert engine_copy(with_points()) == s.song
+    }
+}
+
+test "a key pressed in the middle of a drag drops the drag" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = lane_page()
+        let was = s.song.clone()
+        // Down to the floor, then select everything, some of which couldn't have gone that far.
+        send_all(mut s, box_two())
+        send_all(mut s, [
+            .LaneDown { at: 4 * engine.BAR, v: point(4, 20000).value(), grab: 100, how: .Plain }
+            .LaneMove { at: 4 * engine.BAR, v: 0.0, grab: 100 }, .SelectAll, .Release,
+        ])
+        assert s.song == was && s.gesture == .None
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "closing asks only when there is something to lose" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.daw")
+        send_all(mut s, [.Close])
+        assert s.closed && !s.asking
+
+        let edited = State.new(one_bass(), "s.daw")
+        send_all(mut edited, [.Edit(.Mute { t: 0, on: true }), .Close])
+        assert edited.asking && !edited.closed
+        send_all(mut edited, [.Close])
+        assert edited.asking && !edited.closed
+        send_all(mut edited, [.Cancel])
+        assert !edited.asking && !edited.closed && edited.dirty
+        send_all(mut edited, [.Close, .SaveAndClose])
+        assert edited.closed
+        let .Some(saved) = load("s.daw/song.json") else { assert false; return }
+        assert saved.mute[0]
+
+        let dropped = State.new(one_bass(), "other.daw")
+        send_all(mut dropped, [.Edit(.Mute { t: 0, on: true }), .Close, .CloseAnyway])
+        assert dropped.closed && load("other.daw/song.json") == .None
+
+        // A save that fails must not close the window.
+        std.sys.write_text("file", "x")?
+        let stuck = State.new(one_bass(), "file/s.daw")
+        send_all(mut stuck, [.Edit(.Mute { t: 0, on: true }), .Close, .SaveAndClose])
+        assert stuck.asking && !stuck.closed && stuck.dirty && stuck.notice.len() > 0
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "while it asks, only the answers can be pressed" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.daw")
+        let w = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        send_all(mut s, [.Edit(.Mute { t: 0, on: true }), .Close])
+        let _ = w.step_with(s, mut sh, text, draw)
+        // Play and Undo do nothing.
+        w.input_with(mut s, ui.Input.Key { key: .Space }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert !s.playing && s.song.mute[0] && s.asking
+        w.input_with(mut s, ui.Input.Key { key: .Escape }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert !s.asking
+
+        // Ask again, and press a button. Nothing told that scene the state changed, so open a new one.
+        send_all(mut s, [.Close])
+        let w = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let _ = w.step_with(s, mut sh, text, draw)
+        let .Some(i) = w.slab.shown.find(ui.key("root").child("ask").child("answers").child("discard")) else { assert false; return }
+        let b = w.slab.shown.presented[i]
+        w.input_with(mut s, ui.Input.Down { x: b.x + b.w / 2.0, y: b.y + b.h / 2.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: b.x + b.w / 2.0, y: b.y + b.h / 2.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.closed
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the sampler's waveform fits on its card" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = engine.Project.empty()
+        for c in p.add_track(0, engine.SAMPLER) { p.apply(c) }
+        let s = State.new(move p, "s.daw")
+        let w = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let card = ui.key("root").child("rack").child("d1")
+        let .Some(ci) = w.slab.shown.find(card) else { assert false; return }
+        let .Some(wi) = w.slab.shown.find(card.child("knobs").child("wave")) else { assert false; return }
+        let (c, x) = (w.slab.shown.presented[ci], w.slab.shown.presented[wi])
+        assert x.w == 108.0 && x.x + x.w <= c.x + c.w - 8.0 && x.y + x.h <= c.y + c.h
+    }
+}
+
 test "files from versions 3 and 4 open" {
     provide { std.sys.MemFs } {
         // Before audio, then before automation too.

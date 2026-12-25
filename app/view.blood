@@ -13,6 +13,9 @@ const LINE_H: f32 = 25.0
 pub const BAR_W: f32 = 14.0
 const KNOB_W: f32 = 49.0
 const RACK_H: f32 = 126.0
+/// The sampler's waveform takes what is left of its card beside its knobs.
+const WAVE_W: f32 = 108.0
+const WAVE_H: f32 = 72.0
 const NONE: ui.Mods = ui.Mods {}
 /// Tracks take these in turn.
 const INKS: [u32; 8] = [0xF2994A, 0x4FC3A1, 0x6CA8F7, 0xE879B0, 0xC4B14A, 0xA98BEF, 0x59C1DB, 0xE2786B]
@@ -366,6 +369,10 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                 let name = engine.knob_name(s.track, slot, kind, k)
                 if name.len() > 0 { knob(mut v, s, engine.param(s.track, slot, k), name, rgb) }
             }
+            if slot == 1 && s.samples() {
+                v.space()
+                sample_wave(mut v, s, rgb)
+            }
         }
     }
 }
@@ -423,7 +430,37 @@ priv fn modulators(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+/// Takes the whole window, so that nothing can change while it is up.
+priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(20.0) })
+    let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
+    let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+    let parts = s.path.split("/")
+    let name = parts[parts.len() - 1].clone()
+    if name.len() > 40 { name = "${name[0..name.floor_char_boundary(38)]}..." }
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("ask", ui.Box { w: .Fixed(420.0), gap: 14.0, style: st }) { mut v =>
+            v.text("title", "Save changes to $name?", title)
+            v.text("why", if s.notice.len() > 0 { s.notice.clone() } else { "If you don't save, they will be lost." }, dim)
+            v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
+                chip(mut v, "discard", "Don't save", 96.0, .None, .CloseAnyway)
+                v.space()
+                chip(mut v, "cancel", "Cancel", 80.0, .None, .Cancel)
+                chip(mut v, "save", "Save", 80.0, .Some(MASTER_INK), .SaveAndClose)
+            }
+        }
+    }
+}
+
 pub fn draw(s: State, mut v: ui.View<Msg>) {
+    if s.asking {
+        v.key(.Escape, NONE, .Cancel)
+        v.key(.Enter, NONE, .SaveAndClose)
+        v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .SaveAndClose)
+        ask_to_save(mut v, s)
+        return
+    }
     let root = v.style(ui.Style { bg: .Some(ink(BG)), pad: ui.Insets.all(14.0) })
     v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
         let cmd = ui.Mods { cmd: true }
@@ -455,6 +492,18 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 v.key(.Up, ui.Mods { shift: true }, .Nudge { dt: 0, dr: 12 })
                 v.key(.Down, ui.Mods { shift: true }, .Nudge { dt: 0, dr: -12 })
             }
+        } else if s.page == .Automate {
+            v.key(.Char { ch: 'a' }, cmd, .SelectAll)
+            v.key(.Char { ch: 'c' }, cmd, .Copy)
+            v.key(.Char { ch: 'v' }, cmd, .Paste)
+            v.key(.Backspace, NONE, .EraseSelected)
+            v.key(.Delete, NONE, .EraseSelected)
+            v.key(.Left, NONE, .Nudge { dt: -1, dr: 0 })
+            v.key(.Right, NONE, .Nudge { dt: 1, dr: 0 })
+            v.key(.Up, NONE, .Nudge { dt: 0, dr: 1 })
+            v.key(.Down, NONE, .Nudge { dt: 0, dr: -1 })
+            v.key(.Up, ui.Mods { shift: true }, .Nudge { dt: 0, dr: 10 })
+            v.key(.Down, ui.Mods { shift: true }, .Nudge { dt: 0, dr: -10 })
         }
         v.key(.Char { ch: 'z' }, cmd, .Undo)
         v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
@@ -484,7 +533,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.armed is .Some(_) {
             "Drag any knob to set how far this modulator moves it. Click Done when you're finished."
         } else if s.page == .Automate {
-            "Drag to draw, or click to add a point. Drag a point to move it. Shift-drag draws a straight line, right-drag erases. W records knobs as you move them."
+            "Draw, or click to add a point. Shift-drag draws a line, Cmd-drag selects, option-drag copies, right-drag erases. W records knobs."
         } else if s.tape() && s.page == .Arrange {
             "Drag a clip to move it by bars, shift-click splits it, option-drag copies, right-click erases. The Audio page has trims and fades. R records."
         } else if s.tape() {
