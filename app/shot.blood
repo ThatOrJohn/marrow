@@ -25,6 +25,8 @@ priv fn mid_song(track: u64, arrange: bool) -> app.State {
     s.track = track
     s.arrange = arrange
     s.playing = true
+    s.metronome = true
+    s.keyboards = 2
     s.tel[engine.TEL_STEP] = 6.0
     s.tel[engine.TEL_BAR] = 13.0
     s.tel[engine.TEL_LOAD] = 0.27

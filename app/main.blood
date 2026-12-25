@@ -51,6 +51,11 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
     while device.Sys.wait(engine.BLOCK.to_u32()) == 1 {
         let t0 = std.perf.now_ns()
         while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+        while true {
+            let msg = device.Sys.midi_pop()
+            if msg == 0 { break }
+            e.midi(msg)
+        }
         e.prepare(lanes, engine.BLOCK)
         device.Sys.jobs_open(engine.TRACKS.to_u32())
         render_jobs(lanes)
@@ -67,6 +72,27 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
         for i in 0..engine.MODS { device.Sys.tel_set((engine.TEL_MOD + i).to_u32(), e.mods[i]) }
         for i in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_CLIP + i).to_u32(), e.clip[i].to_f32()) }
     }
+}
+
+/// Runs the window until it closes. Returns the exit status.
+priv fn run_window(move state: State) -> u8 needs { ui.WindowHost, device.Sys, std.sys.Fs } {
+    let s = move state
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let opened = false
+    while r.next(
+        mut s,
+        { s, mut sh =>
+            sh.window(ui.app.MAIN, "Blood DAW", WIN_W, WIN_H)
+            // Nothing tells the window about MIDI, so while it isn't redrawing it looks now and then.
+            if !s.ticking { sh.every("look", std.time.millis(250), .Look) }
+        },
+        { _, s, mut v => draw(s, mut v) },
+        { mut s, move m, mut c => update(mut s, m, mut c) },
+    ) {
+        if r.is_open(ui.app.MAIN) { opened = true } else if !opened { return 2 }
+    }
+    0
 }
 
 pub fn main() -> u8 {
@@ -86,7 +112,8 @@ pub fn main() -> u8 {
         let state = State.new(song.clone(), path)
         scope {
             let audio_thread = fork { run_engine(song) }
-            let code = ui.app.run("Blood DAW", WIN_W, WIN_H, move state, draw) { mut s, move msg, mut cmds => update(mut s, msg, mut cmds) }
+            if device.Sys.midi_start() != 0 { state.status = "MIDI input isn't available" }
+            let code = run_window(move state)
             device.Sys.stop()
             std.tasks.Task.join_ok(move audio_thread)
             code

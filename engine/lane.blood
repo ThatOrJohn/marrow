@@ -14,7 +14,6 @@ pub enum EventKind {
     Off { midi: f32 }
     /// Some track's kick drum hit, for `Duck`.
     Kick { vel: f32 }
-    AllOff
 }
 
 @derive(Copy)
@@ -130,10 +129,6 @@ priv fn fm_patch(l: Lane) -> audio.FmPatch {
 priv fn Lane.handle(mut l: Lane, kind: EventKind) {
     match kind {
         .Kick { vel } => for i in 0..3u64 { if l.fx[i].kind == 8 { l.fx[i].duck[0].trigger_kick(vel) } }
-        .AllOff => {
-            if !l.synth.is_empty() { l.synth[0].all_notes_off() }
-            for i in 0..l.fm.len() { l.fm[i].release() }
-        }
         .Off { midi } => {
             if !l.synth.is_empty() { l.synth[0].note_off_midi(midi) }
             for i in 0..l.fm.len() { if l.fm_note[i] == midi && l.fm[i].gate { l.fm[i].release() } }

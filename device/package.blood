@@ -1,4 +1,4 @@
-/// Live audio out, plus the lock-free lanes between the UI and engine threads.
+/// Live audio out and MIDI in, plus the lock-free lanes between the UI and engine threads.
 Package {
     name: "device"
     caps: []
@@ -7,7 +7,7 @@ Package {
         macos: Link {
             c_sources: ["device_mac.c"]
             c_flags: ["-std=c17", "-O2"]
-            frameworks: ["AudioToolbox", "CoreAudio", "CoreFoundation"]
+            frameworks: ["AudioToolbox", "CoreAudio", "CoreFoundation", "CoreMIDI"]
         }
     }
 }

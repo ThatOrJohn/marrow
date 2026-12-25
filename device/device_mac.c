@@ -1,12 +1,14 @@
-// CoreAudio output and the lock-free lanes between threads.
+// CoreAudio output, CoreMIDI input and the lock-free lanes between threads.
 //
 //   UI thread --commands--> engine thread --audio ring--> CoreAudio callback
 //   UI thread <--telemetry (relaxed atomics)-- engine thread
 //   engine thread <--jobs--> helper threads
+//   CoreMIDI thread --notes--> engine thread
 //
 // The callback only copies from the ring: no locks, no allocation, no Blood code. Every queue has
 // one producer and one consumer.
 #include <AudioToolbox/AudioToolbox.h>
+#include <CoreMIDI/CoreMIDI.h>
 #include <dispatch/dispatch.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
@@ -18,6 +20,9 @@
 #define RING_FRAMES 4096u // power of two
 #define CMD_CAP 4096u     // power of two
 #define TEL_SLOTS 64u
+#define MIDI_CAP 1024u    // power of two
+#define SOURCES_MAX 64u
+#define MIDI_ALL_OFF 0xB07B00u
 
 static float ring[RING_FRAMES * 2];
 static _Atomic uint64_t ring_w, ring_r;
@@ -236,3 +241,103 @@ float daw_tel_get(uint32_t slot) {
 }
 
 uint64_t daw_underruns(void) { return atomic_load_explicit(&underruns, memory_order_relaxed); }
+
+// MIDI messages as 0xSSAABB: status, then two data bytes. Written by CoreMIDI's one receiving thread.
+static uint32_t notes[MIDI_CAP];
+static _Atomic uint64_t note_w, note_r;
+// Set when a message was dropped or a source went away: a note-off may never come.
+static _Atomic int notes_lost;
+
+static MIDIClientRef midi_client;
+static MIDIPortRef midi_port;
+// The sources we are connected to. CoreMIDI chooses the thread that reports changes, hence the lock.
+static pthread_mutex_t sources_lock = PTHREAD_MUTEX_INITIALIZER;
+static MIDIEndpointRef sources[SOURCES_MAX];
+static _Atomic uint32_t source_count;
+
+// CoreMIDI's receiving thread. Queues the messages the engine uses from a run of Universal MIDI
+// Packets, and drops the rest, so a keyboard's clock can't crowd out its notes.
+void daw_midi_feed(const uint32_t *ump, size_t n) {
+  // Words in a packet, by its type: the top four bits.
+  static const uint8_t LEN[16] = {1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4};
+  for (size_t i = 0; i < n; i += LEN[ump[i] >> 28]) {
+    uint32_t msg = ump[i] & 0xFFFFFF, op = msg >> 20, cc = (msg >> 8) & 127;
+    if (ump[i] >> 28 != 2) continue;
+    // Controllers: 64 is the sustain pedal, 120 and 123 stop every note.
+    if (op != 8 && op != 9 && !(op == 11 && (cc == 64 || cc == 120 || cc == 123))) continue;
+    uint64_t w = atomic_load_explicit(&note_w, memory_order_relaxed);
+    if (w - atomic_load_explicit(&note_r, memory_order_acquire) >= MIDI_CAP) {
+      atomic_store_explicit(&notes_lost, 1, memory_order_release);
+      continue;
+    }
+    notes[w & (MIDI_CAP - 1)] = msg;
+    atomic_store_explicit(&note_w, w + 1, memory_order_release);
+  }
+}
+
+// Engine thread. 0 = empty (every message has a nonzero status).
+uint32_t daw_midi_pop(void) {
+  uint64_t r = atomic_load_explicit(&note_r, memory_order_relaxed);
+  if (r == atomic_load_explicit(&note_w, memory_order_acquire)) {
+    if (!atomic_load_explicit(&notes_lost, memory_order_relaxed)) return 0;
+    return atomic_exchange_explicit(&notes_lost, 0, memory_order_acq_rel) ? MIDI_ALL_OFF : 0;
+  }
+  uint32_t msg = notes[r & (MIDI_CAP - 1)];
+  atomic_store_explicit(&note_r, r + 1, memory_order_release);
+  return msg;
+}
+
+// Connects every source that is present, including ones that just appeared.
+static void midi_scan(void) {
+  pthread_mutex_lock(&sources_lock);
+  MIDIEndpointRef now[SOURCES_MAX];
+  uint32_t n = 0, had = atomic_load(&source_count);
+  ItemCount all = MIDIGetNumberOfSources();
+  for (ItemCount i = 0; i < all && n < SOURCES_MAX; i++) {
+    MIDIEndpointRef src = MIDIGetSource(i);
+    SInt32 offline = 0;
+    MIDIObjectGetIntegerProperty(src, kMIDIPropertyOffline, &offline);
+    if (!src || offline) continue;
+    int known = 0;
+    for (uint32_t k = 0; k < had; k++) known |= sources[k] == src;
+    if (known || !MIDIPortConnectSource(midi_port, src, NULL)) now[n++] = src;
+  }
+  for (uint32_t k = 0; k < had; k++) {
+    int kept = 0;
+    for (uint32_t i = 0; i < n; i++) kept |= now[i] == sources[k];
+    if (kept) continue;
+    // One that went offline can come back under the same reference, and must be connected afresh.
+    MIDIPortDisconnectSource(midi_port, sources[k]);
+    atomic_store_explicit(&notes_lost, 1, memory_order_release);
+  }
+  memcpy(sources, now, n * sizeof *now);
+  atomic_store(&source_count, n);
+  pthread_mutex_unlock(&sources_lock);
+}
+
+// Listens to every MIDI source, now and as they come and go. Returns 0, or the failing OSStatus.
+// Call on the main thread: CoreMIDI only reports changes while the calling thread runs its run loop,
+// as the window does, and without one a keyboard plugged in later is never noticed.
+int32_t daw_midi_start(void) {
+  if (midi_port) return 0;
+  OSStatus e = MIDIClientCreateWithBlock(CFSTR("Blood DAW"), &midi_client, ^(const MIDINotification *m) {
+    (void)m;
+    if (midi_port) midi_scan();
+  });
+  if (e) return e;
+  e = MIDIInputPortCreateWithProtocol(midi_client, CFSTR("In"), kMIDIProtocol_1_0, &midi_port,
+                                      ^(const MIDIEventList *list, void *src) {
+    (void)src;
+    const MIDIEventPacket *p = &list->packet[0];
+    for (UInt32 i = 0; i < list->numPackets; i++) {
+      daw_midi_feed(p->words, p->wordCount);
+      p = MIDIEventPacketNext(p);
+    }
+  });
+  if (e) return e;
+  midi_scan();
+  return 0;
+}
+
+// How many MIDI sources are connected.
+uint32_t daw_midi_sources(void) { return atomic_load(&source_count); }

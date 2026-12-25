@@ -30,6 +30,7 @@ pub enum Msg {
     Arrange(bool)
     /// Play the timeline, or loop each track's current pattern.
     Follow(bool)
+    ToggleMetronome
     /// Choose the pattern the selected track edits and loops.
     Pattern(u64)
     /// Choose the same pattern on every track.
@@ -60,6 +61,8 @@ pub enum Msg {
     Redo
     Save
     Tick
+    /// While idle: see whether a keyboard came, went or is being played.
+    Look
 }
 
 pub struct State {
@@ -71,6 +74,11 @@ pub struct State {
     pub pattern: [u64; 16] = [0; 16]
     pub arrange: bool = true
     pub follow: bool = true
+    pub metronome: bool = false
+    /// MIDI sources connected.
+    pub keyboards: u64 = 0
+    /// The strip the engine last heard is selected. It starts on the first track too.
+    priv focus: u64
     /// The bar playback starts from.
     pub cue: u64 = 0
     pub picking: Option<Pick> = .None
@@ -90,14 +98,8 @@ pub struct State {
 }
 
 pub fn State.new(move song: engine.Project, path: str) -> State {
-    let track = first_track(song)
-    State { song: move song, path: path.clone(), track }
-}
-
-/// The first track in use, or the master when there are none.
-priv fn first_track(p: engine.Project) -> u64 {
-    for t in 0..engine.TRACKS { if p.used(t) { return t } }
-    engine.MASTER
+    let track = song.first_track()
+    State { song: move song, path: path.clone(), track, focus: track }
 }
 
 pub fn State.can_undo(s: State) -> bool { !s.undo.is_empty() }
@@ -172,7 +174,7 @@ priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
     if undo { s.redo.push(move back) } else { s.undo.push(move back) }
     s.dirty = true
     // The step may have taken the selected track away.
-    if s.track != engine.MASTER && !s.song.used(s.track) { s.track = first_track(s.song) }
+    if s.track != engine.MASTER && !s.song.used(s.track) { s.track = s.song.first_track() }
     s.picking = .None
 }
 
@@ -185,6 +187,15 @@ priv fn edit_all(mut s: State, cmds: Vec<engine.Cmd>) needs { device.Sys } {
 priv fn choose_pattern(mut s: State, t: u64, n: u64) needs { device.Sys } {
     s.pattern[t] = n
     send(mut s, .Launch { t, v: n + 1 })
+}
+
+/// Refreshes what the engine and the MIDI inputs report. True if anything can be heard.
+priv fn listen(mut s: State) -> bool needs { device.Sys } {
+    s.keyboards = device.Sys.midi_sources().to_u64()
+    for i in 0..engine.TEL_COUNT { s.tel[i] = device.Sys.tel_get(i.to_u32()) }
+    let loud: f32 = 0.0
+    for t in 0..engine.STRIPS { loud = std.num.max(loud, s.tel[engine.TEL_PEAK + t]) }
+    loud > 0.002
 }
 
 /// Keeps redrawing while there is something to show, and stops when there isn't.
@@ -214,6 +225,10 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.follow = on
             send(mut s, .Follow(on))
         }
+        .ToggleMetronome => {
+            s.metronome = !s.metronome
+            send(mut s, .Metronome(s.metronome))
+        }
         .Pattern(n) => if is_track { choose_pattern(mut s, s.track, n) }
         .PatternAll(n) => for t in 0..engine.TRACKS { choose_pattern(mut s, t, n) }
         .Track(t) => {
@@ -241,7 +256,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .MoveBack { slot } => if slot > 2 && slot < engine.SLOTS { edit_all(mut s, s.song.swap_effects(s.track, slot - 1, slot)) }
         .RemoveTrack => if is_track {
             edit_all(mut s, [.Device { strip: s.track, slot: 1, kind: 0 }])
-            s.track = first_track(s.song)
+            s.track = s.song.first_track()
         }
         .ClipDown { t, bar } => {
             open_step(mut s)
@@ -324,10 +339,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .Tick => {
             flush(mut s)
-            let loud: f32 = 0.0
-            for i in 0..engine.TEL_COUNT { s.tel[i] = device.Sys.tel_get(i.to_u32()) }
-            for t in 0..engine.STRIPS { loud = std.num.max(loud, s.tel[engine.TEL_PEAK + t]) }
-            s.quiet_ticks = if s.playing || loud > 0.002 || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            let loud = listen(mut s)
+            s.quiet_ticks = if s.playing || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)
             } else {
@@ -335,6 +348,11 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             }
             return
         }
+        .Look => if !listen(mut s) { return }
+    }
+    if s.track != s.focus {
+        s.focus = s.track
+        send(mut s, .Focus(s.track))
     }
     wake(mut s, mut cmds)
 }

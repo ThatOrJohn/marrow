@@ -16,8 +16,8 @@ pub const TEL_PEAK: u64 = 8
 pub const TEL_CLIP: u64 = 28
 pub const TEL_COUNT: u64 = 44
 
-/// A sounding note. It ends after `steps` more sequencer steps, or `frames` more frames for a
-/// note played by hand.
+/// A sounding note, and what keeps it going: `steps` more sequencer steps, `frames` more frames of
+/// a preview, a `key` held down, or the `pedal`. It ends once none of them do.
 @derive(Copy)
 struct Held {
     on: bool = false
@@ -25,7 +25,12 @@ struct Held {
     midi: f32 = 0.0
     steps: u64 = 0
     frames: u64 = 0
+    key: bool = false
+    pedal: bool = false
 }
+
+@budget(max_heap_allocs: 0)
+priv fn Held.kept(h: Held) -> bool { h.steps > 0 || h.frames > 0 || h.key || h.pedal }
 
 @derive(Copy)
 struct Pending { track: u64, ev: Event }
@@ -85,6 +90,16 @@ pub struct Engine {
     priv to_step: f64 = 0.0
     priv beats: f64 = 0.0
     priv kick_env: f32 = 0.0
+    /// The track a MIDI keyboard plays, or `MASTER` for none.
+    pub focus: u64
+    priv pedal: bool = false
+    pub metronome: bool = false
+    /// Clicks in this block: frame, and whether the beat starts a bar.
+    priv clicks: Vec<(u64, bool)>
+    priv click_env: f32 = 0.0
+    priv click_phase: f32 = 0.0
+    /// Cycles per frame.
+    priv click_pitch: f32 = 0.0
     pub mods: [f32; 4] = [0.0; 4]
     pub peak: [f32; 17] = [0.0; 17]
 }
@@ -100,6 +115,8 @@ pub fn Engine.new(project: Project) -> Engine {
         held: Vec.filled(HELD, Held {})
         pending: Vec.with_capacity(EVENTS)
         kicks: Vec.with_capacity(64)
+        clicks: Vec.with_capacity(64)
+        focus: project.first_track()
         space: (-1.0, -1.0)
         master: 0.0
     }
@@ -130,6 +147,8 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
         }
         .Launch { t, v } => if t < TRACKS && v <= PATTERNS { e.launched[t] = v }
         .Preview { t, row } => if t < TRACKS && e.project.used(t) && row < e.project.rows(t) { e.start(0, t, row, 0.9, 0, 12000) }
+        .Metronome(on) => e.metronome = on
+        .Focus(t) => if t < STRIPS { e.focus = t }
         .Device { strip, slot, kind } => {
             // An unchanged device keeps its sound; a new one starts silent.
             if device_fits(strip, slot, kind) && slot > 0 && e.project.device(strip, slot) != kind {
@@ -148,35 +167,116 @@ priv fn Engine.send(mut e: Engine, at: u64, track: u64, kind: EventKind) {
     if e.pending.len() < EVENTS { e.pending.push(Pending { track, ev: Event { at, kind } }) }
 }
 
+/// Ends note `i` at frame `at`, unless something still keeps it going.
+@budget(max_heap_allocs: 0)
+priv fn Engine.settle(mut e: Engine, i: u64, at: u64) {
+    if e.held[i].on && !e.held[i].kept() {
+        e.held[i].on = false
+        e.send(at, e.held[i].track, .Off { midi: e.held[i].midi })
+    }
+}
+
+/// Ends every note the sequencer or a preview started. Keys held down keep sounding.
 @budget(max_heap_allocs: 0)
 priv fn Engine.silence(mut e: Engine) {
-    for i in 0..HELD { e.held[i].on = false }
-    for t in 0..TRACKS { e.send(0, t, .AllOff) }
+    for i in 0..HELD {
+        e.held[i].steps = 0
+        e.held[i].frames = 0
+        e.settle(i, 0)
+    }
+}
+
+/// Lets go of every key and the pedal.
+@budget(max_heap_allocs: 0)
+priv fn Engine.let_go(mut e: Engine) {
+    e.pedal = false
+    for i in 0..HELD {
+        e.held[i].key = false
+        e.held[i].pedal = false
+        e.settle(i, 0)
+    }
+}
+
+/// Takes a MIDI message between blocks, as `status << 16 | data << 8 | data`. Every channel plays
+/// the focused track, at any pitch. A key let go ends its note on whichever track it started.
+@budget(max_heap_allocs: 0)
+pub fn Engine.midi(mut e: Engine, msg: u32) {
+    let op = (msg >> 20) & 15
+    let a = ((msg >> 8) & 127).to_u64()
+    let b = msg & 127
+    // A note-on with no velocity is a note-off.
+    if op == 9 && b > 0 {
+        if e.focus == MASTER || !e.project.used(e.focus) { return }
+        let vel = b.to_f32() / 127.0
+        if e.project.device(e.focus, 1) == DRUMS {
+            e.hit(0, e.focus, DRUM_KEYS[a % 12], vel)
+        } else {
+            e.sound(0, vel, Held { on: true, track: e.focus, midi: a.to_f32(), key: true })
+        }
+    } else if op == 8 || op == 9 {
+        for i in 0..HELD {
+            if e.held[i].key && e.held[i].midi == a.to_f32() {
+                e.held[i].key = false
+                e.held[i].pedal = e.pedal
+                e.settle(i, 0)
+            }
+        }
+    } else if op == 11 && a == 64 {
+        e.pedal = b >= 64
+        if !e.pedal {
+            for i in 0..HELD {
+                e.held[i].pedal = false
+                e.settle(i, 0)
+            }
+        }
+    } else if op == 11 && (a == 120 || a == 123) {
+        e.let_go()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.hit(mut e: Engine, at: u64, track: u64, row: u64, vel: f32) {
+    e.send(at, track, .On { row, midi: 0.0, vel })
+    if row == 0 && e.project.audible(track) {
+        e.kick_env = 1.0
+        if e.kicks.len() < 64 { e.kicks.push((at, vel)) }
+        for t in 0..STRIPS { e.send(at, t, .Kick { vel }) }
+    }
 }
 
 @budget(max_heap_allocs: 0)
 priv fn Engine.start(mut e: Engine, at: u64, track: u64, row: u64, vel: f32, steps: u64, frames: u64) {
     if e.project.device(track, 1) == DRUMS {
-        e.send(at, track, .On { row, midi: 0.0, vel })
-        if row == 0 && e.project.audible(track) {
-            e.kick_env = 1.0
-            if e.kicks.len() < 64 { e.kicks.push((at, vel)) }
-            for t in 0..STRIPS { e.send(at, t, .Kick { vel }) }
-        }
-        return
+        e.hit(at, track, row, vel)
+    } else {
+        e.sound(at, vel, Held { on: true, track, midi: e.project.note(track, row), steps, frames })
     }
-    let midi = e.project.note(track, row)
+}
+
+/// Starts a pitched note. If its track already sounds that pitch it starts again, and whatever
+/// kept the old one going still counts, so a pattern can't cut off a key that is held down.
+@budget(max_heap_allocs: 0)
+priv fn Engine.sound(mut e: Engine, at: u64, vel: f32, h: Held) {
     let slot: u64 = 0
-    for i in 0..HELD {
+    let again = for i in 0..HELD {
         if !e.held[i].on { slot = i }
-        if e.held[i].on && e.held[i].track == track && e.held[i].midi == midi {
+        if e.held[i].on && e.held[i].track == h.track && e.held[i].midi == h.midi {
             slot = i
-            break
+            break true
         }
+    } else {
+        false
     }
-    if e.held[slot].on { e.send(at, e.held[slot].track, .Off { midi: e.held[slot].midi }) }
-    e.send(at, track, .On { row, midi, vel })
-    e.held[slot] = Held { on: true, track, midi, steps, frames }
+    let was = e.held[slot]
+    if was.on { e.send(at, was.track, .Off { midi: was.midi }) }
+    e.send(at, h.track, .On { row: 0, midi: h.midi, vel })
+    e.held[slot] = h
+    if again {
+        if h.steps == 0 { e.held[slot].steps = was.steps }
+        if h.frames == 0 { e.held[slot].frames = was.frames }
+        e.held[slot].key = h.key || was.key
+        e.held[slot].pedal = was.pedal
+    }
 }
 
 /// Runs one sequencer step at frame `at` of the block: ends due notes, then starts new ones.
@@ -188,13 +288,11 @@ priv fn Engine.tick(mut e: Engine, at: u64) {
         e.next_bar = if e.bar + 1 >= (if e.follow { end } else { BARS }) { 0 } else { e.bar + 1 }
         for t in 0..TRACKS { e.clip[t] = if e.follow { e.project.timeline[t * BARS + e.bar] } else { e.launched[t] } }
     }
+    if e.metronome && e.step % 4 == 0 && e.clicks.len() < 64 { e.clicks.push((at, e.step == 0)) }
     for i in 0..HELD {
         if e.held[i].on && e.held[i].steps > 0 {
             e.held[i].steps -= 1
-            if e.held[i].steps == 0 {
-                e.held[i].on = false
-                e.send(at, e.held[i].track, .Off { midi: e.held[i].midi })
-            }
+            e.settle(i, at)
         }
     }
     for t in 0..TRACKS {
@@ -257,10 +355,7 @@ priv fn Engine.control(mut e: Engine, frames: u64) {
     for i in 0..HELD {
         if e.held[i].on && e.held[i].frames > 0 {
             e.held[i].frames = if e.held[i].frames > frames { e.held[i].frames - frames } else { 0 }
-            if e.held[i].frames == 0 {
-                e.held[i].on = false
-                e.send(0, e.held[i].track, .Off { midi: e.held[i].midi })
-            }
+            e.settle(i, 0)
         }
     }
 }
@@ -295,6 +390,17 @@ pub fn soft_clip(x: f32) -> f32 {
     if !(a > 0.7) { return if a >= 0.0 { x } else { 0.0 } }
     let y = 1.0 - 0.09 / (a - 0.4)
     if x < 0.0 { -y } else { y }
+}
+
+/// The metronome's next frame: a short beep, higher on the first beat of a bar.
+@budget(max_heap_allocs: 0)
+priv fn Engine.click(mut e: Engine) -> f32 {
+    if e.click_env < 0.0001 { return 0.0 }
+    let x = audio.fast_sin01(e.click_phase) * e.click_env
+    e.click_env *= 0.9985
+    e.click_phase += e.click_pitch
+    if e.click_phase >= 1.0 { e.click_phase -= 1.0 }
+    x
 }
 
 /// Mixes the rendered lanes into `out` (interleaved stereo, `frames` long).
@@ -341,18 +447,30 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
         let goal = level * level * 1.6
         let width = e.eff[param(MASTER, 0, 2)] * 2.0
         let peak: f32 = 0.0
+        let next_click: u64 = 0
         for i in 0..frames {
+            while next_click < e.clicks.len() && e.clicks[next_click].0 <= i {
+                e.click_env = 0.3
+                e.click_phase = 0.0
+                e.click_pitch = (if e.clicks[next_click].1 { 1600.0 } else { 1000.0 }) / SR
+                next_click += 1
+            }
             let (g_l, g_r) = e.glue.step(l[0].out[i * 2], l[0].out[i * 2 + 1])
             e.master += (goal - e.master) * 0.004
             let mid = (g_l + g_r) * 0.5
             let side = (g_l - g_r) * 0.5 * width
-            out[i * 2] = soft_clip((mid + side) * e.master)
-            out[i * 2 + 1] = soft_clip((mid - side) * e.master)
-            peak = std.num.max(peak, std.num.max(out[i * 2].abs(), out[i * 2 + 1].abs()))
+            let l_out = (mid + side) * e.master
+            let r_out = (mid - side) * e.master
+            peak = std.num.max(peak, std.num.max(soft_clip(l_out).abs(), soft_clip(r_out).abs()))
+            // After the mixer and its meter, so neither changes with the metronome.
+            let tick = e.click()
+            out[i * 2] = soft_clip(l_out + tick)
+            out[i * 2 + 1] = soft_clip(r_out + tick)
         }
         e.peak[MASTER] = std.num.max(peak, e.peak[MASTER] * 0.997)
     }
     e.kicks.clear()
+    e.clicks.clear()
 }
 
 /// Fills `out` (interleaved stereo) with the next frames, on this thread alone.

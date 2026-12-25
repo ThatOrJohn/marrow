@@ -1,4 +1,4 @@
-/// Live audio out and the lanes between threads. `device_mac.c` says who may call what.
+/// Live audio out, MIDI in, and the lanes between threads. `device_mac.c` says who may call what.
 namespace device
 
 pub shareable extern service Sys {
@@ -16,6 +16,10 @@ pub shareable extern service Sys {
     fn jobs_finish() = "daw_jobs_finish"
     fn jobs_wait() = "daw_jobs_wait"
     fn helper_wait() -> i32 = "daw_helper_wait"
+    fn midi_start() -> i32 = "daw_midi_start"
+    fn midi_sources() -> u32 = "daw_midi_sources"
+    fn midi_feed(ump: [u32]) = "daw_midi_feed"
+    fn midi_pop() -> u32 = "daw_midi_pop"
 }
 
 test "commands come out in the order they went in" {
@@ -49,5 +53,29 @@ test "every job is handed out once, and the batch ends when all are finished" {
             assert Sys.jobs_take() == -1
             Sys.jobs_wait()
         }
+    }
+}
+
+test "only notes, the sustain pedal and all-notes-off come through from MIDI" {
+    provide { Sys } {
+        // Clock; a note on; a two-word message whose second word looks like a note; the mod wheel;
+        // the pedal; a note off on another channel; all notes off.
+        Sys.midi_feed([
+            0x10F80000, 0x20903C64, 0x40903C00, 0x20904040, 0x20B00140, 0x20B0407F, 0x20853C00, 0x20B07B00,
+        ])
+        assert Sys.midi_pop() == 0x903C64
+        assert Sys.midi_pop() == 0xB0407F
+        assert Sys.midi_pop() == 0x853C00
+        assert Sys.midi_pop() == 0xB07B00
+        assert Sys.midi_pop() == 0
+    }
+}
+
+test "losing MIDI to a full queue ends by letting go of every note" {
+    provide { Sys } {
+        for _ in 0..1025u64 { Sys.midi_feed([0x20903C64]) }
+        for _ in 0..1024u64 { assert Sys.midi_pop() == 0x903C64 }
+        assert Sys.midi_pop() == 0xB07B00
+        assert Sys.midi_pop() == 0
     }
 }

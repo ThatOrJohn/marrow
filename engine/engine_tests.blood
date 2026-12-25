@@ -34,7 +34,7 @@ test "commands survive the queue encoding" {
         .Tempo(133.5), .Key(11), .Scale(3), .Shape { m: 2, v: 5 }, .Rate { m: 1, v: 6 },
         .Mute { t: 15, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
         .Preview { t: 15, row: 13 }, .Device { strip: MASTER, slot: 4, kind: 8 }, .Clip { t: 15, bar: 63, v: 8 },
-        .Launch { t: 15, v: 8 }, .Seek(63),
+        .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
     ]
     for c in all {
         assert c.encode() != 0
@@ -263,6 +263,133 @@ test "the same song renders the same samples, whatever order the lanes run in" {
     }
     la.close()
     lb.close()
+}
+
+/// A song with one track, and nothing on it.
+priv fn one_track(kind: u64) -> Project {
+    let p = Project.empty()
+    for c in p.add_track(2, kind) { p.apply(c) }
+    p
+}
+
+test "a keyboard plays every instrument, at any pitch" {
+    let keys: [u32; 7] = [0, 21, 36, 61, 66, 108, 127]
+    for kind in 1..INSTRUMENT_NAMES.len() {
+        for key in keys {
+            let e = Engine.new(one_track(kind))
+            let lanes = Lanes.new(e.project)
+            e.midi(0x900064 | (key << 8))
+            let out = render_n(mut e, lanes, 9600)
+            assert all_sound(out)
+            // The lowest and highest notes of a synth can be beyond its filter.
+            if key > 21 && key < 127 { assert peak_of(out) > 0.001 }
+            lanes.close()
+        }
+    }
+}
+
+test "velocity sets how loud a key is" {
+    for kind in 1..INSTRUMENT_NAMES.len() {
+        let peaks: [f32; 2] = [0.0; 2]
+        let words: [u32; 2] = [0x902418, 0x90247F]
+        for i in 0..2u64 {
+            let e = Engine.new(one_track(kind))
+            let lanes = Lanes.new(e.project)
+            e.midi(words[i])
+            peaks[i] = peak_of(render_n(mut e, lanes, 9600))
+            lanes.close()
+        }
+        assert peaks[1] > peaks[0] * 1.2
+    }
+}
+
+/// How many notes are sounding.
+priv fn sounding(e: Engine) -> u64 {
+    let n: u64 = 0
+    for h in e.held { if h.on { n += 1 } }
+    n
+}
+
+test "the pedal holds notes until it is let go" {
+    let e = Engine.new(one_track(3))
+    let lanes = Lanes.new(e.project)
+    e.midi(0x903C64)
+    e.midi(0xB0407F)
+    // Both ways to say a key came up.
+    e.midi(0x803C00)
+    e.midi(0x904064)
+    e.midi(0x904000)
+    e.midi(0x904364)
+    assert sounding(e) == 3
+    e.midi(0xB04000)
+    assert sounding(e) == 1
+    e.midi(0x804300)
+    assert sounding(e) == 0
+    let _ = render_n(mut e, lanes, 96000)
+    assert peak_of(render_n(mut e, lanes, 4800)) < 0.001
+    lanes.close()
+}
+
+test "a held key outlasts stopping, the pattern and a change of track" {
+    let p = one_track(3)
+    for c in p.add_track(5, 5) { p.apply(c) }
+    // The pattern plays the same pitch as the key: middle C.
+    p.apply(.Cell { at: cell(2, 0, 7, 0), v: 2 })
+    p.apply(.Clip { t: 2, bar: 0, v: 1 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    assert e.focus == 2
+    e.midi(0x903C64)
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 24000)
+    assert sounding(e) == 1
+    e.apply(lanes, .Play(false))
+    e.apply(lanes, .Focus(5))
+    e.midi(0x904064)
+    assert sounding(e) == 2
+    e.midi(0x803C00)
+    assert sounding(e) == 1
+    e.midi(0xB07B00)
+    assert sounding(e) == 0
+    // Nothing plays without a track.
+    e.apply(lanes, .Focus(MASTER))
+    e.midi(0x904064)
+    assert sounding(e) == 0
+    lanes.close()
+}
+
+test "a pattern's note outlasts a tap of the same key" {
+    let p = one_track(3)
+    p.apply(.Cell { at: cell(2, 0, 7, 0), v: 8 })
+    p.apply(.Clip { t: 2, bar: 0, v: 1 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 6400)
+    e.midi(0x903C64)
+    e.midi(0x803C00)
+    assert sounding(e) == 1
+    let _ = render_n(mut e, lanes, 48000)
+    assert sounding(e) == 0
+    lanes.close()
+}
+
+test "the metronome clicks on each beat and leaves the meter alone" {
+    let e = Engine.new(Project.empty())
+    let lanes = Lanes.new(Project.empty())
+    e.apply(lanes, .Metronome(true))
+    assert peak_of(render_n(mut e, lanes, 4800)) == 0.0
+    e.apply(lanes, .Play(true))
+    // A beat is 24000 frames at 120 BPM.
+    let out = render_n(mut e, lanes, 96000)
+    for beat in 0..4u64 {
+        let at = beat * 48000
+        assert peak_of(out[at..at + 4800]) > 0.1
+        assert peak_of(out[at + 24000..at + 48000]) < 0.001
+    }
+    assert out[0..2000] != out[48000..50000]
+    assert e.peak[MASTER] == 0.0
+    lanes.close()
 }
 
 test "a bounce covers the song and its tail" {

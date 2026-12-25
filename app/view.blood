@@ -157,6 +157,7 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         v.text("plays", "Plays", dim)
         chip(mut v, "song", "Song", 54.0, if s.follow { .Some(MASTER_INK) } else { .None }, .Follow(true))
         chip(mut v, "loop", "Pattern", 68.0, if s.follow { .None } else { .Some(MASTER_INK) }, .Follow(false))
+        chip(mut v, "click", "Click", 52.0, if s.metronome { .Some(0x4FC3A1) } else { .None }, .ToggleMetronome)
         v.space()
         let load = s.tel[engine.TEL_LOAD]
         let note = if load < 0.0 { "No audio output" } else if s.status.len() > 0 && !s.dirty { s.status.clone() } else { "Engine ${percent(load)}%" }
@@ -468,6 +469,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
         let cmd = ui.Mods { cmd: true }
         v.key(.Space, NONE, .TogglePlay)
+        v.key(.Char { ch: 'c' }, NONE, .ToggleMetronome)
         v.key(.Char { ch: 'z' }, cmd, .Undo)
         v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
         v.key(.Char { ch: 's' }, cmd, .Save)
@@ -488,8 +490,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.arrange {
             "Drag along a track to lay down its pattern, or over the same pattern to clear it. 1-8 choose the pattern. Click a bar number to play from there."
         } else {
-            "Click or drag in the grid to write notes, shift-click drums for accents. Space plays, 1-8 choose the pattern, A-L play the track."
+            "Click or drag in the grid to write notes, shift-click drums for accents. Space plays, 1-8 choose the pattern, A-L play the track, C clicks the beat."
         }
-        v.text("hint", hint, dim)
+        v.row("foot", ui.Box {}) { mut v =>
+            v.text("hint", hint, dim)
+            v.space()
+            v.text("midi", if s.keyboards == 0 { "No MIDI keyboard" } else if s.keyboards == 1 { "1 MIDI input" } else { "${s.keyboards} MIDI inputs" }, dim)
+        }
     }
 }

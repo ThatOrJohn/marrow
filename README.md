@@ -6,7 +6,7 @@ A music workstation written in [Blood](https://github.com/anomalyco/blood), aimi
 blood run --release app.main                  # opens song.json, or the demo if there isn't one
 blood run --release app.main -- my.json       # opens or creates my.json
 blood run --release app.bounce.main -- my.json out.wav   # renders a WAV without a window
-blood run --release app.probe.main            # silent check for audio dropouts; add "-- full" for 16 busy tracks
+blood run --release app.probe.main            # silent check for MIDI input and audio dropouts; add "-- full" for 16 busy tracks
 ```
 
 ## What works
@@ -15,6 +15,8 @@ blood run --release app.probe.main            # silent check for audio dropouts;
 - Eight 16-step patterns per track. Notes stay in the song's key and scale.
 - A 64-bar timeline of patterns. **Song** plays it; **Pattern** loops each track's current pattern instead.
 - Four modulators (LFOs, random, kick follower). Press **Assign**, then drag any knob to set how far it moves.
+- Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
+- A metronome (**Click**), which bounces leave out.
 - Mute, solo, shared reverb and delay, kick-driven pumping, glue compression, stereo width.
 - Undo and redo for every edit, and JSON songs. Songs from earlier versions still open; saving one updates it.
 
@@ -23,6 +25,7 @@ blood run --release app.probe.main            # silent check for audio dropouts;
 | Space | Play or stop |
 | 1-8 | Choose the selected track's pattern |
 | A S D F G H J K L ; | Play the selected track |
+| C | Turn the metronome on or off |
 | Cmd-Z, Shift-Cmd-Z, Cmd-S | Undo, redo, save |
 
 ## Docs
