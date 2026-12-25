@@ -31,7 +31,7 @@ A Sonnet task should be started with: the item below, `docs/ARCHITECTURE.md`, an
 | Reason | One instrument and twelve effects per track, in a chain that can split into four branches | Presets, and splits inside splits |
 | Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation, audio tracks | Buses, EQ, comping takes |
 | FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Sliced audio |
-| Bitwig | Four song-wide modulators that can move any knob | Per-device modulators, clip launching |
+| Bitwig | Four song-wide modulators that can move any knob, and three inside each device | Modulation per voice, clip launching |
 
 Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a fixed window size, and macOS on Apple Silicon only.
 
@@ -97,7 +97,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 ### 5. The patchable rack
 
 - Up to twelve effects per track, in a chain that can split into parallel branches, as in Bitwig. Built on 2026-12-25. Tested by adding up branches rendered alone, by rewiring a steady tone, and by comparing two version 7 songs from before and after, which bounce to the same bytes. Still to do: follow the steps for splitting in the README, and listen. A branch can't be split again yet.
-- **[Opus]** Modulators that live inside a device.
+- Three modulators inside every device, which can follow its notes. Built on 2026-12-25. Tested by following them block by block, and by comparing two songs from before and after, which bounce to the same bytes. Still to do: follow the steps for **Mod** in the README, and listen. They act on a whole track, not on each voice.
 - **[Opus]** Device groups, and what a preset file holds.
 - **[Sonnet]** Saving, loading and browsing presets, once the file is settled. Pattern: `app/song_file.blood`.
 - **[Sonnet]** More devices, one at a time. "Adding a device" in the architecture notes is the recipe, and the engine tests loop over every device. Someone still has to listen to each.

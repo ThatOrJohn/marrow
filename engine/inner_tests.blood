@@ -1,0 +1,192 @@
+namespace engine
+
+/// One bass, with two notes a bar in every bar of eight, half a bar apart, and a filter after it.
+priv fn two_notes() -> Project {
+    let p = Project.empty()
+    for c in p.add_track(2, 2) { p.apply(c) }
+    for c in p.install(2, 2, 1) { p.apply(c) }
+    for i in 0..2u64 { p.apply(.Note { at: clip_slot(2, 0), n: Note { start: i * BAR / 2, len: BEAT, pitch: 36, vel: 100 } }) }
+    for bar in 0..8u64 { p.apply(.Clip { t: 2, bar, v: 1 }) }
+    p
+}
+
+/// What modulator `n` does in each block of the next `blocks`.
+priv fn watched(mut e: Engine, lanes: Lanes, n: u64, blocks: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let buf: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    for _ in 0..blocks {
+        e.render(lanes, mut buf)
+        out.push(e.inner_value(n))
+    }
+    out
+}
+
+test "a fall starts at the top with each note and is over after its cycle" {
+    let p = two_notes()
+    let n = inner(2, 1, 0)
+    p.apply(.InnerRate { n, v: 4 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    assert e.inner_value(n) == 0.0
+    e.apply(lanes, .Play(true))
+    // At 120 beats a minute a beat is 375 blocks, and the second note comes after two of them.
+    let got = watched(mut e, lanes, n, 900)
+    assert got[0] == 1.0 && got[374] < 0.001 && got[500] == 0.0
+    for i in 1..375u64 { assert got[i] < got[i - 1] }
+    // Halfway through, a quarter is left.
+    assert (got[187] - 0.25).abs() < 0.01
+    assert got[749] == 0.0 && got[750] == 1.0
+    lanes.close()
+}
+
+test "a note starts with the knob where its fall puts it" {
+    let p = two_notes()
+    p.apply(.Param { p: param(2, 1, 0), v: 0.2 })
+    p.apply(.InnerDepth { n: inner(2, 1, 0), k: 0, v: 0.5 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Play(true))
+    e.prepare(lanes, BLOCK)
+    assert (e.eff[param(2, 1, 0)] - 0.7).abs() < 0.0001
+    // Nothing else moved, on this strip or another.
+    for i in 0..PARAMS { if i != param(2, 1, 0) { assert e.eff[i] == p.params[i] } }
+    lanes.close()
+}
+
+test "each note draws its own place, the same one every time the song gets there" {
+    let p = two_notes()
+    let n = inner(2, 2, 2)
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Play(true))
+    let all = watched(mut e, lanes, n, 6000)
+    let seen: Vec<f32> = []
+    for i in 0..8u64 {
+        let v = all[i * 750 + 5]
+        assert v >= -1.0 && v <= 1.0 && all[i * 750 + 745] == v
+        for x in seen { assert x != v }
+        seen.push(v)
+    }
+    // From bar 3, as if someone had pressed play there.
+    let f = Engine.new(p)
+    let other = Lanes.new(p)
+    f.apply(other, .Seek(2))
+    f.apply(other, .Play(true))
+    let later = watched(mut f, other, n, 1500)
+    assert later[5] == seen[4] && later[755] == seen[5]
+    lanes.close()
+    other.close()
+}
+
+test "keys and clips count as notes, and only heard tracks reach the master" {
+    let p = two_notes()
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let (own, master) = (inner(2, 1, 0), inner(MASTER, 2, 0))
+    e.midi(0x902440, 0.0)
+    assert watched(mut e, lanes, own, 1) == [1.0]
+    assert e.inner_value(master) == 1.0
+    let _ = watched(mut e, lanes, own, 1000)
+    e.apply(lanes, .Mute { t: 2, on: true })
+    e.midi(0x902640, 0.0)
+    assert watched(mut e, lanes, own, 1) == [1.0]
+    assert e.inner_value(master) == 0.0
+    lanes.close()
+
+    let a = Project.empty()
+    for c in a.add_track(1, AUDIO) { a.apply(c) }
+    a.sounds.push("x.wav")
+    a.apply(.Region { r: 0, part: .Track, v: 1 })
+    a.apply(.Region { r: 0, part: .At, v: BEAT })
+    a.apply(.Region { r: 0, part: .Len, v: 48000 })
+    let f = Engine.new(a)
+    let other = Lanes.new(a)
+    f.apply(other, .Play(true))
+    let got = watched(mut f, other, inner(1, 2, 0), 376)
+    assert got[374] == 0.0 && got[375] == 1.0
+    other.close()
+}
+
+test "what is inside a device moves only that device, on top of the song's modulators" {
+    let p = two_notes()
+    let cut = param(2, 2, 0)
+    p.apply(.Param { p: cut, v: 0.9 })
+    // Together these stay under the top, though the song's alone would go past it.
+    p.apply(.Shape { m: 0, v: 3 })
+    p.apply(.Depth { m: 0, p: cut, v: 0.4 })
+    let n = inner(2, 2, 0)
+    p.apply(.InnerShape { n, v: 3 })
+    p.apply(.InnerDepth { n, k: 0, v: -0.5 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Play(true))
+    e.prepare(lanes, BLOCK)
+    assert (e.eff[cut] - 0.8).abs() < 0.0001
+    assert p.inner_reach(n, cut) == -0.5 && p.inner_reach(n, cut + KNOBS) == 0.0 && p.moves_itself(2, 2) && !p.moves_itself(2, 1)
+    lanes.close()
+    assert bounce(p).samples != bounce(two_notes()).samples
+}
+
+test "they go where their device goes, and leave when it does" {
+    let p = two_notes()
+    let n = inner(2, 2, 1)
+    for c in [Cmd.InnerDepth { n, k: 0, v: 0.3 }, .InnerDepth { n, k: LEVEL, v: -0.2 }, .InnerShape { n, v: 4 }, .InnerRate { n, v: 6 }] { p.apply(c) }
+    let before = p.clone()
+    let plain = bounce(p)
+    for c in p.swap_effects(2, 2, 3) { p.apply(c) }
+    let there = inner(2, 3, 1)
+    assert p.inner_depth[there * KNOBS] == 0.3 && p.inner_depth[there * KNOBS + LEVEL] == -0.2 && p.inner_shape[there] == 4 && p.inner_rate[there] == 6
+    assert !p.moves_itself(2, 2)
+    // An empty slot in front of it changes nothing, not even what the random one draws.
+    assert bounce(p).samples == plain.samples
+    for c in p.swap_effects(2, 2, 3) { p.apply(c) }
+    assert p == before
+    for c in p.install(2, 2, 5) { p.apply(c) }
+    assert !p.moves_itself(2, 2) && p.inner_shape[n] == 0 && p.inner_rate[n] == 2
+    let q = before.clone()
+    for c in q.take_out(2, 2) { q.apply(c) }
+    assert !q.moves_itself(2, 2) && q.inner_shape == Project.empty().inner_shape && q.inner_rate == Project.empty().inner_rate
+    let r = before.clone()
+    r.apply(.InnerDepth { n: inner(2, 1, 0), k: 0, v: 0.5 })
+    for c in r.add_track(2, 6) { r.apply(c) }
+    assert !r.moves_itself(2, 1)
+}
+
+test "a song with everything moving itself plays as it bounces, and never allocates" {
+    let p = Project.demo()
+    for s in 0..6u64 { for slot in 1..3u64 { for i in 0..INNER { for k in 0..3u64 { p.apply(.InnerDepth { n: inner(s, slot, i), k, v: 0.4 - 0.3 * i.to_f32() }) } } } }
+    p.apply(.InnerDepth { n: inner(3, 2, 2), k: LEVEL, v: 0.5 })
+    for t in 0..TRACKS { for bar in 4..BARS { p.apply(.Clip { t, bar, v: 0 }) } }
+    let want = bounce(p)
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let out: Vec<f32> = Vec.filled(96000, 0.0)
+    quietly(mut e, lanes, .Play(true), mut out)
+    assert out == want.samples.slice(0, 96000)
+    let top: f32 = 0.0
+    for x in want.samples {
+        assert x.abs() <= 1.0
+        top = std.num.max(top, x.abs())
+    }
+    assert top > 0.05
+    for shape in 0..SHAPE_NAMES.len() { quietly(mut e, lanes, .InnerShape { n: inner(1, 1, 0), v: shape }, mut out.slice_mut(0, 1280)) }
+    lanes.close()
+}
+
+test "a version 8 song opens with nothing inside its devices" {
+    let p = two_notes()
+    p.apply(.Point { p: TEMPO, at: 0, v: 20000 })
+    for c in p.reroute(2, 2) ?? [] { p.apply(c) }
+    let old = p.as_v8()
+    assert !old.valid()
+    assert Project.from_v8(old) == .Some(p.clone())
+    old.lanes.clear()
+    assert Project.from_v8(old) is .None
+    // Nothing can be inside a mixer.
+    p.inner_depth[inner(2, 0, 0) * KNOBS] = 0.5
+    assert !p.valid()
+    p.inner_depth[inner(2, 0, 0) * KNOBS] = 0.0
+    assert p.valid()
+    p.inner_shape[5] = SHAPE_NAMES.len()
+    assert !p.valid()
+}

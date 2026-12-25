@@ -37,7 +37,9 @@ pub const TEL_CLIP: u64 = 28
 pub const TEL_PART: u64 = 44
 /// Where automation is being read, in ticks, or -1 while it isn't.
 pub const TEL_SPOT: u64 = 60
-pub const TEL_COUNT: u64 = 61
+/// The modulators inside the focused strip's devices, by slot: see `Engine.shown_inner`.
+pub const TEL_INNER: u64 = 61
+pub const TEL_COUNT: u64 = 103
 
 /// A sounding note, and what keeps it going: `ticks` more sequencer ticks, `frames` more frames of
 /// a preview, a `key` held down, or the `pedal`. It ends once none of them do.
@@ -176,7 +178,7 @@ pub fn render_lane(lanes: Lanes, track: u64, frames: u64) {
 pub struct Engine {
     pub project: Project
     /// `project.params` with automation and modulation, refreshed every block.
-    priv eff: Vec<f32>
+    eff: Vec<f32>
     priv delay: Repeats
     priv reverb: audio.HouseholderFdnReverb
     priv duck: audio.SidechainDucker
@@ -200,8 +202,8 @@ pub struct Engine {
     priv next_bar: u64 = 0
     /// When this bar began by `clock`, where that is in the song in ticks, and where the bar before
     /// it was. Bars that aren't part of the song are -1.
-    priv bar_clock: u64 = 0
-    priv bar_spot: f64 = -1.0
+    bar_clock: u64 = 0
+    bar_spot: f64 = -1.0
     priv was_spot: f64 = -1.0
     /// Where automation is read, in ticks into the song, or -1 for nowhere. It stays put when
     /// playback stops, so a fade-out doesn't spring back during the tail.
@@ -223,7 +225,7 @@ pub struct Engine {
     priv step_at: f64 = 0.0
     priv step_len: f64 = 0.0
     /// Frames since the engine started, at the start of this block, and when this bar began.
-    priv now: i64 = 0
+    now: i64 = 0
     priv bar_frame: i64 = 0
     /// Per region: the frame its first one plays on, or `NEVER`, and the frame playback came in on.
     /// Set when it starts, so that a change of tempo leaves what is sounding alone.
@@ -244,10 +246,12 @@ pub struct Engine {
     pub taken: Vec<Cmd>
     /// How many frames behind this block the speakers are.
     pub lag: f64 = 0.0
-    priv beats: f64 = 0.0
+    beats: f64 = 0.0
+    /// How many beats the last block took, whether the song was moving or not.
+    priv block_beats: f64 = 0.0
     /// The tempo in this block.
     priv tempo: f32 = 120.0
-    priv kick_env: f32 = 0.0
+    kick_env: f32 = 0.0
     /// The track a MIDI keyboard plays, or `MASTER` for none.
     pub focus: u64
     priv pedal: bool = false
@@ -259,6 +263,8 @@ pub struct Engine {
     /// Cycles per frame.
     priv click_pitch: f32 = 0.0
     pub mods: [f32; 4] = [0.0; 4]
+    /// Per strip, for the modulators inside its devices.
+    pulse: [Pulse; 17] = [Pulse {}; 17]
     pub peak: [f32; 17] = [0.0; 17]
 }
 
@@ -708,6 +714,7 @@ pub fn Engine.midi(mut e: Engine, msg: u32, lag: f64) {
 @budget(max_heap_allocs: 0)
 priv fn Engine.hit(mut e: Engine, at: u64, track: u64, row: u64, vel: f32, pan: f32) {
     e.send(at, track, .On { row, midi: 0.0, vel, pan })
+    e.strike(track)
     if row == 0 && e.project.audible(track) {
         e.kick_env = 1.0
         if e.kicks.len() < 64 { e.kicks.push((at, vel)) }
@@ -743,6 +750,7 @@ priv fn Engine.sound(mut e: Engine, at: u64, vel: f32, pan: f32, h: Held) {
     let was = e.held[slot]
     if was.on { e.send(at, was.track, .Off { midi: was.midi }) }
     e.send(at, h.track, .On { row: 0, midi: h.midi, vel, pan })
+    e.strike(h.track)
     e.held[slot] = Held { to: h.midi, ..h }
     if again {
         if h.ticks == 0 { e.held[slot].ticks = was.ticks }
@@ -864,6 +872,8 @@ priv fn Engine.tick(mut e: Engine, at: u64) {
             if e.project.regions[i].at == here {
                 e.begun[i] = e.now + at.to_i64()
                 e.entered[i] = e.begun[i]
+                // A clip is the nearest thing an audio track has to a note.
+                if e.plays(e.project.regions[i]) { e.strike(e.project.regions[i].track) }
             }
         }
     }
@@ -911,7 +921,8 @@ pub fn mod_value(shape: u64, cycle_beats: f32, beats: f64, kick: f32, seed: u64)
     }
 }
 
-/// Refreshes automation, modulation and the master's own settings, `frames` further on.
+/// Refreshes automation, the song's modulation and the master's own settings, `frames` further on. The
+/// mixers' knobs are ready after this; a device's still have to go through `move_inners`.
 @budget(max_heap_allocs: 0)
 priv fn Engine.control(mut e: Engine, frames: u64) {
     if e.playing { e.spot = e.spot_at(e.tick_at(0.0)) }
@@ -927,7 +938,7 @@ priv fn Engine.control(mut e: Engine, frames: u64) {
         e.mods[m] = x
         for p in 0..PARAMS { e.eff[p] += e.project.depth[m * PARAMS + p] * x }
     }
-    for p in 0..PARAMS { e.eff[p] = clamp(e.eff[p], 0.0, 1.0) }
+    for s in 0..STRIPS { for k in 0..KNOBS { e.eff[param(s, 0, k)] = clamp(e.eff[param(s, 0, k)], 0.0, 1.0) } }
     let m = param(MASTER, 0, 0)
     e.delay.set_params(45000.0 / e.tempo, e.eff[m + 6] * 0.8)
     let space = (e.eff[m + 4], e.eff[m + 5])
@@ -973,7 +984,9 @@ priv fn Engine.gather(mut e: Engine, frames: u64) {
 @budget(max_heap_allocs: 0)
 pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
     e.watch()
+    let passed = e.block_beats
     e.control(frames)
+    e.block_beats = frames.to_f64() * e.tempo.to_f64() / (60.0 * SR.to_f64())
     if e.playing {
         while true {
             let k = e.clock % STEP
@@ -987,6 +1000,7 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
         }
         e.step_at -= frames.to_f64()
     }
+    e.move_inners(passed)
     e.gather(frames)
     e.now += frames.to_i64()
     lanes.spent.with { mut done => for s in 0..STRIPS { lanes.all[s].with { mut l => for i in 0..SLOTS - 1 { l[0].rack[i].settle(mut done) } } } }

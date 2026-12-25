@@ -54,6 +54,29 @@ pub enum Page {
 const FULL: str = "This pattern can't hold any more notes"
 const LANE_FULL: str = "This lane can't hold any more points"
 
+/// A modulator that knobs can be assigned to: one of the song's, or one inside a device, by `engine.inner`.
+@derive(Copy, Eq)
+pub enum Source {
+    Song(u64)
+    Inner(u64)
+}
+
+/// How far `x` pushes control `p`.
+pub fn reach(song: engine.Project, x: Source, p: u64) -> f32 {
+    match x {
+        .Song(m) => song.depth[m * engine.PARAMS + p]
+        .Inner(n) => song.inner_reach(n, p)
+    }
+}
+
+/// Whether `x` can move control `p` at all.
+pub fn can_reach(x: Source, p: u64) -> bool {
+    match x {
+        .Song(_) => true
+        .Inner(n) => n / engine.INNER == p / engine.KNOBS
+    }
+}
+
 /// What the device chooser will fill.
 @derive(Copy, Eq)
 pub enum Pick {
@@ -92,7 +115,9 @@ pub enum Msg {
     ClipMove { t: u64, bar: u64 }
     Seek(u64)
     /// Arm a modulator, so knobs set how far it moves them.
-    Arm(u64)
+    Arm(Source)
+    /// Show what is inside a device in place of the song's modulators, or go back to those.
+    LookInside { slot: u64 }
     KnobDown(u64)
     TempoDown
     /// Points dragged up since the press.
@@ -186,7 +211,9 @@ pub struct State {
     /// The first effect slot on show in the rack.
     pub rack_left: u64 = 2
     pub playing: bool = false
-    pub armed: Option<u64> = .None
+    pub armed: Option<Source> = .None
+    /// The slot of the selected strip whose own modulators are on show, instead of the song's.
+    pub inside: Option<u64> = .None
     pub gesture: Gesture = .None
     /// One for each of the song's sounds.
     pub waves: Vec<Wave> = []
@@ -224,7 +251,7 @@ pub struct State {
     supplied: bool = false
     pub ticking: bool = false
     priv quiet_ticks: u64 = 0
-    pub tel: [f32; 61] = [0.0; 61]
+    pub tel: [f32; 103] = [0.0; 103]
     /// Recording, as far as the player is concerned.
     pub recording: bool = false
     /// From pressing Record until the engine has handed over the last note.
@@ -469,11 +496,38 @@ priv fn State.on_show(s: State) -> (u64, u64) {
     if s.track == engine.MASTER { (engine.CLIPS, 0) } else { (s.slot(), s.song.device(s.track, 1)) }
 }
 
+/// Keeps the modulators on show with their device: they leave with it, and follow it along the rack.
+priv fn mind_inside(mut s: State, was_on: u64, msg: Msg) {
+    let .Some(slot) = s.inside else { return }
+    let to: Option<u64> = .Some(slot)
+    match msg {
+        .MoveBack { slot: moved } => if moved > 2 && moved < engine.SLOTS {
+            if slot == moved { to = .Some(slot - 1) } else if slot + 1 == moved { to = .Some(moved) }
+        }
+        .TakeOut { slot: gone } => if slot == gone { to = .None } else if slot > gone { to = .Some(slot - 1) }
+        _ => ()
+    }
+    if to is .Some(at) { if s.track != was_on || !s.has_inside(at) { to = .None } }
+    if to == .Some(slot) { return }
+    s.inside = to
+    // An armed modulator would be left pointing at the slot that its device was in.
+    if s.armed is .Some(.Inner(_)) { s.armed = .None }
+}
+
+/// Whether there is something in `slot` of the selected strip for modulators to be inside of. A dry
+/// branch counts, because it has a level.
+pub fn State.has_inside(s: State, slot: u64) -> bool {
+    slot > 0 && (s.song.device(s.track, slot) > 0 || s.song.branch_of(s.track, slot) > 0)
+}
+
 pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
     let is_track = s.track < engine.TRACKS && s.song.used(s.track)
     let shown = s.on_show()
     let lane_shown = s.lane()
-    if !(msg is .Tick || msg is .Look) { s.notice = "" }
+    let was_on = s.track
+    // Dragging a knob that refused the press mustn't wipe away the reason.
+    let refused = s.gesture == .None && (msg is .DragTo(_) || msg is .Release)
+    if !(msg is .Tick || msg is .Look || refused) { s.notice = "" }
     if ends_recording(msg) { stop_recording(mut s) }
     // A key that changes the lane or the selection under a drag drops the drag, which was fitted to them.
     if s.in_lane() && (ends_recording(msg) || msg is .SelectAll || msg is .Escape || msg is .ClearLane) { s.gesture = .None }
@@ -573,12 +627,22 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.cue = bar
             send(mut s, .Seek(bar))
         }
-        .Arm(m) => s.armed = if s.armed == .Some(m) { .None } else { .Some(m) }
+        .Arm(x) => s.armed = if s.armed == .Some(x) { .None } else { .Some(x) }
+        .LookInside { slot } => {
+            s.inside = if s.inside == .Some(slot) { .None } else { .Some(slot) }
+            s.armed = .None
+        }
         .KnobDown(p) => {
-            open_step(mut s)
-            s.knob = p
-            let from = if s.armed is .Some(m) { s.song.depth[m * engine.PARAMS + p] } else { s.reads(p) }
-            s.gesture = .Knob { p, from }
+            // The drag has to stay with this knob, or a refused one would carry on moving the last.
+            s.gesture = .None
+            if s.armed is .Some(x) && !can_reach(x, p) {
+                s.notice = "A modulator inside a device only moves that device's own knobs. Click Done first to turn this one."
+            } else {
+                open_step(mut s)
+                s.knob = p
+                let from = if s.armed is .Some(x) { reach(s.song, x, p) } else { s.reads(p) }
+                s.gesture = .Knob { p, from }
+            }
         }
         .TempoDown => {
             open_step(mut s)
@@ -588,10 +652,11 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .DragTo(up) => match s.gesture {
             .Knob { p, from } => {
                 let v = from + up / 160.0
-                if s.armed is .Some(m) {
-                    edit(mut s, .Depth { m, p, v: engine.clamp(v, -1.0, 1.0) })
-                } else {
-                    turn(mut s, p, from, engine.clamp(v, 0.0, 1.0))
+                let push = engine.clamp(v, -1.0, 1.0)
+                match s.armed {
+                    .Some(.Song(m)) => edit(mut s, .Depth { m, p, v: push })
+                    .Some(.Inner(n)) => edit(mut s, .InnerDepth { n, k: p % engine.KNOBS, v: push })
+                    .None => turn(mut s, p, from, engine.clamp(v, 0.0, 1.0))
                 }
             }
             .Tempo { from } => if s.song.tempo_moves() && s.follow {
@@ -734,6 +799,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         show_notes(mut s)
     }
     if s.lane() != lane_shown { s.psel.clear() }
+    mind_inside(mut s, was_on, msg)
     // However the drag ended, the engine has to hear that the hand is gone.
     if s.touching && !(s.gesture is .Knob { .. }) {
         s.touching = false
