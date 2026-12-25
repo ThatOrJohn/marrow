@@ -25,17 +25,10 @@ blood run --release app.probe.main            # silent check for audio dropouts;
 | A S D F G H J K L ; | Play the selected track |
 | Cmd-Z, Shift-Cmd-Z, Cmd-S | Undo, redo, save |
 
-## How it fits together
+## Docs
 
-- `engine/`: the song, sequencer, modulation, racks and mixer. It does no I/O, so tests and bounces run the same code as the speakers.
-- `device/`: CoreAudio output, and the lock-free queues between threads.
-- `app/`: the window.
-
-The window and the engine each keep a copy of the song and apply the same `Cmd`s to it. The CoreAudio callback only copies finished audio, so it never runs Blood code, waits for a lock or allocates.
-
-Audio renders in blocks of 64 frames. The engine thread decides which notes start when, then it and three helper threads each take tracks until none are left, and the engine thread mixes them. Tracks share nothing, so the result is the same samples whichever thread renders what.
-
-Every knob is one numbered slot from 0 to 1. Modulators work on slots, not on particular knobs, and automation can do the same.
+- [Roadmap](docs/ROADMAP.md): what's next, and what's undecided
+- [Architecture](docs/ARCHITECTURE.md): how it fits together, the rules that keep audio safe, and how to add a device
 
 ## Checks
 
