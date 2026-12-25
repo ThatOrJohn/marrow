@@ -200,7 +200,7 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
     v.row("transport", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         // macOS draws the close, minimize and full screen buttons over this corner.
         v.spacer("lights", .Fixed(52.0), .Fixed(1.0))
-        chip(mut v, s, "songs", "Songs", 54.0, .None, .AskSongs)
+        chip(mut v, s, "songs", "Home", 54.0, .None, .AskSongs)
         chip(mut v, s, "play", if s.playing { "Stop" } else { "Play" }, 58.0, if s.playing { .Some(0x4FC3A1) } else { .None }, .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
         chip(mut v, s, "record", if s.recording && left > 0 { "In $left" } else { "Record" }, 66.0, if s.recording { .Some(0xF25555) } else { .None }, .Record)
@@ -644,7 +644,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
     let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
         v.col("songs", ui.Box { w: .Fixed(560.0), gap: 14.0, style: st }) { mut v =>
-            v.text("title", if s.welcome { "Welcome to Marrow" } else { "Songs" }, title)
+            v.text("title", if s.welcome { "Welcome to Marrow" } else { "Home" }, title)
             v.text("why", if s.notice.len() > 0 { s.notice.clone() } else if s.welcome { "New to making music? Start with the tutorial." } else { "Marrow has one song open at a time. If this one has changes, it asks about them first." }, dim)
             way(mut v, s, "learn", "Tutorial", s.welcome, "Make a short song, one step at a time.", .Go(.Learn("${s.home}/First song.marrow")))
             way(mut v, s, "new", "New song", false, "Start with nothing, and add tracks.", .NewSong)
@@ -783,18 +783,18 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.armed is .Some(_) {
             "Drag any knob to set how far this modulator moves it. Click Done when you're finished."
         } else if s.page == .Automate {
-            "Draw, or click to add a point. Shift-drag draws a line, Cmd-drag selects, option-drag copies, right-drag erases. W records knobs."
+            "Draw, or click to add a point. Shift-drag draws a line, Cmd-drag selects, option-drag copies, Control-drag erases. W records knobs."
         } else if s.tape() && s.page == .Arrange {
-            "Drag a clip to move it by bars, shift-click splits it, option-drag copies, right-click erases. The Audio page has trims and fades. R records."
+            "Drag a clip to move it by bars, shift-click splits it, option-drag copies, Control-click erases. The Audio page has trims and fades. R records."
         } else if s.tape() {
-            "Drag a clip to move it, its ends to trim it, its top corners to fade it. Shift-click splits, option-drag copies, right-click erases. R records, I imports."
+            "Drag a clip to move it, its ends to trim it, its top corners to fade it. Shift-click splits, option-drag copies, Control-click erases. R records, I imports."
         } else if s.page == .Arrange {
             "Drag along a track to lay down its pattern, or over the same pattern to clear it. 1-8 choose the pattern. Click a bar number to play from there."
         } else {
             if s.drums() {
-                "Click or drag to write hits, click one to clear it. Shift-drag selects, option-drag copies, right-drag erases. R records, Q quantizes."
+                "Click or drag to write hits, click one to clear it. Shift-drag selects, option-drag copies, Control-drag erases. R records, Q quantizes."
             } else {
-                "Click or drag to write notes. Drag a note to move it, or its end to stretch it. Shift-drag selects, option-drag copies, right-drag erases. R records, Q quantizes, B slides."
+                "Click or drag to write notes. Drag a note to move it, or its end to stretch it. Shift-drag selects, option-drag copies, Control-drag erases. R records, Q quantizes, B slides."
             }
         }
         v.row("foot", ui.Box {}) { mut v =>

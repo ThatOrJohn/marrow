@@ -86,6 +86,12 @@ test "drawing a note stops at the next one, and right-dragging erases" {
     }
 }
 
+test "control with the left button erases, as the right button does" {
+    assert how(ui.Mods { ctrl: true }, .Left) == .Erase
+    assert how(ui.Mods {}, .Right) == .Erase
+    assert how(ui.Mods {}, .Left) == .Plain
+}
+
 test "notes move, copy, stretch and survive being dragged over others" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(one_bass(), "s.json")
