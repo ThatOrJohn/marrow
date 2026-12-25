@@ -13,7 +13,7 @@ const KNOB: u64 = 232
 /// The track it records audio on.
 const TAPE: u64 = 15
 
-/// Every track in use, on every bar, with three effects and eight full lanes each, half of them split, and a full lane
+/// Every track in use, on every bar, with three effects and eight full lanes each, half of them split, modulators at work inside every device, and a full lane
 /// for the tempo. That one stays level, because the checks below count on the demo's tempo.
 priv fn full_song() -> engine.Project {
     let p = engine.Project.demo()
@@ -26,6 +26,8 @@ priv fn full_song() -> engine.Project {
     for t in 0..engine.TRACKS {
         for k in 0..engine.KNOBS { for i in 0..engine.POINTS { p.apply(.Point { p: engine.param(t, 1, k), at: i * 60, v: 20000 + i * 7919 % 20000 }) } }
         for slot in 2..5u64 { for c in p.install(t, slot, 1 + (t + slot) % 8) { p.apply(c) } }
+        // Everything inside the devices moves something.
+        for slot in 1..5u64 { for i in 0..engine.INNER { for k in 0..3u64 { p.apply(.InnerDepth { n: engine.inner(t, slot, i), k, v: 0.1 }) } } }
         // Every other track has two of them side by side.
         if t % 2 == 1 { for c in p.reroute(t, 3) ?? [] { p.apply(c) } }
         for bar in 0..16u64 { if p.timeline[t * engine.BARS + bar] == 0 { p.apply(.Clip { t, bar, v: 1 }) } }

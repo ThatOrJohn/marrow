@@ -36,7 +36,10 @@ pub const PARAMS: u64 = 1904
 /// Every track's patterns, addressed by `clip_slot`.
 pub const CLIPS: u64 = 128
 
-pub const SHAPE_NAMES: [str; 6] = ["Sine", "Triangle", "Saw", "Square", "Random", "Kick"]
+/// The song's modulators have the first `SONG_SHAPES`; the rest follow notes, so only those inside a
+/// device have them. See `engine/inner.blood`.
+pub const SHAPE_NAMES: [str; 8] = ["Sine", "Triangle", "Saw", "Square", "Random", "Kick", "Fall", "Per note"]
+pub const SONG_SHAPES: u64 = 6
 pub const RATE_NAMES: [str; 7] = ["4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16"]
 /// Beats in one modulator cycle, matching `RATE_NAMES`.
 pub const RATE_BEATS: [f32; 7] = [16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25]
@@ -78,7 +81,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 8
+    pub version: u64 = 9
     /// The whole song's tempo, or only looping patterns' if the tempo has a lane.
     pub tempo: f32 = 120.0
     pub key: u64 = 0
@@ -105,6 +108,14 @@ pub struct Project {
     /// Per modulator: index into `SHAPE_NAMES` and `RATE_NAMES`.
     pub shape: Vec<u64>
     pub rate: Vec<u64>
+    /// The modulators inside each device, by `inner`: how far each pushes its slot's knobs, as
+    /// `inner_depth[n * KNOBS + knob]`, and its shape and rate. Songs from before version 9 leave these out.
+    @std.Json(omit_empty: true)
+    pub inner_depth: Vec<f32> = []
+    @std.Json(omit_empty: true)
+    pub inner_shape: Vec<u64> = []
+    @std.Json(omit_empty: true)
+    pub inner_rate: Vec<u64> = []
     /// `notes[clip_slot(track, pattern)]`, ordered by start and then pitch. Notes past the pattern's end
     /// are kept but don't play, so making a pattern shorter loses nothing.
     pub notes: Vec<Vec<Note>>
@@ -138,6 +149,10 @@ pub enum Cmd {
     Scale(u64)
     Shape { m: u64, v: u64 }
     Rate { m: u64, v: u64 }
+    /// The same for modulator `n` inside a device, whose knob `k` it moves: see `inner`.
+    InnerDepth { n: u64, k: u64, v: f32 }
+    InnerShape { n: u64, v: u64 }
+    InnerRate { n: u64, v: u64 }
     Mute { t: u64, on: bool }
     Solo { t: u64, on: bool }
     /// Put a device in a rack slot, or `0` to empty it. Leaves the slot's knobs alone.
@@ -232,6 +247,9 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Sample { t, v } => pack(28, t, 0, v.to_u32())
         .Began(bar) => pack(29, 0, 0, bar.to_u32())
         .Branch { strip, slot, v } => pack(30, strip, slot, v.to_u32())
+        .InnerDepth { n, k, v } => pack(31, k, n, v.to_bits())
+        .InnerShape { n, v } => pack(32, 0, n, v.to_u32())
+        .InnerRate { n, v } => pack(33, 0, n, v.to_u32())
     }
 }
 
@@ -276,6 +294,9 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         28 => .Some(.Sample { t: b, v: hi })
         29 => .Some(.Began(hi))
         30 => .Some(.Branch { strip: b, slot: a, v: hi })
+        31 => .Some(.InnerDepth { n: a, k: b, v: f })
+        32 => .Some(.InnerShape { n: a, v: hi })
+        33 => .Some(.InnerRate { n: a, v: hi })
         _ => .None
     }
 }
@@ -294,7 +315,7 @@ pub fn Project.empty() -> Project {
     for _ in 0..CLIPS { notes.push([]) }
     let lanes: Vec<Vec<Point>> = []
     for _ in 0..LANES { lanes.push([]) }
-    Project {
+    let p = Project {
         devices: Vec.filled(STRIPS * SLOTS, 0)
         branch: Vec.filled(STRIPS * SLOTS, 0)
         params
@@ -311,6 +332,8 @@ pub fn Project.empty() -> Project {
         samples: Vec.filled(TRACKS, 0)
         sounds: []
     }
+    p.bare_inners()
+    p
 }
 
 @budget(max_heap_allocs: 0)
@@ -396,7 +419,7 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 8 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 9 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != LANES { return false }
@@ -415,8 +438,9 @@ pub fn Project.valid(p: Project) -> bool {
     for i in 0..p.branch.len() { if !branch_fits(i / SLOTS, i % SLOTS, p.branch[i]) { return false } }
     for x in p.params { if !(x >= 0.0 && x <= 1.0) { return false } }
     for x in p.depth { if !(x >= -1.0 && x <= 1.0) { return false } }
-    for x in p.shape { if x >= SHAPE_NAMES.len() { return false } }
+    for x in p.shape { if x >= SONG_SHAPES { return false } }
     for x in p.rate { if x >= RATE_NAMES.len() { return false } }
+    if !p.inners_valid() { return false }
     for x in p.bars { if x == 0 || x > MAX_BARS { return false } }
     for at in 0..CLIPS {
         let count = p.notes[at].len()
@@ -491,8 +515,11 @@ pub fn Project.apply(mut p: Project, c: Cmd) {
         .Tempo(v) => p.tempo = clamp(v, SLOWEST, FASTEST)
         .Key(v) => if v < 12 { p.key = v }
         .Scale(v) => if v < 4 { p.scale = v }
-        .Shape { m, v } => if m < MODS && v < 6 { p.shape[m] = v }
+        .Shape { m, v } => if m < MODS && v < SONG_SHAPES { p.shape[m] = v }
         .Rate { m, v } => if m < MODS && v < 7 { p.rate[m] = v }
+        .InnerDepth { n, k, v } => if inner_fits(n) && k < KNOBS { p.inner_depth[n * KNOBS + k] = clamp(v, -1.0, 1.0) }
+        .InnerShape { n, v } => if inner_fits(n) && v < SHAPE_NAMES.len() { p.inner_shape[n] = v }
+        .InnerRate { n, v } => if inner_fits(n) && v < RATE_NAMES.len() { p.inner_rate[n] = v }
         .Mute { t, on } => if t < TRACKS { p.mute[t] = on }
         .Solo { t, on } => if t < TRACKS { p.solo[t] = on }
         .Device { strip, slot, kind } => if device_fits(strip, slot, kind) { p.devices[strip * SLOTS + slot] = kind }
@@ -543,6 +570,9 @@ pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
         .Scale(_) => .Some(.Scale(p.scale))
         .Shape { m, .. } => if m < MODS { .Some(.Shape { m, v: p.shape[m] }) } else { .None }
         .Rate { m, .. } => if m < MODS { .Some(.Rate { m, v: p.rate[m] }) } else { .None }
+        .InnerDepth { n, k, .. } => if inner_fits(n) && k < KNOBS { .Some(.InnerDepth { n, k, v: p.inner_depth[n * KNOBS + k] }) } else { .None }
+        .InnerShape { n, .. } => if inner_fits(n) { .Some(.InnerShape { n, v: p.inner_shape[n] }) } else { .None }
+        .InnerRate { n, .. } => if inner_fits(n) { .Some(.InnerRate { n, v: p.inner_rate[n] }) } else { .None }
         .Mute { t, .. } => if t < TRACKS { .Some(.Mute { t, on: p.mute[t] }) } else { .None }
         .Solo { t, .. } => if t < TRACKS { .Some(.Solo { t, on: p.solo[t] }) } else { .None }
         .Device { strip, slot, .. } => if strip < STRIPS && slot < SLOTS { .Some(.Device { strip, slot, kind: p.device(strip, slot) }) } else { .None }
@@ -586,10 +616,12 @@ priv fn Project.reset(p: Project, at: u64, v: f32) -> Vec<Cmd> {
 }
 
 /// The edits that put `kind` in a slot with its knobs at their starting points, and nothing else moving
-/// them. In a branch it stays there, as loud as it was.
+/// them, not even from inside. In a branch it stays there, as loud as it was.
 pub fn Project.install(p: Project, strip: u64, slot: u64, kind: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = [.Device { strip, slot, kind }]
     if kind == 0 { return out }
+    // They belonged to the device that was here.
+    out.append_copy(p.reset_inners(strip, slot))
     for k in 0..KNOBS {
         if slot >= 2 && k == LEVEL { continue }
         out.append_copy(p.reset(param(strip, slot, k), knob_start(strip, slot, kind, k)))
@@ -597,7 +629,8 @@ pub fn Project.install(p: Project, strip: u64, slot: u64, kind: u64) -> Vec<Cmd>
     out
 }
 
-/// The edits that make effect slot `to` a copy of `from`: device, branch, knobs, modulation and automation.
+/// The edits that make effect slot `to` a copy of `from`: device, branch, knobs, modulation, inside and
+/// out, and automation.
 priv fn Project.copy_slot(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = [
         .Device { strip, slot: to, kind: p.device(strip, from) }, .Branch { strip, slot: to, v: p.branch_of(strip, from) },
@@ -608,6 +641,7 @@ priv fn Project.copy_slot(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd
         out.append_copy(p.relane(x, p.lanes[y]))
         for m in 0..MODS { out.push(.Depth { m, p: x, v: p.depth[m * PARAMS + y] }) }
     }
+    out.append_copy(p.copy_inners(strip, to, from))
     out
 }
 
@@ -622,6 +656,7 @@ pub fn Project.swap_effects(p: Project, strip: u64, a: u64, b: u64) -> Vec<Cmd> 
 priv fn Project.vacate(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = [.Device { strip, slot, kind: 0 }, .Branch { strip, slot, v: 0 }]
     for k in 0..KNOBS { out.append_copy(p.reset(param(strip, slot, k), 0.0)) }
+    out.append_copy(p.reset_inners(strip, slot))
     out
 }
 

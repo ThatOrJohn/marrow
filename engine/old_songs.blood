@@ -169,7 +169,8 @@ priv fn Project.widen(mut p: Project) -> bool {
     p.params = new.params.clone()
     p.depth = new.depth.clone()
     p.lanes = new.lanes.clone()
-    p.version = 8
+    p.bare_inners()
+    p.version = 9
     p.retime()
     true
 }
@@ -185,6 +186,9 @@ pub fn Project.as_v7(p: Project) -> Project {
     old.lanes.clear()
     old.paces.clear()
     old.starts.clear()
+    old.inner_depth.clear()
+    old.inner_shape.clear()
+    old.inner_rate.clear()
     for strip in 0..STRIPS {
         for slot in 0..V7_SLOTS {
             old.devices.push(p.device(strip, slot))
@@ -199,6 +203,31 @@ pub fn Project.as_v7(p: Project) -> Project {
     }
     old.lanes.push(p.lanes[TEMPO].clone())
     old
+}
+
+/// The same song as version 8 stored it, before devices had modulators inside, for testing.
+pub fn Project.as_v8(p: Project) -> Project {
+    let old = p.clone()
+    old.version = 8
+    old.paces.clear()
+    old.starts.clear()
+    old.inner_depth.clear()
+    old.inner_shape.clear()
+    old.inner_rate.clear()
+    old
+}
+
+/// The same song in the current format, or `.None` if it isn't a sound version 8 song. Those only lack
+/// what is inside devices.
+pub fn Project.from_v8(old: Project) -> Option<Project> {
+    if old.version != 8 { return .None }
+    let p = old.clone()
+    p.bare_inners()
+    p.version = 9
+    // Whatever the file says about these, the lane decides. It has to be there first.
+    if p.lanes.len() != LANES { return .None }
+    p.retime()
+    if p.valid() { .Some(p) } else { .None }
 }
 
 /// The same song in the current format, or `.None` if it isn't a sound version 6 or 7 song. Version 6's

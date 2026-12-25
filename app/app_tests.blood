@@ -47,7 +47,7 @@ test "every edit, undo and redo reaches the engine's copy of the song" {
         send_all(mut s, [
             .Track(3), .RollDown { tick: 300, row: 61, grab: 20, how: .Plain }, .RollMove { tick: 800, row: 61 }, .Release,
             .KnobDown(engine.param(3, 1, 0)), .DragTo(20.0), .DragTo(48.0), .Release,
-            .Arm(1), .KnobDown(5), .DragTo(-80.0), .Release, .Edit(.Mute { t: 1, on: true }),
+            .Arm(.Song(1)), .KnobDown(5), .DragTo(-80.0), .Release, .Edit(.Mute { t: 1, on: true }),
         ])
         assert s.song != engine.Project.demo()
         let edited = s.song.clone()
@@ -400,6 +400,68 @@ test "effects chain past the edge of the rack, split, and come back after a save
         send_all(mut s, [.TakeOut { slot: 2 }])
         assert s.song.last_effect(0) == 12 && s.song.device(0, 2) == 2
         assert engine_copy_with_devices(mut s, one_bass()) == s.song
+    }
+}
+
+test "a device's own modulators are assigned by hand, stay with it, and reach nothing else" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.daw")
+        send_all(mut s, [.Ask(.Slot { strip: 0, slot: 2 }), .Choose(1), .Ask(.Slot { strip: 0, slot: 3 }), .Choose(2)])
+        let before = s.song.clone()
+        let (n, cut) = (engine.inner(0, 2, 0), engine.param(0, 2, 0))
+        send_all(mut s, [.LookInside { slot: 2 }, .Arm(.Inner(n)), .KnobDown(cut), .DragTo(40.0), .DragTo(80.0), .Release])
+        assert s.song.inner_reach(n, cut) == 0.5 && s.song.params[cut] == before.params[cut]
+        assert readout(s, cut) == "+50" && readout(s, engine.param(0, 3, 0)) == "-"
+        // Another device's knob stays put, and a refused drag doesn't move the last knob either.
+        let set = s.song.clone()
+        send_all(mut s, [.KnobDown(engine.param(0, 3, 0)), .DragTo(80.0)])
+        assert s.song == set && s.notice.len() > 0
+        send_all(mut s, [.Release, .Undo])
+        assert s.song == before
+        send_all(mut s, [.Redo])
+        assert s.song == set
+        // The panel follows its device, disarmed, because the modulator has another number now.
+        send_all(mut s, [.MoveBack { slot: 3 }])
+        assert s.inside == .Some(3) && s.armed is .None && s.song.moves_itself(0, 3) && !s.song.moves_itself(0, 2)
+        send_all(mut s, [.TakeOut { slot: 2 }])
+        assert s.inside == .Some(2) && s.song.moves_itself(0, 2)
+        send_all(mut s, [.Save])
+        assert load("s.daw/song.json") == .Some(s.song.clone())
+        send_all(mut s, [.Arm(.Inner(n)), .TakeOut { slot: 2 }])
+        assert s.inside is .None && s.armed is .None && !s.song.moves_itself(0, 2)
+        send_all(mut s, [.LookInside { slot: 1 }, .Arm(.Song(1)), .Track(engine.MASTER)])
+        assert s.inside is .None && s.armed == .Some(.Song(1))
+        assert engine_copy_with_devices(mut s, one_bass()) == s.song
+    }
+}
+
+test "real presses open a device, change what is inside and close it again" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.json")
+        send_all(mut s, [.Track(3)])
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let n = engine.inner(3, 2, 0)
+        let head = ui.key("root").child("rack").child("d2").child("head")
+        let mods = ui.key("root").child("mods")
+        // Every button has to fit on the card, with room for the "<" that later slots have.
+        let .Some(ii) = w.slab.shown.find(head.child("inside")) else { assert false; return }
+        let .Some(ri) = w.slab.shown.find(head.child("route")) else { assert false; return }
+        let (x, r) = (w.slab.shown.presented[ii], w.slab.shown.presented[ri])
+        assert r.x - x.x - x.w >= 32.0
+        for (at, shape) in [(head.child("inside"), 6u64), (mods.child("m0").child("shape"), 7), (mods.child("whose").child("back"), 7)] {
+            let .Some(i) = w.slab.shown.find(at) else { assert false; return }
+            let b = w.slab.shown.presented[i]
+            w.input_with(mut s, ui.Input.Down { x: b.x + 9.0, y: b.y + 9.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            w.input_with(mut s, ui.Input.Up { x: b.x + 9.0, y: b.y + 9.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, text, draw)
+            assert s.song.inner_shape[n] == shape
+        }
+        assert s.inside is .None
+        let _ = engine_copy(engine.Project.demo())
     }
 }
 
@@ -869,13 +931,17 @@ test "the sampler's waveform fits on its card" {
     }
 }
 
-test "files from versions 3 to 7 open" {
+test "files from versions 3 to 8 open" {
     provide { std.sys.MemFs } {
         let now = one_bass()
         now.apply(.Note { at: 0, n: note(2, 3, 40) })
         // Before notes had a pan, with a tempo lane, whose map isn't saved.
         let six = now.clone()
         six.apply(.Point { p: engine.TEMPO, at: 0, v: 9 })
+        let eight = std.json.encode(six.as_v8())
+        assert !eight.contains("inner")
+        std.sys.write_text("8.json", eight)?
+        assert load("8.json") == .Some(six.clone())
         let seven = std.json.encode(six.as_v7())
         assert !seven.contains("branch")
         std.sys.write_text("7.json", seven)?

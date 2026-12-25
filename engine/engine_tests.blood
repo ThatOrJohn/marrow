@@ -41,6 +41,7 @@ test "commands survive the queue encoding" {
         .Point { p: PARAMS - 1, at: SONG_TICKS - 1, v: FULL }, .Point { p: 0, at: 0, v: 0 }, .Unpoint { p: PARAMS - 1, at: SONG_TICKS - 1 },
         .Touch { p: PARAMS - 1, write: true }, .Touch { p: 0, write: false }, .Untouch,
         .Region { r: REGIONS - 1, part: .Len, v: SOUND_FRAMES }, .Region { r: 0, part: .Track, v: 0 }, .Sample { t: 15, v: SOUNDS }, .Began(63),
+        .InnerDepth { n: INNERS - 1, k: LEVEL, v: -0.75 }, .InnerShape { n: INNERS - 1, v: PER_NOTE }, .InnerRate { n: INNERS - 1, v: 6 },
     ]
     for c in all {
         assert c.encode() != 0
@@ -57,6 +58,7 @@ test "undoing an edit restores the song exactly" {
         .Note { at: 9, n: Note { start: 100, len: 3, pitch: 60, vel: 1, pan: 0, slide: true } },
         .Key(2), .Scale(1), .Shape { m: 0, v: 3 }, .Rate { m: 0, v: 1 }, .Mute { t: 1, on: true },
         .Solo { t: 2, on: true }, .Device { strip: 1, slot: 1, kind: 5 }, .Device { strip: MASTER, slot: 2, kind: 1 }, .Branch { strip: 3, slot: 2, v: 2 },
+        .InnerDepth { n: 4, k: 2, v: 0.4 }, .InnerShape { n: 4, v: PER_NOTE }, .InnerRate { n: 4, v: 6 },
         .Clip { t: 0, bar: 20, v: 2 }, .Point { p: 9, at: 77, v: 5 }, .Point { p: TEMPO, at: 77, v: 5 },
         .Region { r: 3, part: .Len, v: 5 }, .Region { r: 3, part: .Gain, v: 0 }, .Sample { t: 3, v: 1 },
     ]
@@ -80,7 +82,8 @@ test "out-of-range edits are ignored" {
         .Mute { t: 200, on: true }, .Device { strip: MASTER, slot: 1, kind: 1 }, .Device { strip: 0, slot: 0, kind: 1 },
         .Point { p: LANES, at: 0, v: 0 }, .Point { p: 0, at: SONG_TICKS, v: 0 }, .Point { p: 0, at: 0, v: FULL + 1 },
         .Unpoint { p: LANES, at: 0 }, .Unpoint { p: 0, at: 5 }, .Device { strip: 0, slot: 2, kind: 99 }, .Device { strip: 0, slot: SLOTS, kind: 1 },
-        .Branch { strip: 0, slot: 1, v: 1 }, .Branch { strip: 0, slot: 2, v: BRANCHES + 1 }, .Branch { strip: STRIPS, slot: 2, v: 1 }, .Clip { t: 0, bar: 64, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
+        .InnerDepth { n: INNERS, k: 0, v: 1.0 }, .InnerDepth { n: 3, k: KNOBS, v: 1.0 }, .InnerDepth { n: 2, k: 0, v: 1.0 }, .InnerShape { n: 3, v: 8 }, .InnerRate { n: 3, v: 7 },
+        .Shape { m: 0, v: SONG_SHAPES }, .Branch { strip: 0, slot: 1, v: 1 }, .Branch { strip: 0, slot: 2, v: BRANCHES + 1 }, .Branch { strip: STRIPS, slot: 2, v: 1 }, .Clip { t: 0, bar: 64, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
     ]
     for c in bad {
         p.apply(c)

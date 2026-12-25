@@ -80,6 +80,9 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
         device.Sys.tel_set(engine.TEL_SPOT.to_u32(), e.spot.to_f32())
         for i in 0..engine.STRIPS { device.Sys.tel_set((engine.TEL_PEAK + i).to_u32(), e.peak[i]) }
         for i in 0..engine.MODS { device.Sys.tel_set((engine.TEL_MOD + i).to_u32(), e.mods[i]) }
+        for slot in 0..engine.SLOTS {
+            for i in 0..engine.INNER { device.Sys.tel_set((engine.TEL_INNER + slot * engine.INNER + i).to_u32(), e.shown_inner(slot, i)) }
+        }
         for i in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_CLIP + i).to_u32(), e.clip[i].to_f32()) }
         for i in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_PART + i).to_u32(), e.part[i].to_f32()) }
     }

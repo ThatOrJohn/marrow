@@ -20,6 +20,7 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 - Recording from a MIDI keyboard into the current pattern, with a bar of count-in. It loops and adds to what is there, keeps your timing and dynamics unless you ask it to quantize, and undoes in one step.
 - A 64-bar timeline of patterns. A long pattern plays through the bars you lay it over, then repeats. **Song** plays it; **Pattern** loops each track's current pattern instead.
 - Four modulators (LFOs, random, kick follower). Press **Assign**, then drag any knob to set how far it moves.
+- Three more modulators inside every instrument and effect, which move only its own knobs and go where it goes. They can also follow the notes: falling from each one, or picking somewhere new for each.
 - Automation for any knob, with a lane along the song. Record it by moving the knob while the song plays, or draw it. Select several points to move, copy or erase them together. Bounces include it.
 - Tempo changes along the song: jumps, or gradual speeding up and slowing down. Notes, clips, echoes, modulators and the metronome all follow.
 - Audio tracks: import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. None of that changes the recording itself.
@@ -71,6 +72,7 @@ The line above the rack is the way the selected track's sound goes. `>` leads on
 | Its name | Put another effect there, or remove it |
 | **Split** | Play it beside the sound without it. The effect becomes branch A, and branch B is **Dry**: nothing in it yet |
 | **Join** | Add it to the end of the last branch of the split before it |
+| **Mod** | See the modulators inside it, or go back to the song's. It is green when they move something |
 | Its letter | Move it to the next branch, and after D back to the main chain |
 | **<** | Swap it with the one before it |
 
@@ -82,6 +84,25 @@ Why split? An effect in a chain changes everything that goes through it. In a br
 4. Press **Dry** and choose **Chorus**. Now both branches change the sound, without either hearing the other.
 
 If you hear no difference, make sure that the song is somewhere the bass plays, such as bars 3 to 8.
+
+A modulator moves a knob for you, over and over. The song's four can move any knob. The three behind **Mod** belong to one device, and are the only ones that can follow its track's notes:
+
+| Shape | Does |
+|---|---|
+| **Fall** | Jumps up when a note starts, then falls back over the length beside it, such as 1/4 |
+| **Per note** | Moves somewhere new for each note, and waits there for the next. In a song, the same note always gets the same place |
+
+They listen to the whole track, so a new note starts the fall again for notes that are still sounding. On an audio track, each clip that starts counts as a note, and on the master, any note you can hear.
+
+Why use them? A sound that is the same on every note soon gets dull. To hear one, on the demo:
+
+1. Press **Bass** in the track list, then **S** beside it, to hear it alone. Click bar 5 on the ruler and press Space. Every note has much the same tone.
+2. Press **Mod** on the Bass card. The row above now says **Inside Bass**, and the first modulator is a **Fall** over 1/4.
+3. Press its **Assign**, then drag the card's **Cutoff** up until it reads about +40. Cutoff decides how bright the sound is. Each note now starts bright and closes down, like "wow". A green arc on the knob shows how far it goes.
+4. Press **1/4** a few times to change how long the fall takes: 1/16 is a click at the front, and 1 bar hardly closes. Then press **Done**.
+5. Press **Assign** on **Per note**, and drag **Reso** to about +30. Now each note rings differently.
+
+If nothing changes, check that the bass is playing, and that the numbers under the knobs aren't 0. While you assign, a knob that shows "-" is on another device, out of reach. Press **S** again when you are done.
 
 The bars under the roll show how hard each note plays. Press **Velocity** beside them to see **Pan** instead, which is where each note sits between your left and right ear. Up is right, down is left, and the line is the middle. On drums, the middle is each drum's usual place in the kit. A slide's own velocity and pan do nothing.
 

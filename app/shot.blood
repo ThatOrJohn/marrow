@@ -78,10 +78,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR")
         return 2
     }
+    let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
     provide { ui.WindowHost } {
         let a = shoot("${args[0]}/arrange.png", mid_song(1, .Arrange))
         let keys = mid_song(2, .Notes)
-        keys.armed = .Some(0)
+        keys.armed = .Some(.Song(0))
         let b = shoot("${args[0]}/notes.png", move keys)
         // A long, uneven take over a drag in progress, and the drum rows.
         let take = mid_song(5, .Notes)
@@ -170,9 +171,18 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         for slot in [5u64, 3] { for c in wired.song.reroute(3, slot) ?? [] { wired.song.apply(c) } }
         wired.rack_left = 3
         let w = shoot("${args[0]}/branches.png", move wired)
+        // The same rack, looking inside its first filter while a fall is being assigned.
+        let deep = mid_song(3, .Arrange)
+        for (slot, kind) in [(2u64, 1u64), (3, 6), (4, 3)] { for c in deep.song.install(3, slot, kind) { deep.song.apply(c) } }
+        for c in deep.song.reroute(3, 3) ?? [] { deep.song.apply(c) }
+        deep.inside = .Some(2)
+        deep.armed = .Some(.Inner(engine.inner(3, 2, 0)))
+        for (i, k, v) in [(0u64, 0u64, 0.35f32), (1, 1, 0.2), (2, 0, -0.1)] { deep.song.apply(.InnerDepth { n: engine.inner(3, 2, i), k, v }) }
+        for i in 0..3u64 { deep.tel[engine.TEL_INNER + 2 * engine.INNER + i] = mods_now[i] }
+        let x = shoot("${args[0]}/inside.png", move deep)
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

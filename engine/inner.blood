@@ -1,0 +1,178 @@
+/// Modulators that live inside a device. Each rack slot has `INNER` of them, and they only reach that
+/// slot's own knobs, so they go wherever the device goes: along the rack, into a split, or into a preset.
+///
+/// Besides the song's shapes they have two that follow the notes on their track. They act together with
+/// the song's modulators, on the same slots in `params`, and are worked out after a block's notes are
+/// known, so that a note starts with the knobs already where it puts them.
+namespace engine
+
+/// How many a slot has, and how many there are in all.
+pub const INNER: u64 = 3
+pub const INNERS: u64 = 714
+/// Shapes only these have: one falls from the top at each note, over one cycle, and the other goes
+/// somewhere new at each note and waits there for the next.
+pub const FALL: u64 = 6
+pub const PER_NOTE: u64 = 7
+/// What the three start as.
+const INNER_SHAPE: [u64; 3] = [6, 0, 7]
+const INNER_RATE: [u64; 3] = [4, 2, 4]
+
+/// The number of modulator `i` in a rack slot.
+@budget(max_heap_allocs: 0)
+pub fn inner(strip: u64, slot: u64, i: u64) -> u64 { (strip * SLOTS + slot) * INNER + i }
+
+/// Whether modulator `n` is in a slot that can hold a device. A mixer has none.
+@budget(max_heap_allocs: 0)
+fn inner_fits(n: u64) -> bool { n < INNERS && n / INNER % SLOTS > 0 }
+
+/// The knob that modulator `n` moves when its reach over knob `k` isn't 0.
+@budget(max_heap_allocs: 0)
+pub fn inner_param(n: u64, k: u64) -> u64 { n / INNER * KNOBS + k }
+
+/// How far modulator `n` pushes control `p`, `-1..1`: not at all if that is on another device.
+@budget(max_heap_allocs: 0)
+pub fn Project.inner_reach(p: Project, n: u64, at: u64) -> f32 {
+    if at / KNOBS == n / INNER { p.inner_depth[n * KNOBS + at % KNOBS] } else { 0.0 }
+}
+
+/// Whether anything inside the device in `slot` moves its knobs.
+@budget(max_heap_allocs: 0)
+pub fn Project.moves_itself(p: Project, strip: u64, slot: u64) -> bool {
+    let from = inner(strip, slot, 0) * KNOBS
+    for i in from..from + INNER * KNOBS { if p.inner_depth[i] != 0.0 { return true } }
+    false
+}
+
+/// Every modulator as it starts out, reaching nothing.
+fn Project.bare_inners(mut p: Project) {
+    p.inner_depth = Vec.filled(INNERS * KNOBS, 0.0)
+    p.inner_shape = []
+    p.inner_rate = []
+    for n in 0..INNERS {
+        p.inner_shape.push(INNER_SHAPE[n % INNER])
+        p.inner_rate.push(INNER_RATE[n % INNER])
+    }
+}
+
+fn Project.inners_valid(p: Project) -> bool {
+    if p.inner_depth.len() != INNERS * KNOBS || p.inner_shape.len() != INNERS || p.inner_rate.len() != INNERS { return false }
+    for i in 0..p.inner_depth.len() {
+        let x = p.inner_depth[i]
+        if !(x >= -1.0 && x <= 1.0) || (x != 0.0 && !inner_fits(i / KNOBS)) { return false }
+    }
+    for x in p.inner_shape { if x >= SHAPE_NAMES.len() { return false } }
+    for x in p.inner_rate { if x >= RATE_NAMES.len() { return false } }
+    true
+}
+
+/// The edits that make the modulators in slot `to` copies of those in `from`.
+fn Project.copy_inners(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for i in 0..INNER {
+        let (x, y) = (inner(strip, to, i), inner(strip, from, i))
+        out.push(.InnerShape { n: x, v: p.inner_shape[y] })
+        out.push(.InnerRate { n: x, v: p.inner_rate[y] })
+        for k in 0..KNOBS { out.push(.InnerDepth { n: x, k, v: p.inner_depth[y * KNOBS + k] }) }
+    }
+    out
+}
+
+/// The edits that put the modulators in a slot back to how they start out. Only what differs, because
+/// most never leave there.
+fn Project.reset_inners(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for i in 0..INNER {
+        let n = inner(strip, slot, i)
+        if p.inner_shape[n] != INNER_SHAPE[i] { out.push(.InnerShape { n, v: INNER_SHAPE[i] }) }
+        if p.inner_rate[n] != INNER_RATE[i] { out.push(.InnerRate { n, v: INNER_RATE[i] }) }
+        for k in 0..KNOBS { if p.inner_depth[n * KNOBS + k] != 0.0 { out.push(.InnerDepth { n, k, v: 0.0 }) } }
+    }
+    out
+}
+
+/// What a strip's modulators know about its notes.
+@derive(Copy)
+struct Pulse {
+    /// Beats since the last note started, and whether one did in this block.
+    since: f64 = 1000000.0
+    struck: bool = false
+    /// What decides where that note sent `PER_NOTE`, or 0 before the first one.
+    dice: u32 = 0
+}
+
+/// A note's own draw, `-1..1`. `seed` keeps modulators apart.
+@budget(max_heap_allocs: 0)
+priv fn drawn(dice: u32, seed: u64) -> f32 {
+    if dice == 0 { return 0.0 }
+    let h = audio.hash_event_seed(seed, 78, dice)
+    audio.rng_bipolar(mut h)
+}
+
+/// How far a note's fall has got, from 1 to 0. It is quick at first, like a struck string.
+@budget(max_heap_allocs: 0)
+fn fall_value(since: f64, cycle_beats: f32) -> f32 {
+    let left = 1.0 - since / cycle_beats.to_f64()
+    if left <= 0.0 { 0.0 } else { (left * left).to_f32() }
+}
+
+/// Tells `track`'s modulators, and the master's if the track is heard, that a note starts in this block.
+@budget(max_heap_allocs: 0)
+fn Engine.strike(mut e: Engine, track: u64) {
+    // In the song, a place in it always draws the same, so a bounce matches what was heard. Patterns
+    // that loop have no such place, and neither has a key played while the song is stopped.
+    let spot = if e.playing && e.bar_spot >= 0.0 { e.bar_spot.to_u64() + e.clock - e.bar_clock } else { SONG_TICKS + e.now.to_u64() % 1000000000 }
+    let dice = (spot + 1).to_u32()
+    for s in [track, MASTER] {
+        if s == MASTER && !e.project.audible(track) { continue }
+        e.pulse[s].struck = true
+        e.pulse[s].dice = dice
+    }
+}
+
+/// Modulator `n`'s value now.
+@budget(max_heap_allocs: 0)
+fn Engine.inner_value(e: Engine, n: u64) -> f32 {
+    let strip = n / INNER / SLOTS
+    let cycle = RATE_BEATS[e.project.inner_rate[n]]
+    // Not by slot, so that moving a device along the rack changes nothing.
+    let seed = MODS + strip * INNER + n % INNER
+    match e.project.inner_shape[n] {
+        6 => fall_value(e.pulse[strip].since, cycle)
+        7 => drawn(e.pulse[strip].dice, seed)
+        x => mod_value(x, cycle, e.beats, e.kick_env, seed)
+    }
+}
+
+/// Adds what is inside each device to its knobs, once this block's notes are known. `passed` is how many
+/// beats the block before lasted.
+@budget(max_heap_allocs: 0)
+fn Engine.move_inners(mut e: Engine, passed: f64) {
+    for s in 0..STRIPS {
+        e.pulse[s].since = if e.pulse[s].struck { 0.0 } else { e.pulse[s].since + passed }
+        e.pulse[s].struck = false
+        for slot in 1..SLOTS {
+            for i in 0..INNER {
+                let n = inner(s, slot, i)
+                let x: f32 = 0.0
+                let known = false
+                for k in 0..KNOBS {
+                    let d = e.project.inner_depth[n * KNOBS + k]
+                    if d == 0.0 { continue }
+                    if !known {
+                        x = e.inner_value(n)
+                        known = true
+                    }
+                    e.eff[inner_param(n, k)] += d * x
+                }
+            }
+            for k in 0..KNOBS {
+                let at = param(s, slot, k)
+                e.eff[at] = clamp(e.eff[at], 0.0, 1.0)
+            }
+        }
+    }
+}
+
+/// Modulator `i` in `slot` of the strip that `focus` names, for the window to draw.
+@budget(max_heap_allocs: 0)
+pub fn Engine.shown_inner(e: Engine, slot: u64, i: u64) -> f32 { e.inner_value(inner(e.focus, slot, i)) }

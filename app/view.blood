@@ -23,6 +23,8 @@ const NONE: ui.Mods = ui.Mods {}
 const INKS: [u32; 8] = [0xF2994A, 0x4FC3A1, 0x6CA8F7, 0xE879B0, 0xC4B14A, 0xA98BEF, 0x59C1DB, 0xE2786B]
 const MASTER_INK: u32 = 0xC9CBD3
 const MOD_INKS: [u32; 4] = [0xF7D154, 0xA78BFA, 0x5EEAD4, 0xFB7185]
+/// The ones inside a device.
+const INNER_INKS: [u32; 3] = [0x9BE564, 0x5CB8FF, 0xFF8AD8]
 const BG: u32 = 0x15161A
 const PANEL: u32 = 0x1F2126
 const WELL: u32 = 0x2A2D34
@@ -103,19 +105,37 @@ pub fn percent(x: f32) -> str { "${(x * 100.0 + 0.5).to_u32()}" }
 
 /// What a knob reads out: its value, or the armed modulator's reach.
 pub fn readout(s: State, p: u64) -> str {
-    if s.armed is .Some(m) {
-        let d = s.song.depth[m * engine.PARAMS + p]
+    if s.armed is .Some(x) {
+        // Out of its reach, so there is nothing to set here.
+        if !can_reach(x, p) { return "-" }
+        let d = reach(s.song, x, p)
         let n = percent(d.abs())
         return if n == "0" { "0" } else if d < 0.0 { "-$n" } else { "+$n" }
     }
     percent(s.reads(p))
 }
 
+priv fn source_ink(x: Source) -> u32 {
+    match x {
+        .Song(m) => MOD_INKS[m]
+        .Inner(n) => INNER_INKS[n % engine.INNER]
+    }
+}
+
+/// Everything that could move control `p` besides a hand and a lane, with its value now.
+priv fn sources(s: State, p: u64) -> [(Source, f32); 7] {
+    let out: [(Source, f32); 7] = [(.Song(0), 0.0); 7]
+    for m in 0..engine.MODS { out[m] = (.Song(m), s.tel[engine.TEL_MOD + m]) }
+    let place = p / engine.KNOBS
+    for i in 0..engine.INNER { out[engine.MODS + i] = (.Inner(place * engine.INNER + i), s.tel[engine.TEL_INNER + place % engine.SLOTS * engine.INNER + i]) }
+    out
+}
+
 priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
     let value = s.reads(p)
     let has_lane = !s.song.lanes[p].is_empty()
     let label = v.style(words(11.0, ui.FACE_MEDIUM, DIM))
-    let number = v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(m) { MOD_INKS[m] } else { TEXT }))
+    let number = v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(x) { if can_reach(x, p) { source_ink(x) } else { DIM } } else { TEXT }))
     v.col("k$p", ui.Box { w: .Fixed(KNOB_W), gap: 3.0, align: .Center }) { mut v =>
         v.text("name", name, label)
         v.canvas("dial", ui.Size { w: 44.0, h: 44.0 }) { mut c, _ =>
@@ -132,14 +152,14 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
             // where it has pushed the value right now.
             let live = value
             let any = false
-            for m in 0..engine.MODS {
-                let d = s.song.depth[m * engine.PARAMS + p]
+            for (x, now) in sources(s, p) {
+                let d = reach(s.song, x, p)
                 if d.abs() < 0.004 { continue }
                 any = true
-                live += d * s.tel[engine.TEL_MOD + m]
+                live += d * now
                 let lo = engine.clamp(value - d.abs(), 0.0, 1.0)
                 let hi = engine.clamp(value + d.abs(), 0.0, 1.0)
-                c.arc(mid, 20.5, a0 + sweep * lo, a0 + sweep * hi, ui.canvas.StrokeStyle { width: 2.0, ink: ink(MOD_INKS[m]) })
+                c.arc(mid, 20.5, a0 + sweep * lo, a0 + sweep * hi, ui.canvas.StrokeStyle { width: 2.0, ink: ink(source_ink(x)) })
             }
             let a = a0 + sweep * engine.clamp(if any { live } else { value }, 0.0, 1.0)
             let tip = ui.canvas.Pt.new(22.0 + 11.0 * std.f32.cos(a), 22.0 + 11.0 * std.f32.sin(a))
@@ -379,14 +399,19 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
     let rgb = strip_ink(s.track)
     let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(8.0) })
     v.col("d$slot", ui.Box { w, h: .Fill, gap: 8.0, style: st }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed(20.0), gap: 5.0, align: .Center }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(20.0), gap: 4.0, align: .Center }) { mut v =>
             if slot == 0 {
                 let head = v.style(words(12.5, ui.FACE_SEMIBOLD, rgb))
                 v.text("name", if s.track == engine.MASTER { "Master" } else { "Mix" }, head)
             } else {
                 let here: Pick = .Slot { strip: s.track, slot }
                 let name = if slot == 1 { engine.INSTRUMENT_NAMES[kind].clone() } else { effect_name(s.song, s.track, slot) }
-                dot(mut v, "name", name, 74.0, if s.picking == .Some(here) || kind > 0 { .Some(rgb) } else { .None }, .Ask(here))
+                dot(mut v, "name", name, if slot == 1 { 74.0 } else { 52.0 }, if s.picking == .Some(here) || kind > 0 { .Some(rgb) } else { .None }, .Ask(here))
+                if s.has_inside(slot) {
+                    // Lit while they are on show, and colored if they do anything.
+                    let lit: Option<u32> = if s.inside == .Some(slot) { .Some(MASTER_INK) } else if s.song.moves_itself(s.track, slot) { .Some(INNER_INKS[0]) } else { .None }
+                    dot(mut v, "inside", "Mod", 27.0, lit, .LookInside { slot })
+                }
                 v.space()
                 if slot == 1 && s.samples() {
                     let n = s.song.samples[s.track]
@@ -398,7 +423,7 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                 if slot > 1 && slot <= s.song.last_effect(s.track) {
                     let b = s.song.branch_of(s.track, slot)
                     let joins = slot > 2 && s.song.branch_of(s.track, slot - 1) > 0
-                    dot(mut v, "route", if b > 0 { BRANCH_NAMES[b] } else if joins { "Join" } else { "Split" }, 32.0, if b > 0 { .Some(MASTER_INK) } else { .None }, .Reroute { slot })
+                    dot(mut v, "route", if b > 0 { BRANCH_NAMES[b] } else if joins { "Join" } else { "Split" }, 28.0, if b > 0 { .Some(MASTER_INK) } else { .None }, .Reroute { slot })
                 }
                 if slot > 2 && (kind > 0 || s.song.device(s.track, slot - 1) > 0) { dot(mut v, "back", "<", 20.0, .None, .MoveBack { slot }) }
             }
@@ -470,29 +495,50 @@ priv fn rack(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+/// One modulator: its value now, its shape and rate, and the button that assigns knobs to it.
+priv fn modulator(mut v: ui.View<Msg>, s: State, x: Source, now: f32, shape: u64, rate: u64, next_shape: engine.Cmd, next_rate: engine.Cmd) {
+    let armed = s.armed == .Some(x)
+    let rgb = source_ink(x)
+    let st = v.style(ui.Style {
+        bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(12.0)
+        border_w: 1.0, border: .Some(ink(if armed { rgb } else { PANEL }))
+    })
+    let i = match x { .Song(m) => m, .Inner(n) => n % engine.INNER }
+    v.row("m$i", ui.Box { w: .Fixed(280.0), gap: 6.0, align: .Center, style: st }) { mut v =>
+        v.canvas("wave", ui.Size { w: 24.0, h: 28.0 }) { mut c, _ =>
+            let y = 14.0 - 11.0 * now
+            c.line(ui.canvas.Pt.new(12.0, 2.0), ui.canvas.Pt.new(12.0, 26.0), ui.canvas.StrokeStyle { width: 3.0, ink: ink(LINE) })
+            c.line(ui.canvas.Pt.new(5.0, y), ui.canvas.Pt.new(19.0, y), ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) })
+        }
+        chip(mut v, "shape", engine.SHAPE_NAMES[shape], 72.0, .None, .Edit(next_shape))
+        // The kick follower and the draw have no rate: the kick and the notes set it.
+        if shape != 5 && shape != engine.PER_NOTE { chip(mut v, "rate", engine.RATE_NAMES[rate], 60.0, .None, .Edit(next_rate)) }
+        v.space()
+        chip(mut v, "arm", if armed { "Done" } else { "Assign" }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
+    }
+}
+
+/// The song's modulators, or the ones inside the device being looked into.
 priv fn modulators(mut v: ui.View<Msg>, s: State) {
     v.row("mods", ui.Box { gap: 12.0 }) { mut v =>
-        for m in 0..engine.MODS {
-            let armed = s.armed == .Some(m)
-            let st = v.style(ui.Style {
-                bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(12.0)
-                border_w: 1.0, border: .Some(ink(if armed { MOD_INKS[m] } else { PANEL }))
-            })
-            v.row("m$m", ui.Box { w: .Fixed(280.0), gap: 6.0, align: .Center, style: st }) { mut v =>
-                let x = s.tel[engine.TEL_MOD + m]
-                v.canvas("wave", ui.Size { w: 24.0, h: 28.0 }) { mut c, _ =>
-                    let y = 14.0 - 11.0 * x
-                    c.line(ui.canvas.Pt.new(12.0, 2.0), ui.canvas.Pt.new(12.0, 26.0), ui.canvas.StrokeStyle { width: 3.0, ink: ink(LINE) })
-                    c.line(ui.canvas.Pt.new(5.0, y), ui.canvas.Pt.new(19.0, y), ui.canvas.StrokeStyle { width: 4.0, ink: ink(MOD_INKS[m]) })
-                }
-                chip(mut v, "shape", engine.SHAPE_NAMES[s.song.shape[m]], 72.0, .None, .Edit(.Shape { m, v: (s.song.shape[m] + 1) % 6 }))
-                // The kick follower has no rate: the kick sets it.
-                if s.song.shape[m] != 5 {
-                    chip(mut v, "rate", engine.RATE_NAMES[s.song.rate[m]], 60.0, .None, .Edit(.Rate { m, v: (s.song.rate[m] + 1) % 7 }))
-                }
-                v.space()
-                chip(mut v, "arm", if armed { "Done" } else { "Assign" }, 62.0, if armed { .Some(MOD_INKS[m]) } else { .None }, .Arm(m))
+        let .Some(slot) = s.inside else {
+            for m in 0..engine.MODS {
+                let (shape, rate) = (s.song.shape[m], s.song.rate[m])
+                modulator(mut v, s, .Song(m), s.tel[engine.TEL_MOD + m], shape, rate, .Shape { m, v: (shape + 1) % engine.SONG_SHAPES }, .Rate { m, v: (rate + 1) % engine.RATE_NAMES.len() })
             }
+            return
+        }
+        let st = panel(mut v)
+        let title = v.style(words(12.5, ui.FACE_SEMIBOLD, strip_ink(s.track)))
+        v.row("whose", ui.Box { w: .Fixed(280.0), gap: 6.0, align: .Center, style: st }) { mut v =>
+            v.text("name", "Inside ${if slot == 1 { strip_name(s.song, s.track) } else { effect_name(s.song, s.track, slot) }}", title)
+            v.space()
+            chip(mut v, "back", "Song's", 62.0, .None, .LookInside { slot })
+        }
+        for i in 0..engine.INNER {
+            let n = engine.inner(s.track, slot, i)
+            let (shape, rate) = (s.song.inner_shape[n], s.song.inner_rate[n])
+            modulator(mut v, s, .Inner(n), s.tel[engine.TEL_INNER + slot * engine.INNER + i], shape, rate, .InnerShape { n, v: (shape + 1) % engine.SHAPE_NAMES.len() }, .InnerRate { n, v: (rate + 1) % engine.RATE_NAMES.len() })
         }
     }
 }
@@ -599,6 +645,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
         let hint = if s.notice.len() > 0 {
             s.notice.clone()
+        } else if s.armed is .Some(.Inner(_)) {
+            "Drag a knob on the same card to set how far this modulator moves it. Fall and Per note follow the track's notes. Click Done when you're finished."
         } else if s.armed is .Some(_) {
             "Drag any knob to set how far this modulator moves it. Click Done when you're finished."
         } else if s.page == .Automate {

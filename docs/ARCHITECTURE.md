@@ -94,6 +94,18 @@ An effect's last knob, `LEVEL`, is how loud it is, and only counts in a branch. 
 
 Slots are places, not devices. Moving an effect along copies everything in its slot, and the engine gets a new `Unit`, so what was ringing in an echo or reverb fades out. `split`, `reroute` and `take_out` in `engine/project.blood` work out those edits.
 
+## Modulators inside a device
+
+Every slot but the mixer's has three modulators of its own, numbered by `inner(strip, slot, i)`, in `engine/inner.blood`. They reach only that slot's knobs, so `copy_slot` takes them along, and `install` and `vacate` reset them. A preset can carry them for the same reason.
+
+1. `Engine.control` works out automation and the song's modulators at the start of a block, and finishes only the mixers' knobs, which the sequencer needs.
+2. The block's notes are found next. `Engine.strike` tells a track's modulators, and the master's, about each one.
+3. `Engine.move_inners` then adds the inner modulators, and only now keeps every knob from 0 to 1, so that the two kinds add up before anything is cut off. A note starts with the knobs already where it puts them, up to a block early.
+
+Fall and Per note are per track, not per voice. Per note draws by the note's place in the song, so it doesn't matter where playback began. Nothing draws by slot, so moving a device along the rack doesn't change its sound.
+
+The window sees the values for the selected strip only, from `TEL_INNER` on.
+
 ## Changing a device
 
 A `Unit` is one device with everything it needs to sound, and a `Place` is a rack slot. Both are in `engine/unit.blood`.

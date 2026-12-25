@@ -23,7 +23,7 @@
 
 #define RING_FRAMES 4096u // power of two
 #define CMD_CAP 4096u     // power of two
-#define TEL_SLOTS 64u
+#define TEL_SLOTS 128u
 #define MIDI_CAP 1024u    // power of two
 #define SOURCES_MAX 64u
 #define MIDI_ALL_OFF 0xB07B00u
