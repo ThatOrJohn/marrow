@@ -4,11 +4,11 @@ The goal is one program with Reason's rack, Logic's arranging and mixing, FL Stu
 
 Milestones are in order, without dates. Each should leave something you can play, and is finished when its "Done when" line is true. Change the order here when priorities change.
 
-## Which model does what
+## Picking something to work on
 
-Work that isn't done yet is marked **[Sonnet]** or **[Opus]**. The split is a judgment from building milestones 1 to 4, not a measurement, so move an item if it turns out wrong.
+Work that isn't done yet is marked **[Starter]** or **[Core]**. The split is a judgment, so move an item if it turns out wrong.
 
-**Sonnet** gets work that has a pattern in the code to copy, stays mostly in one package, and has a test that proves it. **Opus** gets work where a mistake is easy to make and hard to see:
+**Starter** work has a pattern in the code to copy, stays mostly in one package, and has a test that proves it. **Core** work is where a mistake is easy to make and hard to see:
 
 - the audio callback, threads, or anything that must not lock or allocate
 - lining things up in time: recording, latency, tempo
@@ -16,17 +16,17 @@ Work that isn't done yet is marked **[Sonnet]** or **[Opus]**. The split is a ju
 - design that later milestones build on
 - anything where the tests could pass and the sound still be wrong
 
-Where a milestone has both, Opus goes first, and leaves an interface and one worked example for Sonnet to follow.
+Where a milestone has both, the core work goes first, and leaves an interface and one worked example for the rest to follow.
 
-A Sonnet task should be started with: the item below, `docs/ARCHITECTURE.md`, and the file named as its pattern. It is finished when the checks in the README pass and `app.probe.main -- full` reports no dropouts. It should stop and hand over to Opus if it finds it has to:
+To begin a starter task, read the item below, the [architecture notes](ARCHITECTURE.md), and the file named as its pattern. It is finished when the checks in the README pass and `app.probe.main -- full` reports no dropouts. Stop and ask if it turns out to need any of these, because then it is core work:
 
-- add a `Cmd`, or change `Project` or its version
-- edit `device_mac.c`, or the scheduling in `engine/engine.blood`
-- remove a `@budget`, or loosen a test to make it pass
+- a new `Cmd`, or a change to `Project` or its version
+- a change to `device_mac.c`, or to the scheduling in `engine/engine.blood`
+- removing a `@budget`, or loosening a test to make it pass
 
 ## Where we are
 
-| Borrowed from | Works now | Biggest gap |
+| Inspired by | Works now | Biggest gap |
 |---|---|---|
 | Reason | One instrument and twelve effects per track, in a chain that can split into four branches | Splits inside splits, and knobs that turn several others |
 | Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation, audio tracks | Buses, EQ, comping takes |
@@ -36,6 +36,19 @@ A Sonnet task should be started with: the item below, `docs/ARCHITECTURE.md`, an
 Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a fixed window size, and macOS on Apple Silicon only.
 
 ## Next
+
+### First: an app to download
+
+Until now, Marrow has only run from source. The people the tutorial is for need something to double-click.
+
+- **[Core]** Give songs a home. They are saved in the folder that Marrow was started from, which means nothing to an app opened from Finder.
+- **[Core]** New and open, from the window. Both have to ask about unsaved work, as closing does.
+- **[Starter]** Start the tutorial from the window, once it can open another song.
+- **[Starter]** Build `Marrow.app`, with an icon, the reason it asks for the microphone, the license and Blood's third-party notices.
+- **[Starter]** Put it on GitHub Releases, with steps for opening it the first time. macOS warns about apps that Apple hasn't notarized, and notarizing needs a paid membership: see "Paying for it".
+
+**Done when** someone who has never used a terminal can download Marrow, finish the tutorial, and open their song again the next day.
+
 
 ### 1. Play it live
 
@@ -99,8 +112,8 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - Up to twelve effects per track, in a chain that can split into parallel branches, as in Bitwig. Built on 2026-12-25. Tested by adding up branches rendered alone, by rewiring a steady tone, and by comparing two version 7 songs from before and after, which bounce to the same bytes. Still to do: follow the steps for splitting in the README, and listen. A branch can't be split again yet.
 - Three modulators inside every device, which can follow its notes. Built on 2026-12-25. Tested by following them block by block, and by comparing two songs from before and after, which bounce to the same bytes. Still to do: follow the steps for **Mod** in the README, and listen. They act on a whole track, not on each voice.
 - Groups of effects, and presets of an effect, a group or a track's whole rack. Built on 2026-12-25. Tested by loading a preset into another song and comparing the sound, sample for sample, by editing a rack at random and checking its groups after each edit, and by comparing the demo from before and after, which bounces to the same bytes. Still to do: follow the steps for presets in the README, and listen. No presets come with the app yet: someone has to make some that sound good. A group has no name or knobs of its own.
-- **[Opus]** Knobs on a group that each turn several of its devices' knobs, as in Reason's Combinator. They need slots in `params`, so the song and preset formats both change.
-- **[Sonnet]** More devices, one at a time. "Adding a device" in the architecture notes is the recipe, and the engine tests loop over every device. Someone still has to listen to each.
+- **[Core]** Knobs on a group that each turn several of its devices' knobs, as in Reason's Combinator. They need slots in `params`, so the song and preset formats both change.
+- **[Starter]** More devices, one at a time. "Adding a device" in the architecture notes is the recipe, and the engine tests loop over every device. Someone still has to listen to each.
 
 **Done when** a track can run two effect branches side by side, a preset of it loads into another song, and every version 7 song still sounds the same.
 
@@ -108,31 +121,31 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### 6. Plugins
 
-- **[Opus]** Host Audio Units first, then CLAP or VST3. Blood has no plugin hosting, so this needs a C or Objective-C layer like the one in `device/`.
-- **[Opus]** Keep a crashing plugin from taking the song with it. That may mean running plugins in a separate process, so decide it before writing the host.
-- **[Opus]** Make up for the delay that plugins add, so that tracks stay in time.
-- **[Sonnet]** A plugin browser with search and favorites, once the host can list what is installed.
-- **[Sonnet]** Plain knobs for a plugin without a window of its own. Pattern: the device cards in `app/view.blood`.
+- **[Core]** Host Audio Units first, then CLAP or VST3. Blood has no plugin hosting, so this needs a C or Objective-C layer like the one in `device/`.
+- **[Core]** Keep a crashing plugin from taking the song with it. That may mean running plugins in a separate process, so decide it before writing the host.
+- **[Core]** Make up for the delay that plugins add, so that tracks stay in time.
+- **[Starter]** A plugin browser with search and favorites, once the host can list what is installed.
+- **[Starter]** Plain knobs for a plugin without a window of its own. Pattern: the device cards in `app/view.blood`.
 
 **Done when** a song with an Audio Unit instrument and effect plays, saves, reopens and bounces the same, and killing the plugin doesn't stop the music.
 
 ### 7. Mixing and finishing
 
-- **[Opus]** Buses, routing and sidechain inputs. Tracks are rendered in parallel because they share nothing; routing ends that, so it needs a new order of work.
-- **[Opus]** A limiter that looks ahead, with its delay made up for.
-- **[Sonnet]** An EQ, as an effect. Pattern: the filter in `engine/unit.blood`. An effect card has room for three knobs, so start with low, mid and high.
-- **[Sonnet]** Export stems: one bounce per track. Pattern: `app/bounce.blood`. Decide first what happens to the shared reverb, delay and master, and say so in the README.
-- **[Sonnet]** Loudness targets for bounces. `app.bounce.main` already measures loudness and true peak.
-- **[Sonnet]** A mixer page with every track's level, pan, sends and meter. The knobs all exist already.
+- **[Core]** Buses, routing and sidechain inputs. Tracks are rendered in parallel because they share nothing; routing ends that, so it needs a new order of work.
+- **[Core]** A limiter that looks ahead, with its delay made up for.
+- **[Starter]** An EQ, as an effect. Pattern: the filter in `engine/unit.blood`. An effect card has room for three knobs, so start with low, mid and high.
+- **[Starter]** Export stems: one bounce per track. Pattern: `app/bounce.blood`. Decide first what happens to the shared reverb, delay and master, and say so in the README.
+- **[Starter]** Loudness targets for bounces. `app.bounce.main` already measures loudness and true peak.
+- **[Starter]** A mixer page with every track's level, pan, sends and meter. The knobs all exist already.
 
 **Done when** a song can be mixed through buses, and its stems add up to the mix before the master.
 
 ### 8. Live performance
 
-- **[Opus]** Launch clips and scenes from a grid, in time, and record the result to the timeline.
-- **[Opus]** Let controller messages through from `device_mac.c`, which drops all but the pedal now, and play them on the engine thread.
-- **[Sonnet]** Choosing which controller moves which knob, and saving that, once the messages arrive. Pattern: **Assign** for modulators.
-- **[Sonnet]** The grid's drawing and mouse handling, once launching works. Pattern: the timeline in `app/view.blood`.
+- **[Core]** Launch clips and scenes from a grid, in time, and record the result to the timeline.
+- **[Core]** Let controller messages through from `device_mac.c`, which drops all but the pedal now, and play them on the engine thread.
+- **[Starter]** Choosing which controller moves which knob, and saving that, once the messages arrive. Pattern: **Assign** for modulators.
+- **[Starter]** The grid's drawing and mouse handling, once launching works. Pattern: the timeline in `app/view.blood`.
 
 **Done when** you can perform a song from the grid, and the recording of it plays back the same.
 
@@ -140,14 +153,27 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good.
 - **A tutorial.** Someone who has never used a DAW should be able to make a song by following it. It should explain what each thing is for, not only which button to press, and checks we ask of a player should be written the same way. Built on 2026-12-25: `app.learn.main` goes from an empty window to a short saved song in 20 steps, with moving pictures for what is easier to see than to read. Tested by pressing whatever it outlines until the song is finished. Still to do: have someone new to DAWs follow it, and listen to the song it makes.
-- **[Sonnet]** More lessons, one at a time: modulators, automation, splits, presets, and recording audio. The steps in the README are the starting point. Pattern: `app/lesson.blood`. The window has no way to start a lesson yet, because it can't open another song.
+- **[Starter]** More lessons, one at a time: modulators, automation, splits, presets, and recording audio. The steps in the README are the starting point. Pattern: `app/lesson.blood`.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
-- **Window basics.** **[Sonnet]** for scrolling, open and save dialogs (pattern: `device/panel_mac.m`), autosave and accessibility, one at a time. Opening another song from the window has to ask about unsaved work, as closing does. **[Opus]** for resizing, because the drawing and the mouse handling both assume fixed sizes.
-- **Old songs open.** Each format change comes with a conversion and a test. **[Opus]**, always.
+- **Window basics.** **[Starter]** for scrolling, autosave and accessibility, one at a time. **[Core]** for resizing, because the drawing and the mouse handling both assume fixed sizes.
+- **Old songs open.** Each format change comes with a conversion and a test. **[Core]**, always.
+
+## Paying for it
+
+Marrow has no budget. It uses what is free for open source projects, and pays for anything else only out of what it brings in. So there is no domain, and no promise that every release will be notarized by Apple.
+
+The source stays free. These are ideas for covering costs, and none is decided:
+
+- Donations, toward a stated goal such as Apple's yearly membership.
+- Charging for the ready-to-run app, while anyone can still build it for free.
+- Packs of presets and sounds.
+- More lessons inside the app. The first stays free.
+
+Ruled out: subscriptions, ads, and locking basic features.
 
 ## Decisions
 
-Made on 2026-12-24:
+Made on 2026-12-24, unless they say otherwise:
 
 1. **Patching works like Bitwig's.** Devices sit in a chain that can hold parallel branches, not free cables everywhere. Milestone 5 and plugin hosting build on this.
 2. **macOS first.** Other platforms would be nice but aren't a goal. Keep platform code inside `device/` so the option stays open, and don't delay features for it.
