@@ -1,0 +1,74 @@
+/// What can go in a rack: the instruments and effects, their knobs, and sensible starting values.
+/// A kind is an index into these tables, and songs store it, so only ever add to the end.
+namespace engine
+
+pub const DRUMS: u64 = 1
+pub const INSTRUMENT_NAMES: [str; 7] = ["None", "Drums", "Bass", "Strings", "Lead", "Bells", "Pluck"]
+pub const DRUM_NAMES: [str; 5] = ["Kick", "Clap", "Hat", "Open hat", "Rim"]
+pub const EFFECT_NAMES: [str; 9] = ["Empty", "Filter", "Drive", "Chorus", "Echo", "Reverb", "Squeeze", "Crush", "Duck"]
+
+/// Eight per kind; an empty name is a knob the device doesn't have.
+const INSTRUMENT_KNOBS: [str; 56] = [
+    "", "", "", "", "", "", "", "",
+    "Tune", "Punch", "Tight", "Bright", "", "", "", "",
+    "Cutoff", "Reso", "Env", "Release", "Attack", "Detune", "Sub", "Drive",
+    "Cutoff", "Reso", "Env", "Release", "Attack", "Detune", "Sub", "Drive",
+    "Cutoff", "Reso", "Env", "Release", "Attack", "Detune", "Sub", "Drive",
+    "Tone", "Ratio", "Decay", "Release", "Sustain", "Growl", "", "",
+    "Damp", "Pick", "Bright", "", "", "", "", "",
+]
+const INSTRUMENT_START: [f32; 56] = [
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.5, 0.60, 0.40, 0.30, 0.0, 0.0, 0.0, 0.0,
+    0.38, 0.45, 0.45, 0.30, 0.10, 0.18, 0.54, 0.48,
+    0.50, 0.20, 0.40, 0.55, 0.35, 0.14, 0.30, 0.16,
+    0.55, 0.30, 0.55, 0.35, 0.10, 0.18, 0.10, 0.48,
+    0.35, 0.30, 0.55, 0.40, 0.10, 0.10, 0.0, 0.0,
+    0.35, 0.30, 0.55, 0.0, 0.0, 0.0, 0.0, 0.0,
+]
+const EFFECT_KNOBS: [str; 72] = [
+    "", "", "", "", "", "", "", "",
+    "Cutoff", "Reso", "Shape", "", "", "", "", "",
+    "Drive", "Warm", "Mix", "", "", "", "", "",
+    "Rate", "Depth", "Mix", "", "", "", "", "",
+    "Time", "Repeat", "Mix", "", "", "", "", "",
+    "Size", "Damp", "Mix", "", "", "", "", "",
+    "Amount", "Gain", "Mix", "", "", "", "", "",
+    "Bits", "Rate", "Mix", "", "", "", "", "",
+    "Amount", "", "", "", "", "", "", "",
+]
+const EFFECT_START: [f32; 72] = [
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.6, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.4, 0.5, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.3, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.45, 0.4, 0.35, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.45, 0.4, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.5, 0.3, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.5, 0.3, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+]
+/// The lowest note of each instrument's grid, before the song's key.
+const BASE_NOTE: [f32; 7] = [48.0, 36.0, 36.0, 48.0, 60.0, 60.0, 48.0]
+
+pub const TRACK_KNOBS: [str; 8] = ["Level", "Pan", "Reverb", "Delay", "", "", "", ""]
+pub const MASTER_KNOBS: [str; 8] = ["Level", "Swing", "Width", "Pump", "Space", "Damp", "Echo", "Glue"]
+const TRACK_START: [f32; 8] = [0.65, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+const MASTER_START: [f32; 8] = [0.75, 0.0, 0.5, 0.0, 0.4, 0.45, 0.4, 0.35]
+
+/// The name of knob `k` in rack `slot` of `strip`, given the kind of device there.
+pub fn knob_name(strip: u64, slot: u64, kind: u64, k: u64) -> str {
+    if slot == 0 { return if strip == MASTER { MASTER_KNOBS[k].clone() } else { TRACK_KNOBS[k].clone() } }
+    if slot == 1 { INSTRUMENT_KNOBS[kind * KNOBS + k].clone() } else { EFFECT_KNOBS[kind * KNOBS + k].clone() }
+}
+
+/// Where knob `k` starts when a device of `kind` is put in `slot`.
+@budget(max_heap_allocs: 0)
+pub fn knob_start(strip: u64, slot: u64, kind: u64, k: u64) -> f32 {
+    if slot == 0 { return if strip == MASTER { MASTER_START[k] } else { TRACK_START[k] } }
+    if slot == 1 { INSTRUMENT_START[kind * KNOBS + k] } else { EFFECT_START[kind * KNOBS + k] }
+}
+
+/// How many kinds fit in `slot`, counting "nothing".
+@budget(max_heap_allocs: 0)
+pub fn kinds_for(slot: u64) -> u64 { if slot == 1 { INSTRUMENT_NAMES.len() } else { EFFECT_NAMES.len() } }

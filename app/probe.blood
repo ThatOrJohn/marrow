@@ -1,0 +1,46 @@
+/// Checks live audio on this machine without making a sound: plays the demo at zero volume for five
+/// seconds, or all sixteen tracks with full racks, and reports engine load and dropouts.
+/// `blood run --release app.probe.main -- [full]`
+namespace app.probe
+
+/// Every track in use, on every bar, with three effects each.
+priv fn full_song() -> engine.Project {
+    let p = engine.Project.demo()
+    for t in 6..engine.TRACKS {
+        for c in p.add_track(t, 2 + t % 5) { p.apply(c) }
+        for row in 0..4u64 { p.apply(.Cell { at: engine.cell(t, 0, row * 2, row * 4), v: 8 }) }
+    }
+    for t in 0..engine.TRACKS {
+        for slot in 2..engine.SLOTS { for c in p.install(t, slot, 1 + (t + slot) % 8) { p.apply(c) } }
+        for bar in 0..16u64 { if p.timeline[t * engine.BARS + bar] == 0 { p.apply(.Clip { t, bar, v: 1 }) } }
+    }
+    p
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    provide { device.Sys, std.tasks.PoolTasks } {
+        let song = if args.len() > 0 && args[0] == "full" { full_song() } else { engine.Project.demo() }
+        song.apply(.Param { p: engine.param(engine.MASTER, 0, 0), v: 0.0 })
+        let _ = device.Sys.cmd_push(engine.Cmd.Seek(12).encode())
+        let _ = device.Sys.cmd_push(engine.Cmd.Play(true).encode())
+        let peak_load: f32 = 0.0
+        let moved = false
+        let early: u64 = 0
+        scope {
+            let audio_thread = fork { app.run_engine(song) }
+            for i in 0..100u64 {
+                std.tasks.sleep(std.time.millis(50)) ?? ()
+                // The first quarter second covers the device starting up.
+                if i == 4 { early = device.Sys.underruns() }
+                peak_load = std.num.max(peak_load, device.Sys.tel_get(engine.TEL_LOAD.to_u32()))
+                if device.Sys.tel_get(engine.TEL_STEP.to_u32()) > 0.0 { moved = true }
+            }
+            device.Sys.stop()
+            std.tasks.Task.join_ok(move audio_thread)
+        }
+        let late = device.Sys.underruns() - early
+        std.sys.Stdio.write_out("transport ran: $moved, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        if moved && late == 0 { 0 } else { 1 }
+    }
+}

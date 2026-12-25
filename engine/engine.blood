@@ -1,0 +1,387 @@
+/// Runs the song: works out which notes start when, hands them to the lanes, and mixes the result.
+///
+/// One block is `prepare`, then `render_lane` for every track, then `mix`. The lanes can render on
+/// as many threads as there are; `render` does it all on one, and both give the same samples.
+namespace engine
+
+const HELD: u64 = 256
+
+/// Telemetry slots the engine reports and the UI draws.
+pub const TEL_STEP: u64 = 0
+pub const TEL_BAR: u64 = 1
+pub const TEL_LOAD: u64 = 2
+pub const TEL_MOD: u64 = 4
+pub const TEL_PEAK: u64 = 8
+/// Per track: the pattern playing plus one, or zero.
+pub const TEL_CLIP: u64 = 28
+pub const TEL_COUNT: u64 = 44
+
+/// A sounding note. It ends after `steps` more sequencer steps, or `frames` more frames for a
+/// note played by hand.
+@derive(Copy)
+struct Held {
+    on: bool = false
+    track: u64 = 0
+    midi: f32 = 0.0
+    steps: u64 = 0
+    frames: u64 = 0
+}
+
+@derive(Copy)
+struct Pending { track: u64, ev: Event }
+
+/// The lanes, one per strip. Each sits behind its own lock, which is only ever contended if two
+/// threads ask for the same lane. The `Vec` holds exactly one lane: locking moves the value in and
+/// out, and this keeps that to three words.
+pub struct Lanes { priv all: Vec<std.sync.Mutex<Vec<Lane>>> }
+
+pub fn Lanes.new(p: Project) -> Lanes {
+    let all: Vec<std.sync.Mutex<Vec<Lane>>> = Vec.new_linear()
+    for s in 0..STRIPS {
+        let l = Lane.new(0xDA0 + s)
+        for slot in 1..SLOTS { l.install(slot, p.device(s, slot)) }
+        let one: Vec<Lane> = []
+        one.push(move l)
+        all.push_linear(std.sync.Mutex.new(move one))
+    }
+    Lanes { all: move all }
+}
+
+pub fn Lanes.close(move x: Lanes) {
+    let Lanes { all } = move x
+    all.drain_with { move m => { let _ = std.sync.Mutex.into_inner(move m) } }
+}
+
+/// Renders one track's next block. Safe from any thread between `prepare` and `mix`.
+pub fn render_lane(lanes: Lanes, track: u64, frames: u64) {
+    lanes.all[track].with { mut l => l[0].render(frames) }
+}
+
+pub struct Engine {
+    pub project: Project
+    /// `project.params` plus modulation, refreshed every block.
+    priv eff: Vec<f32>
+    priv delay: audio.PingPongDelay
+    priv reverb: audio.HouseholderFdnReverb
+    priv duck: audio.SidechainDucker
+    priv glue: audio.GlueCompressor
+    priv held: Vec<Held>
+    priv pending: Vec<Pending>
+    /// Kicks in this block: frame and velocity.
+    priv kicks: Vec<(u64, f32)>
+    priv space: (f32, f32)
+    priv master: f32
+    pub playing: bool = false
+    /// Play the timeline, or loop the launched patterns.
+    pub follow: bool = true
+    /// Per track, the pattern playing and the one launched next, each plus one; zero is silence.
+    pub clip: [u64; 16] = [0; 16]
+    pub launched: [u64; 16] = [1; 16]
+    pub bar: u64 = 0
+    priv next_bar: u64 = 0
+    priv cue: u64 = 0
+    /// The next step to play.
+    pub step: u64 = 0
+    priv to_step: f64 = 0.0
+    priv beats: f64 = 0.0
+    priv kick_env: f32 = 0.0
+    pub mods: [f32; 4] = [0.0; 4]
+    pub peak: [f32; 17] = [0.0; 17]
+}
+
+pub fn Engine.new(project: Project) -> Engine {
+    let e = Engine {
+        project: project.clone()
+        eff: project.params.clone()
+        delay: audio.PingPongDelay.new(375.0, 0.35)
+        reverb: audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45)
+        duck: audio.SidechainDucker.new(0.0)
+        glue: audio.GlueCompressor.new(-14.0, 4.0, 0.0, 0.5)
+        held: Vec.filled(HELD, Held {})
+        pending: Vec.with_capacity(EVENTS)
+        kicks: Vec.with_capacity(64)
+        space: (-1.0, -1.0)
+        master: 0.0
+    }
+    e.control(0)
+    e
+}
+
+/// Takes a command between blocks. Only `Device` allocates.
+pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
+    match c {
+        .Play(on) => {
+            if on && !e.playing {
+                e.step = 0
+                e.to_step = 0.0
+                e.beats = 0.0
+                e.next_bar = e.cue
+            }
+            if !on { e.silence() }
+            e.playing = on
+        }
+        .Follow(on) => {
+            e.follow = on
+            e.next_bar = e.cue
+        }
+        .Seek(bar) => if bar < BARS {
+            e.cue = bar
+            e.next_bar = bar
+        }
+        .Launch { t, v } => if t < TRACKS && v <= PATTERNS { e.launched[t] = v }
+        .Preview { t, row } => if t < TRACKS && e.project.used(t) && row < e.project.rows(t) { e.start(0, t, row, 0.9, 0, 12000) }
+        .Device { strip, slot, kind } => {
+            // An unchanged device keeps its sound; a new one starts silent.
+            if device_fits(strip, slot, kind) && slot > 0 && e.project.device(strip, slot) != kind {
+                if slot == 1 { for i in 0..HELD { if e.held[i].track == strip { e.held[i].on = false } } }
+                lanes.all[strip].with { mut l => l[0].install(slot, kind) }
+            }
+            e.project.apply(c)
+        }
+        _ => e.project.apply(c)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.send(mut e: Engine, at: u64, track: u64, kind: EventKind) {
+    // Full means hundreds of notes in 1.3 ms: drop the rest rather than allocate.
+    if e.pending.len() < EVENTS { e.pending.push(Pending { track, ev: Event { at, kind } }) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.silence(mut e: Engine) {
+    for i in 0..HELD { e.held[i].on = false }
+    for t in 0..TRACKS { e.send(0, t, .AllOff) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.start(mut e: Engine, at: u64, track: u64, row: u64, vel: f32, steps: u64, frames: u64) {
+    if e.project.device(track, 1) == DRUMS {
+        e.send(at, track, .On { row, midi: 0.0, vel })
+        if row == 0 && e.project.audible(track) {
+            e.kick_env = 1.0
+            if e.kicks.len() < 64 { e.kicks.push((at, vel)) }
+            for t in 0..STRIPS { e.send(at, t, .Kick { vel }) }
+        }
+        return
+    }
+    let midi = e.project.note(track, row)
+    let slot: u64 = 0
+    for i in 0..HELD {
+        if !e.held[i].on { slot = i }
+        if e.held[i].on && e.held[i].track == track && e.held[i].midi == midi {
+            slot = i
+            break
+        }
+    }
+    if e.held[slot].on { e.send(at, e.held[slot].track, .Off { midi: e.held[slot].midi }) }
+    e.send(at, track, .On { row, midi, vel })
+    e.held[slot] = Held { on: true, track, midi, steps, frames }
+}
+
+/// Runs one sequencer step at frame `at` of the block: ends due notes, then starts new ones.
+@budget(max_heap_allocs: 0)
+priv fn Engine.tick(mut e: Engine, at: u64) {
+    if e.step == 0 {
+        e.bar = e.next_bar
+        let end = std.num.max(e.project.length(), 1)
+        e.next_bar = if e.bar + 1 >= (if e.follow { end } else { BARS }) { 0 } else { e.bar + 1 }
+        for t in 0..TRACKS { e.clip[t] = if e.follow { e.project.timeline[t * BARS + e.bar] } else { e.launched[t] } }
+    }
+    for i in 0..HELD {
+        if e.held[i].on && e.held[i].steps > 0 {
+            e.held[i].steps -= 1
+            if e.held[i].steps == 0 {
+                e.held[i].on = false
+                e.send(at, e.held[i].track, .Off { midi: e.held[i].midi })
+            }
+        }
+    }
+    for t in 0..TRACKS {
+        if e.clip[t] == 0 || !e.project.used(t) { continue }
+        let drums = e.project.device(t, 1) == DRUMS
+        for row in 0..e.project.rows(t) {
+            let v = e.project.cells[cell(t, e.clip[t] - 1, row, e.step)]
+            if v == 0 { continue }
+            if drums { e.start(at, t, row, if v >= 2 { 1.0 } else { 0.62 }, 0, 0) } else { e.start(at, t, row, 0.8, v, 0) }
+        }
+    }
+    // Swing lengthens on-beat sixteenths and shortens the ones after them.
+    let base = SR.to_f64() * 15.0 / e.project.tempo.to_f64()
+    let swing = e.eff[param(MASTER, 0, 1)].to_f64() * 0.34
+    e.to_step += if e.step % 2 == 0 { base * (1.0 + swing) } else { base * (1.0 - swing) }
+    e.step = (e.step + 1) % STEPS
+}
+
+/// A modulator's value, `-1..1` (`0..1` for `Kick`), at `beats` into the song.
+@budget(max_heap_allocs: 0)
+pub fn mod_value(shape: u64, cycle_beats: f32, beats: f64, kick: f32, seed: u64) -> f32 {
+    let turns = beats / cycle_beats.to_f64()
+    let whole = turns.to_u64()
+    let x = (turns - whole.to_f64()).to_f32()
+    match shape {
+        0 => audio.fast_sin01(x)
+        1 => if x < 0.5 { 4.0 * x - 1.0 } else { 3.0 - 4.0 * x }
+        2 => 1.0 - 2.0 * x
+        3 => if x < 0.5 { 1.0 } else { -1.0 }
+        4 => {
+            let h = audio.hash_event_seed(seed, 77, (whole & 0xFFFF_FFFF).to_u32())
+            audio.rng_bipolar(mut h)
+        }
+        _ => kick
+    }
+}
+
+/// Refreshes modulation and the master's own settings, `frames` further on.
+@budget(max_heap_allocs: 0)
+priv fn Engine.control(mut e: Engine, frames: u64) {
+    e.beats += frames.to_f64() * e.project.tempo.to_f64() / (60.0 * SR.to_f64())
+    e.kick_env *= 0.9905
+    for p in 0..PARAMS { e.eff[p] = e.project.params[p] }
+    for m in 0..MODS {
+        let x = mod_value(e.project.shape[m], RATE_BEATS[e.project.rate[m]], e.beats, e.kick_env, m)
+        e.mods[m] = x
+        for p in 0..PARAMS { e.eff[p] += e.project.depth[m * PARAMS + p] * x }
+    }
+    for p in 0..PARAMS { e.eff[p] = clamp(e.eff[p], 0.0, 1.0) }
+    let m = param(MASTER, 0, 0)
+    e.delay.set_params(45000.0 / e.project.tempo, e.eff[m + 6] * 0.8)
+    let space = (e.eff[m + 4], e.eff[m + 5])
+    if (space.0 - e.space.0).abs() > 0.002 || (space.1 - e.space.1).abs() > 0.002 {
+        e.space = space
+        e.reverb.set_params(0.3 + space.0 * space.0 * 9.0, 12.0, space.1)
+    }
+    e.duck.set_pump_db(e.eff[m + 3] * 18.0)
+    e.glue.thresh_db = -4.0 - e.eff[m + 7] * 20.0
+    e.glue.makeup_lin = audio.db_to_lin(e.eff[m + 7] * 6.0)
+    for i in 0..HELD {
+        if e.held[i].on && e.held[i].frames > 0 {
+            e.held[i].frames = if e.held[i].frames > frames { e.held[i].frames - frames } else { 0 }
+            if e.held[i].frames == 0 {
+                e.held[i].on = false
+                e.send(0, e.held[i].track, .Off { midi: e.held[i].midi })
+            }
+        }
+    }
+}
+
+/// Works out the next `frames` (at most `BLOCK`) and hands every lane its notes and knobs.
+@budget(max_heap_allocs: 0)
+pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
+    e.control(frames)
+    if e.playing {
+        while true {
+            let at = std.num.max(std.f64.ceil(e.to_step), 0.0).to_u64()
+            if at >= frames { break }
+            e.tick(at)
+        }
+        e.to_step -= frames.to_f64()
+    }
+    for s in 0..STRIPS {
+        lanes.all[s].with { mut l =>
+            for k in 0..SLOTS * KNOBS { l[0].p[k] = e.eff[s * SLOTS * KNOBS + k] }
+            l[0].tempo = e.project.tempo
+            l[0].audible = s == MASTER || e.project.audible(s)
+            for x in e.pending { if x.track == s && l[0].events.len() < EVENTS { l[0].events.push(x.ev) } }
+        }
+    }
+    e.pending.clear()
+}
+
+/// Transparent up to about -3 dBFS, then bends so the output never passes full scale.
+@budget(max_heap_allocs: 0)
+pub fn soft_clip(x: f32) -> f32 {
+    let a = x.abs()
+    if !(a > 0.7) { return if a >= 0.0 { x } else { 0.0 } }
+    let y = 1.0 - 0.09 / (a - 0.4)
+    if x < 0.0 { -y } else { y }
+}
+
+/// Mixes the rendered lanes into `out` (interleaved stereo, `frames` long).
+@budget(max_heap_allocs: 0)
+pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
+    // The master pump leaves drums alone, so they collect separately.
+    let drums: [f32; 128] = [0.0; 128]
+    let rest: [f32; 128] = [0.0; 128]
+    let to_rev: [f32; 128] = [0.0; 128]
+    let to_dly: [f32; 128] = [0.0; 128]
+    for t in 0..TRACKS {
+        if !e.project.used(t) {
+            e.peak[t] = 0.0
+            continue
+        }
+        let rev = e.eff[param(t, 0, 2)] * e.eff[param(t, 0, 2)]
+        let dly = e.eff[param(t, 0, 3)] * e.eff[param(t, 0, 3)]
+        let is_drums = e.project.device(t, 1) == DRUMS
+        lanes.all[t].with { mut l =>
+            e.peak[t] = l[0].peak
+            for i in 0..frames * 2 {
+                let x = l[0].out[i]
+                if is_drums { drums[i] += x } else { rest[i] += x }
+                to_rev[i] += x * rev
+                to_dly[i] += x * dly
+            }
+        }
+    }
+    let next_kick: u64 = 0
+    lanes.all[MASTER].with { mut l =>
+        for i in 0..frames {
+            while next_kick < e.kicks.len() && e.kicks[next_kick].0 <= i {
+                e.duck.trigger_kick(e.kicks[next_kick].1)
+                next_kick += 1
+            }
+            let (d_l, d_r) = e.delay.step(to_dly[i * 2], to_dly[i * 2 + 1])
+            let (w_l, w_r) = e.reverb.step(to_rev[i * 2] + d_l * 0.2, to_rev[i * 2 + 1] + d_r * 0.2, false)
+            let (p_l, p_r) = e.duck.step(rest[i * 2] + d_l + w_l, rest[i * 2 + 1] + d_r + w_r)
+            l[0].out[i * 2] = drums[i * 2] + p_l
+            l[0].out[i * 2 + 1] = drums[i * 2 + 1] + p_r
+        }
+        l[0].master_effects(frames)
+        let level = e.eff[param(MASTER, 0, 0)]
+        let goal = level * level * 1.6
+        let width = e.eff[param(MASTER, 0, 2)] * 2.0
+        let peak: f32 = 0.0
+        for i in 0..frames {
+            let (g_l, g_r) = e.glue.step(l[0].out[i * 2], l[0].out[i * 2 + 1])
+            e.master += (goal - e.master) * 0.004
+            let mid = (g_l + g_r) * 0.5
+            let side = (g_l - g_r) * 0.5 * width
+            out[i * 2] = soft_clip((mid + side) * e.master)
+            out[i * 2 + 1] = soft_clip((mid - side) * e.master)
+            peak = std.num.max(peak, std.num.max(out[i * 2].abs(), out[i * 2 + 1].abs()))
+        }
+        e.peak[MASTER] = std.num.max(peak, e.peak[MASTER] * 0.997)
+    }
+    e.kicks.clear()
+}
+
+/// Fills `out` (interleaved stereo) with the next frames, on this thread alone.
+@budget(max_heap_allocs: 0)
+pub fn Engine.render(mut e: Engine, lanes: Lanes, mut out: [f32]) {
+    let total = out.len() / 2
+    let at: u64 = 0
+    while at < total {
+        let n = if total - at < BLOCK { total - at } else { BLOCK }
+        e.prepare(lanes, n)
+        for t in 0..TRACKS { render_lane(lanes, t, n) }
+        e.mix(lanes, mut out[at * 2..(at + n) * 2], n)
+        at += n
+    }
+}
+
+/// Renders the timeline once through, plus two seconds of tail, as 48 kHz stereo.
+pub fn bounce(project: Project) -> audio.Buffer {
+    let e = Engine.new(project)
+    let lanes = Lanes.new(project)
+    let bar = SR.to_f64() * 240.0 / project.tempo.to_f64()
+    let song = (bar * project.length().to_f64()).to_u64()
+    let frames = song + SR.to_u64() * 2
+    let buf = audio.Buffer.silent(SR.to_u32(), frames)
+    e.apply(lanes, .Follow(true))
+    e.apply(lanes, .Play(song > 0))
+    e.render(lanes, mut buf.samples.slice_mut(0, song * 2))
+    e.apply(lanes, .Play(false))
+    e.render(lanes, mut buf.samples.slice_mut(song * 2, frames * 2))
+    lanes.close()
+    buf
+}

@@ -1,0 +1,278 @@
+namespace engine
+
+priv fn render_n(mut e: Engine, lanes: Lanes, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    e.render(lanes, mut out)
+    out
+}
+
+/// Starts `p` from `bar` and renders it.
+priv fn play(p: Project, bar: u64, frames: u64) -> Vec<f32> {
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Seek(bar))
+    e.apply(lanes, .Play(true))
+    let out = render_n(mut e, lanes, frames)
+    lanes.close()
+    out
+}
+
+priv fn all_sound(xs: [f32]) -> bool {
+    for x in xs { if !(x.abs() <= 1.0) { return false } }
+    true
+}
+
+priv fn peak_of(xs: [f32]) -> f32 {
+    let p: f32 = 0.0
+    for x in xs { p = std.num.max(p, x.abs()) }
+    p
+}
+
+test "commands survive the queue encoding" {
+    let all: Vec<Cmd> = [
+        .Param { p: PARAMS - 1, v: 0.375 }, .Depth { m: 3, p: PARAMS - 1, v: -0.5 }, .Cell { at: CELLS - 1, v: 16 },
+        .Tempo(133.5), .Key(11), .Scale(3), .Shape { m: 2, v: 5 }, .Rate { m: 1, v: 6 },
+        .Mute { t: 15, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
+        .Preview { t: 15, row: 13 }, .Device { strip: MASTER, slot: 4, kind: 8 }, .Clip { t: 15, bar: 63, v: 8 },
+        .Launch { t: 15, v: 8 }, .Seek(63),
+    ]
+    for c in all {
+        assert c.encode() != 0
+        assert Cmd.decode(c.encode()) == .Some(c)
+    }
+    assert Cmd.decode(0) == .None
+}
+
+test "undoing an edit restores the song exactly" {
+    let edits: Vec<Cmd> = [
+        .Param { p: 3, v: 0.9 }, .Depth { m: 1, p: 5, v: 0.4 }, .Cell { at: 100, v: 3 }, .Tempo(99.0),
+        .Key(2), .Scale(1), .Shape { m: 0, v: 3 }, .Rate { m: 0, v: 1 }, .Mute { t: 1, on: true },
+        .Solo { t: 2, on: true }, .Device { strip: 1, slot: 1, kind: 5 }, .Device { strip: MASTER, slot: 2, kind: 1 },
+        .Clip { t: 0, bar: 20, v: 2 },
+    ]
+    for c in edits {
+        let p = Project.demo()
+        let back = p.inverse(c)
+        p.apply(c)
+        assert p != Project.demo()
+        if back is .Some(u) { p.apply(u) }
+        assert p == Project.demo()
+    }
+}
+
+test "out-of-range edits are ignored" {
+    let p = Project.demo()
+    let bad: Vec<Cmd> = [
+        .Param { p: 9999, v: 1.0 }, .Cell { at: 65535, v: 1 }, .Cell { at: 0, v: 99 }, .Key(12),
+        .Mute { t: 200, on: true }, .Device { strip: MASTER, slot: 1, kind: 1 }, .Device { strip: 0, slot: 0, kind: 1 },
+        .Device { strip: 0, slot: 2, kind: 99 }, .Clip { t: 0, bar: 64, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
+    ]
+    for c in bad {
+        p.apply(c)
+        let _ = p.inverse(c)
+    }
+    assert p == Project.demo()
+}
+
+test "a project survives a save and load" {
+    let p = Project.demo()
+    let back: Project = std.json.decode<Project>(std.json.encode(p))?
+    assert back == p
+    assert back.valid()
+}
+
+test "a damaged project is refused" {
+    let p = Project.demo()
+    p.cells = []
+    assert !p.valid()
+    let q = Project.demo()
+    q.params[0] = 7.0
+    assert !q.valid()
+}
+
+test "a version 1 song opens with its notes, knobs and modulation" {
+    let old = ProjectV1 {
+        version: 1, tempo: 122.0, key: 5, scale: 0
+        params: Vec.filled(40, 0.25), depth: Vec.filled(160, 0.0)
+        shape: [0, 1, 4, 5], rate: [2, 0, 5, 4], cells: Vec.filled(3584, 0)
+        mute: [false, true, false, false], solo: [false, false, false, false]
+    }
+    // Scene 3, keys, row 4, step 8; the keys' cutoff; the master's width; an LFO on the bass pan.
+    old.cells[((2 * 4 + 2) * 14 + 4) * 16 + 8] = 7
+    old.params[2 * 8 + 2] = 0.75
+    old.params[4 * 8 + 7] = 0.5
+    old.depth[40 + 8 + 1] = -0.5
+    let .Some(p) = Project.from_v1(old) else { assert false; return }
+    assert p.cells[cell(2, 2, 4, 8)] == 7
+    assert p.params[param(2, 1, 0)] == 0.75
+    assert p.params[param(MASTER, 0, 2)] == 0.5
+    assert p.depth[PARAMS + param(1, 0, 1)] == -0.5
+    assert p.mute[1]
+    assert p.length() == 16
+    old.cells.push(0)
+    assert Project.from_v1(old) is .None
+}
+
+test "a stopped engine is silent and a playing one is not" {
+    let p = Project.demo()
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    assert peak_of(render_n(mut e, lanes, 4800)) < 0.0001
+    e.apply(lanes, .Play(true))
+    assert peak_of(render_n(mut e, lanes, 24000)) > 0.05
+    lanes.close()
+}
+
+test "every instrument makes a sound" {
+    for kind in 1..INSTRUMENT_NAMES.len() {
+        let p = Project.empty()
+        for c in p.add_track(3, kind) { p.apply(c) }
+        p.apply(.Cell { at: cell(3, 0, 0, 0), v: 4 })
+        p.apply(.Clip { t: 3, bar: 0, v: 1 })
+        let out = play(p, 0, 24000)
+        assert peak_of(out) > 0.01
+        assert all_sound(out)
+    }
+}
+
+test "every effect changes the sound, and stays under full scale" {
+    let dry = play(Project.demo(), 4, 48000)
+    for kind in 1..EFFECT_NAMES.len() {
+        let p = Project.demo()
+        for c in p.install(1, 3, kind) { p.apply(c) }
+        for c in p.install(MASTER, 2, kind) { p.apply(c) }
+        let wet = play(p, 4, 48000)
+        assert wet != dry
+        assert all_sound(wet)
+        assert peak_of(wet) > 0.01
+    }
+}
+
+test "steps land on the exact frame" {
+    // 120 BPM without swing: a sixteenth is 6000 frames.
+    let e = Engine.new(Project.empty())
+    let lanes = Lanes.new(Project.empty())
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 6000)
+    assert e.step == 1
+    let _ = render_n(mut e, lanes, 1)
+    assert e.step == 2
+    let _ = render_n(mut e, lanes, 6000 * 14)
+    assert e.step == 0
+    lanes.close()
+}
+
+test "a launched pattern waits for the bar line" {
+    let e = Engine.new(Project.empty())
+    let lanes = Lanes.new(Project.empty())
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 100)
+    e.apply(lanes, .Launch { t: 4, v: 3 })
+    let _ = render_n(mut e, lanes, 6000 * 15)
+    assert e.clip[4] == 1
+    let _ = render_n(mut e, lanes, 6000)
+    assert e.clip[4] == 3
+    lanes.close()
+}
+
+test "the timeline plays from the cue, then loops at the song's end" {
+    let p = Project.empty()
+    for c in p.add_track(2, 3) { p.apply(c) }
+    p.apply(.Clip { t: 2, bar: 1, v: 5 })
+    p.apply(.Clip { t: 2, bar: 2, v: 6 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Seek(1))
+    e.apply(lanes, .Play(true))
+    let heard: Vec<(u64, u64)> = []
+    for _ in 0..4u64 {
+        let _ = render_n(mut e, lanes, 96000)
+        heard.push((e.bar, e.clip[2]))
+    }
+    assert heard == [(1, 5), (2, 6), (0, 0), (1, 5)]
+    lanes.close()
+}
+
+test "swapping two effects takes their knobs and modulation along" {
+    let p = Project.empty()
+    for c in p.add_track(0, 2) { p.apply(c) }
+    for c in p.install(0, 2, 1) { p.apply(c) }
+    p.apply(.Param { p: param(0, 2, 0), v: 0.11 })
+    p.apply(.Depth { m: 1, p: param(0, 2, 0), v: 0.5 })
+    for c in p.swap_effects(0, 2, 3) { p.apply(c) }
+    assert p.device(0, 2) == 0 && p.device(0, 3) == 1
+    assert p.params[param(0, 3, 0)] == 0.11
+    assert p.depth[PARAMS + param(0, 3, 0)] == 0.5
+    assert p.depth[PARAMS + param(0, 2, 0)] == 0.0
+}
+
+test "muting silences a track and soloing silences the rest" {
+    let p = Project.demo()
+    for t in 0..TRACKS { p.apply(.Mute { t, on: true }) }
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Play(true))
+    assert peak_of(render_n(mut e, lanes, 48000)) < 0.001
+    e.apply(lanes, .Solo { t: 0, on: true })
+    assert e.project.audible(0) && !e.project.audible(1)
+    assert peak_of(render_n(mut e, lanes, 48000)) > 0.05
+    lanes.close()
+}
+
+test "modulators stay in range and move their target" {
+    for shape in 0..6u64 {
+        for i in 0..200u64 {
+            let v = mod_value(shape, 4.0, i.to_f64() * 0.13, 0.5, 1)
+            assert v >= -1.001 && v <= 1.001
+        }
+    }
+    // Same song, except that an LFO drives the strings' level.
+    let p = Project.demo()
+    p.apply(.Depth { m: 0, p: param(2, 0, 0), v: 1.0 })
+    assert play(p, 0, 48000) != play(Project.demo(), 0, 48000)
+}
+
+test "every control at either end stays finite and under full scale" {
+    let ends: [f32; 2] = [0.0, 1.0]
+    for v in ends {
+        let p = Project.demo()
+        // Every effect somewhere, so each one meets its extremes.
+        for kind in 1..EFFECT_NAMES.len() { for c in p.install(kind % 6, 2 + kind % 3, kind) { p.apply(c) } }
+        for i in 0..PARAMS { p.apply(.Param { p: i, v }) }
+        assert all_sound(play(p, 12, 96000))
+    }
+}
+
+test "the same song renders the same samples, whatever order the lanes run in" {
+    let p = Project.demo()
+    let a = Engine.new(p)
+    let b = Engine.new(p)
+    let la = Lanes.new(p)
+    let lb = Lanes.new(p)
+    a.apply(la, .Seek(12))
+    b.apply(lb, .Seek(12))
+    a.apply(la, .Play(true))
+    b.apply(lb, .Play(true))
+    let out: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    for _ in 0..1500u64 {
+        b.prepare(lb, BLOCK)
+        for t in 0..TRACKS { render_lane(lb, TRACKS - 1 - t, BLOCK) }
+        b.mix(lb, mut out, BLOCK)
+        assert render_n(mut a, la, BLOCK) == out
+    }
+    la.close()
+    lb.close()
+}
+
+test "a bounce covers the song and its tail" {
+    let p = Project.empty()
+    for c in p.add_track(0, 1) { p.apply(c) }
+    p.apply(.Cell { at: cell(0, 0, 0, 0), v: 2 })
+    p.apply(.Clip { t: 0, bar: 1, v: 1 })
+    let buf = bounce(p)
+    // Two bars at 120 BPM, plus two seconds.
+    assert buf.frames() == 96000 * 3
+    assert peak_of(buf.samples.slice(0, 96000 * 2)) < 0.001
+    assert peak_of(buf.samples) > 0.05
+}

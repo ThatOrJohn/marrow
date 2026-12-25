@@ -1,0 +1,7 @@
+/// The DAW's brain: project model, sequencer, modulation, devices and mixer. Nothing here does I/O, so
+/// all of it can be tested and bounced offline. (`.Fs` is only what `audio` insists on.)
+Package {
+    name: "engine"
+    caps: [.Fs]
+    deps: [Dep { name: "audio", source: .Blood, caps: [.Fs] }]
+}

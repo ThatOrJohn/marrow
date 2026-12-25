@@ -1,0 +1,318 @@
+/// The song. The UI and the engine each hold a `Project` and apply the same `Cmd`s to it, so an
+/// edit, an undo and a remote-controlled change all take one path.
+///
+/// Every continuous control is one normalized `0..1` slot in `params`. Knobs, modulators and
+/// (later) automation all address a control by that slot, which is what lets anything modulate
+/// anything.
+///
+/// Track numbers never move: an unused track is one with no instrument. Removing a track only
+/// takes its instrument away, so undo brings back everything on it.
+namespace engine
+
+pub const SR: f32 = 48000.0
+pub const STEPS: u64 = 16
+pub const ROWS: u64 = 14
+pub const PATTERNS: u64 = 8
+pub const BARS: u64 = 64
+pub const TRACKS: u64 = 16
+pub const MODS: u64 = 4
+/// A strip's rack: slot 0 is its mixer, 1 its instrument, 2 to 4 its effects.
+pub const SLOTS: u64 = 5
+pub const KNOBS: u64 = 8
+/// Every track, then the master.
+pub const STRIPS: u64 = 17
+pub const MASTER: u64 = 16
+pub const PARAMS: u64 = 680
+pub const CELLS: u64 = 28672
+
+pub const SHAPE_NAMES: [str; 6] = ["Sine", "Triangle", "Saw", "Square", "Random", "Kick"]
+pub const RATE_NAMES: [str; 7] = ["4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16"]
+/// Beats in one modulator cycle, matching `RATE_NAMES`.
+pub const RATE_BEATS: [f32; 7] = [16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25]
+pub const SCALE_NAMES: [str; 4] = ["Minor", "Major", "Dorian", "Phrygian"]
+const SCALES: [f32; 28] = [
+    0.0, 2.0, 3.0, 5.0, 7.0, 8.0, 10.0,
+    0.0, 2.0, 4.0, 5.0, 7.0, 9.0, 11.0,
+    0.0, 2.0, 3.0, 5.0, 7.0, 9.0, 10.0,
+    0.0, 1.0, 3.0, 5.0, 7.0, 8.0, 10.0,
+]
+pub const KEY_NAMES: [str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+@derive(Eq, Show, std.Json)
+pub struct Project {
+    pub version: u64 = 2
+    pub tempo: f32 = 120.0
+    pub key: u64 = 0
+    pub scale: u64 = 0
+    /// `devices[strip * SLOTS + slot]`: what is in each rack slot. Slot 0 is unused.
+    pub devices: Vec<u64>
+    /// Indexed by `param`.
+    pub params: Vec<f32>
+    /// `depth[m * PARAMS + p]`: how far modulator `m` pushes control `p`, `-1..1`.
+    pub depth: Vec<f32>
+    /// Per modulator: index into `SHAPE_NAMES` and `RATE_NAMES`.
+    pub shape: Vec<u64>
+    pub rate: Vec<u64>
+    /// Indexed by `cell`: `0` is empty. A drum cell is `1`, or `2` for an accent; any other cell is
+    /// the note's length in steps.
+    pub cells: Vec<u64>
+    /// `timeline[track * BARS + bar]`: `0` for silence, or the pattern to play plus one.
+    pub timeline: Vec<u64>
+    pub mute: Vec<bool>
+    pub solo: Vec<bool>
+}
+
+@derive(Copy, Eq, Show)
+pub enum Cmd {
+    Param { p: u64, v: f32 }
+    Depth { m: u64, p: u64, v: f32 }
+    Cell { at: u64, v: u64 }
+    Tempo(f32)
+    Key(u64)
+    Scale(u64)
+    Shape { m: u64, v: u64 }
+    Rate { m: u64, v: u64 }
+    Mute { t: u64, on: bool }
+    Solo { t: u64, on: bool }
+    /// Put a device in a rack slot, or `0` to empty it. Leaves the slot's knobs alone.
+    Device { strip: u64, slot: u64, kind: u64 }
+    Clip { t: u64, bar: u64, v: u64 }
+    // Transport: changes what plays, not the song.
+    Play(bool)
+    /// Follow the timeline, or loop whichever patterns are launched.
+    Follow(bool)
+    /// Play pattern `v - 1` on a track from the next bar, or stop the track with `0`.
+    Launch { t: u64, v: u64 }
+    /// The bar playback starts from.
+    Seek(u64)
+    Preview { t: u64, row: u64 }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn cell(track: u64, pattern: u64, row: u64, step: u64) -> u64 {
+    ((track * PATTERNS + pattern) * ROWS + row) * STEPS + step
+}
+
+@budget(max_heap_allocs: 0)
+pub fn param(strip: u64, slot: u64, knob: u64) -> u64 { (strip * SLOTS + slot) * KNOBS + knob }
+
+priv fn pack(op: u64, b: u64, a: u64, hi: u32) -> u64 {
+    op | ((b & 255) << 8) | ((a & 65535) << 16) | (hi.to_u64() << 32)
+}
+
+/// One nonzero word per command, for the lock-free queue.
+pub fn Cmd.encode(c: Cmd) -> u64 {
+    match c {
+        .Param { p, v } => pack(1, 0, p, v.to_bits())
+        .Depth { m, p, v } => pack(2, m, p, v.to_bits())
+        .Cell { at, v } => pack(3, 0, at, v.to_u32())
+        .Tempo(v) => pack(4, 0, 0, v.to_bits())
+        .Key(v) => pack(5, 0, 0, v.to_u32())
+        .Scale(v) => pack(6, 0, 0, v.to_u32())
+        .Shape { m, v } => pack(7, m, 0, v.to_u32())
+        .Rate { m, v } => pack(8, m, 0, v.to_u32())
+        .Mute { t, on } => pack(9, t, 0, if on { 1 } else { 0 })
+        .Solo { t, on } => pack(10, t, 0, if on { 1 } else { 0 })
+        .Play(on) => pack(11, 0, 0, if on { 1 } else { 0 })
+        .Follow(on) => pack(12, 0, 0, if on { 1 } else { 0 })
+        .Preview { t, row } => pack(13, t, row, 0)
+        .Device { strip, slot, kind } => pack(14, strip, slot, kind.to_u32())
+        .Clip { t, bar, v } => pack(15, t, bar, v.to_u32())
+        .Launch { t, v } => pack(16, t, 0, v.to_u32())
+        .Seek(v) => pack(17, 0, 0, v.to_u32())
+    }
+}
+
+pub fn Cmd.decode(w: u64) -> Option<Cmd> {
+    let b = (w >> 8) & 255
+    let a = (w >> 16) & 65535
+    let hi = w >> 32
+    let f = std.f32.from_bits(hi.to_u32())
+    match w & 255 {
+        1 => .Some(.Param { p: a, v: f })
+        2 => .Some(.Depth { m: b, p: a, v: f })
+        3 => .Some(.Cell { at: a, v: hi })
+        4 => .Some(.Tempo(f))
+        5 => .Some(.Key(hi))
+        6 => .Some(.Scale(hi))
+        7 => .Some(.Shape { m: b, v: hi })
+        8 => .Some(.Rate { m: b, v: hi })
+        9 => .Some(.Mute { t: b, on: hi != 0 })
+        10 => .Some(.Solo { t: b, on: hi != 0 })
+        11 => .Some(.Play(hi != 0))
+        12 => .Some(.Follow(hi != 0))
+        13 => .Some(.Preview { t: b, row: a })
+        14 => .Some(.Device { strip: b, slot: a, kind: hi })
+        15 => .Some(.Clip { t: b, bar: a, v: hi })
+        16 => .Some(.Launch { t: b, v: hi })
+        17 => .Some(.Seek(hi))
+        _ => .None
+    }
+}
+
+pub fn clamp(x: f32, lo: f32, hi: f32) -> f32 {
+    if !(x > lo) { lo } else if x > hi { hi } else { x }
+}
+
+/// A song with no tracks.
+pub fn Project.empty() -> Project {
+    let params: Vec<f32> = Vec.filled(PARAMS, 0.0)
+    for strip in 0..STRIPS {
+        for k in 0..KNOBS { params[param(strip, 0, k)] = knob_start(strip, 0, 0, k) }
+    }
+    Project {
+        devices: Vec.filled(STRIPS * SLOTS, 0)
+        params
+        depth: Vec.filled(MODS * PARAMS, 0.0)
+        shape: [0, 1, 4, 5]
+        rate: [2, 0, 5, 4]
+        cells: Vec.filled(CELLS, 0)
+        timeline: Vec.filled(TRACKS * BARS, 0)
+        mute: Vec.filled(TRACKS, false)
+        solo: Vec.filled(TRACKS, false)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Project.device(p: Project, strip: u64, slot: u64) -> u64 { p.devices[strip * SLOTS + slot] }
+
+@budget(max_heap_allocs: 0)
+pub fn Project.used(p: Project, track: u64) -> bool { p.device(track, 1) != 0 }
+
+/// Rows a track's grid shows: one per drum, or two octaves of the scale.
+@budget(max_heap_allocs: 0)
+pub fn Project.rows(p: Project, track: u64) -> u64 { if p.device(track, 1) == DRUMS { 5 } else { ROWS } }
+
+/// The bar after the last one with anything in it.
+@budget(max_heap_allocs: 0)
+pub fn Project.length(p: Project) -> u64 {
+    let end: u64 = 0
+    for i in 0..TRACKS * BARS {
+        if p.timeline[i] > 0 && p.used(i / BARS) { end = std.num.max(end, i % BARS + 1) }
+    }
+    end
+}
+
+/// True when every table has the size and range the engine indexes with. A loaded file must pass.
+pub fn Project.valid(p: Project) -> bool {
+    if p.version != 2 || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if !(p.tempo >= 40.0 && p.tempo <= 240.0) { return false }
+    if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS || p.cells.len() != CELLS { return false }
+    if p.devices.len() != STRIPS * SLOTS || p.timeline.len() != TRACKS * BARS { return false }
+    if p.shape.len() != MODS || p.rate.len() != MODS { return false }
+    if p.mute.len() != TRACKS || p.solo.len() != TRACKS { return false }
+    for i in 0..p.devices.len() { if !device_fits(i / SLOTS, i % SLOTS, p.devices[i]) { return false } }
+    for x in p.params { if !(x >= 0.0 && x <= 1.0) { return false } }
+    for x in p.depth { if !(x >= -1.0 && x <= 1.0) { return false } }
+    for x in p.shape { if x >= SHAPE_NAMES.len() { return false } }
+    for x in p.rate { if x >= RATE_NAMES.len() { return false } }
+    for x in p.cells { if x > STEPS { return false } }
+    for x in p.timeline { if x > PATTERNS { return false } }
+    true
+}
+
+/// Whether `slot` can hold `kind`. The mixer slot and the master's instrument slot stay empty.
+@budget(max_heap_allocs: 0)
+pub fn device_fits(strip: u64, slot: u64, kind: u64) -> bool {
+    if strip >= STRIPS || slot >= SLOTS { return false }
+    kind == 0 || (slot > 0 && !(strip == MASTER && slot == 1) && kind < kinds_for(slot))
+}
+
+/// Applies an edit. Out-of-range edits and transport commands leave the song alone.
+@budget(max_heap_allocs: 0)
+pub fn Project.apply(mut p: Project, c: Cmd) {
+    match c {
+        .Param { p: at, v } => if at < PARAMS { p.params[at] = clamp(v, 0.0, 1.0) }
+        .Depth { m, p: at, v } => if m < MODS && at < PARAMS { p.depth[m * PARAMS + at] = clamp(v, -1.0, 1.0) }
+        .Cell { at, v } => if at < CELLS && v <= STEPS { p.cells[at] = v }
+        .Tempo(v) => p.tempo = clamp(v, 40.0, 240.0)
+        .Key(v) => if v < 12 { p.key = v }
+        .Scale(v) => if v < 4 { p.scale = v }
+        .Shape { m, v } => if m < MODS && v < 6 { p.shape[m] = v }
+        .Rate { m, v } => if m < MODS && v < 7 { p.rate[m] = v }
+        .Mute { t, on } => if t < TRACKS { p.mute[t] = on }
+        .Solo { t, on } => if t < TRACKS { p.solo[t] = on }
+        .Device { strip, slot, kind } => if device_fits(strip, slot, kind) { p.devices[strip * SLOTS + slot] = kind }
+        .Clip { t, bar, v } => if t < TRACKS && bar < BARS && v <= PATTERNS { p.timeline[t * BARS + bar] = v }
+        _ => ()
+    }
+}
+
+/// The edit that puts back what `c` is about to replace, or `.None` if `c` isn't an edit.
+pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
+    match c {
+        .Param { p: at, .. } => if at < PARAMS { .Some(.Param { p: at, v: p.params[at] }) } else { .None }
+        .Depth { m, p: at, .. } => if m < MODS && at < PARAMS { .Some(.Depth { m, p: at, v: p.depth[m * PARAMS + at] }) } else { .None }
+        .Cell { at, .. } => if at < CELLS { .Some(.Cell { at, v: p.cells[at] }) } else { .None }
+        .Tempo(_) => .Some(.Tempo(p.tempo))
+        .Key(_) => .Some(.Key(p.key))
+        .Scale(_) => .Some(.Scale(p.scale))
+        .Shape { m, .. } => if m < MODS { .Some(.Shape { m, v: p.shape[m] }) } else { .None }
+        .Rate { m, .. } => if m < MODS { .Some(.Rate { m, v: p.rate[m] }) } else { .None }
+        .Mute { t, .. } => if t < TRACKS { .Some(.Mute { t, on: p.mute[t] }) } else { .None }
+        .Solo { t, .. } => if t < TRACKS { .Some(.Solo { t, on: p.solo[t] }) } else { .None }
+        .Device { strip, slot, .. } => if strip < STRIPS && slot < SLOTS { .Some(.Device { strip, slot, kind: p.device(strip, slot) }) } else { .None }
+        .Clip { t, bar, .. } => if t < TRACKS && bar < BARS { .Some(.Clip { t, bar, v: p.timeline[t * BARS + bar] }) } else { .None }
+        _ => .None
+    }
+}
+
+/// The edits that put `kind` in a slot with its knobs at their starting points and unmodulated.
+pub fn Project.install(p: Project, strip: u64, slot: u64, kind: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = [.Device { strip, slot, kind }]
+    if kind == 0 { return out }
+    for k in 0..KNOBS {
+        let at = param(strip, slot, k)
+        out.push(.Param { p: at, v: knob_start(strip, slot, kind, k) })
+        for m in 0..MODS { if p.depth[m * PARAMS + at] != 0.0 { out.push(.Depth { m, p: at, v: 0.0 }) } }
+    }
+    out
+}
+
+/// The edits that swap two effects, knobs and modulation included.
+pub fn Project.swap_effects(p: Project, strip: u64, a: u64, b: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = [
+        .Device { strip, slot: a, kind: p.device(strip, b) }, .Device { strip, slot: b, kind: p.device(strip, a) },
+    ]
+    for k in 0..KNOBS {
+        let (x, y) = (param(strip, a, k), param(strip, b, k))
+        out.push(.Param { p: x, v: p.params[y] })
+        out.push(.Param { p: y, v: p.params[x] })
+        for m in 0..MODS {
+            out.push(.Depth { m, p: x, v: p.depth[m * PARAMS + y] })
+            out.push(.Depth { m, p: y, v: p.depth[m * PARAMS + x] })
+        }
+    }
+    out
+}
+
+/// The edits that turn an unused track into a blank one playing `kind`.
+pub fn Project.add_track(p: Project, t: u64, kind: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    // A removed track keeps its contents for undo, so clear what is left of it.
+    for i in cell(t, 0, 0, 0)..cell(t + 1, 0, 0, 0) { if p.cells[i] != 0 { out.push(.Cell { at: i, v: 0 }) } }
+    for bar in 0..BARS { if p.timeline[t * BARS + bar] != 0 { out.push(.Clip { t, bar, v: 0 }) } }
+    if p.mute[t] { out.push(.Mute { t, on: false }) }
+    if p.solo[t] { out.push(.Solo { t, on: false }) }
+    for slot in 2..SLOTS { if p.device(t, slot) != 0 { out.push(.Device { strip: t, slot, kind: 0 }) } }
+    for k in 0..KNOBS {
+        out.push(.Param { p: param(t, 0, k), v: knob_start(t, 0, 0, k) })
+        for m in 0..MODS { if p.depth[m * PARAMS + param(t, 0, k)] != 0.0 { out.push(.Depth { m, p: param(t, 0, k), v: 0.0 }) } }
+    }
+    out.append_copy(p.install(t, 1, kind))
+    out
+}
+
+/// The MIDI note a grid row plays on `track`, in the song's key and scale.
+@budget(max_heap_allocs: 0)
+pub fn Project.note(p: Project, track: u64, row: u64) -> f32 {
+    BASE_NOTE[p.device(track, 1)] + p.key.to_f32() + SCALES[p.scale * 7 + row % 7] + 12.0 * (row / 7).to_f32()
+}
+
+/// Whether `track` is heard, given every mute and solo.
+@budget(max_heap_allocs: 0)
+pub fn Project.audible(p: Project, track: u64) -> bool {
+    let any = false
+    for t in 0..TRACKS { if p.solo[t] && p.used(t) { any = true } }
+    if any { p.solo[track] } else { !p.mute[track] }
+}

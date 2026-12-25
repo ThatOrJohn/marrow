@@ -1,0 +1,87 @@
+/// The song a new window opens with.
+namespace engine
+
+priv fn lane(mut p: Project, track: u64, pattern: u64, row: u64, steps: str) {
+    let b: [u8] = steps
+    let s: u64 = 0
+    for c in b {
+        if c == ' ' { continue }
+        if c != '.' && s < STEPS { p.cells[cell(track, pattern, row, s)] = (c - '0').to_u64() }
+        s += 1
+    }
+}
+
+priv fn all(mut p: Project, cmds: Vec<Cmd>) { for c in cmds { p.apply(c) } }
+
+/// Lays `pattern` over bars `from..to`.
+priv fn lay(mut p: Project, t: u64, pattern: u64, from: u64, to: u64) {
+    for bar in from..to { p.apply(.Clip { t, bar, v: pattern + 1 }) }
+}
+
+/// Sixteen bars in F minor that build, drop out and come back.
+pub fn Project.demo() -> Project {
+    let p = Project.empty()
+    p.tempo = 122.0
+    p.key = 5
+    // Drums, bass, strings, lead, bells, pluck.
+    for t in 0..6u64 { all(mut p, p.add_track(t, t + 1)) }
+
+    lane(mut p, 0, 0, 0, "2... 2... 2... 2...")
+    for n in 1..4u64 {
+        lane(mut p, 0, n, 0, "2... 2... 2... 2...")
+        lane(mut p, 0, n, 2, "..1. ..1. ..1. ..11")
+    }
+    for n in 2..4u64 { lane(mut p, 0, n, 1, ".... 2... .... 2...") }
+    lane(mut p, 0, 3, 3, "..2. ..1. ..2. ..1.")
+    lane(mut p, 0, 3, 4, "...1 ..1. .1.. 1..1")
+
+    lane(mut p, 1, 0, 0, "..2. ..1. .... ....")
+    lane(mut p, 1, 0, 5, ".... .... ..2. ....")
+    lane(mut p, 1, 0, 6, ".... .... .... ..2.")
+
+    let chords: [(u64, str); 6] = [
+        (0, "7... .... .... ...."), (2, "7... .... .... ...."), (4, "7... .... .... ...."),
+        (5, ".... .... 7... ...."), (7, ".... .... 7... ...."), (9, ".... .... 7... ...."),
+    ]
+    for (row, steps) in chords { lane(mut p, 2, 0, row, steps) }
+
+    lane(mut p, 3, 0, 7, "1... ..1. .... 1...")
+    lane(mut p, 3, 0, 9, "..1. .... 1... ....")
+    lane(mut p, 3, 0, 4, ".... 1... ..1. ....")
+
+    lane(mut p, 4, 0, 11, "2... .... .... ....")
+    lane(mut p, 4, 0, 9, ".... ..2. .... ....")
+    lane(mut p, 4, 0, 7, ".... .... .... 2...")
+
+    lane(mut p, 5, 0, 7, "1..1 ..1. .1.. 1.1.")
+    lane(mut p, 5, 0, 4, ".1.. 1... 1..1 ....")
+
+    lay(mut p, 0, 0, 0, 2)
+    lay(mut p, 0, 1, 2, 4)
+    lay(mut p, 0, 2, 4, 8)
+    lay(mut p, 0, 3, 10, 16)
+    lay(mut p, 1, 0, 2, 8)
+    lay(mut p, 1, 0, 10, 16)
+    lay(mut p, 2, 0, 0, 16)
+    lay(mut p, 3, 0, 4, 8)
+    lay(mut p, 3, 0, 12, 16)
+    lay(mut p, 4, 0, 6, 12)
+    lay(mut p, 5, 0, 8, 16)
+
+    all(mut p, p.install(3, 2, 4))
+    all(mut p, p.install(4, 2, 5))
+    all(mut p, p.install(5, 2, 3))
+    all(mut p, p.install(2, 2, 8))
+    let set: [(u64, f32); 16] = [
+        (param(0, 0, 0), 0.80), (param(0, 0, 2), 0.10), (param(1, 0, 0), 0.70),
+        (param(2, 0, 0), 0.55), (param(2, 0, 2), 0.45), (param(3, 0, 0), 0.50), (param(3, 0, 1), 0.58),
+        (param(3, 0, 2), 0.30), (param(4, 0, 0), 0.50), (param(4, 0, 1), 0.38), (param(5, 0, 0), 0.60),
+        (param(5, 0, 1), 0.66), (param(5, 0, 2), 0.35), (param(MASTER, 0, 1), 0.18),
+        (param(MASTER, 0, 2), 0.60), (param(MASTER, 0, 3), 0.40),
+    ]
+    for (at, v) in set { p.params[at] = v }
+    p.apply(.Depth { m: 0, p: param(2, 1, 0), v: 0.22 })
+    p.apply(.Depth { m: 1, p: param(1, 1, 0), v: 0.25 })
+    p.apply(.Depth { m: 2, p: param(5, 0, 1), v: 0.30 })
+    p
+}
