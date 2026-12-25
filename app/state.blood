@@ -207,7 +207,9 @@ pub struct State {
     priv undo: Vec<Vec<engine.Cmd>> = []
     priv redo: Vec<Vec<engine.Cmd>> = []
     /// Commands the engine's queue had no room for yet.
-    priv outbox: Vec<engine.Cmd> = []
+    outbox: Vec<engine.Cmd> = []
+    /// The device that the first of them puts in place has been made.
+    supplied: bool = false
     pub ticking: bool = false
     priv quiet_ticks: u64 = 0
     pub tel: [f32; 61] = [0.0; 61]
@@ -275,10 +277,13 @@ pub fn State.new(move song: engine.Project, path: str) -> State {
 pub fn State.can_undo(s: State) -> bool { !s.undo.is_empty() }
 pub fn State.can_redo(s: State) -> bool { !s.redo.is_empty() }
 
-priv fn flush(mut s: State) needs { device.Sys } {
+/// Sends what is waiting, in order, as far as the next device that `hand_over` has yet to make.
+fn flush(mut s: State) needs { device.Sys } {
     let sent: u64 = 0
     for c in s.outbox {
+        if c is .Device { .. } && !s.supplied { break }
         if device.Sys.cmd_push(c.encode()) == 0 { break }
+        s.supplied = false
         sent += 1
     }
     if sent == s.outbox.len() {

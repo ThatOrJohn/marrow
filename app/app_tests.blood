@@ -33,6 +33,14 @@ priv fn engine_copy(move p: engine.Project) -> engine.Project needs { device.Sys
     move p
 }
 
+/// The same, once the devices that the queue waits for have been made.
+priv fn engine_copy_with_devices(mut s: State, move p: engine.Project) -> engine.Project needs { device.Sys } {
+    let lanes = engine.Lanes.new(p)
+    hand_over(mut s, lanes)
+    lanes.close()
+    engine_copy(move p)
+}
+
 test "every edit, undo and redo reaches the engine's copy of the song" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(engine.Project.demo(), "s.json")
@@ -311,7 +319,7 @@ test "tracks can be added, filled, removed and brought back" {
         s.track = 1
         send_all(mut s, [.Undo, .Undo, .Undo])
         assert !s.song.used(1) && s.track == 0
-        assert engine_copy(engine.Project.empty()) == s.song
+        assert engine_copy_with_devices(mut s, engine.Project.empty()) == s.song
     }
 }
 
@@ -323,7 +331,7 @@ test "a new track never inherits what a removed one left behind" {
         for i in 0..engine.PATTERNS { assert s.song.notes[engine.clip_slot(1, i)].is_empty() }
         for bar in 0..engine.BARS { assert s.song.timeline[engine.BARS + bar] == 0 }
         for m in 0..engine.MODS { assert s.song.depth[m * engine.PARAMS + engine.param(1, 1, 0)] == 0.0 }
-        assert engine_copy(engine.Project.demo()) == s.song
+        assert engine_copy_with_devices(mut s, engine.Project.demo()) == s.song
     }
 }
 
@@ -366,9 +374,34 @@ priv fn run(mut s: State, mut e: engine.Engine, lanes: engine.Lanes, blocks: u64
         for c in e.taken { let _ = device.Sys.take_push(c.encode()) }
         e.taken.clear()
         device.Sys.tel_set(engine.TEL_SPOT.to_u32(), e.spot.to_f32())
-        if i % 12 == 11 { send_all(mut s, [.Tick]) }
+        if i % 12 == 11 {
+            send_all(mut s, [.Tick])
+            hand_over(mut s, lanes)
+        }
     }
     heard
+}
+
+test "a command waits for the device it needs, and what follows it waits too" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = one_bass()
+        let s = State.new(p.clone(), "s.json")
+        send_all(mut s, [.Edit(.Tempo(99.0)), .Ask(.Slot { strip: 0, slot: 2 }), .Choose(4), .Edit(.Tempo(98.0))])
+        let copy = engine_copy(p.clone())
+        assert copy.tempo == 99.0 && copy.device(0, 2) == 0
+        let e = engine.Engine.new(copy)
+        let lanes = engine.Lanes.new(copy)
+        hand_over(mut s, lanes)
+        let _ = run(mut s, mut e, lanes, 1)
+        assert e.project == s.song && s.song.device(0, 2) == 4 && s.song.tempo == 98.0
+        // More changes than there is room for go through as the engine catches up.
+        for _ in 0..30u64 { send_all(mut s, [.Undo, .Undo, .Redo, .Redo]) }
+        hand_over(mut s, lanes)
+        assert !s.outbox.is_empty()
+        let _ = run(mut s, mut e, lanes, 48)
+        assert s.outbox.is_empty() && e.project == s.song
+        lanes.close()
+    }
 }
 
 test "a filter sweep recorded from the screen plays back and bounces identically" {

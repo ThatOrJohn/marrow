@@ -13,7 +13,8 @@ window ──commands──> engine thread ──audio ring──> CoreAudio cal
 window <──telemetry── engine thread <──jobs──> three helper threads
 CoreMIDI ──notes──> engine thread
 window <──recorded notes and knob moves── engine thread
-window ──sounds──> engine thread
+window ──sounds, new devices──> engine thread
+window <──old devices── engine thread
 audio input ──ring──> window
 audio input ──ring──> CoreAudio callback
 ```
@@ -27,7 +28,7 @@ audio input ──ring──> CoreAudio callback
 ## Rules
 
 1. The CoreAudio callback never locks, allocates or runs Blood code.
-2. Rendering doesn't allocate. `@budget(max_heap_allocs: 0)` makes the compiler enforce it. Installing a device is the one exception on the engine thread.
+2. Rendering doesn't allocate or free. `@budget(max_heap_allocs: 0)` stops the program at an allocation. The window makes devices, and frees old ones: see "Changing a device".
 3. The window and the engine each hold a `Project` and apply the same `Cmd`s, so every song edit must be a `Cmd`. Undo is the inverse `Cmd`.
 4. Every knob is one slot from 0 to 1, addressed by `param(strip, slot, knob)`. Anything that moves a knob works on slots, never on a particular knob.
 5. A pitched note sounds until nothing keeps it going: a pattern, a preview, a key or the pedal. Clear the one that ended and call `Engine.settle`; never send a note-off directly. If MIDI is lost or unplugged, the engine lets go of every key.
@@ -71,6 +72,17 @@ Hearing the input is separate, in `device/hear_mac.c`, and can't change a take. 
 
 Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they never open a microphone.
 
+## Changing a device
+
+A `Unit` is one device with everything it needs to sound, and a `Place` is a rack slot. Both are in `engine/unit.blood`.
+
+1. The window makes the edit, but `flush` holds a `Device` command back, and everything after it, until `hand_over` has built its `Unit` with `Lanes.supply`. Every `Device` command needs that once, so a test or tool that sends its own has to do the same.
+2. The engine thread finds the unit made for that slot and gives it to the `Place`. The old one stays, with its knobs as they were.
+3. An instrument is heard at once, and the old one's notes fade out over 20 ms. An effect first listens for 20 ms with its input fading in, because a delay line that starts in the middle of a wave clicks when that comes out. Then the two crossfade.
+4. The engine puts the old unit in `spent`, and the window frees it.
+
+A change during another waits for it. If several are waiting, only the last is heard. Taking a track's instrument away also closes its fader, and the lane is mixed until it is `idle`.
+
 ## Automation
 
 `Project.lanes` has a list of points for every slot in `params`, sorted by time and joined by straight lines. `Engine.control` reads them once a block, at `Engine.spot`, in place of the knob's own value; modulation is added on top. `spot` is -1 while patterns loop, so lanes don't apply, and stays put when playback stops, so a fade-out's tail doesn't spring back.
@@ -93,7 +105,7 @@ When the format changes, raise the version, keep a copy of the old struct in `en
 ## Adding a device
 
 1. In `engine/devices.blood`, add its name to the end of `INSTRUMENT_NAMES` or `EFFECT_NAMES`, and eight knob names and starting values to the matching tables. An instrument also needs a `BASE_NOTE`. Update the array lengths.
-2. In `engine/lane.blood`, create it in `Lane.install` and turn its knobs into settings in `Lane.configure`.
-3. For an effect, process a frame in `Effect.step`. For an instrument, start and stop notes in `Lane.handle` and render in `Lane.play`.
+2. In `engine/unit.blood`, create it in `Unit.new` and turn its knobs into settings in `Unit.configure`.
+3. For an effect, process a frame in `Unit.step`. For an instrument, start and stop notes in `Unit.handle` and render in `Unit.play`.
 
 The window picks it up from the tables, but an effect card only has room for three knobs. The engine tests already loop over every device, checking that instruments make a sound and that effects change the sound without passing full scale.

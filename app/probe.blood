@@ -2,7 +2,8 @@
 /// seconds, or all sixteen tracks with full racks, and reports engine load and dropouts. Before
 /// that it presses a MIDI key, and checks that the first track answers. After it, it records a key
 /// held for a fifth of a second, and checks that the take comes back that long. In between it moves a
-/// knob for a second, and checks that the move comes back too. Last, it records a made-up input onto an
+/// knob for a second, and checks that the move comes back too, then swaps the heaviest effects while the
+/// song plays, which mustn't cause dropouts either. Last, it records a made-up input onto an
 /// audio track, and checks that the take is lined up with what was heard. It never opens the microphone.
 /// `blood run --release app.probe.main -- [full]`
 namespace app.probe
@@ -44,6 +45,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let quiet = false
         let heard = false
         let lag: u32 = 0
+        let swaps: u64 = 0
         let fed_at: u64 = 0
         let lead: i64 = 0
         let lanes = engine.Lanes.new(song)
@@ -71,6 +73,16 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
                 if i == 40 { let _ = device.Sys.cmd_push(engine.Cmd.Touch { p: KNOB, write: true }.encode()) }
                 if i > 40 && i <= 50 { let _ = device.Sys.cmd_push(engine.Cmd.Param { p: KNOB, v: (i - 40).to_f32() * 0.1 }.encode()) }
                 if i == 60 { let _ = device.Sys.cmd_push(engine.Cmd.Untouch.encode()) }
+                // Sixty-four new effects in under two seconds, made here as the window would.
+                if i > 62 && i < 95 {
+                    for t in 0..2u64 {
+                        let c: engine.Cmd = .Device { strip: t, slot: 4, kind: 4 + i % 2 }
+                        if lanes.supply(c) {
+                            let _ = device.Sys.cmd_push(c.encode())
+                            swaps += 1
+                        }
+                    }
+                }
                 if i == 100 {
                     let _ = device.Sys.cmd_push(engine.Cmd.Focus(2).encode())
                     let _ = device.Sys.cmd_push(engine.Cmd.Follow(false).encode())
@@ -133,7 +145,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let off = lead - want
         let lined_up = taped && off > 0 && off < 4800
         let late = device.Sys.underruns() - early
-        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), audio take lined up: $lined_up (${off / 48} ms after a bar), highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
-        if quiet && heard && moved && kept && moves && lined_up && late == 0 { 0 } else { 1 }
+        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), audio take lined up: $lined_up (${off / 48} ms after a bar), effects swapped: $swaps, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        if swaps == 64 && quiet && heard && moved && kept && moves && lined_up && late == 0 { 0 } else { 1 }
     }
 }

@@ -1,0 +1,305 @@
+/// One device in a rack slot: an instrument or an effect, with everything it needs to sound.
+///
+/// Making one allocates and freeing one takes time, so neither may happen on the engine thread. The
+/// window makes it, `Place` fades it in and the one it replaces out, and the window frees that.
+namespace engine
+
+const FM_VOICES: u64 = 8
+const PLUCK_VOICES: u64 = 6
+/// Frames that one device takes to give way to another: 20 ms. A new effect listens for as long before that,
+/// with its input fading in, or what is in its delay lines would start with a click.
+const CHANGE: u64 = 960
+
+/// Only the parts its kind needs are filled in.
+pub struct Unit {
+    priv strip: u64 = 0
+    priv slot: u64 = 0
+    pub kind: u64 = 0
+    /// Its knobs after modulation. They stay put once it has been replaced.
+    priv p: [f32; 8] = [0.0; 8]
+    // Instruments.
+    priv synth: Vec<audio.AnalogPolySynth> = []
+    priv patch: Vec<audio.AnalogPatch> = []
+    priv drums: Vec<audio.HybridDrumRack> = []
+    priv fm: Vec<audio.FmVoice> = []
+    priv fm_note: [f32; 8] = [0.0; 8]
+    priv pluck: Vec<audio.PluckVoice> = []
+    priv grains: [Grain; 8] = [Grain {}; 8]
+    priv hits: u64 = 0
+    // Effects.
+    priv tape: Vec<audio.TapeSaturator> = []
+    priv chorus: Vec<audio.EnsembleChorus> = []
+    priv echo: Vec<Repeats> = []
+    priv reverb: Vec<audio.HouseholderFdnReverb> = []
+    priv glue: Vec<audio.GlueCompressor> = []
+    priv grit: Vec<audio.GritFx> = []
+    priv duck: Vec<audio.SidechainDucker> = []
+    priv a: f32 = -1.0
+    priv b: f32 = -1.0
+    /// The filter's, and the sampler's cutoff.
+    priv svf_l: audio.CytomicSvf = audio.CytomicSvf {}
+    priv svf_r: audio.CytomicSvf = audio.CytomicSvf {}
+}
+
+/// A fresh, silent device for rack `slot` (1 is the instrument) of `strip`. Allocates.
+pub fn Unit.new(strip: u64, slot: u64, kind: u64) -> Unit {
+    let u = Unit { strip, slot, kind }
+    if slot >= 2 {
+        match kind {
+            2 => u.tape.push(audio.TapeSaturator.new())
+            3 => u.chorus.push(audio.EnsembleChorus.new(.Custom, 0.5))
+            4 => u.echo.push(Repeats.new())
+            5 => u.reverb.push(audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45))
+            6 => u.glue.push(audio.GlueCompressor.new(-14.0, 4.0, 0.0, 1.0))
+            7 => u.grit.push(audio.GritFx.new(12.0, 1.0, 0.0, 0.0))
+            8 => u.duck.push(audio.SidechainDucker.new(0.0))
+            _ => ()
+        }
+        return u
+    }
+    match kind {
+        1 => u.drums.push(audio.HybridDrumRack.new())
+        2 | 3 | 4 => {
+            let patch = match kind {
+                2 => audio.AnalogPatch { gain: 0.50, ..audio.AnalogPatch.moog_lead_or_bass() }
+                3 => audio.AnalogPatch { gain: 0.30, ..audio.AnalogPatch.juno_strings() }
+                _ => audio.AnalogPatch { glide_ms: 0.0, amp_sustain: 0.45, gain: 0.36, ..audio.AnalogPatch.moog_lead_or_bass() }
+            }
+            u.synth.push(audio.AnalogPolySynth.with_config(patch, 8, SR, 0xDA0 + strip))
+            u.patch.push(patch)
+        }
+        5 => for _ in 0..FM_VOICES { u.fm.push(audio.FmVoice.new()) }
+        6 => for _ in 0..PLUCK_VOICES { u.pluck.push(audio.PluckVoice.new()) }
+        _ => ()
+    }
+    u
+}
+
+@budget(max_heap_allocs: 0)
+priv fn fm_patch(p: [f32; 8]) -> audio.FmPatch {
+    let ratios: [f32; 6] = [1.0, 2.0, 3.0, 3.5, 5.0, 7.0]
+    let r = ratios[std.num.min((p[1] * 6.0).to_u64(), 5)]
+    let env = audio.FmOpEnv {
+        decay_ms: 60.0 * audio.fast_exp2(p[2] * 6.0)
+        sustain: p[4]
+        release_ms: 30.0 * audio.fast_exp2(p[3] * 6.0)
+    }
+    audio.FmPatch {
+        ratios: [1.0, r, 1.003, r + 0.005]
+        mod_index: 0.2 + p[0] * 4.0
+        feedback: p[5] * 0.8
+        envs: [env, env, env, env]
+    }
+}
+
+/// Starts or ends a note, or tells `Duck` about a kick.
+@budget(max_heap_allocs: 0)
+fn Unit.handle(mut u: Unit, kind: EventKind, sample_len: u64) {
+    match kind {
+        .Kick { vel } => if !u.duck.is_empty() { u.duck[0].trigger_kick(vel) }
+        .Off { midi } => {
+            if !u.synth.is_empty() { u.synth[0].note_off_midi(midi) }
+            for i in 0..u.fm.len() { if u.fm_note[i] == midi && u.fm[i].gate { u.fm[i].release() } }
+            for i in 0..SAMPLER_VOICES { if u.grains[i].midi == midi { u.grains[i].held = false } }
+        }
+        .On { row, midi, vel } => {
+            u.hits = u.hits.wrapping_add(1)
+            match u.kind {
+                1 => {
+                    let role: audio.PadRole = match row { 0 => .Kick, 1 => .Clap, 2 => .ClosedHat, 3 => .OpenHat, _ => .Rim }
+                    let (tune, punch, tight, bright) = (u.p[0], u.p[1], u.p[2], u.p[3])
+                    u.drums[0].trigger(role, [], [], vel, (tune - 0.5) * 24.0, .None, tight, punch, bright, 0.0, u.hits)
+                }
+                5 => {
+                    let i = audio.pick_fm_voice(u.fm)
+                    u.fm[i].trigger_custom(fm_patch(u.p), 440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel * 0.6, 0.0)
+                    u.fm_note[i] = midi
+                }
+                6 => {
+                    let i = u.hits % PLUCK_VOICES
+                    let (damp, pick, bright) = (u.p[0], u.p[1], u.p[2])
+                    u.pluck[i].trigger(440.0 * audio.fast_exp2((midi - 69.0) / 12.0), vel, 0.0, damp, pick, bright, 0.0, u.hits)
+                }
+                2 | 3 | 4 => u.synth[0].note_on_midi(midi, vel)
+                8 => u.sample_on(midi, vel, sample_len)
+                _ => ()
+            }
+        }
+    }
+}
+
+/// Turns knobs into device settings, once a block.
+@budget(max_heap_allocs: 0)
+fn Unit.configure(mut u: Unit, tempo: f32) {
+    if !u.synth.is_empty() {
+        let rel = 20.0 * audio.fast_exp2(u.p[3] * 7.5)
+        let attack = audio.fast_exp2(u.p[4] * 11.0)
+        u.patch[0].lpf_cutoff_hz = 60.0 * audio.fast_exp2(u.p[0] * 7.6)
+        u.patch[0].lpf_res = u.p[1] * 0.92
+        u.patch[0].lpf_env_oct = u.p[2] * 6.0
+        u.patch[0].amp_release_ms = rel
+        u.patch[0].mod_release_ms = rel
+        u.patch[0].amp_attack_ms = attack
+        u.patch[0].osc2_detune = u.p[5] * 40.0
+        u.patch[0].sub_level = u.p[6]
+        u.patch[0].lpf_drive = 0.7 + u.p[7] * 3.0
+        u.synth[0].set_patch(u.patch[0])
+    }
+    if u.slot == 1 && u.kind == SAMPLER {
+        let hz = 60.0 * audio.fast_exp2(u.p[5] * 8.2)
+        u.svf_l.set_params(hz, 0.7)
+        u.svf_r.set_params(hz, 0.7)
+    }
+    if u.slot < 2 { return }
+    let (x, y, z) = (u.p[0], u.p[1], u.p[2])
+    match u.kind {
+        1 => {
+            let hz = 30.0 * audio.fast_exp2(x * 9.2)
+            let q = 0.6 + y * y * 9.0
+            u.svf_l.set_params(hz, q)
+            u.svf_r.set_params(hz, q)
+        }
+        3 => u.chorus[0].set_params(0.05 + x * x * 6.0, y, z)
+        4 => {
+            let beats: [f32; 6] = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0]
+            let n = std.num.min((x * 6.0).to_u64(), 5)
+            u.echo[0].set_params(beats[n] * 60000.0 / tempo, y * 0.82)
+        }
+        // Recomputing the reverb is the one costly setting, so only when it moves.
+        5 => if (x - u.a).abs() > 0.002 || (y - u.b).abs() > 0.002 {
+            u.a = x
+            u.b = y
+            u.reverb[0].set_params(0.3 + x * x * 9.0, 12.0, y)
+        }
+        6 => {
+            u.glue[0].thresh_db = -6.0 - x * 30.0
+            u.glue[0].makeup_lin = audio.db_to_lin(y * 18.0)
+            u.glue[0].mix = z
+        }
+        7 => u.grit[0].set_params(16.0 - x * 13.0, 1.0 + y * y * 30.0, 0.0, 0.0)
+        8 => u.duck[0].set_pump_db(x * 18.0)
+        _ => ()
+    }
+}
+
+/// An effect's next frame.
+@budget(max_heap_allocs: 0)
+fn Unit.step(mut f: Unit, l: f32, r: f32) -> (f32, f32) {
+    let mix = f.p[2]
+    match f.kind {
+        1 => {
+            let mode: audio.SvfMode = if mix < 0.34 { .LowPass } else if mix < 0.67 { .BandPass } else { .HighPass }
+            (f.svf_l.step(mode, l), f.svf_r.step(mode, r))
+        }
+        2 => {
+            let push = 1.0 + f.p[0] * 3.0
+            let (a, b) = f.tape[0].step(l * push, r * push, f.p[0], f.p[1])
+            (l + (a - l) * mix, r + (b - r) * mix)
+        }
+        3 => f.chorus[0].step(l, r)
+        4 => {
+            let (a, b) = f.echo[0].step(l, r)
+            (l + a * mix * 1.6, r + b * mix * 1.6)
+        }
+        5 => {
+            let (a, b) = f.reverb[0].step(l, r, false)
+            (l * (1.0 - mix * 0.6) + a * mix, r * (1.0 - mix * 0.6) + b * mix)
+        }
+        6 => f.glue[0].step(l, r)
+        7 => {
+            let (a, b) = f.grit[0].step(l, r)
+            (l + (a - l) * mix, r + (b - r) * mix)
+        }
+        8 => f.duck[0].step(l, r)
+        _ => (l, r)
+    }
+}
+
+/// Adds what an instrument plays from frame `from` to `to` to `out`. `sound` is the sampler's.
+@budget(max_heap_allocs: 0)
+fn Unit.play(mut u: Unit, mut out: [f32], sound: [f32], from: u64, to: u64) {
+    // An audio track's regions are in `out` already.
+    if from >= to || u.kind == AUDIO { return }
+    if u.kind == SAMPLER {
+        u.play_samples(mut out, sound, from, to)
+        return
+    }
+    if !u.synth.is_empty() {
+        u.synth[0].render_stereo_add(mut out[from * 2..to * 2], to - from)
+        return
+    }
+    for n in from..to {
+        let a: f32 = 0.0
+        let b: f32 = 0.0
+        if !u.drums.is_empty() {
+            let (x, y, _, _, _, _) = u.drums[0].step([], false)
+            a = x
+            b = y
+        }
+        for i in 0..u.fm.len() {
+            if u.fm[i].active {
+                let (x, y) = u.fm[i].step()
+                a += x
+                b += y
+            }
+        }
+        for i in 0..u.pluck.len() {
+            let (x, y) = u.pluck[i].step()
+            a += x
+            b += y
+        }
+        out[n * 2] += a
+        out[n * 2 + 1] += b
+    }
+}
+
+/// A rack slot, and the changes going on in it. A change that comes in the middle of another waits for it,
+/// and only the last one waiting is ever heard. Both lists hold at most one device.
+struct Place {
+    now: Unit
+    was: Vec<Unit>
+    next: Vec<Unit>
+    /// Frames since `now` took over from `was`.
+    changed: u64 = 0
+}
+
+fn Place.new(move u: Unit) -> Place { Place { now: move u, was: Vec.with_capacity(1), next: Vec.with_capacity(1) } }
+
+/// Puts `u` in the slot as soon as it is free to change. `done` takes what will never be heard again.
+@budget(max_heap_allocs: 0)
+fn Place.change(mut x: Place, move u: Unit, mut done: Vec<Unit>) {
+    if x.next.try_pop() is .Some(skipped) { done.push(move skipped) }
+    x.next.push(move u)
+    x.settle(mut done)
+}
+
+/// Ends a change that is over, and starts one that is waiting. Once a block.
+@budget(max_heap_allocs: 0)
+fn Place.settle(mut x: Place, mut done: Vec<Unit>) {
+    if !x.was.is_empty() {
+        if x.changed < CHANGE + x.warm_up() { return }
+        if x.was.try_pop() is .Some(old) { done.push(move old) }
+    }
+    if x.next.try_pop() is .Some(fresh) {
+        x.was.push(std.mem.replace(mut x.now, move fresh))
+        x.changed = 0
+    }
+}
+
+/// Whether the device the song has here is the one playing. If not, that one is still to come.
+@budget(max_heap_allocs: 0)
+fn Place.current(x: Place) -> bool { x.next.is_empty() }
+
+/// How long `now` listens before it is heard.
+@budget(max_heap_allocs: 0)
+fn Place.warm_up(x: Place) -> u64 { if x.now.slot >= 2 { CHANGE } else { 0 } }
+
+/// During a change, how much of its input `now` gets at frame `n` of this block, if it is an effect.
+@budget(max_heap_allocs: 0)
+fn Place.feed(x: Place, n: u64) -> f32 { std.num.min((x.changed + n).to_f32() / CHANGE.to_f32(), 1.0) }
+
+/// During a change, how much of `now` is heard. The rest is `was`.
+@budget(max_heap_allocs: 0)
+fn Place.share(x: Place, n: u64) -> f32 {
+    clamp(((x.changed + n).to_f32() - x.warm_up().to_f32()) / CHANGE.to_f32(), 0.0, 1.0)
+}
