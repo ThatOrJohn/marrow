@@ -9,8 +9,11 @@ const VELOCITY_H: f32 = 54.0
 const GRAB: f32 = 7.0
 
 /// A flat rectangle, cut to the roll's width.
-priv fn slab(mut out: Vec<ui.engine.TriInst>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
-    let (a, b) = (engine.clamp(x, 0.0, ROLL_W), engine.clamp(x + w, 0.0, ROLL_W))
+priv fn slab(mut out: Vec<ui.engine.TriInst>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) { slab_in(mut out, ROLL_W, x, y, w, h, ink) }
+
+/// A flat rectangle, cut to between 0 and `wide`.
+fn slab_in(mut out: Vec<ui.engine.TriInst>, wide: f32, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let (a, b) = (engine.clamp(x, 0.0, wide), engine.clamp(x + w, 0.0, wide))
     if b <= a || h <= 0.0 { return }
     // The shared edge is sharp, so no seam shows along the diagonal.
     out.push(ui.engine.tri_solid(a, y, b, y, b, y + h, ink, 1.0, ui.engine.NO_CLIP, ui.engine.TRI_SHARP_CA))
@@ -108,7 +111,7 @@ priv fn row_name(s: State, row: u64) -> str {
     "${engine.KEY_NAMES[row % 12]}${(row / 12).to_i64() - 1}"
 }
 
-priv fn how(m: ui.Mods, button: ui.Button) -> Press {
+fn how(m: ui.Mods, button: ui.Button) -> Press {
     if button == .Right { .Erase } else if m.shift { .Extend } else if m.opt { .Copy } else { .Plain }
 }
 

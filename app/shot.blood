@@ -20,11 +20,11 @@ priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
 }
 
 /// A state as it looks mid-song, without an engine running.
-priv fn mid_song(track: u64, arrange: bool) -> app.State {
+priv fn mid_song(track: u64, page: app.Page) -> app.State {
     let s = app.State.new(engine.Project.demo(), "song.json")
     s.track = track
     app.show_notes(mut s)
-    s.arrange = arrange
+    s.page = page
     s.playing = true
     s.metronome = true
     s.keyboards = 2
@@ -49,12 +49,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         return 2
     }
     provide { ui.WindowHost } {
-        let a = shoot("${args[0]}/arrange.png", mid_song(1, true))
-        let keys = mid_song(2, false)
+        let a = shoot("${args[0]}/arrange.png", mid_song(1, .Arrange))
+        let keys = mid_song(2, .Notes)
         keys.armed = .Some(0)
         let b = shoot("${args[0]}/notes.png", move keys)
         // A long, uneven take over a drag in progress, and the drum rows.
-        let take = mid_song(5, false)
+        let take = mid_song(5, .Notes)
         take.song.apply(.Length { at: take.slot(), bars: 4 })
         for i in 0..60u64 {
             let vel = 30 + i * 37 % 97
@@ -65,11 +65,28 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         take.recording = true
         take.tel[engine.TEL_PART + 5] = 2.0
         let e = shoot("${args[0]}/take.png", move take)
-        let f = shoot("${args[0]}/drums.png", mid_song(0, false))
-        let c = shoot("${args[0]}/master.png", mid_song(engine.MASTER, true))
-        let pick = mid_song(engine.MASTER, true)
+        let f = shoot("${args[0]}/drums.png", mid_song(0, .Notes))
+        let c = shoot("${args[0]}/master.png", mid_song(engine.MASTER, .Arrange))
+        // A drawn lane being recorded over, and an empty one, close up.
+        let sweep = mid_song(2, .Automate)
+        for c in sweep.song.install(2, 3, 1) { sweep.song.apply(c) }
+        let cut = engine.param(2, 3, 0)
+        let shape: [(u64, f32); 7] = [(0, 0.1), (4, 0.75), (8, 0.3), (12, 0.6), (13, 0.95), (16, 0.2), (40, 0.5)]
+        for (bar, v) in shape { sweep.song.apply(.Point { p: cut, at: bar * engine.BAR, v: (v * 65535.0).to_u64() }) }
+        sweep.knob = cut
+        sweep.write = true
+        sweep.sweeping = true
+        sweep.sweep_of = cut
+        sweep.swept = [engine.Point.new(42000.0, 0.5), engine.Point.new(47000.0, 0.15)]
+        sweep.tel[engine.TEL_SPOT] = 51360.0
+        let g = shoot("${args[0]}/automate.png", move sweep)
+        let close = mid_song(engine.MASTER, .Automate)
+        close.span = 4
+        close.lane_left = 12
+        let h = shoot("${args[0]}/lane.png", move close)
+        let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

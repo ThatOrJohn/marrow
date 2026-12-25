@@ -1,11 +1,15 @@
 /// Checks live audio on this machine without making a sound: plays the demo at zero volume for seven
 /// seconds, or all sixteen tracks with full racks, and reports engine load and dropouts. Before
 /// that it presses a MIDI key, and checks that the first track answers. After it, it records a key
-/// held for a fifth of a second, and checks that the take comes back that long.
+/// held for a fifth of a second, and checks that the take comes back that long. In between it moves a
+/// knob for a second, and checks that the move comes back too.
 /// `blood run --release app.probe.main -- [full]`
 namespace app.probe
 
-/// Every track in use, on every bar, with three effects each.
+/// The knob the probe moves.
+const KNOB: u64 = 88
+
+/// Every track in use, on every bar, with three effects and eight full lanes each.
 priv fn full_song() -> engine.Project {
     let p = engine.Project.demo()
     for t in 6..engine.TRACKS {
@@ -13,6 +17,7 @@ priv fn full_song() -> engine.Project {
         for row in 0..4u64 { p.apply(.Note { at: engine.clip_slot(t, 0), n: engine.Note { start: row * engine.BEAT, len: 2 * engine.BEAT, pitch: 48 + row * 4, vel: 100 } }) }
     }
     for t in 0..engine.TRACKS {
+        for k in 0..engine.KNOBS { for i in 0..engine.POINTS { p.apply(.Point { p: engine.param(t, 1, k), at: i * 60, v: 20000 + i * 7919 % 20000 }) } }
         for slot in 2..engine.SLOTS { for c in p.install(t, slot, 1 + (t + slot) % 8) { p.apply(c) } }
         for bar in 0..16u64 { if p.timeline[t * engine.BARS + bar] == 0 { p.apply(.Clip { t, bar, v: 1 }) } }
     }
@@ -52,6 +57,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
                     device.Sys.midi_feed([0x20802400])
                     let _ = device.Sys.cmd_push(engine.Cmd.Play(true).encode())
                 }
+                // While the timeline plays: the third track's cutoff, up and then held.
+                if i == 40 { let _ = device.Sys.cmd_push(engine.Cmd.Touch { p: KNOB, write: true }.encode()) }
+                if i > 40 && i <= 50 { let _ = device.Sys.cmd_push(engine.Cmd.Param { p: KNOB, v: (i - 40).to_f32() * 0.1 }.encode()) }
+                if i == 60 { let _ = device.Sys.cmd_push(engine.Cmd.Untouch.encode()) }
                 if i == 100 {
                     let _ = device.Sys.cmd_push(engine.Cmd.Focus(2).encode())
                     let _ = device.Sys.cmd_push(engine.Cmd.Follow(false).encode())
@@ -72,17 +81,25 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         }
         let take: Vec<engine.Note> = []
         let ended = false
+        let points: Vec<engine.Point> = []
+        let let_go = false
         while engine.Cmd.decode(device.Sys.take_pop()) is .Some(c) {
             match c {
                 .Note { n, .. } => take.push(n)
                 .Record { .. } => ended = true
+                .Point { at, v, .. } => points.push(engine.Point { at, v })
+                .Untouch => let_go = true
                 _ => ()
             }
         }
         // 390 ticks at the demo's tempo, and sleeping is never exact.
         let kept = ended && take.len() == 1 && take[0].vel == 0x55 && take[0].len > 330 && take[0].len < 520
+        // A second is 1952 ticks. It has to start near the cue's bar and finish at the top.
+        let n = points.len()
+        let moves = let_go && n > 1 && n < 40 && points[0].at > 12 * engine.BAR && points[n - 1].v == engine.FULL
+            && points[n - 1].at > points[0].at + 1700 && points[n - 1].at < points[0].at + 2700
         let late = device.Sys.underruns() - early
-        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
-        if quiet && heard && moved && kept && late == 0 { 0 } else { 1 }
+        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        if quiet && heard && moved && kept && moves && late == 0 { 0 } else { 1 }
     }
 }

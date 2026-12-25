@@ -1,0 +1,138 @@
+/// Automation: a lane per knob, holding the points its value passes through along the timeline.
+///
+/// A lane belongs to the same slot in `params` that the knob does. An empty one leaves the knob alone.
+namespace engine
+
+/// Ticks in the longest song.
+pub const SONG_TICKS: u64 = 245760
+/// The most points a lane holds. The engine sets this much aside, so edits never allocate there.
+pub const POINTS: u64 = 1024
+/// A point's value at the top of the knob.
+pub const FULL: u64 = 65535
+/// How far a recorded or drawn curve may stray from the hand, in turns of the knob.
+const STRAY: f32 = 0.004
+
+/// One place a lane passes through: `at` ticks into the song, with the knob at `v` out of `FULL`.
+/// Whole numbers, so a point is the same in the window, the engine and the file.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Point {
+    pub at: u64
+    pub v: u64
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Point.new(at: f64, v: f32) -> Point {
+    Point {
+        at: std.num.min(std.num.max(at + 0.5, 0.0).to_u64(), SONG_TICKS - 1)
+        v: (clamp(v, 0.0, 1.0) * FULL.to_f32() + 0.5).to_u64()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Point.value(x: Point) -> f32 { x.v.to_f32() / FULL.to_f32() }
+
+@budget(max_heap_allocs: 0)
+fn Point.sound(x: Point) -> bool { x.at < SONG_TICKS && x.v <= FULL }
+
+/// Where the point at `at` is in `lane`, or would go, and whether it is there.
+@budget(max_heap_allocs: 0)
+pub fn find_point(lane: [Point], at: u64) -> (u64, bool) {
+    let lo: u64 = 0
+    let hi = lane.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if lane[mid].at < at { lo = mid + 1 } else { hi = mid }
+    }
+    (lo, lo < lane.len() && lane[lo].at == at)
+}
+
+/// The value `at` ticks into the song: a straight line between points, and level before the first
+/// and after the last. The lane can't be empty.
+@budget(max_heap_allocs: 0)
+pub fn value_at(lane: [Point], at: f64) -> f32 {
+    let (i, _) = find_point(lane, std.num.max(std.f64.ceil(at), 0.0).to_u64())
+    if i == 0 { return lane[0].value() }
+    if i == lane.len() { return lane[i - 1].value() }
+    let (a, b) = (lane[i - 1], lane[i])
+    let x = ((at - a.at.to_f64()) / (b.at - a.at).to_f64()).to_f32()
+    a.value() + (b.value() - a.value()) * x
+}
+
+/// `lane` with everything from the first to the last of `drawn` replaced by it. Either side keeps
+/// the values it had, with a jump where the two don't meet.
+pub fn redrawn(lane: [Point], drawn: [Point]) -> Vec<Point> {
+    let out: Vec<Point> = []
+    if drawn.len() == 0 {
+        for x in lane { out.push(x) }
+        return out
+    }
+    let (first, last) = (drawn[0], drawn[drawn.len() - 1])
+    for x in lane { if x.at < first.at { out.push(x) } }
+    if lane.len() > 0 && first.at > 0 {
+        let was = value_at(lane, (first.at - 1).to_f64())
+        let there = !out.is_empty() && out[out.len() - 1].at == first.at - 1
+        if !there && (was - first.value()).abs() > STRAY { out.push(Point.new((first.at - 1).to_f64(), was)) }
+    }
+    for x in drawn { out.push(x) }
+    if lane.len() > 0 && last.at + 1 < SONG_TICKS {
+        let was = value_at(lane, (last.at + 1).to_f64())
+        let there = find_point(lane, last.at + 1).1
+        if !there && (was - last.value()).abs() > STRAY { out.push(Point.new((last.at + 1).to_f64(), was)) }
+    }
+    for x in lane { if x.at > last.at { out.push(x) } }
+    out
+}
+
+/// Turns a moving hand into few points: feed it where the knob is, and it returns the points to
+/// keep. The lines between them pass within `STRAY` of everything it was fed. It holds a fixed
+/// amount, so the engine can use it.
+@derive(Copy)
+pub struct Sweep {
+    /// The last point kept.
+    from: (f64, f32)
+    /// The newest place fed, not kept yet.
+    last: (f64, f32)
+    /// Slopes from `from` that pass close enough to everything fed since.
+    lo: f32 = -1.0e30
+    hi: f32 = 1.0e30
+}
+
+/// Starts at a point, which the caller keeps.
+@budget(max_heap_allocs: 0)
+pub fn Sweep.new(at: f64, v: f32) -> Sweep { Sweep { from: (at, v), last: (at, v) } }
+
+/// Moves on to `v` at `at`, or a tick after the last place if that isn't later.
+@budget(max_heap_allocs: 0)
+pub fn Sweep.add(mut s: Sweep, at: f64, v: f32) -> Option<Point> {
+    let x = std.num.max(at, s.last.0 + 1.0)
+    let kept: Option<Point> = .None
+    if s.last.0 > s.from.0 {
+        let slope = (v - s.from.1) / (x - s.from.0).to_f32()
+        if slope < s.lo || slope > s.hi {
+            kept = .Some(Point.new(s.last.0, s.last.1))
+            s.from = s.last
+            s.lo = -1.0e30
+            s.hi = 1.0e30
+        }
+    }
+    let run = (x - s.from.0).to_f32()
+    s.lo = std.num.max(s.lo, (v - STRAY - s.from.1) / run)
+    s.hi = std.num.min(s.hi, (v + STRAY - s.from.1) / run)
+    s.last = (x, v)
+    kept
+}
+
+/// The point to finish on.
+@budget(max_heap_allocs: 0)
+pub fn Sweep.end(s: Sweep) -> Point { Point.new(s.last.0, s.last.1) }
+
+/// `drawn` with only the points it needs.
+pub fn thinned(drawn: [Point]) -> Vec<Point> {
+    let out: Vec<Point> = []
+    if drawn.len() == 0 { return out }
+    out.push(drawn[0])
+    let s = Sweep.new(drawn[0].at.to_f64(), drawn[0].value())
+    for x in drawn[1..drawn.len()] { if s.add(x.at.to_f64(), x.value()) is .Some(p) { out.push(p) } }
+    if drawn.len() > 1 { out.push(s.end()) }
+    out
+}

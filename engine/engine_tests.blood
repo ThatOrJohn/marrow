@@ -37,6 +37,8 @@ test "commands survive the queue encoding" {
         .Mute { t: 15, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
         .Preview { t: 15, pitch: 127 }, .Device { strip: MASTER, slot: 4, kind: 8 }, .Clip { t: 15, bar: 63, v: 8 },
         .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
+        .Point { p: PARAMS - 1, at: SONG_TICKS - 1, v: FULL }, .Point { p: 0, at: 0, v: 0 }, .Unpoint { p: PARAMS - 1, at: SONG_TICKS - 1 },
+        .Touch { p: PARAMS - 1, write: true }, .Touch { p: 0, write: false }, .Untouch,
     ]
     for c in all {
         assert c.encode() != 0
@@ -52,7 +54,7 @@ test "undoing an edit restores the song exactly" {
         .Note { at: 0, n: Note { start: 0, len: 9, pitch: 36, vel: 9 } }, .Note { at: 0, n: Note { start: 0, len: 0, pitch: 36, vel: 0 } }, .Tempo(99.0),
         .Key(2), .Scale(1), .Shape { m: 0, v: 3 }, .Rate { m: 0, v: 1 }, .Mute { t: 1, on: true },
         .Solo { t: 2, on: true }, .Device { strip: 1, slot: 1, kind: 5 }, .Device { strip: MASTER, slot: 2, kind: 1 },
-        .Clip { t: 0, bar: 20, v: 2 },
+        .Clip { t: 0, bar: 20, v: 2 }, .Point { p: 9, at: 77, v: 5 },
     ]
     for c in edits {
         let p = Project.demo()
@@ -71,7 +73,8 @@ test "out-of-range edits are ignored" {
         .Note { at: 0, n: Note { start: MAX_TICKS, len: 1, pitch: 1, vel: 1 } }, .Note { at: 0, n: Note { start: 0, len: 1, pitch: 128, vel: 1 } },
         .Note { at: 0, n: Note { start: 0, len: 0, pitch: 1, vel: 1 } }, .Note { at: 0, n: Note { start: 5, len: 0, pitch: 1, vel: 0 } }, .Key(12),
         .Mute { t: 200, on: true }, .Device { strip: MASTER, slot: 1, kind: 1 }, .Device { strip: 0, slot: 0, kind: 1 },
-        .Device { strip: 0, slot: 2, kind: 99 }, .Clip { t: 0, bar: 64, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
+        .Point { p: PARAMS, at: 0, v: 0 }, .Point { p: 0, at: SONG_TICKS, v: 0 }, .Point { p: 0, at: 0, v: FULL + 1 },
+        .Unpoint { p: PARAMS, at: 0 }, .Unpoint { p: 0, at: 5 }, .Device { strip: 0, slot: 2, kind: 99 }, .Clip { t: 0, bar: 64, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
     ]
     for c in bad {
         p.apply(c)
@@ -95,6 +98,9 @@ test "a damaged project is refused" {
     let o = Project.demo()
     o.notes[0].reverse()
     assert !o.valid()
+    let l = Project.demo()
+    l.lanes[3] = [Point { at: 9, v: 1 }, Point { at: 9, v: 2 }]
+    assert !l.valid()
     let q = Project.demo()
     q.params[0] = 7.0
     assert !q.valid()
@@ -657,6 +663,232 @@ test "editing notes never allocates in the engine" {
     let before = std.perf.heap_allocs()
     for i in 0..NOTES + 10 { e.apply(lanes, .Note { at: 40, n: Note { start: i, len: 1, pitch: 60, vel: 9 } }) }
     for i in 0..NOTES { e.apply(lanes, .Note { at: 40, n: Note { start: i, len: 0, pitch: 60, vel: 0 } }) }
+    assert std.perf.heap_allocs() == before
+    lanes.close()
+}
+
+test "a lane runs straight between its points and level outside them" {
+    let lane: Vec<Point> = [Point { at: 100, v: 0 }, Point { at: 200, v: FULL }, Point { at: 201, v: 0 }]
+    assert value_at(lane, 0.0) == 0.0
+    assert (value_at(lane, 125.5) - 0.255).abs() < 0.0001
+    assert value_at(lane, 200.0) == 1.0
+    assert (value_at(lane, 200.5) - 0.5).abs() < 0.0001
+    assert value_at(lane, 9000.0) == 0.0
+}
+
+test "redrawing part of a lane leaves the rest sounding the same" {
+    let lane: Vec<Point> = [Point { at: 0, v: 0 }, Point { at: 5000, v: 20000 }, Point { at: 10000, v: FULL }]
+    let now = redrawn(lane, [Point { at: 4000, v: 60000 }, Point { at: 6000, v: 60000 }])
+    for i in 0..1000u64 {
+        let at = (i * 10).to_f64()
+        let want = if i < 400 || i > 600 { value_at(lane, at) } else { 60000.0 / 65535.0 }
+        assert (value_at(now, at) - want).abs() < 0.0001
+    }
+    // The edits that get there give the same lane, and undo.
+    let p = Project.empty()
+    for c in p.relane(7, lane) { p.apply(c) }
+    assert p.lanes[7] == lane
+    for c in p.relane(7, now) { p.apply(c) }
+    assert p.lanes[7] == now && p.valid()
+    assert redrawn([], [Point { at: 3, v: 9 }]) == [Point { at: 3, v: 9 }]
+    assert redrawn(lane, []) == lane
+}
+
+test "thinning keeps the shape with far fewer points" {
+    let drawn: Vec<Point> = []
+    for i in 0..1000u64 {
+        let x = i.to_f32() / 1000.0
+        // A curve, a rest and a jump.
+        let v = if i < 500 { x * x * 4.0 } else if i < 800 { 1.0 } else { 0.25 }
+        drawn.push(Point.new((i * 9).to_f64(), v))
+    }
+    let few = thinned(drawn)
+    assert few.len() < 25
+    for x in drawn { assert (value_at(few, x.at.to_f64()) - x.value()).abs() < 0.0045 }
+}
+
+test "swapping, replacing and re-adding a device takes care of its lanes" {
+    let p = one_track(2)
+    for c in p.install(2, 2, 1) { p.apply(c) }
+    let (a, b) = (param(2, 2, 0), param(2, 3, 0))
+    p.apply(.Point { p: a, at: 5, v: 6 })
+    p.apply(.Point { p: b, at: 7, v: 8 })
+    for c in p.swap_effects(2, 2, 3) { p.apply(c) }
+    assert p.lanes[a] == [Point { at: 7, v: 8 }] && p.lanes[b] == [Point { at: 5, v: 6 }]
+    for c in p.install(2, 3, 4) { p.apply(c) }
+    assert p.lanes[b].is_empty() && !p.lanes[a].is_empty()
+    p.apply(.Point { p: param(2, 0, 0), at: 7, v: 8 })
+    for c in p.add_track(2, 3) { p.apply(c) }
+    assert p.lanes[param(2, 0, 0)].is_empty()
+}
+
+test "a version 3 song opens unchanged" {
+    let d = Project.demo()
+    let old = ProjectV3 {
+        version: 3, tempo: d.tempo, key: d.key, scale: d.scale, devices: d.devices.clone(), params: d.params.clone(), depth: d.depth.clone()
+        shape: d.shape.clone(), rate: d.rate.clone(), notes: d.notes.clone(), bars: d.bars.clone(), timeline: d.timeline.clone()
+        mute: d.mute.clone(), solo: d.solo.clone()
+    }
+    assert Project.from_v3(old) == .Some(d)
+    old.bars.push(1)
+    assert Project.from_v3(old) is .None
+}
+
+/// Strings through a filter, held for four bars.
+priv fn filtered() -> Project {
+    let p = one_track(3)
+    for c in p.install(2, 2, 1) { p.apply(c) }
+    p.apply(.Length { at: clip_slot(2, 0), bars: 4 })
+    p.apply(.Note { at: clip_slot(2, 0), n: Note { start: 0, len: 4 * BAR, pitch: 48, vel: 110 } })
+    for bar in 0..4u64 { p.apply(.Clip { t: 2, bar, v: 1 }) }
+    p
+}
+
+/// The points of control `cut` in what the engine recorded, and how many moves ended.
+priv fn swept(mut e: Engine, cut: u64) -> (Vec<Point>, u64) {
+    let points: Vec<Point> = []
+    let ends: u64 = 0
+    for c in e.taken {
+        match c {
+            .Point { p, at, v } => {
+                assert p == cut
+                points.push(Point { at, v })
+            }
+            .Untouch => ends += 1
+            _ => assert false
+        }
+    }
+    e.taken.clear()
+    (points, ends)
+}
+
+test "a recorded filter sweep plays back as it was heard, and bounces identically" {
+    let p = filtered()
+    // Swing, so that ticks and frames don't run in step.
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 0.7 })
+    let cut = param(2, 2, 0)
+    p.apply(.Param { p: cut, v: 0.2 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Play(true))
+    let heard: Vec<f32> = []
+    // Two bars, with the hand on the knob for the middle bar and a bit. It moves about 60 times a
+    // second, rests at the top, and comes part of the way back.
+    for i in 0..3000u64 {
+        if i == 700 { e.apply(lanes, .Touch { p: cut, write: true }) }
+        if i > 700 && i < 1600 && i % 12 == 0 { e.apply(lanes, .Param { p: cut, v: 0.2 + (i - 700).to_f32() / 1500.0 }) }
+        if i > 2200 && i < 2300 && i % 12 == 0 { e.apply(lanes, .Param { p: cut, v: 0.8 - (i - 2200).to_f32() / 250.0 }) }
+        if i == 2400 { e.apply(lanes, .Untouch) }
+        let _ = render_n(mut e, lanes, BLOCK)
+        heard.push(e.eff[cut])
+    }
+    let (points, ends) = swept(mut e, cut)
+    assert ends == 1 && points.len() > 3 && points.len() < 40
+    let song = p.clone()
+    for x in points { song.apply(.Point { p: cut, at: x.at, v: x.v }) }
+    // Where the knob was left doesn't matter any more.
+    song.apply(.Param { p: cut, v: 0.0 })
+    assert song.valid()
+    let again = Engine.new(song)
+    let lanes2 = Lanes.new(song)
+    again.apply(lanes2, .Play(true))
+    let live: Vec<f32> = []
+    for i in 0..3000u64 {
+        live.append_copy(render_n(mut again, lanes2, BLOCK))
+        // The hand moved in steps of 0.008 to 0.048 and the lane joins them up, a block apart at most.
+        assert (again.eff[cut] - heard[i]).abs() < 0.06
+        if i > 1700 && i < 2190 { assert (again.eff[cut] - heard[i]).abs() < 0.005 }
+    }
+    let buf = bounce(song)
+    assert live.view_of() == buf.samples[0..live.len()]
+    // And the sweep can be heard.
+    assert bounce(p).samples != buf.samples
+    lanes.close()
+    lanes2.close()
+}
+
+test "a move is written where the player was hearing, and follows the song around" {
+    let p = one_track(3)
+    p.apply(.Clip { t: 2, bar: 1, v: 1 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 48000)
+    // 120 BPM: 25 frames to a tick, so 4800 frames is 192 ticks.
+    e.lag = 4800.0
+    e.apply(lanes, .Param { p: 9, v: 0.0 })
+    e.apply(lanes, .Touch { p: 9, write: true })
+    let _ = render_n(mut e, lanes, 96000)
+    e.apply(lanes, .Untouch)
+    let (a, _) = swept(mut e, 9)
+    assert a[0] == Point { at: 1920 - 192, v: 0 }
+    assert a[a.len() - 1].at > 5500 && a[a.len() - 1].at < 1920 + BAR
+    // Across the end of the two-bar song: up to its last ticks, then on from the first.
+    e.apply(lanes, .Touch { p: 9, write: true })
+    let _ = render_n(mut e, lanes, 96000)
+    e.apply(lanes, .Param { p: 9, v: 1.0 })
+    e.apply(lanes, .Play(false))
+    let (b, ends) = swept(mut e, 9)
+    assert ends == 1
+    let turn: u64 = 0
+    for i in 1..b.len() { if b[i].at < b[i - 1].at { turn = i } }
+    assert turn > 0 && b[turn - 1].at >= 2 * BAR - 4 && b[turn].at <= 4
+    assert b[b.len() - 1].v == FULL
+    // It ended with the music, so letting go adds nothing. Nor does touching a knob in silence.
+    e.apply(lanes, .Untouch)
+    assert e.taken.is_empty()
+    e.apply(lanes, .Touch { p: 9, write: true })
+    assert swept(mut e, 9) == ([], 1)
+    lanes.close()
+}
+
+test "lanes play with the timeline only, give way to a hand, and hold after a stop" {
+    let p = one_track(3)
+    let level = param(2, 0, 0)
+    for bar in 0..2u64 { p.apply(.Clip { t: 2, bar, v: 1 }) }
+    p.apply(.Param { p: level, v: 0.9 })
+    p.apply(.Point { p: level, at: 0, v: 0 })
+    p.apply(.Point { p: level, at: BAR, v: FULL / 2 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    assert e.eff[level] == 0.0
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 48000)
+    assert (e.eff[level] - 0.25).abs() < 0.002
+    e.apply(lanes, .Touch { p: level, write: false })
+    let _ = render_n(mut e, lanes, 64)
+    assert e.eff[level] == 0.9
+    e.apply(lanes, .Untouch)
+    assert e.taken.is_empty()
+    e.apply(lanes, .Play(false))
+    let _ = render_n(mut e, lanes, 48000)
+    assert (e.eff[level] - 0.25).abs() < 0.002
+    e.apply(lanes, .Seek(1))
+    let _ = render_n(mut e, lanes, 64)
+    assert (e.eff[level] - 0.5).abs() < 0.002
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 4800)
+    assert e.spot == -1.0 && e.eff[level] == 0.9
+    lanes.close()
+}
+
+test "recording and editing automation never allocates in the engine" {
+    let e = Engine.new(Project.demo())
+    let lanes = Lanes.new(e.project)
+    let out: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    e.apply(lanes, .Play(true))
+    e.render(lanes, mut out)
+    let before = std.perf.heap_allocs()
+    e.apply(lanes, .Touch { p: 5, write: true })
+    for i in 0..2000u64 {
+        e.apply(lanes, .Param { p: 5, v: (i % 7).to_f32() / 7.0 })
+        e.render(lanes, mut out)
+    }
+    e.apply(lanes, .Untouch)
+    for i in 0..POINTS + 10 { e.apply(lanes, .Point { p: 9, at: i * 3, v: i }) }
+    assert e.project.lanes[9].len() == POINTS
+    for i in 0..POINTS { e.apply(lanes, .Unpoint { p: 9, at: i * 3 }) }
     assert std.perf.heap_allocs() == before
     lanes.close()
 }
