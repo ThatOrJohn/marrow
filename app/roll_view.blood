@@ -90,6 +90,7 @@ priv fn paint_notes(s: State, notes: Vec<(engine.Note, bool)>, mut out: Vec<ui.e
     let row_h = ROLL_H / rows.to_f32()
     let rgb = strip_ink(s.track)
     for (n, on) in notes {
+        let live = sounding(s, n)
         let x = roll_x(s, n.start)
         let w = std.num.max(roll_x(s, n.start + n.len) - x - 1.0, 3.0)
         let down = row_down(s, s.row_of(n))
@@ -100,7 +101,9 @@ priv fn paint_notes(s: State, notes: Vec<(engine.Note, bool)>, mut out: Vec<ui.e
             slab(mut out, x, ROLL_H - 3.0, w, 2.0, note_ink(rgb, n.vel, on))
         } else {
             let (top, tall) = (down * row_h + 0.5, row_h - 2.0)
-            if n.slide && !s.drums() { wedge(mut out, x + 1.0, top, w, tall, note_ink(rgb, n.vel, on)) } else { slab(mut out, x + 1.0, top, w, tall, note_ink(rgb, n.vel, on)) }
+            if live { slab(mut out, x - 3.0, top - 4.0, w + 8.0, tall + 8.0, ui.Color.from_rgb(rgb, 0.35)) }
+            let shade = if live { ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.55) } else { note_ink(rgb, n.vel, on) }
+            if n.slide && !s.drums() { wedge(mut out, x + 1.0, top, w, tall, shade) } else { slab(mut out, x + 1.0, top, w, tall, shade) }
         }
     }
     if s.gesture is .Box { tick, row, to_tick, to_row } {
@@ -111,10 +114,21 @@ priv fn paint_notes(s: State, notes: Vec<(engine.Note, bool)>, mut out: Vec<ui.e
     }
 }
 
+/// The tick of the pattern on show that is playing, if it is.
+priv fn playing_tick(s: State) -> Option<u64> {
+    if !s.playing || s.tel[engine.TEL_CLIP + s.track].to_u64() != s.pattern[s.track] + 1 { return .None }
+    .Some(((s.tel[engine.TEL_PART + s.track] * 16.0 + s.tel[engine.TEL_STEP]) * engine.STEP.to_f32()).to_u64())
+}
+
+/// Whether `n` is being heard.
+priv fn sounding(s: State, n: engine.Note) -> bool {
+    if playing_tick(s) is .Some(t) { t >= n.start && t < n.start + n.len } else { false }
+}
+
 /// Where the pattern is playing, across the roll, or `.None` if it isn't on show.
 priv fn playhead(s: State) -> Option<f32> {
-    if !s.playing || s.tel[engine.TEL_CLIP + s.track].to_u64() != s.pattern[s.track] + 1 { return .None }
-    let x = roll_x(s, ((s.tel[engine.TEL_PART + s.track] * 16.0 + s.tel[engine.TEL_STEP]) * engine.STEP.to_f32()).to_u64())
+    let .Some(t) = playing_tick(s) else { return .None }
+    let x = roll_x(s, t)
     if x >= 0.0 && x < ROLL_W { .Some(x) } else { .None }
 }
 
@@ -155,7 +169,7 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
                 v.tris(shapes)
                 v.canvas("head", ui.Size { w: ROLL_W, h: ROLL_H }) { mut c, _ =>
                     if playhead(s) is .Some(x) {
-                        c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, ROLL_H), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
+                        playline(mut c, x, ROLL_H, if s.recording { 0xF25555 } else { TEXT })
                     }
                     aim_notes(mut c, s)
                 }

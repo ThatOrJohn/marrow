@@ -227,6 +227,8 @@ pub struct State {
     pub keyboards: u64 = 0
     /// The strip the engine last heard is selected. It starts on the first track too.
     priv focus: u64
+    /// How many bars the timeline showed when a drag on it began, so they hold still under the pointer.
+    pub held: u64 = 16
     /// The bar playback starts from.
     pub cue: u64 = 0
     pub picking: Option<Pick> = .None
@@ -704,6 +706,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.track = s.song.first_track()
         }
         .ClipDown { t, bar } => {
+            s.held = s.fitted_bars()
             open_step(mut s)
             s.track = t
             s.picking = .None
@@ -763,7 +766,10 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             }
             _ => ()
         }
-        .TapeDown { t, tick, y, grab, how } => tape_down(mut s, t, tick, y, grab, how)
+        .TapeDown { t, tick, y, grab, how } => {
+            s.held = s.fitted_bars()
+            tape_down(mut s, t, tick, y, grab, how)
+        }
         .TapeMove(tick) => tape_move(mut s, tick)
         .GainDown => if s.picked_region() is .Some(r) {
             open_step(mut s)
