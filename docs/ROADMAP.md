@@ -2,13 +2,13 @@
 
 The goal is one program with Reason's rack, Logic's arranging and mixing, FL Studio's patterns, and Bitwig's modulation.
 
-Milestones are in order, without dates. Each should leave something you can play, and is finished when its "Done when" line is true. The order is a proposal: change it here when priorities change.
+Milestones are in order, without dates. Each should leave something you can play, and is finished when its "Done when" line is true. Change the order here when priorities change.
 
 ## Where we are
 
 | Borrowed from | Works now | Biggest gap |
 |---|---|---|
-| Reason | One instrument and three reorderable effects per track | Free patching between devices |
+| Reason | One instrument and three reorderable effects per track | Longer chains with parallel branches |
 | Logic | 64-bar timeline, mute, solo, sends, master strip | Audio tracks, automation |
 | FL Studio | Eight 16-step patterns per track, drum and note grids | Longer patterns, per-note velocity |
 | Bitwig | Four song-wide modulators that can move any knob | Per-device modulators, clip launching |
@@ -55,8 +55,8 @@ Today's grid stores one cell per step, in the song's scale. It can't hold what s
 
 ### 5. The patchable rack
 
-- Any number of devices per track, connected with cables: audio, notes and modulation.
-- Parallel chains, device groups and saved presets.
+- Any number of devices per track, in a chain that can split into parallel branches, as in Bitwig.
+- Device groups and saved presets.
 - Modulators that live inside a device.
 
 ### 6. Plugins
@@ -84,8 +84,10 @@ Today's grid stores one cell per step, in the song's scale. It can't hold what s
 - **CI.** Nothing runs the checks on pull requests yet.
 - **Old songs open.** Each format change comes with a conversion and a test.
 
-## Decisions to make
+## Decisions
 
-1. **How far to take patching.** Cables everywhere, as in Reason, or a chain with parallel branches, as in Bitwig? It decides how milestone 5 works and what plugins connect to.
-2. **Which platforms.** `device/` is the only macOS-specific code of ours. Supporting others is cheaper to decide before plugins than after.
-3. **What to call it.** "Blood DAW" is a placeholder.
+Made on 2026-12-24:
+
+1. **Patching works like Bitwig's.** Devices sit in a chain that can hold parallel branches, not free cables everywhere. Milestone 5 and plugin hosting build on this.
+2. **macOS first.** Other platforms would be nice but aren't a goal. Keep platform code inside `device/` so the option stays open, and don't delay features for it.
+3. **The name is "Blood DAW" for now.**
