@@ -1,0 +1,99 @@
+/// Going from one song to another, in the same window.
+///
+/// `update` only decides where to go, in `State.next`, and says it is leaving. `open_app` then stops the engine,
+/// and starts another with the new song, so nothing of the old one can linger.
+namespace app
+
+/// What to open. Each holds a song's folder.
+@derive(Eq)
+pub enum Next {
+    /// A song that is there.
+    Song(str)
+    /// The tutorial, and its song.
+    Learn(str)
+    /// The song that comes with Marrow, or the player's own version of it if they saved one.
+    Demo(str)
+}
+
+/// The path that `ask` puts in the buffer it is given.
+priv fn path_from(ask: (mut [u8]) -> u64) -> Option<str> {
+    let buf: Vec<u8> = Vec.filled(4096, 0)
+    let n = ask(mut buf)
+    if n == 0 { return .None }
+    try { .Some(std.text.from_utf8_slice(buf[0..n])?) } catch { _ => .None }
+}
+
+/// Leaves for another song, after asking about unsaved work.
+fn go(mut s: State, move to: Next) {
+    s.gesture = .None
+    s.picking = .None
+    s.naming = .None
+    s.next = .Some(move to)
+    if s.dirty || s.taking || s.sweeping { s.asking = true } else { s.leaving = true }
+}
+
+/// Leaves for the song at `path`, if there is one that this version can open.
+pub fn go_to_song(mut s: State, path: str) needs { std.sys.Fs } {
+    let place = find_song(path)
+    let parts = path.split("/")
+    let name = parts[parts.len() - 1].clone()
+    let .Some(file) = place.file else {
+        s.notice = "$name isn't a song"
+        return
+    }
+    if load(file) is .None {
+        s.notice = "$name isn't a song that this version can open"
+        return
+    }
+    go(mut s, .Song(path.clone()))
+}
+
+fn ask_for_song(mut s: State) needs { device.Sys, std.sys.Fs } {
+    let home = std.bytes.of_str(s.home)
+    if path_from({ mut buf => device.Sys.pick_song(home, mut buf) }) is .Some(path) { go_to_song(mut s, path) }
+}
+
+fn ask_for_new(mut s: State) needs { device.Sys, std.sys.Fs } {
+    let home = std.bytes.of_str(s.home)
+    if path_from({ mut buf => device.Sys.name_song(home, mut buf) }) is .Some(path) { start_song(mut s, path) }
+}
+
+/// Makes an empty song at `path` and leaves for it. It is saved at once, so that it is where the player said
+/// even if they stop now.
+pub fn start_song(mut s: State, path: str) needs { std.sys.Fs } {
+    let folder = if path.ends_with(".marrow") { path.clone() } else { "$path.marrow" }
+    // Never over anything: what is there could be a song.
+    if std.sys.Fs.exists(folder) ?? true {
+        s.notice = "There is already something called that. Choose another name, or open it."
+        return
+    }
+    if !save(folder, engine.Project.empty()) {
+        s.notice = "Couldn't write to $folder"
+        return
+    }
+    go(mut s, .Song(folder))
+}
+
+/// Opens what was double-clicked in Finder, if anything was.
+fn mind_finder(mut s: State) needs { device.Sys, std.sys.Fs } {
+    if path_from({ mut buf => device.Sys.opened(mut buf) }) is .Some(path) { go_to_song(mut s, path) }
+}
+
+/// The window's state for what was chosen, or why it can't be opened.
+pub fn open_next(to: Next) -> Result<State, str> needs { std.sys.Fs } {
+    let (path, song) = match to {
+        .Song(p) => (p.clone(), engine.Project.empty())
+        .Learn(p) => (p.clone(), engine.Project.empty())
+        .Demo(p) => (p.clone(), engine.Project.demo())
+    }
+    let place = find_song(path)
+    if place.file is .Some(file) {
+        // Don't open another over a song we can't read: saving would destroy it.
+        let .Some(p) = load(file) else { return .Err("$file isn't a song this version can open") }
+        song = p
+    }
+    let s = State.new(song.clone(), place.folder)
+    s.bring(load_sounds(place.folder, song))
+    if to is .Learn(_) { begin_lesson(mut s) }
+    .Ok(move s)
+}

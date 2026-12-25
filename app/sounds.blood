@@ -182,7 +182,7 @@ pub fn import(mut s: State, path: str) needs { device.Sys, std.sys.Fs } {
 pub fn input_trouble(e: i32) -> str {
     match e {
         1 => "There is no microphone or other input to record from"
-        2 => "Allow the microphone for the app you started this from, in System Settings, Privacy & Security, Microphone"
+        2 => "Allow the microphone for Marrow, or for the app you started it from, in System Settings, Privacy & Security, Microphone"
         3 => "macOS is asking to use the microphone. Allow it, then try again."
         4 => "Hearing yourself needs headphones. Through speakers, the microphone would pick itself up and howl."
         _ => "Couldn't open the input (error $e)"

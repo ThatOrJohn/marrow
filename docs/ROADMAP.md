@@ -39,13 +39,11 @@ Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a fixed window
 
 ### First: an app to download
 
-Until now, Marrow has only run from source. The people the tutorial is for need something to double-click.
+The people the tutorial is for need something to double-click.
 
-- **[Core]** Give songs a home. They are saved in the folder that Marrow was started from, which means nothing to an app opened from Finder.
-- **[Core]** New and open, from the window. Both have to ask about unsaved work, as closing does.
-- **[Starter]** Start the tutorial from the window, once it can open another song.
-- **[Starter]** Build `Marrow.app`, with an icon, the reason it asks for the microphone, the license and Blood's third-party notices.
-- **[Starter]** Put it on GitHub Releases, with steps for opening it the first time. macOS warns about apps that Apple hasn't notarized, and notarizing needs a paid membership: see "Paying for it".
+- `tools/make_app.sh` builds `Marrow.app`, and the window can start, open and switch songs, and the tutorial. Built on 2026-12-25. Tested by pressing through the built app, and opening songs as Finder does. Still to do: choose a song in the **Open a song** dialog by hand, and record with the microphone from the app.
+- **[Starter]** Put it on GitHub Releases. macOS warns about apps that Apple hasn't notarized, and notarizing needs a paid membership: see "Paying for it". The steps for opening such a copy are in the README.
+- **[Starter]** A way to make a WAV file from the app. Only `app.bounce.main` can now.
 
 **Done when** someone who has never used a terminal can download Marrow, finish the tutorial, and open their song again the next day.
 

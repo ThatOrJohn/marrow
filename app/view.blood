@@ -194,12 +194,13 @@ priv fn panel(mut v: ui.View<Msg>) -> ui.StyleId {
 }
 
 priv fn transport(mut v: ui.View<Msg>, s: State) {
-    let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
     let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
     let big = v.style(words(18.0, ui.FACE_TABULAR_MONO, TEXT))
     let moves = v.style(words(12.0, ui.FACE_REGULAR, 0x4FC3A1))
     v.row("transport", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        v.text("title", "Marrow", title)
+        // macOS draws the close, minimize and full screen buttons over this corner.
+        v.spacer("lights", .Fixed(52.0), .Fixed(1.0))
+        chip(mut v, s, "songs", "Songs", 54.0, .None, .AskSongs)
         chip(mut v, s, "play", if s.playing { "Stop" } else { "Play" }, 58.0, if s.playing { .Some(0x4FC3A1) } else { .None }, .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
         chip(mut v, s, "record", if s.recording && left > 0 { "In $left" } else { "Record" }, 66.0, if s.recording { .Some(0xF25555) } else { .None }, .Record)
@@ -214,7 +215,7 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
             _ => .Some(.Release)
         } }
         chip(mut v, s, "key", engine.KEY_NAMES[s.song.key], 40.0, .None, .Edit(.Key((s.song.key + 1) % 12)))
-        chip(mut v, s, "scale", engine.SCALE_NAMES[s.song.scale], 78.0, .None, .Edit(.Scale((s.song.scale + 1) % 4)))
+        chip(mut v, s, "scale", engine.SCALE_NAMES[s.song.scale], 72.0, .None, .Edit(.Scale((s.song.scale + 1) % 4)))
         v.spacer("s1", .Fixed(2.0), .Fixed(1.0))
         chip(mut v, s, "arrange", "Arrange", 72.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
         chip(mut v, s, "notes", if s.tape() { "Audio" } else { "Notes" }, 62.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
@@ -610,8 +611,7 @@ priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
     let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(20.0) })
     let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
     let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
-    let parts = s.path.split("/")
-    let name = parts[parts.len() - 1].clone()
+    let name = s.song_name()
     if name.len() > 40 { name = "${name[0..name.floor_char_boundary(38)]}..." }
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
         v.col("ask", ui.Box { w: .Fixed(420.0), gap: 14.0, style: st }) { mut v =>
@@ -622,6 +622,41 @@ priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
                 v.space()
                 chip(mut v, s, "cancel", "Cancel", 80.0, .None, .Cancel)
                 chip(mut v, s, "save", "Save", 80.0, .Some(MASTER_INK), .SaveAndClose)
+            }
+        }
+    }
+}
+
+/// One way to another song: a button, and what it is for.
+priv fn way(mut v: ui.View<Msg>, s: State, key: str, label: str, lit: bool, what: str, move msg: Msg) {
+    let text = v.style(words(12.5, ui.FACE_REGULAR, TEXT))
+    v.row(key, ui.Box { gap: 14.0, align: .Center }) { mut v =>
+        chip(mut v, s, "go", label, 130.0, if lit { .Some(MASTER_INK) } else { .None }, move msg)
+        v.text("what", what, text)
+    }
+}
+
+/// The ways to another song. Like the question about saving, it takes the whole window.
+priv fn show_songs(mut v: ui.View<Msg>, s: State) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(24.0) })
+    let title = v.style(words(20.0, ui.FACE_SEMIBOLD, TEXT))
+    let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("songs", ui.Box { w: .Fixed(560.0), gap: 14.0, style: st }) { mut v =>
+            v.text("title", if s.welcome { "Welcome to Marrow" } else { "Songs" }, title)
+            v.text("why", if s.notice.len() > 0 { s.notice.clone() } else if s.welcome { "New to making music? Start with the tutorial." } else { "Marrow has one song open at a time. If this one has changes, it asks about them first." }, dim)
+            way(mut v, s, "learn", "Tutorial", s.welcome, "Make a short song, one step at a time.", .Go(.Learn("${s.home}/First song.marrow")))
+            way(mut v, s, "new", "New song", false, "Start with nothing, and add tracks.", .NewSong)
+            way(mut v, s, "open", "Open a song", false, "Yours are in the Marrow folder, inside Music.", .OpenSong)
+            if s.welcome {
+                way(mut v, s, "demo", "Demo", false, "Hear a finished song, and take it apart.", .Cancel)
+            } else {
+                way(mut v, s, "demo", "Demo", false, "Hear a finished song, and take it apart.", .Go(.Demo("${s.home}/Demo.marrow")))
+                v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
+                    v.space()
+                    chip(mut v, s, "cancel", "Cancel", 80.0, .None, .Cancel)
+                }
             }
         }
     }
@@ -661,6 +696,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Escape, NONE, .StopNaming)
         v.key(.Enter, NONE, .SavePreset)
         ask_for_name(mut v, s, name)
+        return
+    }
+    if s.songs {
+        v.key(.Escape, NONE, .Cancel)
+        v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .NewSong)
+        v.key(.Char { ch: 'o' }, ui.Mods { cmd: true }, .OpenSong)
+        show_songs(mut v, s)
         return
     }
     let root = v.style(ui.Style { bg: .Some(ink(BG)), pad: ui.Insets.all(14.0) })
@@ -711,6 +753,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'z' }, cmd, .Undo)
         v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
         v.key(.Char { ch: 's' }, cmd, .Save)
+        v.key(.Char { ch: 'n' }, cmd, .NewSong)
+        v.key(.Char { ch: 'o' }, cmd, .OpenSong)
         for n in 0..engine.PATTERNS { v.key(.Char { ch: '1' + n.to_u32() }, NONE, .Pattern(n)) }
         let keys: [u8] = PLAY_KEYS
         for i in 0..keys.len() { v.key(.Char { ch: keys[i].to_u32() }, NONE, .Hit(i)) }

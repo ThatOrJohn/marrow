@@ -5,6 +5,7 @@
 | `engine/` | The song, sequencer, modulation, racks and mixer. No I/O, so tests and bounces run the same code as the speakers. |
 | `device/` | Audio output and input, CoreMIDI input, the open panel, and the lock-free queues between threads. |
 | `app/` | The window, song files, and the command-line tools. |
+| `tools/` | Building `Marrow.app`. |
 
 ## Threads
 
@@ -141,6 +142,16 @@ Recording a knob takes the same path as recording a key:
 4. The window replaces that stretch of the lane with `redrawn`, which keeps the values on either side. The points and the knob's own movement are one undo step.
 
 A point's value is a whole number out of 65535, so that it fits in a command and undo is exact.
+
+## Changing songs
+
+One window shows one song after another, and each gets an engine of its own.
+
+1. `update` only sets `State.next`, asks about unsaved work, then sets `State.leaving`. So tests follow it without an engine.
+2. `run_songs` in `app/main.blood` then stops the engine and waits for it, calls `Sys.reset`, and makes the next `State`.
+3. `daw_reset` empties every queue between the two threads. Anything `device_mac.c` keeps from one block to the next has to be cleared there.
+
+The file dialogs, and songs double-clicked in Finder, are in `device/panel_mac.m`.
 
 ## Songs
 

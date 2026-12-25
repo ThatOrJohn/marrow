@@ -4,6 +4,7 @@ namespace device
 pub shareable extern service Sys {
     fn start(sample_rate: u32, latency_frames: u32) -> i32 = "daw_audio_start"
     fn stop() = "daw_audio_stop"
+    fn reset() = "daw_reset"
     fn wait(frames: u32) -> i32 = "daw_audio_wait"
     fn write(lr: [f32]) = "daw_audio_write"
     fn cmd_push(word: u64) -> i32 = "daw_cmd_push"
@@ -40,6 +41,10 @@ pub shareable extern service Sys {
     fn hear_pull(mut lr: [f32], ns: i64) = "daw_hear_pull"
     fn mark(frame: u32) = "daw_mark"
     fn pick_wav(mut path: [u8]) -> u64 = "daw_pick_wav"
+    fn pick_song(home: [u8], mut path: [u8]) -> u64 = "daw_pick_song"
+    fn name_song(home: [u8], mut path: [u8]) -> u64 = "daw_name_song"
+    fn catch_opens() = "daw_catch_opens"
+    fn opened(mut path: [u8]) -> u64 = "daw_opened"
 }
 
 test "commands come out in the order they went in" {
@@ -54,6 +59,25 @@ test "commands come out in the order they went in" {
         assert Sys.take_pop() == 8
         assert Sys.take_pop() == 0
         assert Sys.cmd_pop() == 0
+    }
+}
+
+test "after a reset nothing is left of the song before" {
+    provide { Sys } {
+        for round in 0..3u64 {
+            assert Sys.cmd_push(7) == 1 && Sys.take_push(8) == 1
+            Sys.tel_set(3, 0.5)
+            Sys.midi_feed([0x20903C64])
+            Sys.jobs_open(1)
+            Sys.stop()
+            // Stopped: the engine and its helpers are told to end.
+            assert Sys.wait(64) == 0 && Sys.helper_wait() == 0
+            Sys.reset()
+            assert Sys.cmd_pop() == 0 && Sys.take_pop() == 0 && Sys.midi_pop() == 0 && Sys.jobs_take() == -1
+            assert Sys.tel_get(3) == 0.0
+            assert Sys.wait(64) == 1
+            assert round < 3
+        }
     }
 }
 

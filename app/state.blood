@@ -197,6 +197,11 @@ pub enum Msg {
     NextStep
     LastStep
     EndLesson
+    /// Show the ways to another song, or go on with this one.
+    AskSongs
+    NewSong
+    OpenSong
+    Go(Next)
     /// While idle: see whether a keyboard came, went or is being played.
     Look
 }
@@ -264,6 +269,15 @@ pub struct State {
     pub dirty: bool = false
     /// Asking whether to save before closing. Nothing else can be done until that is answered.
     pub asking: bool = false
+    /// Showing the ways to another song, and whether that is because Marrow has just started.
+    pub songs: bool = false
+    pub welcome: bool = false
+    /// Where the player's songs are kept, unless they choose another place.
+    pub home: str = ""
+    /// The song to go to, once whatever isn't saved has been settled.
+    pub next: Option<Next> = .None
+    /// It has been: this song is finished with.
+    pub leaving: bool = false
     /// The window has been told to close.
     pub closed: bool = false
     /// Each undo step is the edits that take the song back, newest last.
@@ -445,7 +459,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .UsePreset(_) | .RemoveTrack => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close => true
+        .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .OpenSong | .Go(_) => true
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
         _ => false
     }
@@ -487,14 +501,26 @@ priv fn choose_pattern(mut s: State, t: u64, n: u64) needs { device.Sys } {
     send(mut s, .Launch { t, v: n + 1 })
 }
 
+/// The song's folder without what holds it.
+pub fn State.song_name(s: State) -> str {
+    let parts = s.path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
 priv fn save_song(mut s: State) -> bool needs { std.sys.Fs } {
     let ok = write_rest(mut s) && save(s.path, s.song)
     if ok { s.dirty = false }
-    s.status = if ok { "Saved ${s.path}" } else { "Couldn't save ${s.path}" }
+    // Only the name: a whole path is too long for the line it shares with the hint.
+    s.status = if ok { "Saved ${s.song_name()}" } else { "Couldn't save ${s.path}" }
     ok
 }
 
+/// Goes on to the next song, or closes the window if there is none.
 priv fn close(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.next is .Some(_) {
+        s.leaving = true
+        return
+    }
     s.closed = true
     cmds.quit()
 }
@@ -625,6 +651,9 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .Cancel => {
             s.picking = .None
             s.asking = false
+            s.next = .None
+            s.songs = false
+            s.welcome = false
         }
         .Choose(kind) => {
             match s.picking {
@@ -832,6 +861,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.gesture = .None
             s.picking = .None
             s.naming = .None
+            s.next = .None
             if s.dirty || s.taking || s.sweeping { s.asking = true } else { close(mut s, mut cmds) }
         }
         .SaveAndClose => if s.taking || s.sweeping {
@@ -842,7 +872,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.notice = "Couldn't save ${s.path}"
         }
         .CloseAnyway => close(mut s, mut cmds)
+        .AskSongs => s.songs = !s.songs
+        .NewSong => ask_for_new(mut s)
+        .OpenSong => ask_for_song(mut s)
+        .Go(to) => go(mut s, to.clone())
         .Tick => {
+            mind_finder(mut s)
             flush(mut s)
             listen_in(mut s)
             collect(mut s)
@@ -861,6 +896,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .LastStep => turn_page(mut s, false)
         .EndLesson => s.lesson = .None
         .Look => {
+            mind_finder(mut s)
             let loud = listen(mut s)
             if !mind_lesson(mut s, false) && !loud { return }
         }

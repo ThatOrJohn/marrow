@@ -88,16 +88,15 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
     }
 }
 
-/// Runs the window until it closes. Returns the exit status.
-priv fn run_window(move state: State, lanes: engine.Lanes) -> u8 needs { ui.WindowHost, device.Sys, std.sys.Fs } {
-    let s = move state
-    let r = ui.app.Runner.open<ui.app.Main, Msg>()
-    defer r.close()
-    let opened = false
-    while r.next(
+/// Runs the window until it closes or `s.leaving`. Returns the exit status.
+priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: engine.Lanes) -> u8 needs { ui.WindowHost, device.Sys, std.sys.Fs } {
+    let opened = r.is_open(ui.app.MAIN)
+    while !s.leaving && r.next(
         mut s,
         { s, mut sh =>
-            sh.window(ui.app.MAIN, "Marrow", WIN_W, window_h(s))
+            // The tutorial needs more room, and `min` is what makes a window that is already open grow.
+            let size = ui.app.Size.new(WIN_W, window_h(s))
+            sh.window_with(ui.app.MAIN, "Marrow", ui.app.WindowSpec { kind: .Standard { initial_size: size, min: .Some(size) } })
             // The close button and Cmd-Q both ask here, so unsaved work isn't lost.
             sh.on_close(.Close)
             // Nothing tells the window about MIDI, so while it isn't redrawing it looks now and then.
@@ -116,37 +115,71 @@ priv fn run_window(move state: State, lanes: engine.Lanes) -> u8 needs { ui.Wind
 
 pub fn main() -> u8 { provide { std.sys.Host, device.Sys, std.tasks.PoolTasks, ui.WindowHost } { open_app(false) } }
 
-/// Opens a song in the window, or the tutorial's song with the tutorial beside it.
+/// Opens the song that was named, or `song.marrow`, or the tutorial's song with the tutorial beside it.
 pub fn open_app(learn: bool) -> u8 needs { std.sys.Host, device.Sys, std.tasks.Tasks, ui.WindowHost } {
     let args = std.os.args()
     let path = if args.len() > 0 { args[0].clone() } else if learn { "first-song.marrow" } else { "song.marrow" }
-    let song = if learn { engine.Project.empty() } else { engine.Project.demo() }
-    let place = find_song(path)
-    if place.file is .Some(file) {
-        if load(file) is .Some(p) {
-            song = p
-        } else {
-            // Don't open another over a song we can't read: saving would destroy it.
-            std.sys.Stdio.eprintln("$file isn't a song this version can open")
+    run_songs(if learn { .Learn(path) } else { .Demo(path) }, false)
+}
+
+/// Where songs are kept unless the player says otherwise. macOS lets programs use it without asking.
+pub fn songs_home() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("HOME") is .Some(home) { "$home/Music/Marrow" } else { "." }
+}
+
+/// Runs one song after another in the same window, each with an engine of its own. With `welcome`, it begins
+/// by asking what to do.
+pub fn run_songs(move first: Next, welcome: bool) -> u8 needs { std.sys.Host, device.Sys, std.tasks.Tasks, ui.WindowHost } {
+    let state = match open_next(first) {
+        .Ok(x) => move x
+        .Err(why) => {
+            std.sys.Stdio.eprintln(why)
             return 1
         }
     }
-    let state = State.new(song.clone(), place.folder)
-    // Where macOS wants programs to keep such things, so it needs no permission.
-    if std.sys.Env.var("HOME") is .Some(home) { state.presets = "$home/Library/Application Support/Marrow/Presets" }
-    state.bring(load_sounds(place.folder, song))
-    if learn { begin_lesson(mut state) }
-    let lanes = engine.Lanes.new(song)
-    hand_over(mut state, lanes)
-    let code = scope {
-        let audio_thread = fork { run_engine(song, lanes) }
-        if device.Sys.midi_start() != 0 { state.status = "MIDI input isn't available" }
-        let code = run_window(move state, lanes)
-        device.Sys.hear_stop()
-        device.Sys.stop()
-        std.tasks.Task.join_ok(move audio_thread)
-        code
+    state.songs = welcome
+    state.welcome = welcome
+    // Before the window: macOS hands over a double-clicked song while the program starts.
+    device.Sys.catch_opens()
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    while true {
+        state.home = songs_home()
+        // Where macOS wants programs to keep such things, so it needs no permission.
+        if std.sys.Env.var("HOME") is .Some(home) { state.presets = "$home/Library/Application Support/Marrow/Presets" }
+        let song = state.song.clone()
+        let lanes = engine.Lanes.new(song)
+        hand_over(mut state, lanes)
+        let code = scope {
+            let audio_thread = fork { run_engine(song, lanes) }
+            if device.Sys.midi_start() != 0 { state.status = "MIDI input isn't available" }
+            let code = run_window(mut r, mut state, lanes)
+            device.Sys.in_stop()
+            device.Sys.hear_stop()
+            device.Sys.stop()
+            std.tasks.Task.join_ok(move audio_thread)
+            code
+        }
+        lanes.close()
+        if !state.leaving { return code }
+        let .Some(to) = state.next else { return code }
+        device.Sys.reset()
+        // The old song's next tick is still on its way, and will carry on the new one's.
+        let ticking = state.ticking
+        match open_next(to) {
+            .Ok(x) => state = move x
+            .Err(why) => {
+                // It was fine a moment ago. Go back to the song that was open, as it was left.
+                let path = state.path.clone()
+                let song = state.song.clone()
+                let sounds = load_sounds(path, song)
+                state = State.new(move song, path)
+                state.bring(move sounds)
+                state.dirty = true
+                state.notice = why
+            }
+        }
+        state.ticking = ticking
     }
-    lanes.close()
-    code
+    0
 }

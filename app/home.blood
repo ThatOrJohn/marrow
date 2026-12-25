@@ -1,0 +1,9 @@
+/// What Marrow.app runs. Its songs live in the Music folder, and it begins by asking what to do:
+/// `blood run --release app.home.main`
+namespace app.home
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, device.Sys, std.tasks.PoolTasks, ui.WindowHost } {
+        app.run_songs(.Demo("${app.songs_home()}/Demo.marrow"), true)
+    }
+}

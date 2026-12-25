@@ -45,6 +45,9 @@ jobs:
 
       - run: blood test device app
 
+      - name: Build the app
+        run: tools/make_app.sh
+
       - name: Draw the window
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
