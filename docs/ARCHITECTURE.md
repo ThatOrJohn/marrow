@@ -102,7 +102,7 @@ A `Preset`, in `engine/preset.blood`, is a run of rack slots: for each, its devi
 
 1. `preset_of` makes one from a song. `use_rack` and `use_effects` work out the `Cmd`s that put one in, so it is undone and reaches the engine like any other edit.
 2. `use_effects` moves later effects to fit, leaves an empty slot where two splits would touch, and refuses a preset with branches inside a branch.
-3. On disk, a preset is `NAME.dawpreset`, a folder with `preset.json` and a sampler's sound in `audio`: see `app/presets.blood`. A sound is copied into the song when the preset is used, so songs never depend on presets.
+3. On disk, a preset is `NAME.marrowpreset`, a folder with `preset.json` and a sampler's sound in `audio`: see `app/presets.blood`. A sound is copied into the song when the preset is used, so songs never depend on presets.
 
 `Preset.valid` must accept a file before anything else sees it. Presets have a version of their own, and store kinds and knobs by number as songs do. When what a slot holds changes, raise it, and convert old ones as songs are.
 

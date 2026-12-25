@@ -205,7 +205,7 @@ test "notes turn into slides and back, and pans move together, sticking to the m
         assert s.song.notes[0].map { n => (n.pan, n.vel) } == [(0, 30), (0, 30)]
         assert engine_copy(one_bass()) == s.song
         // Saved and opened, they are still there.
-        assert save("s.daw", s.song) && load("s.daw/song.json") == .Some(s.song.clone())
+        assert save("s.marrow", s.song) && load("s.marrow/song.json") == .Some(s.song.clone())
     }
 }
 
@@ -273,12 +273,12 @@ test "the keyboard follows the selected track, and only when it changes" {
 
 test "saving writes a song that loads back" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(engine.Project.demo(), "s.daw")
+        let s = State.new(engine.Project.demo(), "s.marrow")
         send_all(mut s, [.Edit(.Tempo(99.0))])
         assert s.dirty
         send_all(mut s, [.Save])
         assert !s.dirty
-        assert load("s.daw/song.json") == .Some(s.song)
+        assert load("s.marrow/song.json") == .Some(s.song)
         let _ = engine_copy(engine.Project.demo())
     }
 }
@@ -358,7 +358,7 @@ test "tracks can be added, filled, removed and brought back" {
 
 test "effects chain past the edge of the rack, split, and come back after a save" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(one_bass(), "s.daw")
+        let s = State.new(one_bass(), "s.marrow")
         for i in 0..6u64 { send_all(mut s, [.Ask(.Slot { strip: 0, slot: 2 + i }), .Choose(1 + i)]) }
         // The newest is on show, and pressing the path shows another.
         assert s.on_rack() == (5, 8)
@@ -389,7 +389,7 @@ test "effects chain past the edge of the rack, split, and come back after a save
         send_all(mut s, [.KnobDown(level), .DragTo(40.0), .Release])
         assert s.lane() == level && s.lane_title(level) == "Bass, Chorus Level"
         send_all(mut s, [.Save])
-        assert load("s.daw/song.json") == .Some(s.song.clone())
+        assert load("s.marrow/song.json") == .Some(s.song.clone())
         send_all(mut s, [.Undo, .Undo])
         assert s.song == before
         // No room for a dry branch once the rack is full.
@@ -405,7 +405,7 @@ test "effects chain past the edge of the rack, split, and come back after a save
 
 test "a device's own modulators are assigned by hand, stay with it, and reach nothing else" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(one_bass(), "s.daw")
+        let s = State.new(one_bass(), "s.marrow")
         send_all(mut s, [.Ask(.Slot { strip: 0, slot: 2 }), .Choose(1), .Ask(.Slot { strip: 0, slot: 3 }), .Choose(2)])
         let before = s.song.clone()
         let (n, cut) = (engine.inner(0, 2, 0), engine.param(0, 2, 0))
@@ -426,7 +426,7 @@ test "a device's own modulators are assigned by hand, stay with it, and reach no
         send_all(mut s, [.TakeOut { slot: 2 }])
         assert s.inside == .Some(2) && s.song.moves_itself(0, 2)
         send_all(mut s, [.Save])
-        assert load("s.daw/song.json") == .Some(s.song.clone())
+        assert load("s.marrow/song.json") == .Some(s.song.clone())
         send_all(mut s, [.Arm(.Inner(n)), .TakeOut { slot: 2 }])
         assert s.inside is .None && s.armed is .None && !s.song.moves_itself(0, 2)
         send_all(mut s, [.LookInside { slot: 1 }, .Arm(.Song(1)), .Track(engine.MASTER)])
@@ -553,7 +553,7 @@ test "a filter sweep recorded from the screen plays back and bounces identically
         p.apply(.Note { at: 0, n: engine.Note { start: 0, len: engine.BAR, pitch: 40, vel: 110 } })
         for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
         let cut = engine.param(0, 2, 0)
-        let s = State.new(p.clone(), "sweep.daw")
+        let s = State.new(p.clone(), "sweep.marrow")
         let e = engine.Engine.new(p)
         let lanes = engine.Lanes.new(p)
         send_all(mut s, [.ToggleWrite, .TogglePlay])
@@ -577,7 +577,7 @@ test "a filter sweep recorded from the screen plays back and bounces identically
         assert e.project.lanes[cut] == lane && e.project.params == s.song.params
 
         // From disk, through the live path and through a bounce.
-        let .Some(saved) = load("sweep.daw/song.json") else { assert false; return }
+        let .Some(saved) = load("sweep.marrow/song.json") else { assert false; return }
         assert saved == s.song
         let s2 = State.new(saved.clone(), "again.json")
         let e2 = engine.Engine.new(saved)
@@ -855,11 +855,11 @@ test "a key pressed in the middle of a drag drops the drag" {
 
 test "closing asks only when there is something to lose" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(one_bass(), "s.daw")
+        let s = State.new(one_bass(), "s.marrow")
         send_all(mut s, [.Close])
         assert s.closed && !s.asking
 
-        let edited = State.new(one_bass(), "s.daw")
+        let edited = State.new(one_bass(), "s.marrow")
         send_all(mut edited, [.Edit(.Mute { t: 0, on: true }), .Close])
         assert edited.asking && !edited.closed
         send_all(mut edited, [.Close])
@@ -868,16 +868,16 @@ test "closing asks only when there is something to lose" {
         assert !edited.asking && !edited.closed && edited.dirty
         send_all(mut edited, [.Close, .SaveAndClose])
         assert edited.closed
-        let .Some(saved) = load("s.daw/song.json") else { assert false; return }
+        let .Some(saved) = load("s.marrow/song.json") else { assert false; return }
         assert saved.mute[0]
 
-        let dropped = State.new(one_bass(), "other.daw")
+        let dropped = State.new(one_bass(), "other.marrow")
         send_all(mut dropped, [.Edit(.Mute { t: 0, on: true }), .Close, .CloseAnyway])
-        assert dropped.closed && load("other.daw/song.json") == .None
+        assert dropped.closed && load("other.marrow/song.json") == .None
 
         // A save that fails must not close the window.
         std.sys.write_text("file", "x")?
-        let stuck = State.new(one_bass(), "file/s.daw")
+        let stuck = State.new(one_bass(), "file/s.marrow")
         send_all(mut stuck, [.Edit(.Mute { t: 0, on: true }), .Close, .SaveAndClose])
         assert stuck.asking && !stuck.closed && stuck.dirty && stuck.notice.len() > 0
         while device.Sys.cmd_pop() != 0 {}
@@ -886,7 +886,7 @@ test "closing asks only when there is something to lose" {
 
 test "while it asks, only the answers can be pressed" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(one_bass(), "s.daw")
+        let s = State.new(one_bass(), "s.marrow")
         let w = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
         w.prefer(.Instant)
         let sh = ui.FakeShell {}
@@ -918,7 +918,7 @@ test "the sampler's waveform fits on its card" {
     provide { device.Sys, std.sys.MemFs } {
         let p = engine.Project.empty()
         for c in p.add_track(0, engine.SAMPLER) { p.apply(c) }
-        let s = State.new(move p, "s.daw")
+        let s = State.new(move p, "s.marrow")
         let w = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
         let sh = ui.FakeShell {}
         let text = ui.OutlineText {}
@@ -970,7 +970,7 @@ test "files from versions 3 to 8 open" {
 
 test "pressing the tempo shows its lane, which takes whole tempos, saves and undoes" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(one_bass(), "s.daw")
+        let s = State.new(one_bass(), "s.marrow")
         let bar = engine.BAR
         send_all(mut s, [.Show(.Automate), .TempoDown, .DragTo(30.0), .Release])
         assert s.lane() == engine.TEMPO && s.song.tempo == 130.0 && s.bpm() == 130.0
@@ -990,8 +990,8 @@ test "pressing the tempo shows its lane, which takes whole tempos, saves and und
         send_all(mut s, [.Release, .Follow(false), .TempoDown, .DragTo(-30.0), .Release])
         assert s.song.tempo == 120.0 && s.bpm() == 120.0
         send_all(mut s, [.Save])
-        assert load("s.daw/song.json") == .Some(s.song.clone())
-        assert !std.sys.Fs.read_text("s.daw/song.json")?.contains("\"starts\"")
+        assert load("s.marrow/song.json") == .Some(s.song.clone())
+        assert !std.sys.Fs.read_text("s.marrow/song.json")?.contains("\"starts\"")
         assert engine_copy(one_bass()) == s.song
         send_all(mut s, [.ClearLane, .Undo])
         assert s.song.tempo_moves()
@@ -1002,7 +1002,7 @@ test "pressing the tempo shows its lane, which takes whole tempos, saves and und
 
 test "a level line shift-dragged over some bars changes the tempo of those bars alone" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(one_bass(), "s.daw")
+        let s = State.new(one_bass(), "s.marrow")
         let bar = engine.BAR
         send_all(mut s, [
             .Show(.Automate), .TempoDown, .Release,

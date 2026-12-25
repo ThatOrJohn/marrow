@@ -400,7 +400,7 @@ static void midi_scan(void) {
 // as the window does, and without one a keyboard plugged in later is never noticed.
 int32_t daw_midi_start(void) {
   if (midi_port) return 0;
-  OSStatus e = MIDIClientCreateWithBlock(CFSTR("Blood DAW"), &midi_client, ^(const MIDINotification *m) {
+  OSStatus e = MIDIClientCreateWithBlock(CFSTR("Marrow"), &midi_client, ^(const MIDINotification *m) {
     (void)m;
     if (midi_port) midi_scan();
   });

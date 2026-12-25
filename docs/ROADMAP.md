@@ -151,4 +151,4 @@ Made on 2026-12-24:
 
 1. **Patching works like Bitwig's.** Devices sit in a chain that can hold parallel branches, not free cables everywhere. Milestone 5 and plugin hosting build on this.
 2. **macOS first.** Other platforms would be nice but aren't a goal. Keep platform code inside `device/` so the option stays open, and don't delay features for it.
-3. **The name is "Blood DAW" for now.**
+3. **The name is Marrow.** Chosen on 2026-12-25, in place of "Blood DAW". Marrow is where blood is made. No trademark search has been done, and one is needed before selling anything under it.

@@ -1,4 +1,4 @@
-/// Songs on disk. A song is a folder, `NAME.daw`, holding `song.json` and its sounds as WAV files in
+/// Songs on disk. A song is a folder, `NAME.marrow`, holding `song.json` and its sounds as WAV files in
 /// `audio`, so copying the folder copies all of it. Before audio, a song was one JSON file.
 namespace app
 
@@ -63,21 +63,31 @@ pub struct Place {
     pub file: Option<str>
 }
 
-/// Finds the song that `path` names: its folder, or the single file an earlier version saved. That
-/// file is left alone: saving makes a folder beside it, which is what opens from then on.
+/// Finds the song that `path` names: its folder, or the single file an early version saved. That
+/// file is left alone: saving makes a folder beside it, which is what opens from then on. Folders were
+/// called `NAME.daw` before the program was called Marrow. Those open, and save, where they are.
 pub fn find_song(path: str) -> Place needs { std.sys.Fs } {
     let base = path.clone()
     while base.len() > 1 && base.ends_with("/") { base = base[0..base.len() - 1].clone() }
-    let folder = base.clone()
+    let stem = base.clone()
     let old = base.clone()
-    if base.ends_with(".daw") {
-        old = "${base[0..base.len() - 4]}.json"
-    } else if base.ends_with(".json") {
-        folder = "${base[0..base.len() - 5]}.daw"
-    } else if !(std.sys.Fs.exists("$base/song.json") ?? false) {
-        folder = "$base.daw"
+    for end in [".marrow", ".daw", ".json"] {
+        if base.ends_with(end) {
+            stem = base[0..base.len() - end.len()].clone()
+            old = "$stem.json"
+            break
+        }
     }
-    for file in ["$folder/song.json", old] { if std.sys.Fs.exists(file) ?? true { return Place { folder, file: .Some(file.clone()) } } }
+    // A folder by any other name, or a `.daw` that was asked for although there is a `.marrow` too.
+    if !base.ends_with(".json") && (std.sys.Fs.exists("$base/song.json") ?? false) {
+        return Place { folder: base.clone(), file: .Some("$base/song.json") }
+    }
+    for folder in ["$stem.marrow", "$stem.daw"] {
+        let file = "$folder/song.json"
+        if std.sys.Fs.exists(file) ?? true { return Place { folder: folder.clone(), file: .Some(file.clone()) } }
+    }
+    let folder = "$stem.marrow"
+    if std.sys.Fs.exists(old) ?? true { return Place { folder, file: .Some(old.clone()) } }
     Place { folder, file: .None }
 }
 
@@ -116,8 +126,8 @@ pub fn load_sounds(folder: str, p: engine.Project) -> Vec<Vec<f32>> needs { std.
 test "a saved song loads back, and junk doesn't" {
     provide { std.sys.MemFs } {
         let p = engine.Project.demo()
-        assert save("a.daw", p)
-        assert load("a.daw/song.json") == .Some(p)
+        assert save("a.marrow", p)
+        assert load("a.marrow/song.json") == .Some(p)
         std.sys.write_text("b.json", "nope")?
         assert load("b.json") == .None
         assert load("missing.json") == .None
@@ -127,13 +137,29 @@ test "a saved song loads back, and junk doesn't" {
 test "a song is found by its folder, its old file, or its name" {
     provide { std.sys.MemFs } {
         std.sys.write_text("old.json", "x")?
-        for path in ["old.json", "old.daw", "old.daw/"] {
+        for path in ["old.json", "old.marrow", "old.marrow/"] {
             let x = find_song(path)
-            assert x.folder == "old.daw" && x.file == .Some("old.json")
+            assert x.folder == "old.marrow" && x.file == .Some("old.json")
         }
-        assert save("old.daw", engine.Project.demo())
-        for path in ["old.json", "old.daw", "old"] { assert find_song(path).file == .Some("old.daw/song.json") }
-        assert find_song("new").folder == "new.daw" && find_song("new").file is .None
+        assert save("old.marrow", engine.Project.demo())
+        for path in ["old.json", "old.marrow", "old"] { assert find_song(path).file == .Some("old.marrow/song.json") }
+        assert find_song("new").folder == "new.marrow" && find_song("new").file is .None
+    }
+}
+
+test "a song from before the name Marrow opens and saves where it is" {
+    provide { std.sys.MemFs } {
+        assert save("a.daw", engine.Project.demo())
+        for path in ["a.daw", "a.daw/", "a.marrow", "a", "a.json"] {
+            let x = find_song(path)
+            assert x.folder == "a.daw" && x.file == .Some("a.daw/song.json")
+        }
+        // With both, the new one opens unless the old one is asked for.
+        assert save("a.marrow", engine.Project.demo())
+        for path in ["a.marrow", "a", "a.json"] { assert find_song(path).folder == "a.marrow" }
+        assert find_song("a.daw").folder == "a.daw"
+        // A new song gets the new name.
+        assert find_song("b.daw").folder == "b.marrow" && find_song("b.daw").file is .None
     }
 }
 

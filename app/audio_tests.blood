@@ -52,7 +52,7 @@ priv fn same(a: [f32], b: [f32]) -> bool {
 test "a take recorded over a beat lines up with it, trims, and reopens from a copy of the folder" {
     provide { device.Sys, std.sys.MemFs } {
         device.Sys.in_pretend()
-        let s = State.new(beat(), "song.daw")
+        let s = State.new(beat(), "song.marrow")
         s.track = 1
         s.input = 2
         s.cue = 1
@@ -75,7 +75,7 @@ test "a take recorded over a beat lines up with it, trims, and reopens from a co
         assert e.project.regions[i] == r
 
         // What is in the file is what was heard, to the frame.
-        let sounds = load_sounds("song.daw", s.song)
+        let sounds = load_sounds("song.marrow", s.song)
         assert same(sounds[0][96000 * 2..300000 * 2], heard[96000 * 2..300000 * 2])
 
         // All of it is one undo step.
@@ -100,14 +100,14 @@ test "a take recorded over a beat lines up with it, trims, and reopens from a co
         lanes.close()
 
         // Another Mac: the same folder under another name, and nothing else.
-        std.sys.Fs.make_dir_all("else/where.daw/audio")?
-        std.sys.Fs.write("else/where.daw/song.json", std.sys.Fs.read("song.daw/song.json")?)?
-        std.sys.Fs.write("else/where.daw/audio/Audio take.wav", std.sys.Fs.read("song.daw/audio/Audio take.wav")?)?
-        let place = find_song("else/where.daw")
+        std.sys.Fs.make_dir_all("else/where.marrow/audio")?
+        std.sys.Fs.write("else/where.marrow/song.json", std.sys.Fs.read("song.marrow/song.json")?)?
+        std.sys.Fs.write("else/where.marrow/audio/Audio take.wav", std.sys.Fs.read("song.marrow/audio/Audio take.wav")?)?
+        let place = find_song("else/where.marrow")
         let .Some(p) = load(place.file ?? "") else { assert false; return }
         assert p.regions[i].len == cut.len && p.sounds == s.song.sounds
         let there = engine.bounce_with(p, load_sounds(place.folder, p))
-        assert there.samples == engine.bounce_with(s.song, load_sounds("song.daw", s.song)).samples
+        assert there.samples == engine.bounce_with(s.song, load_sounds("song.marrow", s.song)).samples
         // And the take can be heard in it.
         assert there.samples != engine.bounce(p).samples
     }
@@ -119,7 +119,7 @@ test "a second take replaces what it covers, and undo during one takes it back" 
         let p = beat()
         p.sounds = ["old.wav"]
         for c in p.reshape(0, engine.Region { track: 1, at: 0, len: 4 * 96000 }) { p.apply(c) }
-        let s = State.new(p.clone(), "song.daw")
+        let s = State.new(p.clone(), "song.marrow")
         s.track = 1
         let wave: Vec<f32> = Vec.filled(4 * 96000 * 2, 0.1)
         s.bring([move wave])
@@ -162,14 +162,14 @@ test "importing copies a file into the song, for an audio track or a sampler" {
         std.sys.Fs.make_dir_all("/tmp/x")?
         std.sys.Fs.write("/tmp/x/Snare.WAV", bytes)?
         std.sys.write_text("/tmp/x/notes.txt", "hello")?
-        let s = State.new(beat(), "song.daw")
+        let s = State.new(beat(), "song.marrow")
         s.track = 1
         s.cue = 2
         import(mut s, "/tmp/x/Snare.WAV")
         assert s.song.sounds == ["Snare.wav"]
         assert s.song.regions[0] == engine.Region { track: 1, at: 2 * engine.BAR, len: 48000 }
         // The very same file, and the next one gets a name of its own.
-        assert std.sys.Fs.read("song.daw/audio/Snare.wav")? == bytes
+        assert std.sys.Fs.read("song.marrow/audio/Snare.wav")? == bytes
         for c in s.song.add_track(2, engine.SAMPLER) { s.song.apply(c) }
         s.track = 2
         import(mut s, "/tmp/x/Snare.WAV")
@@ -182,11 +182,11 @@ test "importing copies a file into the song, for an audio track or a sampler" {
         assert s.notice.len() > 0
         // Saving and opening forgets the one nothing plays. A lost file is said, not fatal.
         act(mut s, [.Save])
-        let .Some(p) = load("song.daw/song.json") else { assert false; return }
+        let .Some(p) = load("song.marrow/song.json") else { assert false; return }
         assert p.sounds == ["Snare.wav"]
-        std.sys.Fs.remove("song.daw/audio/Snare.wav")?
-        let again = State.new(p.clone(), "song.daw")
-        again.bring(load_sounds("song.daw", p))
+        std.sys.Fs.remove("song.marrow/audio/Snare.wav")?
+        let again = State.new(p.clone(), "song.marrow")
+        again.bring(load_sounds("song.marrow", p))
         assert again.notice.len() > 0 && again.waves.len() == 1
     }
 }
@@ -201,7 +201,7 @@ test "clips move, trim, split, fade, copy and erase by hand" {
         // Two bars from the middle of an eight-second sound.
         let first = engine.Region { track: 1, at: 2 * engine.BAR, from: 48000, len: 2 * 96000 }
         for c in p.reshape(0, first) { p.apply(c) }
-        let s = State.new(p.clone(), "s.daw")
+        let s = State.new(p.clone(), "s.marrow")
         s.bring([Vec.filled(48000 * 8 * 2, 0.5)])
         s.track = 1
         s.page = .Notes
@@ -261,7 +261,7 @@ test "real presses reach the clips, on their own page and on the timeline" {
         let p = beat()
         p.sounds = ["a.wav"]
         for c in p.reshape(0, engine.Region { track: 1, at: 0, len: 4 * 96000 }) { p.apply(c) }
-        let s = State.new(p, "s.daw")
+        let s = State.new(p, "s.marrow")
         s.bring([Vec.filled(4 * 96000 * 2, 0.5)])
         s.track = 1
         s.page = .Notes
@@ -306,7 +306,7 @@ test "hearing the input follows the audio track, and never goes through speakers
     provide { device.Sys, std.sys.MemFs } {
         device.Sys.in_pretend()
         device.Sys.hear_pretend(0)
-        let s = State.new(beat(), "song.daw")
+        let s = State.new(beat(), "song.marrow")
         s.track = 1
         act(mut s, [.ToggleHear])
         assert s.hearing && !s.recording && !s.dirty
