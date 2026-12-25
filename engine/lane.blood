@@ -10,8 +10,11 @@ const VOICES: u64 = 64
 
 @derive(Copy)
 pub enum EventKind {
-    On { row: u64, midi: f32, vel: f32 }
+    /// `pan` is `-1..1`.
+    On { row: u64, midi: f32, vel: f32, pan: f32 }
     Off { midi: f32 }
+    /// The note that `midi` started moves to pitch `to`.
+    Slide { midi: f32, to: f32, frames: u64 }
     /// Some track's kick drum hit, for `Duck`.
     Kick { vel: f32 }
 }

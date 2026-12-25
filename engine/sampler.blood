@@ -13,6 +13,18 @@ struct Grain {
     pos: f64 = 0.0
     step: f64 = 1.0
     env: f32 = 0.0
+    /// How loud it is on each side.
+    l: f32 = 1.0
+    r: f32 = 1.0
+}
+
+/// A cubic from `b` to `c`, a share `x` of the way, given the values on either side of them.
+@inline
+@budget(max_heap_allocs: 0)
+fn cubic(a: f32, b: f32, c: f32, d: f32, x: f32) -> f32 {
+    let m = (c - a) * 0.5
+    let n = (d - b) * 0.5
+    ((2.0 * (b - c) + m + n) * x + (3.0 * (c - b) - 2.0 * m - n)) * x * x + m * x + b
 }
 
 /// A cubic through the four frames around `pos`, on one side of the stereo.
@@ -26,14 +38,12 @@ fn between(data: [f32], count: u64, pos: f64, side: u64) -> f32 {
     let a = if i > 0 { data[(i - 1) * 2 + side] } else { 0.0 }
     let c = if i + 1 < count { data[(i + 1) * 2 + side] } else { 0.0 }
     let d = if i + 2 < count { data[(i + 2) * 2 + side] } else { 0.0 }
-    let m = (c - a) * 0.5
-    let n = (d - b) * 0.5
-    ((2.0 * (b - c) + m + n) * x + (3.0 * (c - b) - 2.0 * m - n)) * x * x + m * x + b
+    cubic(a, b, c, d, x)
 }
 
 /// Starts a note in a free voice, or the quietest one.
 @budget(max_heap_allocs: 0)
-fn Unit.sample_on(mut u: Unit, midi: f32, vel: f32, count: u64) {
+fn Unit.sample_on(mut u: Unit, midi: f32, vel: f32, pan: f32, count: u64) {
     let at: u64 = 0
     let least: f32 = 2.0
     for i in 0..SAMPLER_VOICES {
@@ -46,10 +56,13 @@ fn Unit.sample_on(mut u: Unit, midi: f32, vel: f32, count: u64) {
     let start = u.p[0]
     // Only a sound played from its very start keeps its attack untouched.
     let whole = start < 0.002 && u.p[3] < 0.002
+    // Exactly as recorded, in the middle.
+    let (l, r): (f32, f32) = if pan == 0.0 { (1.0, 1.0) } else { audio.equal_power_pan(pan) }
+    u.begin(at, midi)
     u.grains[at] = Grain {
         on: true, held: true, midi, vel, pos: (start.to_f64() * count.to_f64())
         step: audio.fast_exp2((midi - 60.0 + (u.p[2] - 0.5) * 24.0) / 12.0).to_f64()
-        env: if whole { 1.0 } else { 0.0 }
+        env: if whole { 1.0 } else { 0.0 }, l, r
     }
 }
 
@@ -65,6 +78,8 @@ fn Unit.play_samples(mut u: Unit, mut out: [f32], data: [f32], from: u64, to: u6
     for i in 0..SAMPLER_VOICES {
         if !u.grains[i].on { continue }
         let g = u.grains[i]
+        let t = u.tones[i]
+        let step = if t.bend == 0.0 { g.step } else { g.step * t.ratio().to_f64() }
         for n in from..to {
             if g.pos >= end || g.pos >= count.to_f64() {
                 g.on = false
@@ -79,12 +94,17 @@ fn Unit.play_samples(mut u: Unit, mut out: [f32], data: [f32], from: u64, to: u6
                     break
                 }
             }
-            let a = g.env * g.vel * clamp(((end - g.pos) / (g.step * EDGE.to_f64())).to_f32(), 0.0, 1.0)
-            out[n * 2] += between(data, count, g.pos, 0) * a
-            out[n * 2 + 1] += between(data, count, g.pos, 1) * a
-            g.pos += g.step
+            if t.sliding() {
+                t.advance(1)
+                step = g.step * t.ratio().to_f64()
+            }
+            let a = g.env * g.vel * clamp(((end - g.pos) / (step * EDGE.to_f64())).to_f32(), 0.0, 1.0)
+            out[n * 2] += between(data, count, g.pos, 0) * a * g.l
+            out[n * 2 + 1] += between(data, count, g.pos, 1) * a * g.r
+            g.pos += step
         }
         u.grains[i] = g
+        u.tones[i] = t
     }
     let cut = u.p[5]
     if cut > 0.995 { return }

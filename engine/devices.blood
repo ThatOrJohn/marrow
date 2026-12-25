@@ -60,6 +60,8 @@ const EFFECT_START: [f32; 72] = [
 pub const DRUM_KEYS: [u64; 12] = [0, 4, 1, 1, 1, 4, 2, 4, 2, 4, 3, 0]
 /// The note patterns store for each drum.
 pub const DRUM_PITCH: [u64; 5] = [36, 39, 42, 46, 37]
+/// Where the kit has each drum between left and right, `-1..1`, copied from `audio.HybridDrumRack`.
+const DRUM_PLACE: [f32; 5] = [0.0, -0.10, -0.22, 0.26, 0.12]
 /// The lowest note the computer's keys play on each instrument, before the song's key.
 const BASE_NOTE: [u64; 9] = [48, 36, 36, 48, 60, 60, 48, 48, 60]
 

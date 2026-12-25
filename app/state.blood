@@ -19,7 +19,7 @@ pub enum Gesture {
     Resize { note: engine.Note, dl: i64 }
     /// Selecting everything between two corners.
     Box { tick: u64, row: u64, to_tick: u64, to_row: u64 }
-    /// Changing velocities, starting from one that was `from`.
+    /// Changing velocities or pans, starting from one that was `from`.
     Velocity { from: u64 }
     /// Laying pattern `v - 1` on the timeline, or erasing with `0`.
     Clips { v: u64 }
@@ -96,6 +96,10 @@ pub enum Msg {
     RollMove { tick: u64, row: u64 }
     VelocityDown { tick: u64, vel: u64, grab: u64 }
     VelocityMove(u64)
+    /// Show the notes' pans under the roll, or their velocities.
+    TogglePans
+    /// Turn the selected notes into slides, or back.
+    ToggleSlide
     /// A press in the lane on show, at a tick and a value. `grab` is how many ticks count as touching a point.
     LaneDown { at: u64, v: f32, grab: u64, how: Press }
     LaneMove { at: u64, v: f32, grab: u64 }
@@ -258,7 +262,9 @@ pub struct State {
     priv scrolled: f32 = 0.0
     /// The selected notes, told apart by start and pitch. Some may be gone: see `State.picked`.
     priv sel: Vec<engine.Note> = []
-    /// The notes whose velocity is being dragged, as they were.
+    /// The lane under the roll shows pans rather than velocities.
+    pub pans: bool = false
+    /// The notes whose velocity or pan is being dragged, as they were.
     priv grabbed: Vec<engine.Note> = []
     priv clipboard: Vec<engine.Note> = []
     /// The pattern the clipboard came from.
@@ -379,7 +385,7 @@ priv fn ends_recording(msg: Msg) -> bool {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .RemoveTrack => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close => true
-        .Quantize | .EraseSelected | .Paste | .Undo | .Redo => true
+        .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
         _ => false
     }
 }
@@ -583,6 +589,11 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .RollMove { tick, row } => if is_track { roll_move(mut s, tick, row) }
         .VelocityDown { tick, vel, grab } => if is_track { vel_down(mut s, tick, vel, grab) }
         .VelocityMove(vel) => if is_track { vel_move(mut s, vel) }
+        .TogglePans => {
+            s.gesture = .None
+            s.pans = !s.pans
+        }
+        .ToggleSlide => if is_track { toggle_slide(mut s) }
         .Scroll { dx, dy } => if is_track { scroll(mut s, dx, dy) }
         .LaneDown { at, v, grab, how } => lane_down(mut s, at, v, grab, how)
         .LaneMove { at, v, grab } => lane_move(mut s, at, v, grab)

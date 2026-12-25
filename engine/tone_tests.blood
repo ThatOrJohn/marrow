@@ -1,0 +1,216 @@
+namespace engine
+
+/// One track of `kind` whose first pattern has `notes`, looping. A sampler has a 200 Hz tone.
+priv fn looping(kind: u64, notes: Vec<Note>) -> (Engine, Lanes) {
+    let p = Project.empty()
+    for c in p.add_track(2, kind) { p.apply(c) }
+    if kind == SAMPLER {
+        p.sounds = ["a.wav"]
+        p.apply(.Sample { t: 2, v: 1 })
+    }
+    for n in notes { p.apply(.Note { at: clip_slot(2, 0), n }) }
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    if kind == SAMPLER {
+        let tone: Vec<f32> = []
+        for i in 0..192000u64 {
+            let x = std.f64.sin(i.to_f64() / 240.0 * 2.0 * std.f64.PI).to_f32() * 0.4
+            tone.push(x)
+            tone.push(x)
+        }
+        lanes.put(0, move tone)
+    }
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Play(true))
+    (move e, move lanes)
+}
+
+/// Never allocates, as on the engine's thread.
+@budget(max_heap_allocs: 0)
+priv fn fill(mut e: Engine, lanes: Lanes, mut out: [f32]) { e.render(lanes, mut out) }
+
+priv fn next(mut e: Engine, lanes: Lanes, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    fill(mut e, lanes, mut out)
+    out
+}
+
+priv fn note(start: u64, len: u64, pitch: u64) -> Note { Note { start, len, pitch, vel: 100 } }
+priv fn slide(start: u64, len: u64, pitch: u64) -> Note { Note { slide: true, ..note(start, len, pitch) } }
+
+/// How strong `hz` is in `xs`.
+priv fn strength(xs: [f32], hz: f64) -> f64 {
+    let (a, b): (f64, f64) = (0.0, 0.0)
+    let n = xs.len() / 2
+    for i in 0..n {
+        let turn = 2.0 * std.f64.PI * i.to_f64()
+        // Tapered at both ends, so that one tone doesn't leak into the next.
+        let x = (xs[i * 2] + xs[i * 2 + 1]).to_f64() * (0.5 - 0.5 * std.f64.cos(turn / n.to_f64()))
+        a += x * std.f64.cos(turn * hz / 48000.0)
+        b += x * std.f64.sin(turn * hz / 48000.0)
+    }
+    std.f64.sqrt(a * a + b * b)
+}
+
+/// The pitch within two semitones of `near` that is strongest in `xs`, to a tenth.
+priv fn pitch_near(xs: [f32], near: f64, sampler: bool) -> f64 {
+    let (best, top): (f64, f64) = (0.0, -1.0)
+    for i in 0..41u64 {
+        let pitch = near - 2.0 + i.to_f64() * 0.1
+        let hz = if sampler { 200.0 * std.f64.pow(2.0, (pitch - 60.0) / 12.0) } else { 440.0 * std.f64.pow(2.0, (pitch - 69.0) / 12.0) }
+        let x = strength(xs, hz)
+        if x > top {
+            top = x
+            best = pitch
+        }
+    }
+    best
+}
+
+const PITCHED: [u64; 6] = [2, 3, 4, 5, 6, 8]
+
+test "every pitched instrument slides, evenly, and stays where it went" {
+    for kind in PITCHED {
+        for to in [55u64, 64] {
+            // A beat to settle, two beats sliding, and the rest.
+            let (e, lanes) = looping(kind, [note(0, BAR, 60), slide(BEAT, 2 * BEAT, to)])
+            // The synths' two oscillators beat against each other, which moves the strongest pitch about.
+            // The one an octave below has nothing to beat with.
+            let down: f64 = if kind < 5 { 12.0 } else { 0.0 }
+            if kind < 5 { e.apply(lanes, .Param { p: param(2, 1, 6), v: 1.0 }) }
+            if kind == 6 { e.apply(lanes, .Param { p: param(2, 1, 0), v: 0.0 }) }
+            let _ = next(mut e, lanes, 12000)
+            assert (pitch_near(next(mut e, lanes, 9600), 60.0 - down, kind == SAMPLER) + down - 60.0).abs() < 0.25
+            let _ = next(mut e, lanes, 24000 + 24000 - 21600 - 2400)
+            // Half way through the slide, give or take 50 ms.
+            let half = (60.0 + to.to_f64()) / 2.0
+            assert (pitch_near(next(mut e, lanes, 4800), half - down, kind == SAMPLER) + down - half).abs() < 0.5
+            let _ = next(mut e, lanes, 21600 + 1000)
+            assert (pitch_near(next(mut e, lanes, 9600), to.to_f64() - down, kind == SAMPLER) + down - to.to_f64()).abs() < 0.25
+            lanes.close()
+        }
+    }
+}
+
+test "a slide to the pitch a note already has changes nothing, so starting one can't click" {
+    for kind in PITCHED {
+        let (e, lanes) = looping(kind, [note(0, BAR, 60)])
+        let (f, others) = looping(kind, [note(0, BAR, 60), slide(BEAT + 7, BEAT, 60)])
+        let (a, b) = (next(mut e, lanes, 72000), next(mut f, others, 72000))
+        for i in 0..a.len() { assert (a[i] - b[i]).abs() < 0.0005 }
+        lanes.close()
+        others.close()
+    }
+}
+
+/// Where each sounding note is going, from low to high.
+priv fn going(e: Engine) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for h in e.held { if h.on { out.push(h.to.to_u64()) } }
+    out.sort()
+    out
+}
+
+test "slides take the nearest note, and a chord slides without crossing" {
+    let chord: Vec<Note> = [note(0, BAR, 60), note(0, BAR, 64), note(0, BAR, 67)]
+    let cases: Vec<(Vec<u64>, Vec<u64>)> = [
+        ([65], [60, 65, 67]), ([72], [60, 64, 72]), ([50], [50, 64, 67])
+        // Shares a note with the chord, which would leave the lowest to jump to the top.
+        ([64, 67, 71], [64, 67, 71]), ([59, 62], [59, 62, 67])
+        // More than there are notes.
+        ([60, 62, 64, 66], [60, 62, 64]),
+    ]
+    for (to, want) in cases {
+        let notes = chord.clone()
+        for pitch in to { notes.push(slide(BEAT, STEP, pitch)) }
+        let (e, lanes) = looping(3, notes)
+        let _ = next(mut e, lanes, 30000)
+        assert going(e) == want
+        // The next pass starts where the notes are written.
+        let _ = next(mut e, lanes, 72000)
+        assert going(e) == [60, 64, 67]
+        lanes.close()
+    }
+}
+
+test "a slide alone is silent, leaves keys alone, and doesn't make a note last longer" {
+    let (e, lanes) = looping(3, [slide(0, BAR, 60)])
+    assert going(e).is_empty()
+    let silence = next(mut e, lanes, 24000)
+    for x in silence { assert x == 0.0 }
+    e.midi(0x903C64, 0.0)
+    let _ = next(mut e, lanes, 96000)
+    assert going(e) == [60]
+    lanes.close()
+    // The note is over before the slide is, and ends though it has moved.
+    let (f, others) = looping(3, [note(0, BEAT, 60), slide(STEP, BAR / 2, 72)])
+    let _ = next(mut f, others, 23000)
+    assert going(f) == [72]
+    let _ = next(mut f, others, 2000)
+    assert going(f).is_empty()
+    let _ = next(mut f, others, 48000)
+    for x in next(mut f, others, 4800) { assert x.abs() < 0.001 }
+    others.close()
+}
+
+test "a slide takes as long as it is written, through swing and a change of tempo" {
+    let p = Project.empty()
+    for c in p.add_track(2, 3) { p.apply(c) }
+    p.apply(.Note { at: clip_slot(2, 0), n: note(0, BAR, 60) })
+    p.apply(.Note { at: clip_slot(2, 0), n: slide(STEP, 5 * STEP, 65) })
+    p.apply(.Clip { t: 2, bar: 1, v: 1 })
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 1.0 })
+    for moving in [false, true] {
+        if moving {
+            p.apply(.Point { p: TEMPO, at: BAR, v: Point.new(0.0, tempo_value(80.0)).v })
+            p.apply(.Point { p: TEMPO, at: 2 * BAR, v: Point.new(0.0, tempo_value(180.0)).v })
+        }
+        let want = p.frame_at((BAR + 6 * STEP).to_f64()) - p.frame_at((BAR + STEP).to_f64())
+        let e = Engine.new(p)
+        let lanes = Lanes.new(p)
+        e.apply(lanes, .Seek(1))
+        e.apply(lanes, .Play(true))
+        let _ = next(mut e, lanes, 24000)
+        let len = lanes.all[2].with { mut l =>
+            let top: u64 = 0
+            for t in l[0].rack[0].now.tones { top = std.num.max(top, t.len) }
+            top
+        }
+        assert (len.to_f64() - want).abs() <= 1.0
+        lanes.close()
+    }
+}
+
+/// How loud each side is.
+priv fn sides(xs: [f32]) -> (f32, f32) {
+    let (l, r): (f32, f32) = (0.0, 0.0)
+    for i in 0..xs.len() / 2 {
+        l += xs[i * 2] * xs[i * 2]
+        r += xs[i * 2 + 1] * xs[i * 2 + 1]
+    }
+    (std.f32.sqrt(l), std.f32.sqrt(r))
+}
+
+test "each note has its own place between left and right" {
+    for kind in 1..INSTRUMENT_NAMES.len() {
+        if kind == AUDIO { continue }
+        // Every drum, or one note.
+        let pitches: Vec<u64> = if kind == DRUMS { [36, 39, 42, 46, 37] } else { [60] }
+        for pitch in pitches {
+            let (e, lanes) = looping(kind, [Note { pan: 0, ..note(0, STEP, pitch) }, Note { pan: PAN_TOP, ..note(BAR / 2, STEP, pitch) }])
+            let (l, r) = sides(next(mut e, lanes, 6000))
+            assert l > 0.1 && r < l * 0.25
+            let _ = next(mut e, lanes, 42000)
+            let (x, y) = sides(next(mut e, lanes, 6000))
+            assert y > 0.1 && x < y * 0.3
+            lanes.close()
+        }
+    }
+}
+
+test "drums don't slide: a hit marked as one still plays" {
+    let (e, lanes) = looping(DRUMS, [slide(0, STEP, 36)])
+    let (l, _) = sides(next(mut e, lanes, 6000))
+    assert l > 0.1
+    lanes.close()
+}

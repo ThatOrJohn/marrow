@@ -13,7 +13,8 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 ## What works
 
 - Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and three effects (filter, drive, chorus, echo, reverb, squeeze, crush or duck). The master has three effect slots too.
-- Eight patterns per track, each 1, 2, 4 or 8 bars long. A note can have any pitch, start, length and velocity.
+- Eight patterns per track, each 1, 2, 4 or 8 bars long. A note can have any pitch, start, length and velocity, and its own place between left and right.
+- Slides: a note can glide to another pitch while it sounds, and a chord to another chord.
 - A piano roll to draw, select, move, stretch, copy and quantize notes, with a velocity lane. It shades the song's scale but doesn't hold you to it.
 - Recording from a MIDI keyboard into the current pattern, with a bar of count-in. It loops and adds to what is there, keeps your timing and dynamics unless you ask it to quantize, and undoes in one step.
 - A 64-bar timeline of patterns. A long pattern plays through the bars you lay it over, then repeats. **Song** plays it; **Pattern** loops each track's current pattern instead.
@@ -51,7 +52,18 @@ In the piano roll:
 | Right-drag, or Delete | Erase |
 | Arrow keys, Shift-Up, Shift-Down | Move the selection by a grid line, a semitone or an octave |
 | Q | Quantize the selection, or the whole pattern |
+| B | Turn the selected notes into slides, or back into notes |
 | Scroll | See other pitches |
+
+A slide makes no sound of its own. It bends a note that is still playing to its pitch, starting where the slide starts and arriving where it ends. To hear one, choose any instrument but drums:
+
+1. Draw a long note, such as a whole bar.
+2. Draw a shorter one on another row, somewhere under or over the first. It is selected once drawn, so press **B**. It turns into a wedge.
+3. Press **Pattern**, then Space. The long note glides to the wedge's row and stays there until it ends.
+
+If nothing bends, the first note was already over when the slide began: make it longer. With several notes playing, a slide takes the nearest one. To move a whole chord, draw one slide for each of its notes, all starting together. Keys you are holding on a keyboard don't slide, and neither do drums.
+
+The bars under the roll show how hard each note plays. Press **Velocity** beside them to see **Pan** instead, which is where each note sits between your left and right ear. Up is right, down is left, and the line is the middle. On drums, the middle is each drum's usual place in the kit. A slide's own velocity and pan do nothing.
 
 On an audio track, the Notes page becomes the Audio page. Recording and importing both start at the green mark on the ruler.
 

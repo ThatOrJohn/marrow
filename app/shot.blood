@@ -95,6 +95,19 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         take.recording = true
         take.tel[engine.TEL_PART + 5] = 2.0
         let e = shoot("${args[0]}/take.png", move take)
+        // A chord that slides to another, with its pans on show.
+        let bend = mid_song(6, .Notes)
+        for c in bend.song.add_track(6, 3) { bend.song.apply(c) }
+        let chords: [(u64, u64, u64, u64, bool); 7] = [
+            (0, 12, 60, 10, false), (0, 12, 64, 50, false), (0, 12, 67, 90, false)
+            (4, 4, 62, 50, true), (4, 4, 65, 50, true), (4, 4, 69, 50, true), (13, 3, 72, 70, false),
+        ]
+        for (start, len, pitch, pan, slide) in chords {
+            bend.song.apply(.Note { at: bend.slot(), n: engine.Note { start: start * engine.STEP, len: len * engine.STEP, pitch, vel: 100, pan, slide } })
+        }
+        app.show_notes(mut bend)
+        bend.pans = true
+        let q = shoot("${args[0]}/slides.png", move bend)
         let f = shoot("${args[0]}/drums.png", mid_song(0, .Notes))
         let c = shoot("${args[0]}/master.png", mid_song(engine.MASTER, .Arrange))
         // A drawn lane being recorded over, and an empty one, close up.
@@ -154,6 +167,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

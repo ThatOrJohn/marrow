@@ -479,6 +479,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.key(.Right, NONE, .Nudge { dt: 1, dr: 0 })
         } else if s.page == .Notes && s.track != engine.MASTER {
             v.key(.Char { ch: 'q' }, NONE, .Quantize)
+            v.key(.Char { ch: 'b' }, NONE, .ToggleSlide)
             v.key(.Char { ch: 'a' }, cmd, .SelectAll)
             v.key(.Char { ch: 'c' }, cmd, .Copy)
             v.key(.Char { ch: 'v' }, cmd, .Paste)
@@ -546,7 +547,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             if s.drums() {
                 "Click or drag to write hits, click one to clear it. Shift-drag selects, option-drag copies, right-drag erases. R records, Q quantizes."
             } else {
-                "Click or drag to write notes. Drag a note to move it, or its end to stretch it. Shift-drag selects, option-drag copies, right-drag erases. R records, Q quantizes."
+                "Click or drag to write notes. Drag a note to move it, or its end to stretch it. Shift-drag selects, option-drag copies, right-drag erases. R records, Q quantizes, B slides."
             }
         }
         v.row("foot", ui.Box {}) { mut v =>
