@@ -1,4 +1,4 @@
-/// One track's sound: an instrument, three effects and a fader. Lanes share nothing, so any thread
+/// One track's sound: an instrument, its effects and a fader. Lanes share nothing, so any thread
 /// can render any lane, in any order, and the song still comes out the same.
 namespace engine
 
@@ -25,18 +25,21 @@ pub struct Event { pub at: u64, pub kind: EventKind }
 pub struct Lane {
     /// The rack: `rack[0]` is slot 1, the instrument.
     rack: Vec<Place>
+    /// How the effects feed each other, and what each of them makes of this block.
+    wires: Wires
+    priv nodes: Vec<f32>
     /// The sampler's sound plus one, or zero, set before each block.
     pub sample: u64 = 0
     /// The regions sounding in this block.
     pub voices: Vec<Voice>
     /// This strip's controls after modulation, set before each block.
-    pub p: [f32; 40] = [0.0; 40]
+    pub p: [f32; 112] = [0.0; 112]
     pub tempo: f32 = 120.0
     pub audible: bool = true
     pub events: Vec<Event>
     /// Interleaved stereo, `BLOCK` frames.
     pub out: Vec<f32>
-    /// One instrument's part of it.
+    /// One instrument's part of it, then what each effect hears in turn.
     priv part: Vec<f32>
     pub peak: f32 = 0.0
     /// Nothing is coming out, not even the end of an instrument that was taken away.
@@ -52,7 +55,7 @@ pub fn Lane.new(strip: u64, p: Project) -> Lane {
     let rack: Vec<Place> = []
     for slot in 1..SLOTS { rack.push(Place.new(Unit.new(strip, slot, p.device(strip, slot)))) }
     Lane {
-        rack: move rack, events: Vec.with_capacity(EVENTS), voices: Vec.with_capacity(VOICES)
+        rack: move rack, wires: Wires.new(p.branches(strip)), nodes: Vec.filled(NODES * BLOCK * 2, 0.0), events: Vec.with_capacity(EVENTS), voices: Vec.with_capacity(VOICES)
         out: Vec.filled(BLOCK * 2, 0.0), part: Vec.filled(BLOCK * 2, 0.0)
         apart: if p.device(strip, 1) == DRUMS { 1.0 } else { 0.0 }
     }
@@ -70,7 +73,7 @@ fn Lane.samples(l: Lane) -> bool {
 /// Turns knobs into device settings, once a block. The song's knobs are for the devices it has now, so
 /// one on its way out keeps the settings it had.
 @budget(max_heap_allocs: 0)
-priv fn Lane.configure(mut l: Lane) {
+fn Lane.configure(mut l: Lane) {
     for i in 0..l.rack.len() {
         if l.rack[i].current() { for k in 0..KNOBS { l.rack[i].now.p[k] = l.p[(i + 1) * KNOBS + k] } }
         l.rack[i].now.configure(l.tempo)
@@ -100,30 +103,23 @@ pub fn Lane.master_effects(mut l: Lane, frames: u64) {
     l.effects(frames)
 }
 
-/// Runs `out` through the rack's effects in place.
+/// Runs `out` through the rack's effects.
 @budget(max_heap_allocs: 0)
-priv fn Lane.effects(mut l: Lane, frames: u64) {
-    for i in 1..l.rack.len() {
-        if l.rack[i].was.is_empty() {
-            if l.rack[i].now.kind == 0 { continue }
-            for n in 0..frames {
-                let (a, b) = l.rack[i].now.step(l.out[n * 2], l.out[n * 2 + 1])
-                l.out[n * 2] = a
-                l.out[n * 2 + 1] = b
-            }
-            continue
-        }
-        for n in 0..frames {
-            let (x, y) = (l.out[n * 2], l.out[n * 2 + 1])
-            let feed = l.rack[i].feed(n)
-            let (a, b) = l.rack[i].now.step(x * feed, y * feed)
-            let (c, d) = l.rack[i].was[0].step(x, y)
-            let share = l.rack[i].share(n)
-            l.out[n * 2] = c + (a - c) * share
-            l.out[n * 2 + 1] = d + (b - d) * share
-        }
-        l.rack[i].changed += frames
+fn Lane.effects(mut l: Lane, frames: u64) {
+    if l.wires.plain() {
+        // Where they glide from when the rack is split.
+        l.wires.level = [1.0; 12]
+        for i in 1..l.rack.len() { l.rack[i].run(mut l.out, frames) }
+        return
     }
+    for i in 0..frames * 2 { l.nodes[i] = l.out[i] }
+    for i in 0..EFFECTS {
+        l.wires.gather(i, l.nodes, mut l.part, frames)
+        l.rack[i + 1].run(mut l.part, frames)
+        l.wires.scatter(i, l.p[(i + 2) * KNOBS + LEVEL], l.part, mut l.nodes, frames)
+    }
+    l.wires.gather(EFFECTS, l.nodes, mut l.out, frames)
+    l.wires.done = std.num.min(l.wires.done + frames, CHANGE)
 }
 
 /// Adds the instrument to `out`, starting and ending notes on their exact frames, and the end of the

@@ -1,0 +1,122 @@
+/// How a rack's effects are wired. They stand in a line, and each is either on the main chain or in a
+/// branch. Neighbors that are in branches make up a split: each branch starts from what came into the
+/// split, runs through its own effects in order, and the ends are added together.
+///
+/// So an effect only ever hears ones before it. That makes any change of wiring safe to do gradually:
+/// the old and the new are two sets of gains, and going from one to the other can't click.
+namespace engine
+
+/// The effects in a rack, and what they can listen to: the rack's input, then each effect.
+const EFFECTS: u64 = 12
+const NODES: u64 = 13
+/// A gain for each node, in a row for each effect and one for what comes out of the rack.
+const GAINS: u64 = 169
+
+struct Wires {
+    branch: [u64; 14]
+    from: [f32; 169]
+    to: [f32; 169]
+    /// Frames into the change from one to the other. It takes `CHANGE`.
+    done: u64 = 960
+    /// Each effect's level, which only counts in a branch, or -1 before the first block.
+    /// It is 1 on the main chain, and glides, so that neither the knob nor a change of wiring clicks.
+    level: [f32; 12] = [-1.0; 12]
+}
+
+/// The gains that `branch`, which has an entry for every slot, stands for.
+@budget(max_heap_allocs: 0)
+priv fn gains(branch: [u64; 14]) -> [f32; 169] {
+    let out: [f32; 169] = [0.0; 169]
+    // What the main chain carries so far, as a row.
+    let main: [f32; 13] = [0.0; 13]
+    main[0] = 1.0
+    // The last node of each branch of the split we are in, or zero.
+    let ends: [u64; 5] = [0; 5]
+    let split = false
+    for i in 0..NODES {
+        let b = if i < EFFECTS { branch[i + 2] } else { 0 }
+        if b == 0 && split {
+            main = [0.0; 13]
+            for end in ends { if end > 0 { main[end] = 1.0 } }
+            ends = [0; 5]
+            split = false
+        }
+        if b > 0 && ends[b] > 0 {
+            out[i * NODES + ends[b]] = 1.0
+        } else {
+            for j in 0..NODES { out[i * NODES + j] = main[j] }
+        }
+        if b > 0 {
+            split = true
+            ends[b] = i + 1
+        } else if i < EFFECTS {
+            main = [0.0; 13]
+            main[i + 1] = 1.0
+        }
+    }
+    out
+}
+
+fn Wires.new(branch: [u64; 14]) -> Wires {
+    let g = gains(branch)
+    Wires { branch, from: g, to: g }
+}
+
+/// Starts changing to `branch`, from wherever an earlier change had got to.
+@budget(max_heap_allocs: 0)
+fn Wires.set(mut w: Wires, branch: [u64; 14]) {
+    let same = true
+    for i in 0..SLOTS { if w.branch[i] != branch[i] { same = false } }
+    if same { return }
+    let x = w.share(0)
+    for i in 0..GAINS { w.from[i] += (w.to[i] - w.from[i]) * x }
+    w.to = gains(branch)
+    w.branch = branch
+    w.done = 0
+}
+
+/// How much of the new wiring is heard at frame `n` of this block.
+@budget(max_heap_allocs: 0)
+priv fn Wires.share(w: Wires, n: u64) -> f32 { std.num.min((w.done + n).to_f32() / CHANGE.to_f32(), 1.0) }
+
+/// Whether every effect simply feeds the next, so that the rack can run in place.
+@budget(max_heap_allocs: 0)
+fn Wires.plain(w: Wires) -> bool {
+    if w.done < CHANGE { return false }
+    for i in 0..EFFECTS { if w.branch[i + 2] > 0 || (w.level[i] >= 0.0 && (w.level[i] - 1.0).abs() > 0.00001) { return false } }
+    true
+}
+
+/// Puts what row `row` hears of `nodes` into `out`.
+@budget(max_heap_allocs: 0)
+fn Wires.gather(w: Wires, row: u64, nodes: [f32], mut out: [f32], frames: u64) {
+    for i in 0..frames * 2 { out[i] = 0.0 }
+    for j in 0..row + 1 {
+        let (a, b) = (w.from[row * NODES + j], w.to[row * NODES + j])
+        let steady = w.done >= CHANGE || a == b
+        if steady && b == 0.0 { continue }
+        let at = j * BLOCK * 2
+        for n in 0..frames {
+            let gain = if steady { b } else { a + (b - a) * w.share(n) }
+            out[n * 2] += nodes[at + n * 2] * gain
+            out[n * 2 + 1] += nodes[at + n * 2 + 1] * gain
+        }
+    }
+}
+
+/// Moves effect `i`'s level towards what its knob says, and puts `heard` through it, as node `i + 1`.
+@budget(max_heap_allocs: 0)
+fn Wires.scatter(mut w: Wires, i: u64, knob: f32, heard: [f32], mut nodes: [f32], frames: u64) {
+    let goal = if w.branch[i + 2] > 0 { branch_gain(knob) } else { 1.0 }
+    if w.level[i] < 0.0 { w.level[i] = goal }
+    let at = (i + 1) * BLOCK * 2
+    for n in 0..frames {
+        w.level[i] += (goal - w.level[i]) * 0.004
+        nodes[at + n * 2] = heard[n * 2] * w.level[i]
+        nodes[at + n * 2 + 1] = heard[n * 2 + 1] * w.level[i]
+    }
+}
+
+/// The gain that a branch's Level knob stands for: none at the bottom, 1 in the middle, 12 dB at the top.
+@budget(max_heap_allocs: 0)
+pub fn branch_gain(knob: f32) -> f32 { knob * knob * 4.0 }

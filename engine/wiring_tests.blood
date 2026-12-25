@@ -1,0 +1,149 @@
+namespace engine
+
+/// Runs a rumble through the first track's effects as `p` has them, `blocks` long.
+priv fn through(p: Project, blocks: u64) -> Vec<f32> {
+    let l = Lane.new(0, p)
+    let out: Vec<f32> = []
+    for b in 0..blocks {
+        for k in 0..SLOTS * KNOBS { l.p[k] = p.params[k] }
+        l.configure()
+        for i in 0..BLOCK {
+            let x = (b * BLOCK + i).to_f32()
+            l.out[i * 2] = std.f32.sin(x * 0.03) * 0.3 + std.f32.sin(x * 0.41) * 0.1
+            l.out[i * 2 + 1] = std.f32.sin(x * 0.05) * 0.3
+        }
+        l.effects(BLOCK)
+        out.append_copy(l.out)
+    }
+    out
+}
+
+/// A track whose rack holds `slots`: a kind of effect, the branch it is in, and its level.
+priv fn rack_of(slots: [(u64, u64, f32)]) -> Project {
+    let p = Project.empty()
+    for c in p.add_track(0, 2) { p.apply(c) }
+    for i in 0..slots.len() {
+        let (kind, branch, level) = slots[i]
+        for c in p.install(0, 2 + i, kind) { p.apply(c) }
+        p.apply(.Branch { strip: 0, slot: 2 + i, v: branch })
+        p.apply(.Param { p: param(0, 2 + i, LEVEL), v: level })
+    }
+    p
+}
+
+priv fn apart_by(a: [f32], b: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for i in 0..a.len() { top = std.num.max(top, (a[i] - b[i]).abs()) }
+    top
+}
+
+test "a single branch at full level is the plain chain, sample for sample" {
+    for kind in 1..EFFECT_NAMES.len() {
+        let next = 1 + kind % 8
+        let chain = through(rack_of([(kind, 0, 0.0), (next, 0, 0.0)]), 150)
+        assert chain == through(rack_of([(kind, 1, 0.5), (next, 1, 0.5)]), 150)
+        // Empty slots on the way change nothing, however long the rack.
+        let long: [(u64, u64, f32); 12] = [(0, 0, 0.0); 12]
+        long[3] = (kind, 0, 0.0)
+        long[11] = (next, 3, 0.5)
+        assert chain == through(rack_of(long), 150)
+    }
+}
+
+test "branches run side by side, each at its level, and what follows hears their sum" {
+    // Drive into a filter beside an echo beside nothing at all, then a split of its own.
+    let all = through(rack_of([(2, 1, 0.5), (4, 2, 0.35), (0, 3, 0.25), (1, 1, 0.4)]), 300)
+    let a = through(rack_of([(2, 0, 0.0), (1, 0, 0.0)]), 300)
+    let b = through(rack_of([(4, 0, 0.0)]), 300)
+    let c = through(rack_of([]), 300)
+    let sum: Vec<f32> = []
+    for i in 0..a.len() { sum.push(a[i] * branch_gain(0.4) + b[i] * branch_gain(0.35) + c[i] * branch_gain(0.25)) }
+    assert apart_by(all, sum) < 0.00001
+    assert apart_by(all, a) > 0.05
+    // The master chain carries on from the sum: two dry branches at half are the sound itself.
+    let split = through(rack_of([(0, 1, 0.35355338), (0, 2, 0.35355338), (2, 0, 0.0), (0, 4, 0.5)]), 300)
+    assert apart_by(split, through(rack_of([(2, 0, 0.0)]), 300)) < 0.00001
+}
+
+/// The kinds and branches of the first track's effects, up to the last.
+priv fn layout(p: Project) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for slot in 2..p.last_effect(0) + 1 { out.push((p.device(0, slot), p.branch_of(0, slot))) }
+    out
+}
+
+/// Applies `cmds`, and checks that taking them back restores the song.
+priv fn both_ways(mut p: Project, cmds: Vec<Cmd>) {
+    let was = p.clone()
+    let back: Vec<Cmd> = []
+    for c in cmds {
+        if p.inverse(c) is .Some(b) { back.push(b) }
+        p.apply(c)
+    }
+    assert p.valid()
+    let q = p.clone()
+    back.reverse()
+    for c in back { q.apply(c) }
+    assert q == was
+}
+
+test "a split makes room beside an effect, and later ones take everything with them" {
+    let p = rack_of([(2, 0, 0.0), (4, 0, 0.0), (5, 0, 0.0)])
+    p.apply(.Param { p: param(0, 4, 1), v: 0.77 })
+    p.apply(.Point { p: param(0, 4, 0), at: 9, v: 10 })
+    p.apply(.Depth { m: 2, p: param(0, 4, 2), v: 0.25 })
+    both_ways(mut p, p.reroute(0, 3) ?? [])
+    assert layout(p) == [(2, 0), (4, 1), (0, 2), (5, 0)]
+    assert p.params[param(0, 5, 1)] == 0.77 && p.lanes[param(0, 5, 0)] == [Point { at: 9, v: 10 }]
+    assert p.depth[2 * PARAMS + param(0, 5, 2)] == 0.25 && p.lanes[param(0, 4, 0)].is_empty()
+    assert (branch_gain(p.params[param(0, 3, LEVEL)]) - 0.5).abs() < 0.0001
+    // Splitting the one before leaves the two splits apart.
+    both_ways(mut p, p.reroute(0, 2) ?? [])
+    assert layout(p) == [(2, 1), (0, 2), (0, 0), (4, 1), (0, 2), (5, 0)]
+    // Taking away what keeps them apart joins them, but an effect there only gives way to nothing.
+    for c in p.install(0, 4, 3) { p.apply(c) }
+    both_ways(mut p, p.take_out(0, 4))
+    assert layout(p) == [(2, 1), (0, 2), (0, 0), (4, 1), (0, 2), (5, 0)]
+    both_ways(mut p, p.take_out(0, 4))
+    assert layout(p) == [(2, 1), (0, 2), (4, 1), (0, 2), (5, 0)]
+    // After a split, an effect joins it, moves from branch to branch and comes out again.
+    let want: [u64; 4] = [2, 3, 4, 0]
+    for b in want {
+        both_ways(mut p, p.reroute(0, 6) ?? [])
+        assert p.branch_of(0, 6) == b
+    }
+    assert p.knob_name(0, 2, LEVEL) == "Level" && p.knob_name(0, 6, LEVEL) == ""
+    both_ways(mut p, p.take_out(0, 6))
+    assert layout(p).len() == 4 && p.take_out(0, 6).is_empty()
+    // A new device in a branch leaves its level alone.
+    p.apply(.Param { p: param(0, 3, LEVEL), v: 0.9 })
+    both_ways(mut p, p.install(0, 3, 6))
+    assert p.params[param(0, 3, LEVEL)] == 0.9 && p.branch_of(0, 3) == 2
+    for c in p.add_track(0, 3) { p.apply(c) }
+    assert layout(p).is_empty()
+}
+
+test "a full rack can't be split" {
+    let full: [(u64, u64, f32); 12] = [(2, 0, 0.0); 12]
+    let p = rack_of(full)
+    assert p.valid() && p.reroute(0, 4) is .None && p.reroute(0, 13) is .None
+    both_ways(mut p, p.take_out(0, 5))
+    both_ways(mut p, p.reroute(0, 12) ?? [])
+    assert layout(p).len() == 12 && p.branch_of(0, 13) == 2
+}
+
+test "songs from versions 6 and 7 open with every knob, lane and modulation in place" {
+    let d = Project.demo()
+    d.apply(.Point { p: param(MASTER, 4, 2), at: 5, v: 6 })
+    d.apply(.Point { p: TEMPO, at: 0, v: 9000 })
+    d.apply(.Point { p: TEMPO, at: 30000, v: 20000 })
+    d.apply(.Depth { m: 3, p: param(MASTER, 4, 2), v: -0.5 })
+    let old = d.as_v7()
+    assert old.params.len() == 680 && Project.from_v7(old) == .Some(d.clone())
+    let six = Project { version: 6, ..old.clone() }
+    assert Project.from_v7(six) == .Some(d.clone())
+    six.version = 5
+    assert Project.from_v7(six) is .None
+    old.params.push(0.0)
+    assert Project.from_v7(old) is .None
+}

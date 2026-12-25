@@ -16,7 +16,7 @@ const TAILS: u64 = 64
 /// full: `supply` empties it first, and by the next time no more can be done with than were waiting,
 /// changing or next in line.
 const SPARES: u64 = 32
-const SPENT: u64 = 256
+const SPENT: u64 = 512
 /// How far ahead of the first beat a note can be and still count as being on it.
 const EARLY: f64 = 480.0
 /// A preview's length in frames: a quarter of a second.
@@ -207,7 +207,7 @@ pub struct Engine {
     /// playback stops, so a fade-out doesn't spring back during the tail.
     pub spot: f64 = 0.0
     /// The control a hand is on, or `PARAMS` for none, and whether its moves are being recorded.
-    priv touched: u64 = 680
+    priv touched: u64 = 1904
     priv writing: bool = false
     priv sweep: Sweep
     /// Where the hand was last seen, or -1 before the first look, with what value, and when that changed.
@@ -995,6 +995,7 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
             if s < TRACKS { l[0].sample = e.project.samples[s] }
             for v in e.voices { if v.what.track == s && l[0].voices.len() < VOICES { l[0].voices.push(v) } }
             for k in 0..SLOTS * KNOBS { l[0].p[k] = e.eff[s * SLOTS * KNOBS + k] }
+            l[0].wires.set(e.project.branches(s))
             l[0].tempo = e.tempo
             l[0].audible = s == MASTER || e.project.audible(s)
             for x in e.pending { if x.track == s && l[0].events.len() < EVENTS { l[0].events.push(x.ev) } }

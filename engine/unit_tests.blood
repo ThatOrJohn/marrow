@@ -133,3 +133,21 @@ test "of many changes at once the last one counts, and every old device comes ba
     assert lanes.spent.with { mut s => s.is_empty() }
     lanes.close()
 }
+
+test "splitting, moving between branches and joining again don't click" {
+    let (e, lanes) = humming()
+    let _ = change(mut e, lanes, e.project.install(2, 2, 2), 9600)
+    let _ = change(mut e, lanes, e.project.install(2, 3, 1), 9600)
+    // The split moves the filter along. Then through every branch and back to the chain, joining again, and
+    // the filter next, which joins too.
+    let slots: [u64; 8] = [2, 2, 2, 2, 2, 4, 4, 3]
+    for slot in slots {
+        let .Some(cmds) = e.project.reroute(2, slot) else { assert false; return }
+        assert smooth(mut e, lanes, cmds, 0.0015)
+    }
+    // A change of wiring in the middle of another.
+    let hurry: Vec<f32> = []
+    for i in 0..20u64 { hurry.append_copy(change(mut e, lanes, [.Branch { strip: 2, slot: 2 + i % 3, v: i % 5 }], 192)) }
+    assert bend(hurry) < 0.0015
+    lanes.close()
+}

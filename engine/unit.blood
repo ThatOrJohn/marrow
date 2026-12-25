@@ -321,3 +321,27 @@ fn Place.feed(x: Place, n: u64) -> f32 { std.num.min((x.changed + n).to_f32() / 
 fn Place.share(x: Place, n: u64) -> f32 {
     clamp(((x.changed + n).to_f32() - x.warm_up().to_f32()) / CHANGE.to_f32(), 0.0, 1.0)
 }
+
+/// Runs an effect over `io` in place, and any change that is going on there.
+@budget(max_heap_allocs: 0)
+fn Place.run(mut x: Place, mut io: [f32], frames: u64) {
+    if x.was.is_empty() {
+        if x.now.kind == 0 { return }
+        for n in 0..frames {
+            let (a, b) = x.now.step(io[n * 2], io[n * 2 + 1])
+            io[n * 2] = a
+            io[n * 2 + 1] = b
+        }
+        return
+    }
+    for n in 0..frames {
+        let (l, r) = (io[n * 2], io[n * 2 + 1])
+        let feed = x.feed(n)
+        let (a, b) = x.now.step(l * feed, r * feed)
+        let (c, d) = x.was[0].step(l, r)
+        let share = x.share(n)
+        io[n * 2] = c + (a - c) * share
+        io[n * 2 + 1] = d + (b - d) * share
+    }
+    x.changed += frames
+}

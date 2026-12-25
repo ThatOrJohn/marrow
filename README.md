@@ -12,7 +12,8 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 
 ## What works
 
-- Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and three effects (filter, drive, chorus, echo, reverb, squeeze, crush or duck). The master has three effect slots too.
+- Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush or duck). The master takes twelve effects too.
+- Effects in a chain, or split into as many as four branches that play side by side, each with its own level.
 - Eight patterns per track, each 1, 2, 4 or 8 bars long. A note can have any pitch, start, length and velocity, and its own place between left and right.
 - Slides: a note can glide to another pitch while it sounds, and a chord to another chord.
 - A piano roll to draw, select, move, stretch, copy and quantize notes, with a velocity lane. It shades the song's scale but doesn't hold you to it.
@@ -62,6 +63,25 @@ A slide makes no sound of its own. It bends a note that is still playing to its 
 3. Press **Pattern**, then Space. The long note glides to the wedge's row and stays there until it ends.
 
 If nothing bends, the first note was already over when the slide began: make it longer. With several notes playing, a slide takes the nearest one. To move a whole chord, draw one slide for each of its notes, all starting together. Keys you are holding on a keyboard don't slide, and neither do drums.
+
+The line above the rack is the way the selected track's sound goes. `>` leads on to the next effect, and `+` is between branches that play side by side. Press a name there to bring its card on show, or **Add effect** to put one at the end.
+
+| On an effect's card, press | To |
+|---|---|
+| Its name | Put another effect there, or remove it |
+| **Split** | Play it beside the sound without it. The effect becomes branch A, and branch B is **Dry**: nothing in it yet |
+| **Join** | Add it to the end of the last branch of the split before it |
+| Its letter | Move it to the next branch, and after D back to the main chain |
+| **<** | Swap it with the one before it |
+
+Why split? An effect in a chain changes everything that goes through it. In a branch, the original can carry on underneath. To hear it on the demo:
+
+1. Press **Bass** in the track list, then **Add effect**, then **Crush**. Turn its **Mix** all the way up, and press Space. The bass turns harsh, and loses some of its weight.
+2. Press **Split** on the Crush card. The clean bass is back, with the harsh one beside it.
+3. Turn the two **Level** knobs to balance them. At 50 a branch is as loud as what came in. A split starts both at 35, which is half each, so that the whole stays about as loud.
+4. Press **Dry** and choose **Chorus**. Now both branches change the sound, without either hearing the other.
+
+If you hear no difference, make sure that the song is somewhere the bass plays, such as bars 3 to 8.
 
 The bars under the roll show how hard each note plays. Press **Velocity** beside them to see **Pan** instead, which is where each note sits between your left and right ear. Up is right, down is left, and the line is the middle. On drums, the middle is each drum's usual place in the kit. A slide's own velocity and pan do nothing.
 

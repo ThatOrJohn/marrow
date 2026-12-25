@@ -3,7 +3,7 @@ namespace app
 
 /// The size the layout is drawn for: 1156 points of panels inside 14-point margins.
 pub const WIN_W: f32 = 1184.0
-pub const WIN_H: f32 = 780.0
+pub const WIN_H: f32 = 812.0
 const CELL_W: f32 = 52.0
 const LABEL_W: f32 = 74.0
 /// The track list and the timeline share these, so their rows line up.
@@ -13,6 +13,8 @@ const LINE_H: f32 = 25.0
 pub const BAR_W: f32 = 14.0
 const KNOB_W: f32 = 49.0
 const RACK_H: f32 = 126.0
+const RACK_GAP: f32 = 8.0
+const BRANCH_NAMES: [str; 5] = ["", "A", "B", "C", "D"]
 /// The sampler's waveform takes what is left of its card beside its knobs.
 const WAVE_W: f32 = 108.0
 const WAVE_H: f32 = 72.0
@@ -39,6 +41,36 @@ pub fn strip_name(p: engine.Project, strip: u64) -> str {
     let n: u64 = 1
     for t in 0..strip { if p.device(t, 1) == kind { n += 1 } }
     if n == 1 { engine.INSTRUMENT_NAMES[kind].clone() } else { "${engine.INSTRUMENT_NAMES[kind]} $n" }
+}
+
+/// What the effect in `slot` is called. An empty one in a branch lets the sound through as it is.
+pub fn effect_name(p: engine.Project, strip: u64, slot: u64) -> str {
+    let kind = p.device(strip, slot)
+    if kind == 0 && p.branch_of(strip, slot) > 0 { "Dry" } else { engine.EFFECT_NAMES[kind].clone() }
+}
+
+/// How wide the card of an effect is: one in a branch has a Level knob too.
+priv fn card_w(p: engine.Project, strip: u64, slot: u64) -> f32 { KNOB_W * (if p.branch_of(strip, slot) > 0 { 4.0 } else { 3.0 }) + 16.0 }
+
+/// The first effect slot on show in the rack, and the one after the last.
+pub fn State.on_rack(s: State) -> (u64, u64) {
+    // The master has eight knobs and no instrument; a track has its mixer's four, and up to eight more.
+    let room = WIN_W - 28.0 - (KNOB_W * 8.0 + 16.0) - (if s.track == engine.MASTER { 0.0 } else { KNOB_W * 4.0 + 16.0 + RACK_GAP })
+    let first = std.num.clamp(s.rack_left, 2, std.num.max(s.song.last_effect(s.track), 2))
+    let end = first
+    while end < engine.SLOTS {
+        let w = card_w(s.song, s.track, end) + RACK_GAP
+        if w > room { break }
+        room -= w
+        end += 1
+    }
+    (first, end)
+}
+
+/// Scrolls the rack no further than it takes to have `slot` on show.
+fn show_slot(mut s: State, slot: u64) {
+    s.rack_left = std.num.min(s.on_rack().0, slot)
+    while s.on_rack().1 <= slot && s.rack_left < slot { s.rack_left += 1 }
 }
 
 priv fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
@@ -353,7 +385,7 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                 v.text("name", if s.track == engine.MASTER { "Master" } else { "Mix" }, head)
             } else {
                 let here: Pick = .Slot { strip: s.track, slot }
-                let name = if slot == 1 { engine.INSTRUMENT_NAMES[kind].clone() } else { engine.EFFECT_NAMES[kind].clone() }
+                let name = if slot == 1 { engine.INSTRUMENT_NAMES[kind].clone() } else { effect_name(s.song, s.track, slot) }
                 dot(mut v, "name", name, 74.0, if s.picking == .Some(here) || kind > 0 { .Some(rgb) } else { .None }, .Ask(here))
                 v.space()
                 if slot == 1 && s.samples() {
@@ -363,18 +395,46 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                     dot(mut v, "sound", name, 160.0, .None, .Import)
                 }
                 if slot == 1 { dot(mut v, "remove", "Remove track", 84.0, .None, .RemoveTrack) }
+                if slot > 1 && slot <= s.song.last_effect(s.track) {
+                    let b = s.song.branch_of(s.track, slot)
+                    let joins = slot > 2 && s.song.branch_of(s.track, slot - 1) > 0
+                    dot(mut v, "route", if b > 0 { BRANCH_NAMES[b] } else if joins { "Join" } else { "Split" }, 32.0, if b > 0 { .Some(MASTER_INK) } else { .None }, .Reroute { slot })
+                }
                 if slot > 2 && (kind > 0 || s.song.device(s.track, slot - 1) > 0) { dot(mut v, "back", "<", 20.0, .None, .MoveBack { slot }) }
             }
         }
         v.row("knobs", ui.Box {}) { mut v =>
             for k in 0..engine.KNOBS {
-                let name = engine.knob_name(s.track, slot, kind, k)
+                let name = s.song.knob_name(s.track, slot, k)
                 if name.len() > 0 { knob(mut v, s, engine.param(s.track, slot, k), name, rgb) }
             }
             if slot == 1 && s.samples() {
                 v.space()
                 sample_wave(mut v, s, rgb)
             }
+        }
+    }
+}
+
+/// The way through the selected strip's effects: ">" leads on, and "+" is between branches that play side
+/// by side. Lit ones are on show below.
+priv fn path(mut v: ui.View<Msg>, s: State) {
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    let last = s.song.last_effect(s.track)
+    let (first, end) = s.on_rack()
+    v.row("path", ui.Box { h: .Fixed(20.0), gap: 5.0, align: .Center }) { mut v =>
+        v.text("from", if s.track == engine.MASTER { "All tracks" } else { strip_name(s.song, s.track) }, dim)
+        for slot in 2..last + 1 {
+            let b = s.song.branch_of(s.track, slot)
+            let before = s.song.branch_of(s.track, slot - 1)
+            v.text("to$slot", if b > 0 && before > 0 && b != before { "+" } else { ">" }, dim)
+            let name = effect_name(s.song, s.track, slot)
+            dot(mut v, "e$slot", if b > 0 { "${BRANCH_NAMES[b]} $name" } else { name }, 62.0, if slot >= first && slot < end { .Some(strip_ink(s.track)) } else { .None }, .ShowSlot(slot))
+        }
+        if last + 1 < engine.SLOTS {
+            let next: Pick = .Slot { strip: s.track, slot: last + 1 }
+            v.text("more", ">", dim)
+            dot(mut v, "add", "Add effect", 66.0, if s.picking == .Some(next) { .Some(MASTER_INK) } else { .None }, .Ask(next))
         }
     }
 }
@@ -392,15 +452,20 @@ priv fn rack(mut v: ui.View<Msg>, s: State) {
                     chip(mut v, "k$kind", if slot == 1 { engine.INSTRUMENT_NAMES[kind] } else { engine.EFFECT_NAMES[kind] }, 84.0, .None, .Choose(kind))
                 }
                 v.space()
-                if slot > 1 { chip(mut v, "none", "Empty", 70.0, .None, .Choose(0)) }
+                if what is .Slot { strip, slot } {
+                    if slot > 1 && s.song.branch_of(strip, slot) > 0 { chip(mut v, "none", "Dry", 60.0, .None, .Choose(0)) }
+                    if slot > 1 && slot <= s.song.last_effect(strip) { chip(mut v, "remove", "Remove", 74.0, .None, .TakeOut { slot }) }
+                }
                 chip(mut v, "cancel", "Cancel", 70.0, .None, .Cancel)
             }
         }
         return
     }
-    v.row("rack", ui.Box { h: .Fixed(RACK_H), gap: 8.0 }) { mut v =>
+    v.row("rack", ui.Box { h: .Fixed(RACK_H), gap: RACK_GAP }) { mut v =>
         if s.track != engine.MASTER { device_card(mut v, s, 1, .Fill) }
-        for slot in 2..engine.SLOTS { device_card(mut v, s, slot, .Fixed(KNOB_W * 3.0 + 16.0)) }
+        let (first, end) = s.on_rack()
+        for slot in first..end { device_card(mut v, s, slot, .Fixed(card_w(s.song, s.track, slot))) }
+        if s.track == engine.MASTER { v.space() }
         device_card(mut v, s, 0, .Fixed(KNOB_W * (if s.track == engine.MASTER { 8.0 } else { 4.0 }) + 16.0))
     }
 }
@@ -529,6 +594,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
         }
         modulators(mut v, s)
+        path(mut v, s)
         rack(mut v, s)
         let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
         let hint = if s.notice.len() > 0 {
