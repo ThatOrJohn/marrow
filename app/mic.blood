@@ -1,0 +1,76 @@
+/// Checks hearing the input on this machine, with the real microphone: for ten seconds it plays it through
+/// the headphones over a silent song, and records it at the same time, as singing over a beat does. Then it
+/// reports how late it was heard, and whether it ever ran dry. Nothing is kept.
+/// `blood run --release app.mic.main`
+namespace app.mic
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { device.Sys, std.tasks.PoolTasks } {
+        let song = engine.Project.demo()
+        song.apply(.Param { p: engine.param(engine.MASTER, 0, 0), v: 0.0 })
+        let lanes = engine.Lanes.new(song)
+        let e: i32 = 0
+        let sound = false
+        let top: f32 = 0.0
+        let least: f32 = 1000000.0
+        let most: f32 = -1.0
+        let gaps: u32 = 0
+        let drops: u64 = 0
+        let frames: u64 = 0
+        scope {
+            let audio_thread = fork { app.run_engine(song, lanes) }
+            for _ in 0..100u64 {
+                if device.Sys.tel_get(engine.TEL_LOAD.to_u32()) != 0.0 { break }
+                std.tasks.sleep(std.time.millis(50)) ?? ()
+            }
+            sound = device.Sys.tel_get(engine.TEL_LOAD.to_u32()) > 0.0
+            if sound {
+                e = device.Sys.hear_start()
+                if e == 3 { std.sys.Stdio.write_out("macOS is asking to use the microphone. Press Allow.\n") ?? () }
+                for _ in 0..60u64 {
+                    if e != 3 { break }
+                    std.tasks.sleep(std.time.millis(500)) ?? ()
+                    e = device.Sys.hear_start()
+                }
+            }
+            if sound && e == 0 {
+                e = device.Sys.in_start()
+                std.sys.Stdio.write_out("Talk into the microphone for ten seconds. You should hear yourself.\n") ?? ()
+                let _ = device.Sys.cmd_push(engine.Cmd.Play(true).encode())
+                let buf: Vec<f32> = Vec.filled(16384, 0.0)
+                for i in 0..220u64 {
+                    std.tasks.sleep(std.time.millis(50)) ?? ()
+                    // The first second covers both devices starting up.
+                    if i == 20 {
+                        gaps = device.Sys.hear_gaps()
+                        drops = device.Sys.underruns()
+                    }
+                    while true {
+                        let n = device.Sys.in_read(mut buf).to_u64()
+                        if n == 0 { break }
+                        frames += n
+                        for x in buf[0..n * 2] { top = std.num.max(top, x.abs()) }
+                    }
+                    let ms = device.Sys.hear_delay()
+                    if i > 20 {
+                        least = std.num.min(least, ms)
+                        most = std.num.max(most, ms)
+                    }
+                }
+                gaps = device.Sys.hear_gaps() - gaps
+                drops = device.Sys.underruns() - drops
+                device.Sys.in_stop()
+                device.Sys.hear_stop()
+            }
+            device.Sys.stop()
+            std.tasks.Task.join_ok(move audio_thread)
+        }
+        lanes.close()
+        if !sound || e != 0 {
+            std.sys.Stdio.write_out("${if sound { app.input_trouble(e) } else { "There is no audio output" }}\n")?
+            return 1
+        }
+        std.sys.Stdio.write_out("Heard ${(least + 0.5).to_i64()} to ${(most + 0.5).to_i64()} ms late, gaps: $gaps, dropouts: $drops, recorded ${frames / 48000} s, loudest: ${app.percent(top)}%\n")?
+        if least > 0.0 && gaps == 0 && drops == 0 && top > 0.0 { 0 } else { 1 }
+    }
+}

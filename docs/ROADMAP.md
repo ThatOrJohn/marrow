@@ -83,14 +83,13 @@ Built on 2026-12-25. A test records a sweep through the window and the engine, s
 
 Built on 2026-12-25. A test records a made-up input over a beat through the window and the engine, checks that the take lines up to the frame, trims it, and gets the same samples from a copy of the folder. Still to do: record a real voice, choose a file in the open panel, open a song on another Mac, and listen. Things to know:
 
-- You can't hear the input through the app while recording.
+- **Hear input** plays the input through headphones, without the track's effects. Built on 2026-12-25 and tested with made-up devices at five rates and with drifting clocks. Still to do: run `app.mic.main`, and sing with it.
 - A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
 - Changing the tempo moves clips but doesn't stretch them.
 - Only WAV files can be imported.
 
 ### Loose ends from milestones 1 to 4
 
-- **[Opus]** Hear the input while recording, with little enough delay to sing to.
 - **[Opus]** Automate tempo. Regions, recording and `frame_at` all assume it is constant.
 - **[Opus]** Build new devices away from the engine thread and hand them over, so that swapping one can't click.
 - **[Opus]** Per-note pan and slides. `Note` commands have no spare bits, so this needs a new way to send them.
@@ -140,6 +139,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 ## Alongside every milestone
 
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good.
+- **A tutorial.** Someone who has never used a DAW should be able to make a song by following it. Not started. It should explain what each thing is for, not only which button to press, and checks we ask of a player should be written the same way.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
 - **Window basics.** **[Sonnet]** for scrolling, open and save dialogs (pattern: `device/panel_mac.m`), autosave and accessibility, one at a time. Opening another song from the window has to ask about unsaved work, as closing does. **[Opus]** for resizing, because the drawing and the mouse handling both assume fixed sizes.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Opus]**, always.

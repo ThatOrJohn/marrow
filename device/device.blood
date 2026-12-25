@@ -29,6 +29,15 @@ pub shareable extern service Sys {
     fn in_feed(lr: [f32], ns: i64) = "daw_in_feed"
     fn in_read(mut lr: [f32]) -> u32 = "daw_in_read"
     fn in_lead() -> i64 = "daw_in_lead"
+    fn hear_start() -> i32 = "daw_hear_start"
+    fn hear_stop() = "daw_hear_stop"
+    fn hear_check() -> i32 = "daw_hear_check"
+    fn hear_pick(which: u32) = "daw_hear_pick"
+    fn hear_delay() -> f32 = "daw_hear_delay"
+    fn hear_gaps() -> u32 = "daw_hear_gaps"
+    fn hear_pretend(loud: i32) = "daw_hear_pretend"
+    fn hear_feed(lr: [f32], hz: f64, ns: i64) = "daw_hear_feed"
+    fn hear_pull(mut lr: [f32], ns: i64) = "daw_hear_pull"
     fn mark(frame: u32) = "daw_mark"
     fn pick_wav(mut path: [u8]) -> u64 = "daw_pick_wav"
 }
@@ -118,5 +127,106 @@ test "what the input hears is lined up with what the output played" {
         assert Sys.in_start() == 0
         assert Sys.in_read(mut got) == 0 && Sys.in_lead() < -1000000000
         Sys.in_stop()
+    }
+}
+
+/// Listens to a 220 Hz tone through an input running at `hz`, whose clock is wrong by `drift`, for
+/// `seconds`, on top of `under`. Both devices work in chunks of 128, as they do for real.
+priv fn listen_through(hz: f64, drift: f64, seconds: f64, under: f32) -> Vec<f32> needs { Sys } {
+    let heard: Vec<f32> = []
+    let input: Vec<f32> = Vec.filled(256, 0.0)
+    let out: Vec<f32> = Vec.filled(256, 0.0)
+    let real = hz * (1.0 + drift)
+    let fed: u64 = 0
+    let pulled: u64 = 0
+    while pulled.to_f64() / 48000.0 < seconds {
+        let now = pulled.to_f64() / 48000.0
+        // A chunk arrives once its last frame has been heard.
+        while (fed + 128).to_f64() / real <= now {
+            for i in 0..128u64 {
+                let x = std.f64.sin((fed + i).to_f64() / real * 220.0 * 2.0 * std.f64.PI).to_f32() * 0.5
+                input[i * 2] = x
+                input[i * 2 + 1] = -x
+            }
+            Sys.hear_feed(input, hz, (fed.to_f64() / real * 1.0e9).to_i64())
+            fed += 128
+        }
+        for i in 0..256u64 { out[i] = under }
+        // What is pulled now is heard a buffer later.
+        Sys.hear_pull(mut out, ((now + 128.0 / 48000.0) * 1.0e9).to_i64())
+        heard.append_copy(out)
+        pulled += 128
+    }
+    heard
+}
+
+/// The biggest jump from one frame to the next on the left.
+priv fn roughest(lr: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for i in 1..lr.len() / 2 { top = std.num.max(top, (lr[i * 2] - lr[i * 2 - 2]).abs()) }
+    top
+}
+
+test "the input is heard soon, smoothly and in tune, whatever the two devices' clocks do" {
+    provide { Sys } {
+        Sys.hear_pretend(0)
+        let inputs: [(f64, f64); 5] = [(48000.0, 0.0), (44100.0, 0.0003), (48000.0, -0.0003), (96000.0, 0.0001), (16000.0, 0.0)]
+        for (hz, drift) in inputs {
+            assert Sys.hear_start() == 0
+            let gaps = Sys.hear_gaps()
+            let heard = listen_through(hz, drift, 12.0, 0.0)
+            assert Sys.hear_gaps() == gaps
+            // The steepest this tone gets is 0.0144 a frame, so a click would stand out.
+            assert roughest(heard) < 0.016
+            // As loud as it went in, on both sides of a mono input, and the right pitch.
+            let top: f32 = 0.0
+            let ups: u64 = 0
+            for i in 288000..576000u64 {
+                top = std.num.max(top, heard[i * 2])
+                assert heard[i * 2] == heard[i * 2 + 1]
+                if heard[i * 2 - 2] < 0.0 && heard[i * 2] >= 0.0 { ups += 1 }
+            }
+            assert top > 0.49 && top < 0.51
+            assert ups >= 1319 && ups <= 1321
+            // A chunk in, a chunk out, and what is kept in hand.
+            let most: f32 = if hz < 40000.0 { 25.0 } else { 11.0 }
+            assert Sys.hear_delay() > 2.0 && Sys.hear_delay() < most
+            Sys.hear_stop()
+            // Switching off fades, then leaves the song alone.
+            let after = listen_through(hz, 0.0, 0.1, 0.25)
+            assert after[after.len() - 1] == 0.25
+            assert Sys.hear_delay() < 0.0
+        }
+    }
+}
+
+test "the input stays inside full scale, and picks its channels" {
+    provide { Sys } {
+        Sys.hear_pretend(0)
+        assert Sys.hear_start() == 0
+        for x in listen_through(48000.0, 0.0, 1.0, 0.9) { assert x <= 1.0 && x >= -1.0 }
+        Sys.hear_pick(2)
+        let both = listen_through(48000.0, 0.0, 1.0, 0.0)
+        assert both[90001].abs() > 0.0 && both[90000] == -both[90001]
+        Sys.hear_pick(0)
+        Sys.hear_stop()
+    }
+}
+
+test "the input is never played through speakers" {
+    provide { Sys } {
+        Sys.hear_pretend(1)
+        assert Sys.hear_start() == 4
+        for x in listen_through(48000.0, 0.0, 0.5, 0.0) { assert x == 0.0 }
+        // Headphones that come out halfway silence it at once.
+        Sys.hear_pretend(0)
+        assert Sys.hear_start() == 0 && Sys.hear_check() == 0
+        let on = listen_through(48000.0, 0.0, 0.5, 0.0)
+        assert roughest(on) > 0.01
+        Sys.hear_pretend(1)
+        assert Sys.hear_check() == 4
+        for x in listen_through(48000.0, 0.0, 0.5, 0.0) { assert x == 0.0 }
+        Sys.hear_stop()
+        Sys.hear_pretend(0)
     }
 }

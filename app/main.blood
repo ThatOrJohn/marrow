@@ -134,6 +134,7 @@ pub fn main() -> u8 {
             let audio_thread = fork { run_engine(song, lanes) }
             if device.Sys.midi_start() != 0 { state.status = "MIDI input isn't available" }
             let code = run_window(move state, lanes)
+            device.Sys.hear_stop()
             device.Sys.stop()
             std.tasks.Task.join_ok(move audio_thread)
             code

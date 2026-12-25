@@ -7,6 +7,7 @@ blood run --release app.main                  # opens song.daw, or the demo if t
 blood run --release app.main -- my.daw        # opens or creates my.daw
 blood run --release app.bounce.main -- my.daw out.wav    # renders a WAV without a window
 blood run --release app.probe.main            # silent check for MIDI input, recording, automation and audio dropouts (it never opens the microphone); add "-- full" for 16 busy tracks
+blood run --release app.mic.main              # opens the microphone for ten seconds and reports how late you hear yourself
 ```
 
 ## What works
@@ -63,7 +64,7 @@ On an audio track, the Notes page becomes the Audio page. Recording and importin
 | Right-click, or Delete | Erase it |
 | Drag the gain, top right | Make the selected clip louder or quieter |
 
-You won't hear yourself through the app while recording, so use your interface's direct monitoring if it has it. Wear headphones, or the microphone picks up the beat. The first time, macOS asks to let the app you started this from (such as Terminal) use the microphone.
+**Hear input** plays the microphone through your headphones while an audio track is selected, whether you are recording or not. Beside it is how late you hear yourself, in milliseconds: about 10 feels immediate, 20 starts to feel off, and Bluetooth headphones add far too much to sing with. It is dry, without the track's effects, and doesn't change what is recorded. If your microphone or interface has direct monitoring of its own, use one or the other, or you hear yourself twice. Wear headphones, or the microphone picks up the beat. The app won't play the input through the Mac's own speakers, a screen or AirPlay, because it would howl, but it can't tell when other outputs are speakers. The first time, macOS asks to let the app you started this from (such as Terminal) use the microphone.
 
 On the Automate page, press a knob to see its lane. A mark under a knob means it has one.
 

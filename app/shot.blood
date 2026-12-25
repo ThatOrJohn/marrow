@@ -62,6 +62,8 @@ priv fn with_audio(move s: app.State) -> app.State {
     s.clip = .Some(1)
     s.span = 16
     s.taping = true
+    s.hearing = true
+    s.delay = 11.6
     s.recording = true
     s.tape_track = 6
     s.began = .Some(10)

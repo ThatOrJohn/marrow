@@ -110,8 +110,10 @@ priv fn tape_tools(mut v: ui.View<Msg>, s: State) {
         v.row("which", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("title", strip_name(s.song, s.track), title) }
         dot(mut v, "import", "Import WAV", 84.0, .None, .Import)
         dot(mut v, "input", INPUT_NAMES[s.input], 74.0, .None, .NextInput)
+        dot(mut v, "hear", "Hear input", 74.0, if s.hearing { .Some(strip_ink(s.track)) } else { .None }, .ToggleHear)
         dot(mut v, "span", if s.span == 64 { "Show all" } else { "Show ${s.span} bars" }, 84.0, .None, .NextSpan)
         dot(mut v, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
+        if s.delay >= 0.0 { v.text("delay", "${(s.delay + 0.5).to_u64()} ms late", dim) }
         v.space()
         if s.picked_region() is .Some(i) {
             let r = s.song.regions[i]
