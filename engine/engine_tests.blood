@@ -36,7 +36,7 @@ test "commands survive the queue encoding" {
         .Length { at: CLIPS - 1, bars: 8 }, .Record { t: 15, on: true }, .Record { t: 0, on: false }, .Quantize(BAR),
         .Tempo(133.5), .Key(11), .Scale(3), .Shape { m: 2, v: 5 }, .Rate { m: 1, v: 6 },
         .Mute { t: 15, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
-        .Preview { t: 15, pitch: 127 }, .Device { strip: MASTER, slot: 4, kind: 8 }, .Clip { t: 15, bar: 63, v: 8 },
+        .Preview { t: 15, pitch: 127 }, .Device { strip: MASTER, slot: SLOTS - 1, kind: 8 }, .Branch { strip: MASTER, slot: SLOTS - 1, v: BRANCHES }, .Clip { t: 15, bar: 63, v: 8 },
         .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
         .Point { p: PARAMS - 1, at: SONG_TICKS - 1, v: FULL }, .Point { p: 0, at: 0, v: 0 }, .Unpoint { p: PARAMS - 1, at: SONG_TICKS - 1 },
         .Touch { p: PARAMS - 1, write: true }, .Touch { p: 0, write: false }, .Untouch,
@@ -56,7 +56,7 @@ test "undoing an edit restores the song exactly" {
         .Note { at: 0, n: Note { start: 0, len: 9, pitch: 36, vel: 9 } }, .Note { at: 0, n: Note { start: 0, len: 0, pitch: 36, vel: 0 } }, .Tempo(99.0),
         .Note { at: 9, n: Note { start: 100, len: 3, pitch: 60, vel: 1, pan: 0, slide: true } },
         .Key(2), .Scale(1), .Shape { m: 0, v: 3 }, .Rate { m: 0, v: 1 }, .Mute { t: 1, on: true },
-        .Solo { t: 2, on: true }, .Device { strip: 1, slot: 1, kind: 5 }, .Device { strip: MASTER, slot: 2, kind: 1 },
+        .Solo { t: 2, on: true }, .Device { strip: 1, slot: 1, kind: 5 }, .Device { strip: MASTER, slot: 2, kind: 1 }, .Branch { strip: 3, slot: 2, v: 2 },
         .Clip { t: 0, bar: 20, v: 2 }, .Point { p: 9, at: 77, v: 5 }, .Point { p: TEMPO, at: 77, v: 5 },
         .Region { r: 3, part: .Len, v: 5 }, .Region { r: 3, part: .Gain, v: 0 }, .Sample { t: 3, v: 1 },
     ]
@@ -79,7 +79,8 @@ test "out-of-range edits are ignored" {
         .Note { at: 0, n: Note { start: 0, len: 0, pitch: 1, vel: 1 } }, .Note { at: 0, n: Note { start: 5, len: 0, pitch: 1, vel: 0 } }, .Key(12),
         .Mute { t: 200, on: true }, .Device { strip: MASTER, slot: 1, kind: 1 }, .Device { strip: 0, slot: 0, kind: 1 },
         .Point { p: LANES, at: 0, v: 0 }, .Point { p: 0, at: SONG_TICKS, v: 0 }, .Point { p: 0, at: 0, v: FULL + 1 },
-        .Unpoint { p: LANES, at: 0 }, .Unpoint { p: 0, at: 5 }, .Device { strip: 0, slot: 2, kind: 99 }, .Clip { t: 0, bar: 64, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
+        .Unpoint { p: LANES, at: 0 }, .Unpoint { p: 0, at: 5 }, .Device { strip: 0, slot: 2, kind: 99 }, .Device { strip: 0, slot: SLOTS, kind: 1 },
+        .Branch { strip: 0, slot: 1, v: 1 }, .Branch { strip: 0, slot: 2, v: BRANCHES + 1 }, .Branch { strip: STRIPS, slot: 2, v: 1 }, .Clip { t: 0, bar: 64, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
     ]
     for c in bad {
         p.apply(c)
@@ -431,9 +432,10 @@ test "a version 2 song sounds the notes it stored" {
     let new = Project.empty()
     for c in new.add_track(0, DRUMS) { new.apply(c) }
     for c in new.add_track(1, 2) { new.apply(c) }
+    let was = new.as_v7()
     let old = ProjectV2 {
-        version: 2, tempo: 99.0, key: 5, scale: 1, devices: new.devices.clone(), params: new.params.clone()
-        depth: new.depth.clone(), shape: [0, 1, 4, 5], rate: [2, 0, 5, 4], cells: Vec.filled(28672, 0)
+        version: 2, tempo: 99.0, key: 5, scale: 1, devices: was.devices.clone(), params: was.params.clone()
+        depth: was.depth.clone(), shape: [0, 1, 4, 5], rate: [2, 0, 5, 4], cells: Vec.filled(28672, 0)
         timeline: Vec.filled(TRACKS * BARS, 0), mute: Vec.filled(16, false), solo: Vec.filled(16, false)
     }
     // An accented clap and a plain hat; then on the bass, pattern 3, row 8, step 5, three steps long.
@@ -730,8 +732,9 @@ test "swapping, replacing and re-adding a device takes care of its lanes" {
 
 test "a version 3 song opens unchanged" {
     let d = Project.demo()
+    let was = d.as_v7()
     let old = ProjectV3 {
-        version: 3, tempo: d.tempo, key: d.key, scale: d.scale, devices: d.devices.clone(), params: d.params.clone(), depth: d.depth.clone()
+        version: 3, tempo: d.tempo, key: d.key, scale: d.scale, devices: was.devices.clone(), params: was.params.clone(), depth: was.depth.clone()
         shape: d.shape.clone(), rate: d.rate.clone(), notes: d.notes.clone(), bars: d.bars.clone(), timeline: d.timeline.clone()
         mute: d.mute.clone(), solo: d.solo.clone()
     }
@@ -742,10 +745,11 @@ test "a version 3 song opens unchanged" {
 
 test "a version 4 song opens unchanged" {
     let d = Project.demo()
-    let knobs = d.lanes.clone()
+    let was = d.as_v7()
+    let knobs = was.lanes.clone()
     let _ = knobs.pop()?
     let old = ProjectV4 {
-        version: 4, tempo: d.tempo, key: d.key, scale: d.scale, devices: d.devices.clone(), params: d.params.clone(), depth: d.depth.clone(), lanes: move knobs
+        version: 4, tempo: d.tempo, key: d.key, scale: d.scale, devices: was.devices.clone(), params: was.params.clone(), depth: was.depth.clone(), lanes: move knobs
         shape: d.shape.clone(), rate: d.rate.clone(), notes: d.notes.clone(), bars: d.bars.clone(), timeline: d.timeline.clone()
         mute: d.mute.clone(), solo: d.solo.clone()
     }

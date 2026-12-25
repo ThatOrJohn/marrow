@@ -128,21 +128,86 @@ priv fn Project.take_cells(mut p: Project, cells: [u64]) {
     }
 }
 
-/// The knobs' lanes, and an empty one for the tempo.
+/// Before version 8, a rack was a mixer, an instrument and three effects, all on the main chain.
+const V7_SLOTS: u64 = 5
+const V7_PARAMS: u64 = 680
+
+/// The knobs' lanes as version 7 had them, and an empty one for the tempo.
 priv fn with_tempo(old: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
     let out = old.clone()
     out.push([])
     out
 }
 
-/// The same song in the current format, or `.None` if it isn't a sound version 6 song. Its notes had
-/// no `pan` or `slide`, and reading them fills in what those start as, for every version. Nothing else
-/// about the file was different, so it has no struct of its own.
-pub fn Project.from_v6(old: Project) -> Option<Project> {
-    if old.version != 6 { return .None }
-    let p = Project { version: 7, ..old.clone() }
+/// Version 7's lanes with nothing in them.
+priv fn no_lanes() -> Vec<Vec<Point>> {
+    let out: Vec<Vec<Point>> = []
+    for _ in 0..V7_PARAMS + 1 { out.push([]) }
+    out
+}
+
+/// Gives a song whose racks have version 7's size today's, or returns false if they don't have that size.
+/// The tempo's map is worked out anew, because its lane moves.
+priv fn Project.widen(mut p: Project) -> bool {
+    if p.devices.len() != STRIPS * V7_SLOTS || p.params.len() != V7_PARAMS { return false }
+    if p.depth.len() != MODS * V7_PARAMS || p.lanes.len() != V7_PARAMS + 1 { return false }
+    let new = Project.empty()
+    for strip in 0..STRIPS {
+        for slot in 0..V7_SLOTS {
+            new.devices[strip * SLOTS + slot] = p.devices[strip * V7_SLOTS + slot]
+            for k in 0..KNOBS {
+                let (to, from) = (param(strip, slot, k), (strip * V7_SLOTS + slot) * KNOBS + k)
+                new.params[to] = p.params[from]
+                new.lanes[to] = p.lanes[from].clone()
+                for m in 0..MODS { new.depth[m * PARAMS + to] = p.depth[m * V7_PARAMS + from] }
+            }
+        }
+    }
+    new.lanes[TEMPO] = p.lanes[V7_PARAMS].clone()
+    p.devices = new.devices.clone()
+    p.branch = new.branch.clone()
+    p.params = new.params.clone()
+    p.depth = new.depth.clone()
+    p.lanes = new.lanes.clone()
+    p.version = 8
     p.retime()
-    if p.valid() { .Some(p) } else { .None }
+    true
+}
+
+/// The same song as version 7 stored it, for testing that such songs open. What didn't fit then is lost.
+pub fn Project.as_v7(p: Project) -> Project {
+    let old = p.clone()
+    old.version = 7
+    old.devices.clear()
+    old.branch.clear()
+    old.params.clear()
+    old.depth.clear()
+    old.lanes.clear()
+    old.paces.clear()
+    old.starts.clear()
+    for strip in 0..STRIPS {
+        for slot in 0..V7_SLOTS {
+            old.devices.push(p.device(strip, slot))
+            for k in 0..KNOBS {
+                old.params.push(p.params[param(strip, slot, k)])
+                old.lanes.push(p.lanes[param(strip, slot, k)].clone())
+            }
+        }
+    }
+    for m in 0..MODS {
+        for strip in 0..STRIPS { for i in 0..V7_SLOTS * KNOBS { old.depth.push(p.depth[m * PARAMS + param(strip, 0, i)]) } }
+    }
+    old.lanes.push(p.lanes[TEMPO].clone())
+    old
+}
+
+/// The same song in the current format, or `.None` if it isn't a sound version 6 or 7 song. Version 6's
+/// notes had no `pan` or `slide`, and reading them fills in what those start as, for every version. What
+/// else differs is only the size of the racks, so neither has a struct of its own.
+pub fn Project.from_v7(old: Project) -> Option<Project> {
+    if old.version != 6 && old.version != 7 { return .None }
+    let p = old.clone()
+    if p.widen() && p.valid() { .Some(p) } else { .None }
 }
 
 /// The same song in the current format, or `.None` if it isn't a sound version 5 song.
@@ -155,7 +220,7 @@ pub fn Project.from_v5(old: ProjectV5) -> Option<Project> {
         regions: old.regions.clone(), samples: old.samples.clone(), sounds: old.sounds.clone()
         ..Project.empty()
     }
-    if p.valid() { .Some(p) } else { .None }
+    if p.widen() && p.valid() { .Some(p) } else { .None }
 }
 
 /// The same song in the current format, or `.None` if it isn't a sound version 4 song.
@@ -167,7 +232,7 @@ pub fn Project.from_v4(old: ProjectV4) -> Option<Project> {
         bars: old.bars.clone(), timeline: old.timeline.clone(), mute: old.mute.clone(), solo: old.solo.clone()
         ..Project.empty()
     }
-    if p.valid() { .Some(p) } else { .None }
+    if p.widen() && p.valid() { .Some(p) } else { .None }
 }
 
 /// The same song in the current format, or `.None` if it isn't a sound version 3 song.
@@ -175,11 +240,11 @@ pub fn Project.from_v3(old: ProjectV3) -> Option<Project> {
     if old.version != 3 { return .None }
     let p = Project {
         tempo: old.tempo, key: old.key, scale: old.scale, devices: old.devices.clone(), params: old.params.clone()
-        depth: old.depth.clone(), shape: old.shape.clone(), rate: old.rate.clone(), notes: old.notes.clone()
+        depth: old.depth.clone(), lanes: no_lanes(), shape: old.shape.clone(), rate: old.rate.clone(), notes: old.notes.clone()
         bars: old.bars.clone(), timeline: old.timeline.clone(), mute: old.mute.clone(), solo: old.solo.clone()
         ..Project.empty()
     }
-    if p.valid() { .Some(p) } else { .None }
+    if p.widen() && p.valid() { .Some(p) } else { .None }
 }
 
 /// The same song in the current format, or `.None` if it isn't a sound version 2 song.
@@ -188,11 +253,11 @@ pub fn Project.from_v2(old: ProjectV2) -> Option<Project> {
     for v in old.cells { if v > V2_STEPS { return .None } }
     let p = Project {
         tempo: old.tempo, key: old.key, scale: old.scale, devices: old.devices.clone(), params: old.params.clone()
-        depth: old.depth.clone(), shape: old.shape.clone(), rate: old.rate.clone(), timeline: old.timeline.clone()
+        depth: old.depth.clone(), lanes: no_lanes(), shape: old.shape.clone(), rate: old.rate.clone(), timeline: old.timeline.clone()
         mute: old.mute.clone(), solo: old.solo.clone(), ..Project.empty()
     }
     // Check the devices before `take_cells` uses them.
-    if !p.valid() { return .None }
+    if !p.widen() || !p.valid() { return .None }
     p.take_cells(old.cells)
     .Some(p)
 }

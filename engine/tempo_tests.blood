@@ -230,10 +230,11 @@ test "editing the tempo never allocates in the engine" {
 
 test "a version 5 song opens unchanged, and a wrong tempo map is refused" {
     let d = Project.demo()
-    let knobs = d.lanes.clone()
+    let was = d.as_v7()
+    let knobs = was.lanes.clone()
     let _ = knobs.pop()?
     let old = ProjectV5 {
-        version: 5, tempo: d.tempo, key: d.key, scale: d.scale, devices: d.devices.clone(), params: d.params.clone(), depth: d.depth.clone(), lanes: move knobs
+        version: 5, tempo: d.tempo, key: d.key, scale: d.scale, devices: was.devices.clone(), params: was.params.clone(), depth: was.depth.clone(), lanes: move knobs
         shape: d.shape.clone(), rate: d.rate.clone(), notes: d.notes.clone(), bars: d.bars.clone(), timeline: d.timeline.clone()
         mute: d.mute.clone(), solo: d.solo.clone(), regions: d.regions.clone(), samples: d.samples.clone(), sounds: d.sounds.clone()
     }

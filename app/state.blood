@@ -81,6 +81,12 @@ pub enum Msg {
     Cancel
     /// Swap an effect with the one before it.
     MoveBack { slot: u64 }
+    /// Split the chain around an effect, or move it to the next branch: see `Project.reroute`.
+    Reroute { slot: u64 }
+    /// Take an effect out of the rack and close the gap.
+    TakeOut { slot: u64 }
+    /// Scroll the rack so that this effect is on show.
+    ShowSlot(u64)
     RemoveTrack
     ClipDown { t: u64, bar: u64 }
     ClipMove { t: u64, bar: u64 }
@@ -177,6 +183,8 @@ pub struct State {
     /// The bar playback starts from.
     pub cue: u64 = 0
     pub picking: Option<Pick> = .None
+    /// The first effect slot on show in the rack.
+    pub rack_left: u64 = 2
     pub playing: bool = false
     pub armed: Option<u64> = .None
     pub gesture: Gesture = .None
@@ -490,6 +498,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .Pattern(n) => if is_track { choose_pattern(mut s, s.track, n) }
         .PatternAll(n) => for t in 0..engine.TRACKS { choose_pattern(mut s, t, n) }
         .Track(t) => {
+            if t != s.track { s.rack_left = 2 }
             s.track = t
             // The tempo belongs to no track, so choosing one goes back to its knobs.
             if s.knob == engine.TEMPO { s.knob = 0 }
@@ -514,12 +523,34 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
                         break
                     }
                 }
-                .Some(.Slot { strip, slot }) => edit_all(mut s, s.song.install(strip, slot, kind))
+                .Some(.Slot { strip, slot }) => {
+                    edit_all(mut s, s.song.install(strip, slot, kind))
+                    show_slot(mut s, slot)
+                }
                 .None => ()
             }
             s.picking = .None
         }
-        .MoveBack { slot } => if slot > 2 && slot < engine.SLOTS { edit_all(mut s, s.song.swap_effects(s.track, slot - 1, slot)) }
+        .MoveBack { slot } => if slot > 2 && slot < engine.SLOTS {
+            edit_all(mut s, s.song.swap_effects(s.track, slot - 1, slot))
+            show_slot(mut s, slot - 1)
+        }
+        .Reroute { slot } => if s.song.reroute(s.track, slot) is .Some(cmds) {
+            let was = s.song.branch_of(s.track, slot)
+            edit_all(mut s, cmds)
+            show_slot(mut s, slot)
+            if was == 0 && s.song.branch_of(s.track, slot + 1) == 2 && s.song.device(s.track, slot + 1) == 0 {
+                show_slot(mut s, slot + 1)
+                s.notice = "Branches A and B now play side by side. B is dry, the sound without A's effect: press Dry to put another effect there."
+            }
+        } else {
+            s.notice = "This rack is full. Take an effect out to make room."
+        }
+        .TakeOut { slot } => {
+            edit_all(mut s, s.song.take_out(s.track, slot))
+            s.picking = .None
+        }
+        .ShowSlot(slot) => show_slot(mut s, slot)
         .RemoveTrack => if is_track {
             edit_all(mut s, [.Device { strip: s.track, slot: 1, kind: 0 }])
             s.track = s.song.first_track()

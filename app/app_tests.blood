@@ -356,6 +356,53 @@ test "tracks can be added, filled, removed and brought back" {
     }
 }
 
+test "effects chain past the edge of the rack, split, and come back after a save" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.daw")
+        for i in 0..6u64 { send_all(mut s, [.Ask(.Slot { strip: 0, slot: 2 + i }), .Choose(1 + i)]) }
+        // The newest is on show, and pressing the path shows another.
+        assert s.on_rack() == (5, 8)
+        send_all(mut s, [.ShowSlot(3)])
+        assert s.on_rack() == (3, 6)
+        let before = s.song.clone()
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let head = ui.key("root").child("rack").child("d4").child("head")
+        let .Some(i) = w.slab.shown.find(head.child("route")) else { assert false; return }
+        let r = w.slab.shown.presented[i]
+        w.input_with(mut s, ui.Input.Down { x: r.x + 5.0, y: r.y + 5.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: r.x + 5.0, y: r.y + 5.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song.branch_of(0, 4) == 1 && s.song.branch_of(0, 5) == 2 && effect_name(s.song, 0, 5) == "Dry"
+        assert s.song.device(0, 6) == 4 && s.notice.len() > 0
+        // Both halves are on show, on wider cards, and everything still fits in the window.
+        let (first, end) = s.on_rack()
+        assert first <= 4 && end > 5
+        let _ = w.step_with(s, mut sh, text, draw)
+        let .Some(mi) = w.slab.shown.find(ui.key("root").child("rack").child("d0")) else { assert false; return }
+        let m = w.slab.shown.presented[mi]
+        assert m.x + m.w <= WIN_W - 13.0 && m.y + m.h < WIN_H - 14.0
+        // The level of a branch is a knob like any other.
+        let level = engine.param(0, 4, engine.LEVEL)
+        send_all(mut s, [.KnobDown(level), .DragTo(40.0), .Release])
+        assert s.lane() == level && s.lane_title(level) == "Bass, Chorus Level"
+        send_all(mut s, [.Save])
+        assert load("s.daw/song.json") == .Some(s.song.clone())
+        send_all(mut s, [.Undo, .Undo])
+        assert s.song == before
+        // No room for a dry branch once the rack is full.
+        for i in 6..12u64 { send_all(mut s, [.Ask(.Slot { strip: 0, slot: 2 + i }), .Choose(2)]) }
+        let full = s.song.clone()
+        send_all(mut s, [.Reroute { slot: 9 }])
+        assert s.song == full && s.notice.len() > 0
+        send_all(mut s, [.TakeOut { slot: 2 }])
+        assert s.song.last_effect(0) == 12 && s.song.device(0, 2) == 2
+        assert engine_copy_with_devices(mut s, one_bass()) == s.song
+    }
+}
+
 test "a new track never inherits what a removed one left behind" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(engine.Project.demo(), "s.json")
@@ -822,22 +869,23 @@ test "the sampler's waveform fits on its card" {
     }
 }
 
-test "files from versions 3 to 6 open" {
+test "files from versions 3 to 7 open" {
     provide { std.sys.MemFs } {
         let now = one_bass()
         now.apply(.Note { at: 0, n: note(2, 3, 40) })
         // Before notes had a pan, with a tempo lane, whose map isn't saved.
         let six = now.clone()
         six.apply(.Point { p: engine.TEMPO, at: 0, v: 9 })
-        let bare = six.clone()
-        bare.paces.clear()
-        bare.starts.clear()
-        let plain = std.json.encode(bare).replace(",\"pan\":50,\"slide\":false", "").replace("\"version\":7", "\"version\":6")
+        let seven = std.json.encode(six.as_v7())
+        assert !seven.contains("branch")
+        std.sys.write_text("7.json", seven)?
+        assert load("7.json") == .Some(six.clone())
+        let plain = seven.replace(",\"pan\":50,\"slide\":false", "").replace("\"version\":7", "\"version\":6")
         assert !plain.contains("slide")
         std.sys.write_text("6.json", plain)?
         assert load("6.json") == .Some(six)
         // Before the tempo had a lane, then before audio, then before automation too.
-        let was = now.clone()
+        let was = now.as_v7()
         let _ = was.lanes.pop()?
         let five = std.json.encode(was).replace(",\"pan\":50,\"slide\":false", "").replace("\"version\":7", "\"version\":5")
         std.sys.write_text("5.json", five)?

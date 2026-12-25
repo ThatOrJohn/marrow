@@ -7,13 +7,13 @@ pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
     let text: str = try { std.sys.Fs.read_text(path)? } catch { _ => return .None }
     let now: Option<engine.Project> = try { .Some(std.json.decode<engine.Project>(text)?) } catch { _ => .None }
     if now is .Some(p) {
-        if p.version == 6 {
-            let .Some(new) = engine.Project.from_v6(p) else { return .None }
+        if p.version == 6 || p.version == 7 {
+            let .Some(new) = engine.Project.from_v7(p) else { return .None }
             let q = new.clone()
             q.tidy()
             return .Some(q)
         }
-        if p.version == 7 {
+        if p.version == 8 {
             // Whatever the file says about these, the lane decides.
             p.retime()
             if !p.valid() { return .None }

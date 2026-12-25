@@ -164,9 +164,15 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let leaving = mid_song(1, .Arrange)
         leaving.asking = true
         let n = shoot("${args[0]}/close.png", move leaving)
+        // A long chain with two splits, scrolled along.
+        let wired = mid_song(3, .Arrange)
+        for (slot, kind) in [(2u64, 1u64), (3, 2), (4, 3), (5, 5), (6, 6)] { for c in wired.song.install(3, slot, kind) { wired.song.apply(c) } }
+        for slot in [5u64, 3] { for c in wired.song.reroute(3, slot) ?? [] { wired.song.apply(c) } }
+        wired.rack_left = 3
+        let w = shoot("${args[0]}/branches.png", move wired)
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

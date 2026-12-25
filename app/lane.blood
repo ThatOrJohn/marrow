@@ -23,7 +23,7 @@ pub fn State.lane(s: State) -> u64 {
 priv fn State.lane_name(s: State, p: u64) -> str {
     let strip = p / engine.KNOBS / engine.SLOTS
     let slot = p / engine.KNOBS % engine.SLOTS
-    engine.knob_name(strip, slot, s.song.device(strip, slot), p % engine.KNOBS)
+    s.song.knob_name(strip, slot, p % engine.KNOBS)
 }
 
 /// The device and knob that control `p` is.
@@ -34,7 +34,7 @@ pub fn State.lane_title(s: State, p: u64) -> str {
     let kind = s.song.device(strip, slot)
     let device: str = if slot == 0 {
         if strip == engine.MASTER { "" } else { "Mix" }
-    } else if slot == 1 { engine.INSTRUMENT_NAMES[kind].clone() } else { engine.EFFECT_NAMES[kind].clone() }
+    } else if slot == 1 { engine.INSTRUMENT_NAMES[kind].clone() } else { effect_name(s.song, strip, slot) }
     let of = strip_name(s.song, strip)
     // "Bass, Cutoff" and "Bass 2, Filter Cutoff".
     if device.len() == 0 || slot == 1 { "$of, ${s.lane_name(p)}" } else { "$of, $device ${s.lane_name(p)}" }

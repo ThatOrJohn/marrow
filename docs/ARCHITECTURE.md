@@ -84,6 +84,16 @@ Hearing the input is separate, in `device/hear_mac.c`, and can't change a take. 
 
 Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they never open a microphone.
 
+## The rack
+
+A strip has 14 slots: its mixer, its instrument and twelve effects. The effects stand in a line, and `Project.branch` says which branch each is in, or 0 for the main chain. Neighbors in branches make up a split. Every branch hears what came into the split, runs through its own effects in order, and their ends are added. An empty slot on the main chain keeps two splits apart, and an empty one in a branch is the dry sound.
+
+An effect can only hear ones before it in the line, so there can't be a loop. `engine/wiring.blood` turns the branches into a gain from every effect to every later one. After a `Branch` command the gains glide to the new ones over 20 ms, which can't click, and a change in the middle of another starts from wherever that had got to. While everything is on the main chain, none of this runs, so songs from before branches keep their exact samples.
+
+An effect's last knob, `LEVEL`, is how loud it is, and only counts in a branch. It is an ordinary slot in `params`, so it can be modulated and automated. Installing another effect leaves it alone.
+
+Slots are places, not devices. Moving an effect along copies everything in its slot, and the engine gets a new `Unit`, so what was ringing in an echo or reverb fades out. `split`, `reroute` and `take_out` in `engine/project.blood` work out those edits.
+
 ## Changing a device
 
 A `Unit` is one device with everything it needs to sound, and a `Place` is a rack slot. Both are in `engine/unit.blood`.
@@ -120,4 +130,4 @@ When the format changes, raise the version, keep a copy of the old struct in `en
 2. In `engine/unit.blood`, create it in `Unit.new` and turn its knobs into settings in `Unit.configure`.
 3. For an effect, process a frame in `Unit.step`. For an instrument, start and stop notes in `Unit.handle` and render in `Unit.play`. Call `Unit.begin` for each note, follow the voice's `Tone` as it bends, and use `pan`. Add it to `PITCHED` in `engine/tone_tests.blood`.
 
-The window picks it up from the tables, but an effect card only has room for three knobs. The engine tests already loop over every device, checking that instruments make a sound and that effects change the sound without passing full scale.
+The window picks it up from the tables, but an effect card only has room for three knobs, and the last one is taken: see "The rack". The engine tests already loop over every device, checking that instruments make a sound and that effects change the sound without passing full scale.
