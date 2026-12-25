@@ -1,0 +1,69 @@
+/// The echo: `audio.PingPongDelay`, sample for sample, until its time changes. That one jumps to the
+/// new time, which clicks, and a tempo that glides changes it at every sixteenth. This one fades over.
+namespace engine
+
+const REPEATS_CAP: u64 = 65536
+/// Frames to fade from one time to the next. A change during a fade waits for the end of it.
+const FADE: u64 = 960
+
+pub struct Repeats {
+    priv buf_l: Vec<f32>
+    priv buf_r: Vec<f32>
+    priv head: u64 = 0
+    /// Frames back that it plays from, that it is fading out from, and that it was asked for.
+    priv now: u64 = 18000
+    priv was: u64 = 18000
+    priv goal: u64 = 18000
+    /// Frames into the fade.
+    priv faded: u64 = 960
+    priv feedback: f32 = 0.35
+    priv band_l: audio.CytomicSvf
+    priv band_r: audio.CytomicSvf
+}
+
+pub fn Repeats.new() -> Repeats {
+    Repeats {
+        buf_l: Vec.filled(REPEATS_CAP, 0.0), buf_r: Vec.filled(REPEATS_CAP, 0.0)
+        band_l: audio.CytomicSvf.new(1150.0, 0.65), band_r: audio.CytomicSvf.new(1250.0, 0.65)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Repeats.set_params(mut d: Repeats, ms: f32, feedback: f32) {
+    d.goal = std.num.clamp((clamp(ms, 20.0, 1300.0) * 0.001 * SR).to_u64(), 64, 64000)
+    d.feedback = clamp(feedback, 0.0, 0.82)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn sane(x: f32) -> f32 { if x.abs() < 1.0e30 { x } else { 0.0 } }
+
+@budget(max_heap_allocs: 0)
+pub fn Repeats.step(mut d: Repeats, send_l: f32, send_r: f32) -> (f32, f32) {
+    let h = d.head
+    if h & 63 == 0 {
+        d.band_l.flush_denorm()
+        d.band_r.flush_denorm()
+    }
+    if d.faded == FADE && d.goal != d.now {
+        d.was = d.now
+        d.now = d.goal
+        d.faded = 0
+    }
+    let at = (h + REPEATS_CAP - d.now) & (REPEATS_CAP - 1)
+    let (tap_l, tap_r) = (d.buf_l[at], d.buf_r[at])
+    if d.faded < FADE {
+        let old = (h + REPEATS_CAP - d.was) & (REPEATS_CAP - 1)
+        let x = d.faded.to_f32() / FADE.to_f32()
+        tap_l = d.buf_l[old] + (tap_l - d.buf_l[old]) * x
+        tap_r = d.buf_r[old] + (tap_r - d.buf_r[old]) * x
+        d.faded += 1
+    }
+    let out_l = d.band_l.step(.BandPass, tap_l)
+    let out_r = d.band_r.step(.BandPass, tap_r)
+    let (l, r) = (sane(send_l), sane(send_r))
+    let here = h & (REPEATS_CAP - 1)
+    d.buf_l[here] = audio.denorm_guard(audio.tanh7(0.5 * (l + r) + out_r * d.feedback))
+    d.buf_r[here] = audio.denorm_guard(audio.tanh7(r * 0.25 + out_l * (0.72 + 0.20 * d.feedback)))
+    d.head = h + 1
+    (out_l, out_r)
+}

@@ -88,33 +88,6 @@ fn Region.sound_enough(r: Region) -> bool {
     true
 }
 
-/// How many frames into the song `tick` is, at one tempo and swing.
-@budget(max_heap_allocs: 0)
-pub fn frame_of(tempo: f32, swing: f32, tick: f64) -> f64 {
-    let base = SR.to_f64() * 15.0 / tempo.to_f64()
-    let s = swing.to_f64() * 0.34
-    let pair = std.f64.floor(tick / 480.0)
-    let x = tick / 240.0 - pair * 2.0
-    pair * 2.0 * base + if x < 1.0 { x * base * (1.0 + s) } else { base * (1.0 + s) + (x - 1.0) * base * (1.0 - s) }
-}
-
-/// The other way around: how many ticks into the song `frame` is.
-@budget(max_heap_allocs: 0)
-pub fn tick_of(tempo: f32, swing: f32, frame: f64) -> f64 {
-    let base = SR.to_f64() * 15.0 / tempo.to_f64()
-    let long = base * (1.0 + swing.to_f64() * 0.34)
-    let pair = std.f64.floor(frame / (2.0 * base))
-    let x = frame - pair * 2.0 * base
-    pair * 480.0 + if x < long { x / long * 240.0 } else { 240.0 + (x - long) / (2.0 * base - long) * 240.0 }
-}
-
-/// Where `tick` is in the song as it stands, in frames, and back again.
-@budget(max_heap_allocs: 0)
-pub fn Project.frame_at(p: Project, tick: f64) -> f64 { frame_of(p.tempo, p.params[param(MASTER, 0, 1)], tick) }
-
-@budget(max_heap_allocs: 0)
-pub fn Project.tick_at(p: Project, frame: f64) -> f64 { tick_of(p.tempo, p.params[param(MASTER, 0, 1)], frame) }
-
 /// The tick where `r` stops, which can be past the end of the song.
 @budget(max_heap_allocs: 0)
 pub fn Project.region_end(p: Project, r: Region) -> f64 { p.tick_at(p.frame_at(r.at.to_f64()) + r.len.to_f64()) }

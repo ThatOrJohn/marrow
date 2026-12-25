@@ -70,7 +70,8 @@ Built on 2026-12-25 and tested with simulated keys through the live engine. Stil
 Built on 2026-12-25. A test records a sweep through the window and the engine, saves it, and checks that playing and bouncing it give the same samples. Still to do: sweep a filter by hand, and listen. Two things to know:
 
 - Lanes play along the timeline only. While patterns loop, each knob stays where it was left.
-- Tempo and the reach of a modulator aren't knobs, so they can't be automated yet.
+- The reach of a modulator isn't a knob, so it can't be automated yet.
+- The tempo has a lane, but it can only be drawn, not recorded. Built on 2026-12-25 and tested against the time a ramp should take. Still to do: listen to a song speed up and slow down.
 
 ### 4. Audio tracks
 
@@ -90,7 +91,6 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### Loose ends from milestones 1 to 4
 
-- **[Opus]** Automate tempo. Regions, recording and `frame_at` all assume it is constant.
 - **[Opus]** Build new devices away from the engine thread and hand them over, so that swapping one can't click.
 - **[Opus]** Per-note pan and slides. `Note` commands have no spare bits, so this needs a new way to send them.
 

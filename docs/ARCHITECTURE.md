@@ -39,6 +39,10 @@ Time in a song is counted in ticks, 240 to a sixteenth. The engine steps through
 
 A pattern's notes are a sorted list, and one `Note` command sets or erases a single place in it. The engine reserves room for full patterns up front, so edits don't allocate there. It does the same for lanes.
 
+The tempo's lane is `lanes[TEMPO]`, after the knobs' lanes; `params` has no slot for it, so nothing modulates it. In `engine/tempo.blood`, each sixteenth gets one tempo, the lane's halfway through it, and `paces` and `starts` keep their lengths and running total. `apply` updates both with every edit, so `frame_at` and `tick_at` are quick enough for the engine. Never work out a time from `Project.tempo` alone: that is only the tempo of looping patterns, or of a song without a tempo lane. `Engine.tempo` is the one in the current block.
+
+Swing moves the line between the two sixteenths of an eighth and never changes their sum, even when their tempos differ. A count-in goes at the tempo of the bar it leads into. `Repeats` stands in for the library's delay, which clicks when its time changes.
+
 Recording takes this path:
 
 1. CoreMIDI stamps each key with the time it was played. `device_mac.c` works out how far behind the engine the speakers were then, including the output device's own delay.

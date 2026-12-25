@@ -28,7 +28,7 @@ priv struct Effect {
     svf_r: audio.CytomicSvf = audio.CytomicSvf {}
     tape: Vec<audio.TapeSaturator> = []
     chorus: Vec<audio.EnsembleChorus> = []
-    echo: Vec<audio.PingPongDelay> = []
+    echo: Vec<Repeats> = []
     reverb: Vec<audio.HouseholderFdnReverb> = []
     glue: Vec<audio.GlueCompressor> = []
     grit: Vec<audio.GritFx> = []
@@ -80,7 +80,7 @@ pub fn Lane.install(mut l: Lane, slot: u64, kind: u64) {
         match kind {
             2 => f.tape.push(audio.TapeSaturator.new())
             3 => f.chorus.push(audio.EnsembleChorus.new(.Custom, 0.5))
-            4 => f.echo.push(audio.PingPongDelay.new(375.0, 0.35))
+            4 => f.echo.push(Repeats.new())
             5 => f.reverb.push(audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45))
             6 => f.glue.push(audio.GlueCompressor.new(-14.0, 4.0, 0.0, 1.0))
             7 => f.grit.push(audio.GritFx.new(12.0, 1.0, 0.0, 0.0))
