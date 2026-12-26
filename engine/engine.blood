@@ -1128,12 +1128,17 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
 /// Fills `out` (interleaved stereo) with the next frames, on this thread alone.
 @budget(max_heap_allocs: 0)
 pub fn Engine.render(mut e: Engine, lanes: Lanes, mut out: [f32]) {
+    e.render_by(lanes, mut out) { n => for t in 0..TRACKS { render_lane(lanes, t, n) } }
+}
+
+/// The same, but leaves it to `tracks` to render every track's next block, of as many frames as it is told.
+priv fn Engine.render_by(mut e: Engine, lanes: Lanes, mut out: [f32], tracks: u64 -> ()) {
     let total = out.len() / 2
     let at: u64 = 0
     while at < total {
         let n = if total - at < BLOCK { total - at } else { BLOCK }
         e.prepare(lanes, n)
-        for t in 0..TRACKS { render_lane(lanes, t, n) }
+        tracks(n)
         e.mix(lanes, mut out[at * 2..(at + n) * 2], n)
         at += n
     }
@@ -1144,16 +1149,49 @@ pub fn bounce(project: Project) -> audio.Buffer { bounce_with(project, []) }
 
 /// The same, for a song with sounds: one for each of `project.sounds`, as interleaved stereo at 48 kHz.
 pub fn bounce_with(project: Project, move sounds: Vec<Vec<f32>>) -> audio.Buffer {
-    bounce_while(project, move sounds, BLOCK * 1024) { _, _ => true } ?? audio.Buffer.silent(SR.to_u32(), 0)
+    let lanes = lanes_with(project, move sounds)
+    let buf = roll(project, lanes, BLOCK * 1024, { _, _ => true }, { n => for t in 0..TRACKS { render_lane(lanes, t, n) } })
+    lanes.close()
+    buf ?? audio.Buffer.silent(SR.to_u32(), 0)
 }
 
-/// The same, but calls `more` with the frames done and the frames in all after every `slice` frames, and
-/// gives up if it says no. `slice` has to be a whole number of blocks, or the samples would change.
-pub fn bounce_while(project: Project, move sounds: Vec<Vec<f32>>, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> {
-    assert slice > 0 && slice % BLOCK == 0
-    let e = Engine.new(project)
+/// The same samples as `bounce_with`, sooner, because several threads share out the tracks. It calls `more`
+/// with the frames done and the frames in all after every `slice` frames, and gives up if that says no.
+/// `slice` has to be a whole number of blocks, or the samples would change.
+pub fn bounce_while(project: Project, move sounds: Vec<Vec<f32>>, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
+    let lanes = lanes_with(project, move sounds)
+    let crew = Crew.new()
+    let buf = roll_with(crew, project, lanes, slice, more)
+    lanes.close()
+    buf
+}
+
+/// `roll`, with threads to help.
+priv fn roll_with(crew: Crew, project: Project, lanes: Lanes, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
+    scope {
+        // `CREW` of them. Blood 0.0.22 refuses `more` below if these are forked in a loop.
+        let a = fork { crew.help(lanes) }
+        let b = fork { crew.help(lanes) }
+        let c = fork { crew.help(lanes) }
+        let buf = roll(project, lanes, slice, more, { n => crew.render(lanes, n) })
+        crew.finish()
+        a.join_ok()
+        b.join_ok()
+        c.join_ok()
+        buf
+    }
+}
+
+priv fn lanes_with(project: Project, move sounds: Vec<Vec<f32>>) -> Lanes {
     let lanes = Lanes.new(project)
     for i in 0..sounds.len() { lanes.put(i, std.mem.take(mut sounds[i])) }
+    lanes
+}
+
+/// What every bounce does. `tracks` is as in `Engine.render_by`.
+priv fn roll(project: Project, lanes: Lanes, slice: u64, more: (u64, u64) -> bool, tracks: u64 -> ()) -> Option<audio.Buffer> {
+    assert slice > 0 && slice % BLOCK == 0
+    let e = Engine.new(project)
     // A song that lasts a whole number of frames shouldn't lose one to rounding.
     let song = (e.project.frame_at((e.project.length() * BAR).to_f64()) + 0.000001).to_u64()
     let frames = song + SR.to_u64() * 2
@@ -1165,10 +1203,9 @@ pub fn bounce_while(project: Project, move sounds: Vec<Vec<f32>>, slice: u64, mo
     while going && at < frames {
         if at == song { e.apply(lanes, .Play(false)) }
         let end = std.num.min(at + slice, if at < song { song } else { frames })
-        e.render(lanes, mut buf.samples.slice_mut(at * 2, end * 2))
+        e.render_by(lanes, mut buf.samples.slice_mut(at * 2, end * 2), tracks)
         at = end
         going = more(at, frames)
     }
-    lanes.close()
     if at == frames { .Some(move buf) } else { .None }
 }

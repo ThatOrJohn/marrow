@@ -920,18 +920,33 @@ test "recording and editing automation never allocates in the engine" {
     lanes.close()
 }
 
-test "a bounce in slices is the same bounce, and stops when told" {
-    let p = Project.demo()
-    for bar in 2..BARS { for t in 0..TRACKS { p.apply(.Clip { t, bar, v: 0 }) } }
-    let want = bounce(p)
-    let last: u64 = 0
-    let calls: u64 = 0
-    let .Some(got) = bounce_while(p, [], 4800) { done, all =>
-        assert done >= last && done <= all && all == want.frames()
-        last = done
-        calls += 1
-        true
-    } else { assert false; return }
-    assert got.samples == want.samples && last == want.frames() && calls > 40
-    assert bounce_while(p, [], 4800) { done, _ => done < 9600 } is .None
+test "a bounce shared between threads is the same bounce, and stops when told" {
+    provide { std.tasks.PoolTasks } {
+        let p = Project.demo()
+        for bar in 2..BARS { for t in 0..TRACKS { p.apply(.Clip { t, bar, v: 0 }) } }
+        // Audio, and tracks enough to go around.
+        for c in p.add_track(6, AUDIO) { p.apply(c) }
+        p.sounds = ["hum.wav"]
+        for c in p.reshape(0, Region { track: 6, at: 0, len: 48000 }) { p.apply(c) }
+        for t in 7..11u64 {
+            for c in p.add_track(t, t - 5) { p.apply(c) }
+            p.apply(.Note { at: clip_slot(t, 0), n: Note { start: 0, len: BEAT, pitch: 60, vel: 100 } })
+            p.apply(.Clip { t, bar: 0, v: 1 })
+        }
+        let hum: Vec<f32> = []
+        for i in 0..48000u64 { hum.push(std.f32.sin(i.to_f32() * 0.03) * 0.3) }
+        let want = bounce_with(p, [hum.clone()])
+        let last: u64 = 0
+        let calls: u64 = 0
+        let orderly = true
+        let .Some(got) = bounce_while(p, [hum.clone()], 4800) { done, all =>
+            if done < last || done > all || all != want.frames() { orderly = false }
+            last = done
+            calls += 1
+            true
+        } else { assert false; return }
+        assert orderly
+        assert got.samples == want.samples && last == want.frames() && calls > 40
+        assert bounce_while(p, [hum.clone()], 4800) { done, _ => done < 9600 } is .None
+    }
 }

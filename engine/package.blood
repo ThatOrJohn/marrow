@@ -3,5 +3,6 @@
 Package {
     name: "engine"
     caps: [.Fs]
+    test_caps: [.Scheduler]
     deps: [Dep { name: "audio", source: .Blood, caps: [.Fs] }]
 }

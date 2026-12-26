@@ -44,7 +44,7 @@ The people the tutorial is for need something to double-click.
 - `tools/make_app.sh` builds `Marrow.app`, and the window can start, open and switch songs, and the tutorial. Built on 2026-12-25. Tested by pressing through the built app, and opening songs as Finder does. A real microphone was recorded from the app on 2026-12-25. Still to do: choose a song in the **Open a song** dialog by hand.
 - It is on GitHub Releases, since 2026-12-25. macOS warns about apps that Apple hasn't notarized, and notarizing needs a paid membership: see "Paying for it". The steps for opening such a copy are in the README, and a downloaded copy of 0.2.0 was opened on 2026-12-25.
 - **Export WAV**, on Home, makes a sound file of the song. Built on 2026-12-25. Tested by comparing the file with a bounce, byte for byte, and by exporting, replacing and stopping in the built app. Still to do: listen to the file.
-- **[Core]** Make exporting quicker. It renders on one thread, though the tracks could be shared out as they are when playing.
+- Exporting shares out the tracks between four threads, as playing does. Built on 2026-12-25. Tested by comparing it with one thread, sample for sample. On an M1, a song with 16 busy tracks takes 2.5 s instead of 6.9 s, but the demo only 8 s instead of 10 s, because Strings is most of its work and a track can't be split.
 
 **Done when** someone who has never used a terminal can download Marrow, finish the tutorial, and open their song again the next day.
 

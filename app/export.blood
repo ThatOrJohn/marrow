@@ -55,7 +55,7 @@ pub fn Exporter.close(move x: Exporter) {
 }
 
 /// Makes WAV files until `Exporter.finish`.
-pub fn run_exporter(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs } {
+pub fn run_exporter(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs, std.tasks.Tasks } {
     while true {
         let order = try { x.orders.recv()? } catch { _ => return }
         let _ = x.outcomes.try_send(make_wav(x, lanes, order))
@@ -64,7 +64,7 @@ pub fn run_exporter(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs } {
 
 /// Renders a song with the sounds that `lanes` has, and writes it once all of it is there, so stopping
 /// leaves whatever had that name alone.
-fn make_wav(x: Exporter, lanes: engine.Lanes, order: Order) -> Outcome needs { std.sys.Fs } {
+fn make_wav(x: Exporter, lanes: engine.Lanes, order: Order) -> Outcome needs { std.sys.Fs, std.tasks.Tasks } {
     let sounds: Vec<Vec<f32>> = []
     for i in 0..order.song.sounds.len() { sounds.push(lanes.copy_sound(i)) }
     let got = engine.bounce_while(order.song, move sounds, SLICE) { done, all =>
