@@ -9,6 +9,7 @@ const SLICE: u64 = 4800
 
 /// A WAV file being made, as the window sees it.
 pub struct Export {
+    pub stems: bool = false
     pub path: str
     /// How much of it is rendered, from 0 to 1.
     pub made: f32 = 0.0
@@ -18,7 +19,7 @@ pub struct Export {
     pub stopping: bool = false
 }
 
-pub struct Order { pub path: str, pub song: engine.Project }
+pub struct Order { pub stems: bool = false, pub path: str, pub song: engine.Project }
 
 pub enum Outcome {
     /// How many seconds it lasts.
@@ -55,7 +56,7 @@ pub fn Exporter.close(move x: Exporter) {
 }
 
 /// Makes WAV files until `Exporter.finish`.
-pub fn run_exporter(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn run_exporter(x: Exporter, lanes: engine.Lanes) needs { device.Sys, std.sys.Fs, std.tasks.Tasks } {
     while true {
         let order = try { x.orders.recv()? } catch { _ => return }
         let _ = x.outcomes.try_send(make_wav(x, lanes, order))
@@ -64,18 +65,44 @@ pub fn run_exporter(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs, std.ta
 
 /// Renders a song with the sounds that `lanes` has, and writes it once all of it is there, so stopping
 /// leaves whatever had that name alone.
-fn make_wav(x: Exporter, lanes: engine.Lanes, order: Order) -> Outcome needs { std.sys.Fs, std.tasks.Tasks } {
+fn make_wav(x: Exporter, lanes: engine.Lanes, order: Order) -> Outcome needs { device.Sys, std.sys.Fs, std.tasks.Tasks } {
+    if order.stems {
+        if std.sys.Fs.exists(order.path) ?? true { return .Failed }
+        try { std.sys.Fs.make_dir_all(order.path)? } catch { _ => return .Failed }
+        let song = order.song.clone()
+        for t in 0..engine.TRACKS { song.mute[t] = false; song.solo[t] = false }
+        let count = track_count(song)
+        let index: u64 = 0
+        let length: u64 = 0
+        for t in song.order {
+            if !song.used(t) { continue }
+            let name = plain_name(strip_name(song, t))
+            let path = "${order.path}/${index + 1} - $name.wav"
+            match write_strip(x, lanes, song, path, t, index, count) {
+                .Made(secs) => length = secs
+                .Failed => return .Failed
+                .Stopped => return .Stopped
+            }
+            index += 1
+        }
+        return .Made(length)
+    }
+    write_strip(x, lanes, order.song, order.path, engine.MASTER, 0, 1)
+}
+
+priv fn write_strip(x: Exporter, lanes: engine.Lanes, song: engine.Project, path: str, t: u64, index: u64, count: u64) -> Outcome needs { device.Sys, std.sys.Fs, std.tasks.Tasks } {
     let sounds: Vec<Vec<f32>> = []
-    for i in 0..order.song.sounds.len() { sounds.push(lanes.copy_sound(i)) }
-    let got = engine.bounce_while(order.song, move sounds, SLICE) { done, all =>
-        x.made.store(done * 1000 / all, .Relaxed)
+    for i in 0..song.sounds.len() { sounds.push(lanes.copy_sound(i)) }
+    let got = engine.bounce_strip(song, t, move sounds, SLICE) { done, all =>
+        x.made.store((index * 1000 + done * 1000 / all) / count, .Relaxed)
         !x.stop.load(.Acquire)
     }
     let .Some(buf) = got else { return .Stopped }
+    if t == engine.MASTER && device.Sys.au_render(mut buf.samples, 1) != 0 { return .Failed }
     try {
         let bytes = audio.encode_wav_i24(buf)?
         if x.stop.load(.Acquire) { return .Stopped }
-        std.sys.Fs.write(order.path, bytes)?
+        std.sys.Fs.write(path, bytes)?
         .Made(buf.frames() / buf.sample_rate.to_u64())
     } catch { _ => .Failed }
 }
@@ -127,11 +154,12 @@ pub fn mind_export(mut s: State, x: Exporter) {
         }
         x.stop.store(false, .Release)
         x.made.store(0, .Relaxed)
-        let _ = x.orders.try_send(Order { path: now.path.clone(), song: s.song.clone() })
-        s.export = .Some(Export { path: now.path.clone(), sent: true })
+        let _ = x.orders.try_send(Order { stems: now.stems, path: now.path.clone(), song: s.song.clone() })
+        s.export = .Some(Export { stems: now.stems, path: now.path.clone(), sent: true })
         return
     }
     if now.stopping { x.stop.store(true, .Release) }
+    let stems = now.stems
     let parts = now.path.split("/")
     let name = parts[parts.len() - 1].clone()
     match x.outcomes.try_recv() {
@@ -139,10 +167,22 @@ pub fn mind_export(mut s: State, x: Exporter) {
             s.export = .None
             s.notice = match how {
                 .Made(secs) => "Made $name, ${secs / 60} min ${secs % 60} s long. You can send it to anyone."
-                .Stopped => "Stopped. No file was made."
+                .Stopped => if stems { "Stopped. Completed stems remain in the folder." } else { "Stopped. No file was made." }
                 .Failed => "Couldn't write $name. Check that there is room on the disk, or choose another folder."
             }
         }
-        .Err(_) => s.export = .Some(Export { path: now.path.clone(), sent: true, stopping: now.stopping, made: x.made.load(.Relaxed).to_f32() / 1000.0 })
+        .Err(_) => s.export = .Some(Export { stems: now.stems, path: now.path.clone(), sent: true, stopping: now.stopping, made: x.made.load(.Relaxed).to_f32() / 1000.0 })
     }
+}
+
+fn ask_stems(mut s: State) needs { device.Sys, std.sys.Fs } {
+    if !can_export(mut s) { return }
+    let home = std.bytes.of_str(s.home)
+    let .Some(folder) = path_from({ mut buf => device.Sys.stem_folder(home, mut buf) }) else { return }
+    if std.sys.Fs.exists(folder) ?? true { s.notice = "Choose a new folder for the stems."; return }
+    halt(mut s)
+    s.songs = false
+    s.picking = .None
+    s.gesture = .None
+    s.export = .Some(Export { path: folder.clone(), stems: true })
 }

@@ -15,9 +15,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  plan:
+    runs-on: ubuntu-latest
     outputs:
+      native: ${{ steps.paths.outputs.native }}
       version: ${{ steps.bump.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tools/test_release.py
+      - name: Check for a version bump
+        id: bump
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 tools/release.py check
+
+      - id: paths
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git diff --quiet "$BEFORE" HEAD -- . ':!docs/**' ':!*.md'; then
+            echo "native=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+  checks:
+    needs: plan
+    # The local Mac runs the full gate and publishes this version after merge.
+    # Preserve PR checks and the normal hosted path for all other pushes.
+    if: needs.plan.outputs.native == 'yes' && !(github.event_name == 'push' && needs.plan.outputs.version == '0.4.0')
+    outputs:
+      version: ${{ needs.plan.outputs.version }}
     # Apple Silicon.
     runs-on: macos-15
     timeout-minutes: 45
@@ -30,14 +59,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - run: python3 tools/test_release.py
-
-      - name: Check for a version bump
-        id: bump
-        env:
-          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 tools/release.py check
 
       - name: Install Blood
         run: |
@@ -57,7 +78,12 @@ jobs:
       # Optimized, because these render a lot of audio.
       - run: blood test engine --release
 
-      - run: blood test device app
+      - run: blood test device app --release
+
+      - name: Test native menus and Audio Unit rendering
+        run: |
+          clang -fobjc-arc tools/test_native.m -framework AudioToolbox -framework AppKit -o "$RUNNER_TEMP/test_native"
+          "$RUNNER_TEMP/test_native"
 
       - name: Build the app
         run: tools/make_app.sh
@@ -74,10 +100,10 @@ jobs:
           overwrite: true
 
       - uses: actions/upload-artifact@v7
-        if: steps.bump.outputs.version
+        if: needs.plan.outputs.version
         with:
           name: marrow-zip
-          path: build/Marrow-${{ steps.bump.outputs.version }}.zip
+          path: build/Marrow-${{ needs.plan.outputs.version }}.zip
           if-no-files-found: error
           overwrite: true
 

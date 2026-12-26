@@ -116,6 +116,7 @@ fn add_sound(mut s: State, stem: str, move bytes: Vec<u8>, move samples: Vec<f32
     s.song.sounds.push(name)
     s.arrivals.push(Arrival { slot, samples: move samples })
     s.dirty = true
+    s.pending_snapshot = true
     slot
 }
 

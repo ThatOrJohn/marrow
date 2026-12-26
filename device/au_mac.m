@@ -1,0 +1,219 @@
+// One session-only stereo AUv2 master insert. Construction, discovery, parameter UI
+// and disposal stay on the main thread. Audio never waits for a swap.
+#import <AppKit/AppKit.h>
+#import <AudioToolbox/AudioToolbox.h>
+#include <stdatomic.h>
+#include <math.h>
+
+enum { framesPerSlice = 64 };
+typedef struct {
+    AudioUnit unit;
+    double time;
+    UInt32 frames;
+    float input[2][framesPerSlice], output[2][framesPerSlice];
+} Insert;
+
+static Insert *live, *bounce;
+static atomic_flag gate = ATOMIC_FLAG_INIT;
+static atomic_bool bypass, failed;
+static NSString *selectedName;
+
+static OSStatus supply(void *context, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time,
+                       UInt32 bus, UInt32 frames, AudioBufferList *list) {
+    Insert *fx = context;
+    if (!list || list->mNumberBuffers != 2 || frames != fx->frames) return kAudio_ParamError;
+    for (int i = 0; i < 2; ++i) {
+        AudioBuffer *buf = &list->mBuffers[i];
+        if (!buf->mData) buf->mData = fx->input[i];
+        else {
+            if (buf->mDataByteSize < frames * sizeof(float)) return kAudio_ParamError;
+            memcpy(buf->mData, fx->input[i], frames * sizeof(float));
+        }
+        buf->mDataByteSize = frames * sizeof(float);
+    }
+    return noErr;
+}
+
+static void dispose(Insert *fx) {
+    if (!fx) return;
+    if (fx->unit) {
+        AudioUnitUninitialize(fx->unit);
+        AudioComponentInstanceDispose(fx->unit);
+    }
+    free(fx);
+}
+
+static Insert *createInsert(AudioComponent component) {
+    Insert *fx = calloc(1, sizeof *fx);
+    if (!fx || !component) { free(fx); return NULL; }
+    AudioStreamBasicDescription format = {
+        48000, kAudioFormatLinearPCM, kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved,
+        4, 1, 4, 2, 32, 0
+    };
+    AURenderCallbackStruct callback = {supply, fx};
+    if (AudioComponentInstanceNew(component, &fx->unit) ||
+        AudioUnitSetProperty(fx->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &format, sizeof format) ||
+        AudioUnitSetProperty(fx->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &format, sizeof format) ||
+        AudioUnitSetProperty(fx->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof callback) ||
+        AudioUnitInitialize(fx->unit)) {
+        dispose(fx);
+        return NULL;
+    }
+    return fx;
+}
+
+static bool process(Insert *fx, float *lr, UInt32 frames) {
+    struct { UInt32 count; AudioBuffer channels[2]; } buffers = {2};
+    for (int c = 0; c < 2; ++c) {
+        buffers.channels[c] = (AudioBuffer){1, frames * sizeof(float), fx->output[c]};
+        for (UInt32 i = 0; i < frames; ++i) fx->input[c][i] = lr[2*i+c];
+    }
+    fx->frames = frames;
+    AudioTimeStamp ts = {.mSampleTime = fx->time, .mFlags = kAudioTimeStampSampleTimeValid};
+    AudioUnitRenderActionFlags flags = 0;
+    if (AudioUnitRender(fx->unit, &flags, &ts, 0, frames, (AudioBufferList *)&buffers)) return false;
+    fx->time += frames;
+    for (int c = 0; c < 2; ++c) {
+        if (!buffers.channels[c].mData || buffers.channels[c].mDataByteSize < frames * sizeof(float)) return false;
+        const float *data = buffers.channels[c].mData;
+        for (UInt32 i = 0; i < frames; ++i)
+            lr[2*i+c] = isfinite(data[i]) ? fmaxf(-1, fminf(1, data[i])) : 0;
+    }
+    return true;
+}
+
+// The export worker owns the second unit throughout a bounce. The window blocks
+// insert edits during export and joins both workers before unloading the song.
+int32_t daw_au_render(float *lr, size_t samples, uint32_t offline) {
+    if (atomic_load(&bypass)) return 0;
+    if (!offline && atomic_flag_test_and_set(&gate)) return 0;
+    Insert *fx = offline ? bounce : live;
+    bool ok = true;
+    if (fx && offline) {
+        ok = AudioUnitReset(fx->unit, kAudioUnitScope_Global, 0) == noErr;
+        fx->time = 0;
+    }
+    if (fx) for (size_t i = 0; ok && i < samples / 2; i += framesPerSlice)
+        ok = process(fx, lr + i * 2, (UInt32)MIN(framesPerSlice, samples / 2 - i));
+    if (!offline) {
+        if (!ok) { atomic_store(&failed, true); atomic_store(&bypass, true); }
+        atomic_flag_clear(&gate);
+    }
+    return ok ? 0 : -1;
+}
+
+static void swapIn(Insert *a, Insert *b) {
+    while (atomic_flag_test_and_set(&gate)) [NSThread sleepForTimeInterval:0.001];
+    Insert *old = live, *oldBounce = bounce;
+    live = a;
+    bounce = b;
+    atomic_store(&bypass, false);
+    atomic_store(&failed, false);
+    atomic_flag_clear(&gate);
+    dispose(old);
+    dispose(oldBounce);
+}
+
+// A native parameter sheet avoids assuming a plug-in supplies a custom editor.
+static bool configure(Insert *a, Insert *b, NSString *name) {
+    UInt32 size = 0;
+    if (AudioUnitGetPropertyInfo(a->unit, kAudioUnitProperty_ParameterList, 0, 0, &size, NULL) ||
+        !size || size > 65536) return true;
+    NSMutableData *data = [NSMutableData dataWithLength:size];
+    AudioUnitParameterID *ids = data.mutableBytes;
+    if (AudioUnitGetProperty(a->unit, kAudioUnitProperty_ParameterList, 0, 0, ids, &size)) return true;
+    NSMutableArray<NSSlider *> *sliders = [NSMutableArray array];
+    NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,400,0)];
+    for (UInt32 i = 0; i < size / sizeof *ids && sliders.count < 48; ++i) {
+        AudioUnitParameterInfo info = {0};
+        UInt32 n = sizeof info;
+        if (AudioUnitGetProperty(a->unit, kAudioUnitProperty_ParameterInfo, 0, ids[i], &info, &n)) continue;
+        NSString *title = (info.flags & kAudioUnitParameterFlag_HasCFNameString) ?
+            [(__bridge NSString *)info.cfNameString copy] : [NSString stringWithUTF8String:info.name];
+        if (info.flags & kAudioUnitParameterFlag_CFNameRelease && info.cfNameString) CFRelease(info.cfNameString);
+        Float32 value;
+        if (!(info.flags & kAudioUnitParameterFlag_IsWritable) || !(info.minValue < info.maxValue) ||
+            AudioUnitGetParameter(a->unit, ids[i], 0, 0, &value)) continue;
+        CGFloat y = sliders.count * 30;
+        NSTextField *label = [NSTextField labelWithString:title ?: @"Parameter"];
+        label.frame = NSMakeRect(0, y, 175, 24);
+        NSSlider *slider = [NSSlider sliderWithValue:value minValue:info.minValue maxValue:info.maxValue target:nil action:nil];
+        slider.accessibilityLabel = label.stringValue;
+        slider.frame = NSMakeRect(180, y, 210, 24);
+        slider.tag = ids[i];
+        [sliders addObject:slider];
+        [view addSubview:label];
+        [view addSubview:slider];
+    }
+    if (!sliders.count) return true;
+    view.frame = NSMakeRect(0,0,400,sliders.count * 30);
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,422,MIN(300,view.frame.size.height))];
+    scroll.documentView = view;
+    scroll.hasVerticalScroller = YES;
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = name;
+    alert.accessoryView = scroll;
+    [alert addButtonWithTitle:@"Apply"];
+    [alert addButtonWithTitle:@"Cancel"];
+    if (alert.runModal != NSAlertFirstButtonReturn) return false;
+    for (NSSlider *s in sliders) {
+        AudioUnitSetParameter(a->unit, (UInt32)s.tag, 0, 0, s.floatValue, 0);
+        AudioUnitSetParameter(b->unit, (UInt32)s.tag, 0, 0, s.floatValue, 0);
+    }
+    return true;
+}
+
+uint64_t daw_au_action(uint32_t action, uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        NSString *message = nil;
+        if (action == 0) {
+            if (!atomic_exchange(&failed, false)) return 0;
+            message = @"Audio Unit render failed. Bypassed.";
+        } else if (action == 35) {
+            swapIn(NULL, NULL);
+            selectedName = nil;
+            message = @"Master Audio Unit removed.";
+        } else if (action == 34) {
+            if (!live) message = @"No master Audio Unit loaded.";
+            else {
+                atomic_store(&bypass, !atomic_load(&bypass));
+                message = [NSString stringWithFormat:@"%@ %@", atomic_load(&bypass) ? @"Bypassed" : @"Active", selectedName];
+            }
+        } else {
+            AudioComponentDescription d = {.componentType = kAudioUnitType_Effect};
+            AudioComponent component = NULL;
+            NSPopUpButton *picker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,350,28) pullsDown:NO];
+            while ((component = AudioComponentFindNext(component, &d))) {
+                AudioComponentDescription desc;
+                CFStringRef name = NULL;
+                if (AudioComponentGetDescription(component, &desc) || (desc.componentFlags & kAudioComponentFlag_IsV3AudioUnit) ||
+                    AudioComponentCopyName(component, &name) || !name) continue;
+                [picker addItemWithTitle:CFBridgingRelease(name)];
+                picker.lastItem.representedObject = [NSValue valueWithPointer:component];
+            }
+            NSAlert *alert = [NSAlert new];
+            alert.messageText = @"Master Audio Unit";
+            alert.informativeText = @"Choose a trusted stereo AUv2 effect. It runs in Marrow on playback and WAV export for this session only.";
+            alert.accessoryView = picker;
+            [alert addButtonWithTitle:@"Configure"];
+            [alert addButtonWithTitle:@"Cancel"];
+            if (alert.runModal != NSAlertFirstButtonReturn) return 0;
+            component = [picker.selectedItem.representedObject pointerValue];
+            Insert *a = createInsert(component), *b = createInsert(component);
+            if (!a || !b) {
+                dispose(a); dispose(b);
+                message = @"Could not load this effect at 48 kHz stereo. Previous routing retained.";
+            } else if (!configure(a,b,picker.titleOfSelectedItem)) {
+                dispose(a); dispose(b); return 0;
+            } else {
+                swapIn(a,b);
+                selectedName = picker.titleOfSelectedItem;
+                message = [@"Master insert: " stringByAppendingString:selectedName];
+            }
+        }
+        size_t len = strlen(message.UTF8String);
+        if (len > cap) return 0;
+        memcpy(out,message.UTF8String,len);
+        return len;
+    }
+}

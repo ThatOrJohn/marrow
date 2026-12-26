@@ -72,6 +72,10 @@ def publish():
     version = os.environ["VERSION"]
     sha = os.environ["GITHUB_SHA"]
     repo = os.environ["GITHUB_REPOSITORY"]
+    publish_checked(version, sha, repo)
+
+
+def publish_checked(version, sha, repo):
     expected = info()
     if version != expected["CFBundleShortVersionString"]:
         raise ValueError("Release version does not match Info.plist")

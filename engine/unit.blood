@@ -196,6 +196,14 @@ fn Unit.configure(mut u: Unit, tempo: f32) {
         }
         7 => u.grit[0].set_params(16.0 - x * 13.0, 1.0 + y * y * 30.0, 0.0, 0.0)
         8 => u.duck[0].set_pump_db(x * 18.0)
+        9 => {
+            // SVF band pass has gain Q at the centre. Normalize it before summing with dry.
+            let hz = 30.0 * audio.fast_exp2(x * 9.2)
+            let q = 0.5 + z * z * 9.5
+            u.a = (audio.db_to_lin(30.0 * (y - 0.5)) - 1.0) / q
+            u.svf_l.set_params(hz, q)
+            u.svf_r.set_params(hz, q)
+        }
         _ => ()
     }
 }
@@ -229,6 +237,7 @@ fn Unit.step(mut f: Unit, l: f32, r: f32) -> (f32, f32) {
             (l + (a - l) * mix, r + (b - r) * mix)
         }
         8 => f.duck[0].step(l, r)
+        9 => (l + f.a * f.svf_l.step(.BandPass, l), r + f.a * f.svf_r.step(.BandPass, r))
         _ => (l, r)
     }
 }

@@ -1,0 +1,139 @@
+/// Version 11. Stable strip IDs let us move rows without moving a voice, clip or automation lane.
+/// Text is interned by the window, like sound filenames. Only indices cross the audio queue.
+namespace engine
+
+pub const LABEL: u64 = 0
+pub const ROUTE: u64 = 16
+pub const MARKER: u64 = 32
+pub const BUS: u64 = 96
+const SETTINGS: u64 = 98
+
+pub fn Project.init_session(mut p: Project) {
+    p.version = 11
+    p.order.clear()
+    for t in 0..TRACKS { p.order.push(t) }
+    p.settings = Vec.filled(SETTINGS, 0)
+    p.settings[BUS] = 100
+    p.settings[BUS + 1] = 100
+    p.labels.clear()
+}
+
+fn Project.session_valid(p: Project) -> bool {
+    if p.order.len() != TRACKS || p.settings.len() != SETTINGS { return false }
+    let seen: [bool; 16] = [false; 16]
+    for t in p.order {
+        if t >= TRACKS || seen[t] { return false }
+        seen[t] = true
+    }
+    for name in p.labels { if name.len() > 64 { return false } }
+    for i in 0..SETTINGS {
+        let v = p.settings[i]
+        if !setting_fits(i, v) || ((i < ROUTE || (i >= MARKER && i < BUS)) && v > p.labels.len()) { return false }
+    }
+    true
+}
+
+fn setting_fits(i: u64, v: u64) -> bool {
+    if i >= SETTINGS { false } else if i >= BUS { v <= 150 } else if i >= ROUTE && i < MARKER { v <= 2 } else { v <= 0xFFFFFFFF }
+}
+
+pub fn Project.label(p: Project, i: u64) -> str {
+    let n = p.settings[i]
+    if n == 0 || n > p.labels.len() { "" } else { p.labels[n - 1].clone() }
+}
+
+pub fn Project.intern(mut p: Project, name: str) -> u64 {
+    if name.is_empty() { return 0 }
+    for i in 0..p.labels.len() { if p.labels[i] == name { return i + 1 } }
+    p.labels.push(name.clone())
+    p.labels.len()
+}
+
+/// Copy from the original into an unused slot. Reuse the audio files, with independent regions.
+/// Work against the old slot throughout so undo can restore even a previously deleted track.
+pub fn Project.duplicate(p: Project, src: u64, t: u64) -> Option<Vec<Cmd>> {
+    if src >= TRACKS || t >= TRACKS || !p.used(src) || p.used(t) { return .None }
+    let out: Vec<Cmd> = [.Sample { t, v: p.samples[src] }, .Mute { t, on: p.mute[src] }, .Solo { t, on: p.solo[src] }, .Setting { i: ROUTE + t, v: p.settings[ROUTE + src] }, .Setting { i: LABEL + t, v: 0 }]
+    let free: Vec<u64> = []
+    for i in 0..REGIONS {
+        let r = p.regions[i]
+        if r.len == 0 || r.track == t { free.push(i) }
+    }
+    let j: u64 = 0
+    for r in p.regions {
+        if r.track != src || r.len == 0 { continue }
+        if j == free.len() { return .None }
+        out.append_copy(p.reshape(free[j], Region { track: t, ..r }))
+        j += 1
+    }
+    for k in j..free.len() { if p.regions[free[k]].len > 0 { out.push(.Region { r: free[k], part: .Len, v: 0 }) } }
+    for n in 0..PATTERNS {
+        let at = clip_slot(t, n)
+        let from = clip_slot(src, n)
+        for note in p.notes[at] { out.push(.Note { at, n: note.gone() }) }
+        for note in p.notes[from] { out.push(.Note { at, n: note }) }
+        out.push(.Length { at, bars: p.bars[from] })
+    }
+    for bar in 0..BARS { out.push(.Clip { t, bar, v: p.timeline[src * BARS + bar] }) }
+    for slot in 0..SLOTS {
+        if slot > 0 {
+            out.push(.Device { strip: t, slot, kind: p.device(src, slot) })
+            for m in 0..INNER {
+                let n = inner(t, slot, m)
+                let a = inner(src, slot, m)
+                out.push(.InnerShape { n, v: p.inner_shape[a] })
+                out.push(.InnerRate { n, v: p.inner_rate[a] })
+                for k in 0..KNOBS { out.push(.InnerDepth { n, k, v: p.inner_depth[a * KNOBS + k] }) }
+            }
+        }
+        if slot >= 2 {
+            out.push(.Branch { strip: t, slot, v: p.branch_of(src, slot) })
+            out.push(.Group { strip: t, slot, v: p.group_of(src, slot) })
+        }
+        for k in 0..KNOBS {
+            let a = param(src, slot, k)
+            let b = param(t, slot, k)
+            out.push(.Param { p: b, v: p.params[a] })
+            out.append_copy(p.relane(b, p.lanes[a]))
+            for m in 0..MODS { out.push(.Depth { m, p: b, v: p.depth[m * PARAMS + a] }) }
+        }
+    }
+    .Some(move out)
+}
+
+test "session commands round trip and reject corrupt row order and unsafe bus levels" {
+    let p = Project.demo()
+    let before = p.clone()
+    for c in [Cmd.SwapRows { a: 0, b: 3 }, .Setting { i: ROUTE + 1, v: 2 }, .Setting { i: BUS, v: 149 }] {
+        assert Cmd.decode(c.encode()) == .Some(c)
+        let .Some(back) = p.inverse(c) else { assert false; return }
+        p.apply(c)
+        assert p != before && p.valid()
+        p.apply(back)
+        assert p == before
+    }
+    let cycle = Cmd.Cycle { start: 5, end: 64 }
+    assert Cmd.decode(cycle.encode()) == .Some(cycle)
+    p.settings[BUS] = 151
+    assert !p.valid()
+    p.settings[BUS] = 100
+    p.order[1] = 0
+    assert !p.valid()
+}
+
+test "cycling returns to the selected bar and clearing restores normal playback" {
+    let p = Project.demo()
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    defer lanes.close()
+    e.apply(lanes, .Seek(3))
+    e.apply(lanes, .Cycle { start: 3, end: 5 })
+    e.apply(lanes, .Play(true))
+    let frames = (p.frame_at((2 * BAR).to_f64())).to_u64() + 500
+    let buf = Vec.filled(frames * 2, 0.0f32)
+    e.render(lanes, mut buf)
+    assert e.bar == 3
+    e.apply(lanes, .Cycle { start: 0, end: 0 })
+    e.render(lanes, mut buf)
+    assert e.bar == 5
+}

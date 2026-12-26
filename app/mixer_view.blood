@@ -56,9 +56,9 @@ priv fn channel(mut v: ui.View<Msg>, s: State, t: u64, w: f32) {
 }
 
 fn mixer(mut v: ui.View<Msg>, s: State) {
-    let w = std.num.min(138.0, (WIN_W - 24.0) / (track_count(s.song) + 1).to_f32() - 4.0)
-    v.row("mixer", ui.Box { h: .Fixed(MIDDLE_H), gap: 4.0 }) { mut v =>
-        for t in 0..engine.TRACKS { if s.song.used(t) { channel(mut v, s, t, w) } }
+    let w = std.num.min(138.0, (v.width() - 24.0) / (track_count(s.song) + 1).to_f32() - 4.0)
+    v.row("mixer", ui.Box { h: .Fixed(MIDDLE_H + std.num.max(0.0, v.height() - window_h(s))), gap: 4.0 }) { mut v =>
+        for t in s.song.order { if s.song.used(t) { channel(mut v, s, t, w) } }
         v.space()
         channel(mut v, s, engine.MASTER, w)
     }

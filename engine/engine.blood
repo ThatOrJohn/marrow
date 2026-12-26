@@ -209,6 +209,9 @@ pub struct Engine {
     /// Per track, the pattern playing and the one launched next, each plus one; zero is silence.
     pub clip: [u64; 16] = [0; 16]
     pub launched: [u64; 16] = [1; 16]
+    priv stem: u64 = MASTER
+    pub cycle_start: u64 = 0
+    pub cycle_end: u64 = 0
     pub bar: u64 = 0
     /// Per track, how many bars into its pattern this bar is, and when that pass of it began.
     pub part: [u64; 16] = [0; 16]
@@ -362,6 +365,10 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             e.follow = on
             e.next_bar = e.cue
             if !e.playing { e.spot = e.next_spot() }
+        }
+        .Cycle { start, end } => if start <= end && end <= BARS {
+            e.cycle_start = start
+            e.cycle_end = end
         }
         .Seek(bar) => if bar < BARS {
             e.cue = bar
@@ -857,6 +864,9 @@ priv fn Engine.start_bar(mut e: Engine, at: u64) {
     // A recording carries on past what the song has so far.
     let end = if tape { BARS } else { std.num.max(e.project.length(), 1) }
     e.next_bar = if e.bar + 1 >= (if e.follow { end } else { BARS }) { 0 } else { e.bar + 1 }
+    if e.follow && !tape && e.cycle_end > e.cycle_start {
+        e.next_bar = if e.bar + 1 >= e.cycle_end { e.cycle_start } else { e.bar + 1 }
+    }
     for t in 0..TRACKS {
         let was = e.clip[t]
         let now = if e.follow { e.project.timeline[t * BARS + e.bar] } else { e.launched[t] }
@@ -1057,11 +1067,14 @@ priv fn Engine.click(mut e: Engine) -> f32 {
 @budget(max_heap_allocs: 0)
 pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
     // The master pump leaves drums alone, so they collect separately.
+    if e.stem < MASTER { for i in 0..frames * 2 { out[i] = 0.0 } }
     let drums: [f32; 128] = [0.0; 128]
     let rest: [f32; 128] = [0.0; 128]
     let to_rev: [f32; 128] = [0.0; 128]
     let to_dly: [f32; 128] = [0.0; 128]
     for t in 0..TRACKS {
+        let route = e.project.settings[ROUTE + t]
+        let gain: f32 = if route == 0 { 1.0 } else { e.project.settings[BUS + route - 1].to_f32() / 100.0 }
         let rev = e.eff[param(t, 0, 2)] * e.eff[param(t, 0, 2)]
         let dly = e.eff[param(t, 0, 3)] * e.eff[param(t, 0, 3)]
         let goal: f32 = if e.project.device(t, 1) == DRUMS { 1.0 } else { 0.0 }
@@ -1070,9 +1083,10 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
             if l[0].idle { l[0].apart = goal }
             let apart = l[0].apart
             for i in 0..(if l[0].idle { 0 } else { frames * 2 }) {
-                let x = l[0].out[i]
+                let x = l[0].out[i] * gain
                 // Moves over while one instrument gives way to another.
                 if i % 2 == 0 && apart != goal { apart = clamp(apart + (goal * 2.0 - 1.0) / CHANGE.to_f32(), 0.0, 1.0) }
+                if e.stem == t { out[i] = x }
                 drums[i] += x * apart
                 rest[i] += x * (1.0 - apart)
                 to_rev[i] += x * rev
@@ -1116,8 +1130,10 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
             peak = std.num.max(peak, std.num.max(soft_clip(l_out).abs(), soft_clip(r_out).abs()))
             // After the mixer and its meter, so neither changes with the metronome.
             let tick = e.click()
-            out[i * 2] = soft_clip(l_out + tick)
-            out[i * 2 + 1] = soft_clip(r_out + tick)
+            if e.stem == MASTER {
+                out[i * 2] = soft_clip(l_out + tick)
+                out[i * 2 + 1] = soft_clip(r_out + tick)
+            }
         }
         e.peak[MASTER] = std.num.max(peak, e.peak[MASTER] * 0.997)
     }
@@ -1150,7 +1166,7 @@ pub fn bounce(project: Project) -> audio.Buffer { bounce_with(project, []) }
 /// The same, for a song with sounds: one for each of `project.sounds`, as interleaved stereo at 48 kHz.
 pub fn bounce_with(project: Project, move sounds: Vec<Vec<f32>>) -> audio.Buffer {
     let lanes = lanes_with(project, move sounds)
-    let buf = roll(project, lanes, BLOCK * 1024, { _, _ => true }, { n => for t in 0..TRACKS { render_lane(lanes, t, n) } })
+    let buf = roll(project, MASTER, lanes, BLOCK * 1024, { _, _ => true }, { n => for t in 0..TRACKS { render_lane(lanes, t, n) } })
     lanes.close()
     buf ?? audio.Buffer.silent(SR.to_u32(), 0)
 }
@@ -1159,21 +1175,26 @@ pub fn bounce_with(project: Project, move sounds: Vec<Vec<f32>>) -> audio.Buffer
 /// with the frames done and the frames in all after every `slice` frames, and gives up if that says no.
 /// `slice` has to be a whole number of blocks, or the samples would change.
 pub fn bounce_while(project: Project, move sounds: Vec<Vec<f32>>, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
+    bounce_strip(project, MASTER, move sounds, slice, more)
+}
+
+/// Print a track after its rack, fader and group gain, before shared returns and master processing.
+pub fn bounce_strip(project: Project, stem: u64, move sounds: Vec<Vec<f32>>, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
     let lanes = lanes_with(project, move sounds)
     let crew = Crew.new()
-    let buf = roll_with(crew, project, lanes, slice, more)
+    let buf = roll_with(crew, project, stem, lanes, slice, more)
     lanes.close()
     buf
 }
 
 /// `roll`, with threads to help.
-priv fn roll_with(crew: Crew, project: Project, lanes: Lanes, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
+priv fn roll_with(crew: Crew, project: Project, stem: u64, lanes: Lanes, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
     scope {
         // `CREW` of them. Blood 0.0.22 refuses `more` below if these are forked in a loop.
         let a = fork { crew.help(lanes) }
         let b = fork { crew.help(lanes) }
         let c = fork { crew.help(lanes) }
-        let buf = roll(project, lanes, slice, more, { n => crew.render(lanes, n) })
+        let buf = roll(project, stem, lanes, slice, more, { n => crew.render(lanes, n) })
         crew.finish()
         a.join_ok()
         b.join_ok()
@@ -1189,9 +1210,10 @@ priv fn lanes_with(project: Project, move sounds: Vec<Vec<f32>>) -> Lanes {
 }
 
 /// What every bounce does. `tracks` is as in `Engine.render_by`.
-priv fn roll(project: Project, lanes: Lanes, slice: u64, more: (u64, u64) -> bool, tracks: u64 -> ()) -> Option<audio.Buffer> {
+priv fn roll(project: Project, stem: u64, lanes: Lanes, slice: u64, more: (u64, u64) -> bool, tracks: u64 -> ()) -> Option<audio.Buffer> {
     assert slice > 0 && slice % BLOCK == 0
     let e = Engine.new(project)
+    e.stem = stem
     // A song that lasts a whole number of frames shouldn't lose one to rounding.
     let song = (e.project.frame_at((e.project.length() * BAR).to_f64()) + 0.000001).to_u64()
     let frames = song + SR.to_u64() * 2

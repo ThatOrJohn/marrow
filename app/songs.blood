@@ -94,7 +94,13 @@ pub fn open_next(to: Next) -> Result<State, str> needs { std.sys.Fs } {
         let .Some(p) = load(file) else { return .Err("$file isn't a song this version can open") }
         song = p
     }
+    let recovery = load("${place.folder}/.recovery/song.json")
+    if recovery is .Some(copy) { song = copy.clone() }
     let s = State.new(song.clone(), place.folder)
+    if recovery is .Some(_) {
+        s.dirty = true
+        s.notice = "Recovered unsaved edits. Save to keep them or close without saving to return to the saved song."
+    }
     s.bring(load_sounds(place.folder, song))
     if to is .Learn(_) { begin_lesson(mut s) }
     .Ok(move s)

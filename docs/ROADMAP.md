@@ -29,11 +29,11 @@ To begin a starter task, read the item below, the [architecture notes](ARCHITECT
 | Inspired by | Works now | Biggest gap |
 |---|---|---|
 | Reason | One instrument and twelve effects per track, in a chain that can split into four branches | Splits inside splits, and knobs that turn several others |
-| Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation, audio tracks | Buses, EQ, comping takes |
+| Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation, audio tracks | Bus inserts, external sidechains, comping takes |
 | FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Sliced audio |
 | Bitwig | Four song-wide modulators that can move any knob, and three inside each device | Modulation per voice, clip launching |
 
-Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a fixed window size, and macOS on Apple Silicon only.
+Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a minimum window size, and macOS on Apple Silicon only.
 
 ## Next
 
@@ -120,22 +120,22 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### 6. Plugins
 
-- **[Core]** Host Audio Units first, then CLAP or VST3. Blood has no plugin hosting, so this needs a C or Objective-C layer like the one in `device/`.
+- 0.4.0 adds one session-only stereo AUv2 master effect with generic parameter sliders in `device/au_mac.m`. **[Core]** Add persistent state, per-track effects and instruments.
 - **[Core]** Keep a crashing plugin from taking the song with it. That may mean running plugins in a separate process, so decide it before writing the host.
 - **[Core]** Make up for the delay that plugins add, so that tracks stay in time.
 - **[Starter]** A plugin browser with search and favorites, once the host can list what is installed.
-- **[Starter]** Plain knobs for a plugin without a window of its own. Pattern: the device cards in `app/view.blood`.
+- **[Starter]** Extend the generic editor with units and value readouts.
 
 **Done when** a song with an Audio Unit instrument and effect plays, saves, reopens and bounces the same, and killing the plugin doesn't stop the music.
 
 ### 7. Mixing and finishing
 
-- **[Core]** Buses, routing and sidechain inputs. Tracks are rendered in parallel because they share nothing; routing ends that, so it needs a new order of work.
+- 0.4.0 has two shared gain buses. **[Core]** Add bus racks, routing and sidechain inputs. Tracks are rendered in parallel because they share nothing; routing ends that, so it needs a new order of work.
 - **[Core]** A limiter that looks ahead, with its delay made up for.
-- **[Starter]** An EQ, as an effect. Pattern: the filter in `engine/unit.blood`. An effect card has room for three knobs, so start with low, mid and high.
-- **[Starter]** Export stems: one bounce per track. Pattern: `app/bounce.blood`. Decide first what happens to the shared reverb, delay and master, and say so in the README.
+- 0.4.0 adds a stackable parametric Bell EQ.
+- 0.4.0 exports aligned tracks before shared returns and Master. **[Starter]** Export shared returns separately.
 - **[Starter]** Loudness targets for bounces. `app.bounce.main` already measures loudness and true peak.
-- **[Starter]** A mixer page with every track's level, pan, sends and meter. The knobs all exist already.
+- The mixer page shows channels, levels and meters. **[Starter]** Expand send controls on wide screens.
 
 **Done when** a song can be mixed through buses, and its stems add up to the mix before the master.
 
@@ -154,7 +154,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - **A tutorial.** Someone who has never used a DAW should be able to make a song by following it. It should explain what each thing is for, not only which button to press, and checks we ask of a player should be written the same way. Built on 2026-12-25: `app.learn.main` goes from an empty window to a short saved song in 20 steps, with moving pictures for what is easier to see than to read. Tested by pressing whatever it outlines until the song is finished. Still to do: have someone new to DAWs follow it, and listen to the song it makes.
 - **[Starter]** More lessons, one at a time: modulators, automation, splits, presets, and recording audio. The steps in the README are the starting point. Pattern: `app/lesson.blood`.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
-- **Window basics.** **[Starter]** for scrolling, autosave and accessibility, one at a time. **[Core]** for resizing, because the drawing and the mouse handling both assume fixed sizes.
+- **Window basics.** 0.4.0 adds recovery snapshots, keyboard track navigation, screen reader announcements and wider Arrange and Mixer layouts. **[Core]** Expand the remaining editors and support smaller windows. **[Starter]** More keyboard and VoiceOver coverage for knobs and grids.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Core]**, always.
 
 ## Paying for it

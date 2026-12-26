@@ -9,6 +9,7 @@ from unittest.mock import patch
 import zipfile
 
 import release
+import local_release
 
 
 def bundle(version, build):
@@ -16,6 +17,17 @@ def bundle(version, build):
 
 
 class ReleaseTests(unittest.TestCase):
+    @patch("local_release.git")
+    def test_local_requires_clean_exact_github_main(self, git):
+        git.side_effect = [" M app/main.blood"]
+        with self.assertRaises(ValueError):
+            local_release.check_head()
+        git.side_effect = ["", "older", "latest refs/heads/main"]
+        with self.assertRaises(ValueError):
+            local_release.check_head()
+        git.side_effect = ["", "latest", "latest refs/heads/main"]
+        self.assertEqual(local_release.check_head(), "latest")
+
     def test_version_gate(self):
         old = bundle("0.9.0", 9)
         self.assertIsNone(release.bump(old, old))

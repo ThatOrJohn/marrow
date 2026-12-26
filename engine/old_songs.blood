@@ -170,7 +170,7 @@ priv fn Project.widen(mut p: Project) -> bool {
     p.depth = new.depth.clone()
     p.lanes = new.lanes.clone()
     p.bare_inners()
-    p.version = 10
+    p.init_session()
     p.group = new.group.clone()
     p.retime()
     true
@@ -237,7 +237,7 @@ pub fn Project.from_v9(old: Project) -> Option<Project> {
     let p = old.clone()
     if p.version == 8 { p.bare_inners() }
     p.group = Vec.filled(STRIPS * SLOTS, 0)
-    p.version = 10
+    p.init_session()
     // Whatever the file says about these, the lane decides. It has to be there first.
     if p.lanes.len() != LANES { return .None }
     p.retime()

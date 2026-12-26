@@ -9,7 +9,7 @@ priv fn short_song() -> engine.Project {
 }
 
 /// Does what the other thread does with everything asked of it.
-priv fn work(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs, std.tasks.Tasks } {
+priv fn work(x: Exporter, lanes: engine.Lanes) needs { device.Sys, std.sys.Fs, std.tasks.Tasks } {
     while x.orders.try_recv() is .Ok(order) { let _ = x.outcomes.try_send(make_wav(x, lanes, order)) }
 }
 
@@ -93,5 +93,25 @@ test "an empty timeline isn't exported, and says what to do" {
         let s = State.new(one_bass(), "a.marrow")
         start_export(mut s, "a.wav")
         assert s.export is .None && s.notice.starts_with("The timeline is empty")
+    }
+}
+
+test "stems print aligned tracks and apply the bus level before Master" {
+    provide { device.Sys, std.sys.MemFs, std.tasks.PoolTasks } {
+        let song = short_song()
+        let .Some(commands) = song.duplicate(0, 1) else { assert false; return }
+        for c in commands { song.apply(c) }
+        song.settings[engine.ROUTE + 1] = 1
+        song.settings[engine.BUS] = 0
+        let lanes = engine.Lanes.new(song)
+        defer lanes.close()
+        let x = Exporter.new()
+        defer x.close()
+        assert make_wav(x, lanes, Order { path: "Stems", song: song.clone(), stems: true }) is .Made(_)
+        let a = audio.decode_wav(std.sys.Fs.read("Stems/1 - Bass.wav")?)?
+        let b = audio.decode_wav(std.sys.Fs.read("Stems/2 - Bass 2.wav")?)?
+        assert a.frames() == b.frames() && a.samples != b.samples
+        // The 24-bit encoder adds deterministic dither even to silence.
+        assert std.sys.Fs.read("Stems/2 - Bass 2.wav")? == audio.encode_wav_i24(audio.Buffer.silent(48000, a.frames()))?
     }
 }
