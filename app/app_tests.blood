@@ -1019,3 +1019,52 @@ test "a level line shift-dragged over some bars changes the tempo of those bars 
         for (at, frame) in [(4u64, 384000.0f64), (8, 384000.0 * 3.0), (9, 384000.0 * 3.0 + 96000.0)] { assert (s.song.frame_at((at * bar).to_f64()) - frame).abs() < 0.01 }
     }
 }
+
+test "mixer faders edit their own channel independently of the selected rack" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "mix.marrow")
+        let p = engine.param(2, 0, 0)
+        let before = s.song.clone()
+        send_all(mut s, [.Track(1)])
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        w.input_with(mut s, ui.Input.Key { key: .Char { ch: '4' }, mods: ui.Mods { cmd: true } }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.page == .Mixer
+        let _ = w.step_with(s, mut sh, text, draw)
+        let .Some(i) = w.slab.shown.find(ui.key("root").child("mixer").child("channel2").child("fader")) else { assert false; return }
+        let f = w.slab.shown.presented[i]
+        w.input_with(mut s, ui.Input.Down { x: f.x + 17.0, y: f.y + 80.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Move { x: f.x + 17.0, y: f.y + 120.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: f.x + 17.0, y: f.y + 120.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.track == 1 && s.song.params[p] == before.params[p] - 0.25
+        send_all(mut s, [.InsertEffect(4)])
+        assert s.song.device(1, 2) == 4
+        send_all(mut s, [.Undo, .Undo])
+        assert s.song == before
+        send_all(mut s, [.Redo, .Redo])
+        assert s.song.params[p] == before.params[p] - 0.25 && s.song.device(1, 2) == 4
+    }
+}
+
+test "the timeline hit area follows each track as rows shrink" {
+    let s = State.new(engine.Project.empty(), "timeline.marrow")
+    for t in 0..engine.TRACKS {
+        for c in s.song.add_track(t, 2) { s.song.apply(c) }
+        let h = s.row_height()
+        assert h >= 25.0 && h * (t + 1).to_f32() <= 400.01
+        assert clip_at(1.0, (t.to_f32() + 0.5) * h, s.bar_w(), h) == (0, t)
+    }
+}
+
+test "first track opens its editor and can be undone" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.empty(), "empty.marrow")
+        send_all(mut s, [.FirstTrack(engine.DRUMS)])
+        assert s.page == .Notes && s.track == 0 && s.drums()
+        send_all(mut s, [.Undo])
+        assert s.song == engine.Project.empty()
+    }
+}
