@@ -23,7 +23,7 @@ jobs:
       BLOOD_VERSION: "0.0.22"
       BLOOD_SHA256: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Blood
         run: |
@@ -53,7 +53,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/shots"
           blood run app.shot.main -- "$RUNNER_TEMP/shots"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: window
           path: ${{ runner.temp }}/shots
