@@ -1,0 +1,56 @@
+/// Turning a bounce up or down to a loudness target.
+namespace app.bounce
+
+/// No peak goes over this, even between samples, so that the file survives being compressed for streaming.
+pub const CEILING: f32 = -1.0
+
+/// The targets that make sense, in LUFS.
+const QUIETEST: f64 = -36.0
+const LOUDEST: f64 = -6.0
+
+/// What the command line asked for.
+pub struct Asked {
+    pub song: Option<str> = .None
+    pub out: str
+    pub lufs: Option<f32> = .None
+}
+
+/// `[--lufs N] [SONG.marrow] OUT.wav`, or nothing if it doesn't read as that.
+pub fn read_args(args: Vec<str>) -> Option<Asked> {
+    let files: Vec<str> = []
+    let lufs: Option<f32> = .None
+    let wanted = false
+    for a in args {
+        if wanted {
+            let v: f64 = try { std.num.parse_f64(a)? } catch { _ => return .None }
+            // Written so that "nan" is refused too.
+            if !(v >= QUIETEST && v <= LOUDEST) { return .None }
+            lufs = .Some(v.to_f32())
+            wanted = false
+        } else if a == "--lufs" {
+            if lufs is .Some(_) { return .None }
+            wanted = true
+        } else if a.starts_with("--") {
+            return .None
+        } else {
+            files.push(a.clone())
+        }
+    }
+    if wanted || files.is_empty() || files.len() > 2 { return .None }
+    let song: Option<str> = if files.len() == 2 { .Some(files[0].clone()) } else { .None }
+    .Some(Asked { song, out: files[files.len() - 1].clone(), lufs })
+}
+
+/// A bounce brought to a target, and what that took.
+pub struct Reached {
+    pub buf: audio.Buffer
+    /// Peaks had to be turned down to fit under the ceiling, so it isn't only louder.
+    pub held: bool
+}
+
+/// Brings `buf` to `lufs`, or as near as the ceiling allows. Silence is left as it is.
+pub fn reach(move buf: audio.Buffer, lufs: f32) -> Reached {
+    let before = audio.measure_lufs(buf.samples, buf.sample_rate)
+    let held = before.true_peak_dbtp + (lufs - before.integrated_lufs) > CEILING
+    Reached { buf: audio.master_buffer_lufs(buf, lufs, CEILING), held }
+}

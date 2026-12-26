@@ -134,7 +134,8 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - A limiter that looks 5 ms ahead, with its delay made up for in exports and recordings. Built on 2026-12-26. Tested with noise and spikes far over full scale. Still to do: turn it on, raise the master's Level, and listen. It limits samples, not the true peaks between them.
 - 0.4.0 adds a stackable parametric Bell EQ.
 - Stems for tracks, buses with effects, and the shared returns. Built on 2026-12-26. A test adds them up and compares the sum with what goes into the master.
-- **[Starter]** Loudness targets for bounces. `app.bounce.main` already measures loudness and true peak.
+- `app.bounce.main --lufs N` brings a bounce to a loudness target, with true peaks kept under -1 dBTP. Built on 2026-12-26. Tested with tones, and by bouncing the demo at several targets. Still to do: listen to the demo at -14 and at -9.
+- **[Starter]** Choosing a loudness target for **Export WAV** in the window. Pattern: `app/bounce.blood`.
 - The mixer page shows channels, buses, levels and meters. **[Starter]** Show send controls when there are too many channels for them to fit side by side.
 
 **Done when** a song can be mixed through buses, and its stems add up to the mix before the master.
