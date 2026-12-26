@@ -22,6 +22,7 @@ const NONE: ui.Mods = ui.Mods {}
 /// Tracks take these in turn.
 const INKS: [u32; 8] = [0xFF906B, 0x53DEB8, 0x74B4FF, 0xF08DC5, 0xF1CA6E, 0xB09AFF, 0x70D8EC, 0xFA696C]
 const MASTER_INK: u32 = 0xFFC49F
+const BUS_INKS: [u32; 2] = [0xC4D86A, 0x8FB3C9]
 const MOD_INKS: [u32; 4] = [0xF7D154, 0xA78BFA, 0x5EEAD4, 0xFB7185]
 /// The ones inside a device.
 const INNER_INKS: [u32; 3] = [0x9BE564, 0x5CB8FF, 0xFF8AD8]
@@ -36,11 +37,12 @@ const AIM: u32 = 0xFFE14D
 /// The computer keys that play a track, low to high.
 const PLAY_KEYS: str = "asdfghjkl;"
 
-priv fn strip_ink(strip: u64) -> u32 { if strip == engine.MASTER { MASTER_INK } else { INKS[strip % 8] } }
+priv fn strip_ink(strip: u64) -> u32 { if strip == engine.MASTER { MASTER_INK } else if strip >= engine.BUS { BUS_INKS[strip - engine.BUS] } else { INKS[strip % 8] } }
 
 /// "Bass", or "Bass 2" when an earlier track has the same instrument.
 pub fn strip_name(p: engine.Project, strip: u64) -> str {
     if strip == engine.MASTER { return "Master" }
+    if strip >= engine.BUS { return if strip == engine.BUS { "Bus A" } else { "Bus B" } }
     let custom = p.label(engine.LABEL + strip)
     if !custom.is_empty() { return custom }
     let kind = p.device(strip, 1)
@@ -60,8 +62,8 @@ priv fn card_w(p: engine.Project, strip: u64, slot: u64) -> f32 { KNOB_W * (if p
 
 /// The first effect slot on show in the rack, and the one after the last.
 pub fn State.on_rack(s: State) -> (u64, u64) {
-    // The master has eight knobs and no instrument; a track has its mixer's four, and up to eight more.
-    let room = WIN_W - 28.0 - (KNOB_W * 8.0 + 16.0) - (if s.track == engine.MASTER { 0.0 } else { KNOB_W * 4.0 + 16.0 + RACK_GAP })
+    // The master has eight knobs and no instrument, and a bus has room for as many effects; a track has its mixer's four, and up to eight more.
+    let room = WIN_W - 28.0 - (KNOB_W * 8.0 + 16.0) - (if s.track >= engine.MASTER { 0.0 } else { KNOB_W * 4.0 + 16.0 + RACK_GAP })
     let first = std.num.clamp(s.rack_left, 2, std.num.max(s.song.last_effect(s.track), 2))
     let end = first
     while end < engine.SLOTS {
@@ -118,7 +120,21 @@ pub fn readout(s: State, p: u64) -> str {
         let n = percent(d.abs())
         return if n == "0" { "0" } else if d < 0.0 { "-$n" } else { "+$n" }
     }
-    percent(s.reads(p))
+    reads_as(s.song, p, s.reads(p))
+}
+
+/// How value `x` of control `p` reads: a percentage, or for a Duck's Key the track it listens to.
+pub fn reads_as(song: engine.Project, p: u64, x: f32) -> str {
+    let (strip, slot, k) = (p / engine.KNOBS / engine.SLOTS, p / engine.KNOBS % engine.SLOTS, p % engine.KNOBS)
+    if strip >= engine.BUS && slot == 0 && k == 0 { return percent(engine.bus_gain(x)) }
+    if slot >= 2 && k == 1 && song.device(strip, slot) == engine.DUCK {
+        let t = engine.key_of(x)
+        if t == 0 { return "Kicks" }
+        if !song.used(t - 1) { return "(${t})" }
+        let name = strip_name(song, t - 1)
+        return if name.len() > 8 { "${name[0..name.floor_char_boundary(6)]}…" } else { name }
+    }
+    percent(x)
 }
 
 priv fn source_ink(x: Source) -> u32 {
@@ -291,6 +307,14 @@ fn switches(mut v: ui.View<Msg>, s: State, strip: u64) {
     dot(mut v, s, "solo", "S", 20.0, if s.song.solo[strip] { .Some(0xF7D154) } else { .None }, .Edit(.Solo { t: strip, on: !s.song.solo[strip] }))
 }
 
+/// Where a track goes: `ROUTE` in the song's settings.
+fn route_name(route: u64) -> str { if route == 0 { "To Master" } else if route == 1 { "To Bus A" } else { "To Bus B" } }
+
+fn limiter_dot(mut v: ui.View<Msg>, s: State, w: f32) {
+    let on = s.song.settings[engine.LIMIT] > 0
+    dot(mut v, s, "limit", if w < 60.0 { "Limit" } else if on { "Limiter on" } else { "Limiter off" }, w, if on { .Some(MASTER_INK) } else { .None }, .Edit(.Setting { i: engine.LIMIT, v: if on { 0 } else { 1 } }))
+}
+
 priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
     let label = strip_name(s.song, strip)
     if label.len() > 13 { label = "${label[0..label.floor_char_boundary(11)]}…" }
@@ -333,7 +357,7 @@ priv fn tracks(mut v: ui.View<Msg>, s: State) {
         v.row("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0 }) { mut v =>
             v.text("title", "Tracks ${track_count(s.song)}", dim)
             v.space()
-            if s.track != engine.MASTER { dot(mut v, s, "delete", "Delete", 46.0, .None, .RemoveTrack) }
+            if s.track < engine.MASTER { dot(mut v, s, "delete", "Delete", 46.0, .None, .RemoveTrack) }
             if s.free_track() is .Some(_) { dot(mut v, s, "add", "+ Add track", 70.0, if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) } else { v.spacer("full", .Fixed(70.0), .Fixed(1.0)) }
         }
         for t in s.song.order { if s.song.used(t) { track_line(mut v, s, t) } }
@@ -519,7 +543,7 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
             }
             v.space()
         }
-        if s.track != engine.MASTER && !s.tape() && rows > 0 { patterns(mut v, s) }
+        if s.track < engine.MASTER && !s.tape() && rows > 0 { patterns(mut v, s) }
     }
 }
 
@@ -550,10 +574,14 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
             if slot == 0 {
                 let head = v.style(words(12.5, ui.FACE_SEMIBOLD, rgb))
                 v.text("name", if s.track == engine.MASTER { "Master" } else { "Mix" }, head)
-                if s.track != engine.MASTER {
+                if s.track == engine.MASTER {
+                    v.space()
+                    limiter_dot(mut v, s, 74.0)
+                }
+                if s.track < engine.MASTER {
                     v.space()
                     let route = s.song.settings[engine.ROUTE + s.track]
-                    dot(mut v, s, "route", if route == 0 { "To Master" } else if route == 1 { "To Bus A" } else { "To Bus B" }, 74.0, .None, .Command(17))
+                    dot(mut v, s, "route", route_name(route), 74.0, .None, .Command(17))
                 }
             } else {
                 let here: Pick = .Slot { strip: s.track, slot }
@@ -723,12 +751,12 @@ priv fn rack(mut v: ui.View<Msg>, s: State) {
         return
     }
     v.row("rack", ui.Box { h: .Fixed(RACK_H), gap: RACK_GAP }) { mut v =>
-        if s.track != engine.MASTER { device_card(mut v, s, 1, .Fill) }
+        if s.track < engine.MASTER { device_card(mut v, s, 1, .Fill) }
         let (first, end) = s.on_rack()
         let after = std.num.min(end, s.song.last_effect(s.track) + 1)
         for slot in first..after { device_card(mut v, s, slot, .Fixed(card_w(s.song, s.track, slot))) }
         if after < end { inserts(mut v, s, end - after) }
-        if s.track == engine.MASTER { v.space() }
+        if s.track >= engine.MASTER { v.space() }
         device_card(mut v, s, 0, .Fixed(KNOB_W * (if s.track == engine.MASTER { 8.0 } else { 4.0 }) + 16.0))
     }
 }
@@ -964,7 +992,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: '3' }, cmd, .Show(.Automate))
         v.key(.Char { ch: '4' }, cmd, .Show(.Mixer))
         if s.free_track() is .Some(_) { v.key(.Char { ch: 't' }, cmd, .Ask(.NewTrack)) }
-        if s.track != engine.MASTER {
+        if s.track < engine.MASTER {
             v.key(.Char { ch: 'd' }, cmd, .Command(12))
             v.key(.Char { ch: 'r' }, cmd, .Command(11))
             v.key(.Backspace, cmd, .RemoveTrack)
@@ -978,8 +1006,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             previous = t
         }
         if s.neighbor(true) is .Some((_, i)) { next = s.song.order[i] }
-        if previous != engine.MASTER { v.key(.Up, cmd, .Track(previous)) }
-        if s.track != engine.MASTER { v.key(.Down, cmd, .Track(next)) }
+        // Below the last track come the master and the buses.
+        if s.track > engine.MASTER { previous = s.track - 1 }
+        if s.track > engine.MASTER || previous != engine.MASTER { v.key(.Up, cmd, .Track(previous)) }
+        if s.track >= engine.MASTER { next = s.track + 1 }
+        if next < engine.STRIPS { v.key(.Down, cmd, .Track(next)) }
         v.key(.Space, NONE, .TogglePlay)
         v.key(.Char { ch: 'c' }, NONE, .ToggleMetronome)
         v.key(.Char { ch: 'r' }, NONE, .Record)
@@ -991,7 +1022,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.key(.Delete, NONE, .EraseSelected)
             v.key(.Left, NONE, .Nudge { dt: -1, dr: 0 })
             v.key(.Right, NONE, .Nudge { dt: 1, dr: 0 })
-        } else if s.page == .Notes && s.track != engine.MASTER {
+        } else if s.page == .Notes && s.track < engine.MASTER {
             v.key(.Char { ch: 'q' }, NONE, .Quantize)
             v.key(.Char { ch: 'b' }, NONE, .ToggleSlide)
             v.key(.Char { ch: 'a' }, cmd, .SelectAll)
@@ -1039,7 +1070,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 tracks(mut v, s)
                 if s.page == .Automate {
                     lane_editor(mut v, s)
-                } else if s.page == .Arrange || s.track == engine.MASTER {
+                } else if s.page == .Arrange || s.track >= engine.MASTER {
                     timeline(mut v, s)
                 } else if s.tape() {
                     tape_editor(mut v, s)
@@ -1059,7 +1090,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.armed is .Some(_) {
             "Drag any knob to set how far this modulator moves it. Click Done when you're finished."
         } else if s.page == .Mixer {
-            "Drag a fader to set level. Click a channel name to open its rack. Cmd 1–4 switches views."
+            "Drag a fader to set level. Click a channel name to open its rack. The button above M and S sends a track to a bus, to share effects. Cmd 1–4 switches views."
         } else if s.page == .Automate {
             "Draw, or click to add a point. Shift-drag draws a line, Cmd-drag selects, option-drag copies, Control-drag erases. W records knobs."
         } else if s.tape() && s.page == .Arrange {

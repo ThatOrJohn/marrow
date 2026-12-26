@@ -80,7 +80,7 @@ pub fn State.selected(s: State, n: engine.Note) -> bool { holds(s.sel, n) }
 /// The selected notes that still exist, as they are now.
 pub fn State.picked(s: State) -> Vec<engine.Note> {
     let out: Vec<engine.Note> = []
-    if s.track == engine.MASTER || s.sel.is_empty() { return out }
+    if s.track >= engine.MASTER || s.sel.is_empty() { return out }
     for n in s.song.notes[s.slot()] { if s.selected(n) { out.push(n) } }
     out
 }
@@ -376,7 +376,7 @@ priv fn vel_move(mut s: State, vel: u64) needs { device.Sys } {
 
 /// Scrolls so that the pattern's notes are on show, or the instrument's usual range if it has none.
 pub fn show_notes(mut s: State) {
-    if s.track == engine.MASTER || !s.song.used(s.track) { return }
+    if s.track >= engine.MASTER || !s.song.used(s.track) { return }
     let (lo, hi): (u64, u64) = (127, 0)
     for n in s.song.notes[s.slot()] {
         lo = std.num.min(lo, n.pitch)

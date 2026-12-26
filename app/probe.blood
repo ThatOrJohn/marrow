@@ -14,7 +14,8 @@ const KNOB: u64 = 232
 const TAPE: u64 = 15
 
 /// Every track in use, on every bar, with three effects and eight full lanes each, half of them split, modulators at work inside every device, and a full lane
-/// for the tempo. That one stays level, because the checks below count on the demo's tempo.
+/// for the tempo. Two thirds of the tracks go through buses with three effects each, half the Ducks listen to
+/// another track, and the limiter is on. The tempo's lane stays level, because the checks below count on the demo's tempo.
 priv fn full_song() -> engine.Project {
     let p = engine.Project.demo()
     let level = engine.Point.new(0.0, engine.tempo_value(p.tempo)).v
@@ -30,8 +31,15 @@ priv fn full_song() -> engine.Project {
         for slot in 1..5u64 { for i in 0..engine.INNER { for k in 0..3u64 { p.apply(.InnerDepth { n: engine.inner(t, slot, i), k, v: 0.1 }) } } }
         // Every other track has two of them side by side.
         if t % 2 == 1 { for c in p.reroute(t, 3) ?? [] { p.apply(c) } }
+        for slot in 2..5u64 { if t % 4 == 0 && p.device(t, slot) == engine.DUCK { p.apply(.Param { p: engine.param(t, slot, 1), v: 0.0625 }) } }
+        p.apply(.Setting { i: engine.ROUTE + t, v: t % 3 })
         for bar in 0..16u64 { if p.timeline[t * engine.BARS + bar] == 0 { p.apply(.Clip { t, bar, v: 1 }) } }
     }
+    for b in 0..engine.BUSES {
+        for (slot, kind) in [(2u64, 5u64), (3, 6), (4, 2)] { for c in p.install(engine.BUS + b, slot, kind) { p.apply(c) } }
+        p.apply(.Param { p: engine.param(engine.BUS + b, 0, 2), v: 0.3 })
+    }
+    p.apply(.Setting { i: engine.LIMIT, v: 1 })
     p
 }
 

@@ -38,6 +38,9 @@ pub struct Unit {
     priv glue: Vec<audio.GlueCompressor> = []
     priv grit: Vec<audio.GritFx> = []
     priv duck: Vec<audio.SidechainDucker> = []
+    /// How loud the track that a Duck listens to was in the block before, and the gain that comes of it.
+    priv key: f32 = 0.0
+    priv dip: f32 = 1.0
     priv a: f32 = -1.0
     priv b: f32 = -1.0
     /// The filter's, and the sampler's cutoff.
@@ -101,7 +104,7 @@ priv fn fm_patch(p: [f32; 8]) -> audio.FmPatch {
 @budget(max_heap_allocs: 0)
 fn Unit.handle(mut u: Unit, kind: EventKind, sample_len: u64) {
     match kind {
-        .Kick { vel } => if !u.duck.is_empty() { u.duck[0].trigger_kick(vel) }
+        .Kick { vel } => if !u.duck.is_empty() && key_of(u.p[1]) == 0 { u.duck[0].trigger_kick(vel) }
         .Off { midi } => {
             if !u.synth.is_empty() { u.synth[0].note_off_midi(midi) }
             for i in 0..u.fm.len() { if u.tones[i].midi == midi && u.fm[i].gate { u.fm[i].release() } }
@@ -195,7 +198,18 @@ fn Unit.configure(mut u: Unit, tempo: f32) {
             u.glue[0].mix = z
         }
         7 => u.grit[0].set_params(16.0 - x * 13.0, 1.0 + y * y * 30.0, 0.0, 0.0)
-        8 => u.duck[0].set_pump_db(x * 18.0)
+        8 => {
+            u.duck[0].set_pump_db(x * 18.0)
+            u.a = 1.0
+            if key_of(y) > 0 {
+                // From nothing at the threshold to all of it 12 dB above.
+                let floor = audio.db_to_lin(-48.0 * z)
+                if u.key > floor {
+                    let over = clamp(audio.lin_to_db((u.key / floor).to_f64()) / 12.0, 0.0, 1.0)
+                    u.a = audio.db_to_lin(-18.0 * x * over)
+                }
+            }
+        }
         9 => {
             // SVF band pass has gain Q at the centre. Normalize it before summing with dry.
             let hz = 30.0 * audio.fast_exp2(x * 9.2)
@@ -236,7 +250,12 @@ fn Unit.step(mut f: Unit, l: f32, r: f32) -> (f32, f32) {
             let (a, b) = f.grit[0].step(l, r)
             (l + (a - l) * mix, r + (b - r) * mix)
         }
-        8 => f.duck[0].step(l, r)
+        8 => {
+            let (a, b) = f.duck[0].step(l, r)
+            // 2.6 ms down and 135 ms back up, as for a kick. It stays exactly 1 until a key moves it.
+            if f.dip != f.a { f.dip += (f.a - f.dip) * (if f.a < f.dip { 0.008 } else { 0.000154 }) }
+            (a * f.dip, b * f.dip)
+        }
         9 => (l + f.a * f.svf_l.step(.BandPass, l), r + f.a * f.svf_r.step(.BandPass, r))
         _ => (l, r)
     }

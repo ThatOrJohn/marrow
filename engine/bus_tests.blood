@@ -1,0 +1,198 @@
+namespace engine
+
+/// One part of the mix, as `bounce_strip` prints it, on this thread alone.
+priv fn part(p: Project, stem: u64) -> Vec<f32> {
+    let lanes = lanes_with(p, [])
+    let buf = roll(p, stem, lanes, BLOCK * 1024, { _, _ => true }, { n => for t in 0..TRACKS { render_lane(lanes, t, n) } }) ?? audio.Buffer.silent(48000, 0)
+    lanes.close()
+    buf.samples.clone()
+}
+
+priv fn most(a: [f32], b: [f32]) -> f32 {
+    let top: f32 = 0.0
+    if a.len() != b.len() { return 9.0 }
+    for i in 0..a.len() { top = std.num.max(top, (a[i] - b[i]).abs()) }
+    top
+}
+
+priv fn height(a: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for x in a { top = std.num.max(top, x.abs()) }
+    top
+}
+
+/// The first two bars of the demo, with its drums and bass on Bus A and the strings on Bus B.
+priv fn bussed() -> Project {
+    let p = Project.demo()
+    for t in 0..TRACKS { for bar in 2..BARS { p.apply(.Clip { t, bar, v: 0 }) } }
+    p.apply(.Setting { i: ROUTE, v: 1 })
+    p.apply(.Setting { i: ROUTE + 1, v: 1 })
+    p.apply(.Setting { i: ROUTE + 2, v: 2 })
+    p
+}
+
+test "a bus without effects at 100% changes nothing" {
+    let p = bussed()
+    p.apply(.Param { p: param(MASTER, 0, 3), v: 0.8 })
+    let plain = p.clone()
+    for t in 0..TRACKS { plain.apply(.Setting { i: ROUTE + t, v: 0 }) }
+    let (a, b) = (part(p, MASTER), part(plain, MASTER))
+    // Only the order in which the tracks are added differs.
+    assert height(a) > 0.1 && most(a, b) < 0.00001
+}
+
+test "stems add up to what goes into the master, with effects on a bus and sends from tracks and buses" {
+    let p = bussed()
+    for c in p.install(BUS, 2, 6) { p.apply(c) }
+    for c in p.install(BUS, 3, 2) { p.apply(c) }
+    p.apply(.Param { p: param(BUS, 0, 0), v: 0.5 })
+    p.apply(.Param { p: param(BUS, 0, 1), v: 0.3 })
+    p.apply(.Param { p: param(BUS, 0, 3), v: 0.6 })
+    p.apply(.Param { p: param(1, 0, 2), v: 0.6 })
+    let stems = p.stems()
+    // Bus A stands for the drums and bass, and Bus B has no effects, so the strings are on their own.
+    assert !stems.contains(0) && !stems.contains(1) && stems.contains(2) && stems.contains(BUS) && !stems.contains(BUS + 1) && stems.contains(RETURNS)
+    let sum = part(p, SUM)
+    let added: Vec<f32> = Vec.filled(sum.len(), 0.0)
+    for s in stems {
+        let x = part(p, s)
+        assert x.len() == sum.len()
+        // Not every track plays in these bars.
+        if s >= BUS { assert height(x) > 0.001 }
+        for i in 0..x.len() { added[i] += x[i] }
+    }
+    assert height(sum) > 0.1 && most(added, sum) < 0.00001
+}
+
+test "a bus's effects work on all of its tracks at once, and on nothing else" {
+    let p = bussed()
+    let (bass, bus) = (part(p, 2), part(p, BUS))
+    for c in p.install(BUS, 2, 2) { p.apply(c) }
+    assert most(part(p, 2), bass) == 0.0
+    assert most(part(p, BUS), bus) > 0.01
+}
+
+test "a bus can be mixed, automated, modulated and rewired while it plays, without allocating" {
+    let p = bussed()
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    defer lanes.close()
+    e.apply(lanes, .Follow(true))
+    e.apply(lanes, .Play(true))
+    let out: Vec<f32> = Vec.filled(9600, 0.0)
+    let cmds = p.install(BUS, 2, 5)
+    let rewire: Vec<Cmd> = [
+        .Point { p: param(BUS, 0, 0), at: 0, v: 0 }, .Point { p: param(BUS, 0, 0), at: 2 * BAR, v: FULL }
+        .Depth { m: 0, p: param(BUS, 2, 0), v: 0.5 }, .InnerDepth { n: inner(BUS, 2, 0), k: 2, v: 0.5 }
+        .Setting { i: ROUTE + 3, v: 1 }, .Setting { i: LIMIT, v: 1 }, .Setting { i: ROUTE, v: 2 }
+    ]
+    cmds.append_copy(rewire)
+    for c in cmds {
+        assert lanes.supply(c)
+        let before = std.perf.heap_allocs()
+        e.apply(lanes, c)
+        e.render(lanes, mut out)
+        assert std.perf.heap_allocs() == before
+    }
+    assert e.peak[BUS] > 0.001 && e.project.valid()
+}
+
+test "a Duck's key follows how loud another track is, and a muted one leaves it alone" {
+    let p = bussed()
+    for c in p.install(2, 2, DUCK) { p.apply(c) }
+    p.apply(.Param { p: param(2, 2, 0), v: 0.0 })
+    let open = part(p, 2)
+    // The strings duck under the whole drum track, not only its kicks.
+    p.apply(.Param { p: param(2, 2, 0), v: 1.0 })
+    p.apply(.Param { p: param(2, 2, 1), v: 1.0 / 16.0 })
+    p.apply(.Param { p: param(2, 2, 2), v: 1.0 })
+    assert key_of(p.params[param(2, 2, 1)]) == 1
+    let ducked = part(p, 2)
+    let (was, now): (f64, f64) = (0.0, 0.0)
+    for i in 0..open.len() {
+        was += (open[i] * open[i]).to_f64()
+        now += (ducked[i] * ducked[i]).to_f64()
+        assert ducked[i].abs() <= open[i].abs() + 0.00001
+    }
+    assert was > 0.0 && now < was * 0.5
+    p.apply(.Mute { t: 0, on: true })
+    assert most(part(p, 2), open) == 0.0
+}
+
+test "the limiter keeps every frame under its ceiling, in time, and leaves quiet sound alone" {
+    let x = Limiter.new(true)
+    let seed: u64 = 7
+    let sent: Vec<f32> = []
+    for i in 0..96000u64 {
+        // Quiet, then noise and single spikes far over the top.
+        let v = if i < 48000 { audio.rng_bipolar(mut seed) * 0.5 } else if i % 1000 == 0 { 7.0 } else { audio.rng_bipolar(mut seed) * 1.4 }
+        sent.push(v)
+        let (l, r) = x.step(v, -v)
+        assert l.abs() <= CEILING && r == -l
+        if i < AHEAD { assert l == 0.0 } else if i < 47000 { assert l == sent[i - AHEAD] } else {
+            // Turned down smoothly, never cut off: what is left of a frame is in proportion to it.
+            assert l * sent[i - AHEAD] >= 0.0 && l.abs() <= sent[i - AHEAD].abs() + 0.000001
+        }
+    }
+    // A steady tone over the top comes out at the ceiling, not below.
+    let top: f32 = 0.0
+    for i in 0..48000u64 {
+        let (l, _) = x.step(2.0 * audio.fast_sin01((i % 480).to_f32() / 480.0), 0.0)
+        if i > 40000 { top = std.num.max(top, l) }
+    }
+    assert top > CEILING * 0.98
+}
+
+test "a limited export is loud, under the ceiling, and starts on the same frame" {
+    let p = bussed()
+    let plain = part(p, MASTER)
+    p.apply(.Param { p: param(MASTER, 0, 0), v: 1.0 })
+    p.apply(.Param { p: param(MASTER, 0, 7), v: 1.0 })
+    p.apply(.Setting { i: LIMIT, v: 1 })
+    let loud = part(p, MASTER)
+    assert loud.len() == plain.len() && height(loud) <= CEILING && height(loud) > CEILING * 0.9
+    let (a, b): (u64, u64) = (0, 0)
+    while a < plain.len() && plain[a].abs() < 0.001 { a += 1 }
+    while b < loud.len() && loud[b].abs() < 0.001 { b += 1 }
+    assert (a.to_i64() - b.to_i64()).abs() < 200
+}
+
+test "a version 11 song opens with its bus levels, and a damaged one doesn't" {
+    let p = bussed()
+    p.apply(.Param { p: param(BUS, 0, 0), v: 83.0 / 150.0 })
+    p.apply(.Param { p: param(BUS + 1, 0, 0), v: 1.0 })
+    p.apply(.Point { p: TEMPO, at: 0, v: 20000 })
+    p.apply(.Point { p: param(MASTER, 3, 1), at: 9, v: 7 })
+    p.apply(.Depth { m: 3, p: param(MASTER, 13, 7), v: -0.5 })
+    p.apply(.InnerDepth { n: inner(MASTER, 13, 2), k: 7, v: 0.25 })
+    for c in p.install(1, 3, DUCK) { p.apply(c) }
+    let old = p.as_v11()
+    assert !old.valid() && old.settings.len() == 98 && old.settings[96] == 83 && old.settings[97] == 150
+    // Junk where a Duck had no knobs.
+    old.params[param(1, 3, 1)] = 0.7
+    assert Project.from_v11(old) == .Some(p.clone())
+    let ten = old.clone()
+    ten.version = 10
+    ten.settings.clear()
+    ten.order.clear()
+    let .Some(q) = Project.from_v11(ten) else { assert false; return }
+    assert q.valid() && q.params[param(BUS, 0, 0)] == BUS_START[0] && bus_gain(BUS_START[0]) == 1.0
+    old.settings[96] = 151
+    assert Project.from_v11(old) is .None
+    old.settings[96] = 100
+    old.lanes.truncate(5)
+    assert Project.from_v11(old) is .None
+}
+
+test "a preset forgets which track its Duck listened to, and version 1 ones still work" {
+    let p = bussed()
+    for c in p.install(2, 2, DUCK) { p.apply(c) }
+    p.apply(.Param { p: param(2, 2, 1), v: 0.5 })
+    let .Some(x) = p.preset_of(2, 2) else { assert false; return }
+    assert x.devices[0].knobs[1] == 0.0 && x.devices[0].knobs[2] == 0.5
+    x.version = 1
+    x.devices[0].knobs[2] = 0.0
+    assert !x.valid()
+    x.renew()
+    assert x.valid() && x.devices[0].knobs[2] == 0.5
+}

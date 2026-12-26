@@ -19,6 +19,8 @@ int main(void) {
         assert(!duplicate.enabled && ![tracks itemWithTag:18].enabled);
         assert(daw_menu_next(3) == 0);
         assert(!duplicate.enabled && [tracks itemWithTag:18].enabled);
+        [actions choose:[[NSApp.mainMenu itemWithTitle:@"Mix"].submenu itemWithTag:36]];
+        assert(daw_menu_next(1) == 36);
         assert(daw_menu_next(0) == 0);
         assert(![tracks itemWithTag:18].enabled);
 

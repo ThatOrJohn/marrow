@@ -507,7 +507,7 @@ priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
     s.dirty = true
     s.pending_snapshot = true
     // The step may have taken the selected track away.
-    if s.track != engine.MASTER && !s.song.used(s.track) { s.track = s.song.first_track() }
+    if s.track < engine.MASTER && !s.song.used(s.track) { s.track = s.song.first_track() }
     s.picking = .None
 }
 
@@ -576,7 +576,7 @@ priv fn wake(mut s: State, mut cmds: ui.Cmds<Msg>) {
 
 /// Which pattern of which instrument the roll shows.
 priv fn State.on_show(s: State) -> (u64, u64) {
-    if s.track == engine.MASTER { (engine.CLIPS, 0) } else { (s.slot(), s.song.device(s.track, 1)) }
+    if s.track >= engine.MASTER { (engine.CLIPS, 0) } else { (s.slot(), s.song.device(s.track, 1)) }
 }
 
 /// The first track with nothing on it.

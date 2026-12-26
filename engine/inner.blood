@@ -8,7 +8,7 @@ namespace engine
 
 /// How many a slot has, and how many there are in all.
 pub const INNER: u64 = 3
-pub const INNERS: u64 = 714
+pub const INNERS: u64 = 798
 /// Shapes only these have: one falls from the top at each note, over one cycle, and the other goes
 /// somewhere new at each note and waits there for the next.
 pub const FALL: u64 = 6
@@ -115,15 +115,16 @@ fn fall_value(since: f64, cycle_beats: f32) -> f32 {
     if left <= 0.0 { 0.0 } else { (left * left).to_f32() }
 }
 
-/// Tells `track`'s modulators, and the master's if the track is heard, that a note starts in this block.
+/// Tells `track`'s modulators, and its bus's and the master's if the track is heard, that a note starts in this block.
 @budget(max_heap_allocs: 0)
 fn Engine.strike(mut e: Engine, track: u64) {
     // In the song, a place in it always draws the same, so a bounce matches what was heard. Patterns
     // that loop have no such place, and neither has a key played while the song is stopped.
     let spot = if e.playing && e.bar_spot >= 0.0 { e.bar_spot.to_u64() + e.clock - e.bar_clock } else { SONG_TICKS + e.now.to_u64() % 1000000000 }
     let dice = (spot + 1).to_u32()
-    for s in [track, MASTER] {
-        if s == MASTER && !e.project.audible(track) { continue }
+    let route = e.project.settings[ROUTE + track]
+    for s in [track, MASTER, if route > 0 { BUS + route - 1 } else { MASTER }] {
+        if s >= MASTER && !e.project.audible(track) { continue }
         e.pulse[s].struck = true
         e.pulse[s].dice = dice
     }

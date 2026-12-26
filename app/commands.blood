@@ -3,7 +3,7 @@ namespace app
 /// Resolve menu commands against the selection when the window handles them.
 fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
     let active = !s.asking && !s.songs && s.naming is .None && s.export is .None
-    let flags: u32 = (if active { 1 } else { 0 }) + (if s.track != engine.MASTER { 2 } else { 0 }) + (if s.free_track() is .Some(_) { 4 } else { 0 })
+    let flags: u32 = (if active { 1 } else { 0 }) + (if s.track < engine.MASTER { 2 } else { 0 }) + (if s.free_track() is .Some(_) { 4 } else { 0 })
     match device.Sys.menu_next(flags) {
         0 => .None
         1 => .Some(.NewSong)
@@ -12,7 +12,7 @@ fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
         4 => .Some(.Export)
         5 => .Some(.Stems)
         10 => .Some(.Ask(.NewTrack))
-        18 => if s.track != engine.MASTER { .Some(.RemoveTrack) } else { .None }
+        18 => if s.track < engine.MASTER { .Some(.RemoveTrack) } else { .None }
         n => .Some(.Command(n.to_u64()))
     }
 }
@@ -39,17 +39,17 @@ fn set_label(mut s: State, i: u64, name: str) needs { device.Sys } {
 
 fn command(mut s: State, n: u64) needs { device.Sys } {
     let t = s.track
-    if n < 20 && t == engine.MASTER { return }
+    if n < 20 && t >= engine.MASTER { return }
     match n {
         11 | 23 | 31 | 32 => {
-            let i = if n == 11 { engine.LABEL + t } else if n == 23 { engine.MARKER + s.cue } else { engine.BUS + (n - 31) }
-            let initial = if n == 11 { strip_name(s.song, t) } else if n == 23 { s.song.label(i) } else { "${s.song.settings[i]}" }
+            let i = if n == 11 { engine.LABEL + t } else { engine.MARKER + s.cue }
+            let initial = if n == 11 { strip_name(s.song, t) } else if n == 23 { s.song.label(i) } else { percent(engine.bus_gain(s.song.params[engine.param(engine.BUS + (n - 31), 0, 0)])) }
             let kind: u32 = if n == 11 { 0 } else if n == 23 { 1 } else { (n - 29).to_u32() }
             let bytes = std.bytes.of_str(initial)
             let .Some(value) = path_from({ mut buf => device.Sys.prompt(kind, bytes, mut buf) }) else { return }
             if n < 30 { set_label(mut s, i, value.trim()) } else {
                 let level: u64 = try { std.json.decode<u64>(value.trim())? } catch { _ => 151 }
-                if level <= 150 { edit_all(mut s, [.Setting { i, v: level }]) } else { s.notice = "Use a whole number from 0 to 150." }
+                if level <= 150 { edit_all(mut s, [.Param { p: engine.param(engine.BUS + (n - 31), 0, 0), v: level.to_f32() / 150.0 }]) } else { s.notice = "Use a whole number from 0 to 150." }
             }
         }
         12 => {
@@ -95,6 +95,11 @@ fn command(mut s: State, n: u64) needs { device.Sys } {
                 send(mut s, .Seek(bar))
                 break
             }
+        }
+        36 => {
+            let on = s.song.settings[engine.LIMIT] == 0
+            edit_all(mut s, [.Setting { i: engine.LIMIT, v: if on { 1 } else { 0 } }])
+            s.notice = if on { "The limiter is on. It turns peaks down before they reach full scale." } else { "The limiter is off." }
         }
         33 | 34 | 35 => if path_from({ mut buf => device.Sys.au_action(n.to_u32(), mut buf) }) is .Some(text) { s.notice = text.clone() }
         26 | 27 | 28 | 29 | 30 => {

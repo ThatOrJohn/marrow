@@ -29,10 +29,13 @@ pub const KNOBS: u64 = 8
 pub const BRANCHES: u64 = 4
 /// The knob of an effect that sets how loud it is, which only counts in a branch.
 pub const LEVEL: u64 = 7
-/// Every track, then the master.
-pub const STRIPS: u64 = 17
+/// Every track, then the master, then the buses. They came last, so that no strip had to move.
+pub const STRIPS: u64 = 19
 pub const MASTER: u64 = 16
-pub const PARAMS: u64 = 1904
+/// Bus A, and Bus B after it: strips that tracks can go through on their way to the master.
+pub const BUS: u64 = 17
+pub const BUSES: u64 = 2
+pub const PARAMS: u64 = 2128
 /// Every track's patterns, addressed by `clip_slot`.
 pub const CLIPS: u64 = 128
 
@@ -81,7 +84,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 11
+    pub version: u64 = 12
     @std.Json(omit_empty: true)
     pub order: Vec<u64> = []
     @std.Json(omit_empty: true)
@@ -444,7 +447,7 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 11 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 12 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != LANES { return false }
@@ -491,11 +494,11 @@ pub fn Project.valid(p: Project) -> bool {
     true
 }
 
-/// Whether `slot` can hold `kind`. The mixer slot and the master's instrument slot stay empty.
+/// Whether `slot` can hold `kind`. The mixer slot stays empty, and so does the instrument's on the master and the buses.
 @budget(max_heap_allocs: 0)
 pub fn device_fits(strip: u64, slot: u64, kind: u64) -> bool {
     if strip >= STRIPS || slot >= SLOTS { return false }
-    kind == 0 || (slot > 0 && !(strip == MASTER && slot == 1) && kind < kinds_for(slot))
+    kind == 0 || (slot > 0 && !(strip >= MASTER && slot == 1) && kind < kinds_for(slot))
 }
 
 /// Whether `slot` can be in branch `v`. Only effects can be in one.

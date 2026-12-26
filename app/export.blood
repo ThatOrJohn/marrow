@@ -71,12 +71,12 @@ fn make_wav(x: Exporter, lanes: engine.Lanes, order: Order) -> Outcome needs { d
         try { std.sys.Fs.make_dir_all(order.path)? } catch { _ => return .Failed }
         let song = order.song.clone()
         for t in 0..engine.TRACKS { song.mute[t] = false; song.solo[t] = false }
-        let count = track_count(song)
+        let stems = song.stems()
+        let count = stems.len()
         let index: u64 = 0
         let length: u64 = 0
-        for t in song.order {
-            if !song.used(t) { continue }
-            let name = plain_name(strip_name(song, t))
+        for t in stems {
+            let name = if t == engine.RETURNS { "Delay and Reverb" } else { plain_name(strip_name(song, t)) }
             let path = "${order.path}/${index + 1} - $name.wav"
             match write_strip(x, lanes, song, path, t, index, count) {
                 .Made(secs) => length = secs

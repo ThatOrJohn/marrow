@@ -246,7 +246,7 @@ test "a preset of a sampler names its sound, and a damaged one is refused" {
     for i in 0..12u64 {
         let y = x.clone()
         match i {
-            0 => y.version = 2
+            0 => y.version = 3
             1 => y.devices.clear()
             2 => y.sound = "../../secret.wav"
             3 => y.instrument = false

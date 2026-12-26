@@ -1,20 +1,19 @@
-/// Version 11. Stable strip IDs let us move rows without moving a voice, clip or automation lane.
+/// Stable strip IDs let us move rows without moving a voice, clip or automation lane.
 /// Text is interned by the window, like sound filenames. Only indices cross the audio queue.
 namespace engine
 
 pub const LABEL: u64 = 0
 pub const ROUTE: u64 = 16
 pub const MARKER: u64 = 32
-pub const BUS: u64 = 96
-const SETTINGS: u64 = 98
+/// Whether the master's limiter is on.
+pub const LIMIT: u64 = 96
+const SETTINGS: u64 = 97
 
 pub fn Project.init_session(mut p: Project) {
-    p.version = 11
+    p.version = 12
     p.order.clear()
     for t in 0..TRACKS { p.order.push(t) }
     p.settings = Vec.filled(SETTINGS, 0)
-    p.settings[BUS] = 100
-    p.settings[BUS + 1] = 100
     p.labels.clear()
 }
 
@@ -28,13 +27,13 @@ fn Project.session_valid(p: Project) -> bool {
     for name in p.labels { if name.len() > 64 { return false } }
     for i in 0..SETTINGS {
         let v = p.settings[i]
-        if !setting_fits(i, v) || ((i < ROUTE || (i >= MARKER && i < BUS)) && v > p.labels.len()) { return false }
+        if !setting_fits(i, v) || ((i < ROUTE || (i >= MARKER && i < LIMIT)) && v > p.labels.len()) { return false }
     }
     true
 }
 
 fn setting_fits(i: u64, v: u64) -> bool {
-    if i >= SETTINGS { false } else if i >= BUS { v <= 150 } else if i >= ROUTE && i < MARKER { v <= 2 } else { v <= 0xFFFFFFFF }
+    if i >= SETTINGS { false } else if i == LIMIT { v <= 1 } else if i >= ROUTE && i < MARKER { v <= 2 } else { v <= 0xFFFFFFFF }
 }
 
 pub fn Project.label(p: Project, i: u64) -> str {
@@ -47,6 +46,41 @@ pub fn Project.intern(mut p: Project, name: str) -> u64 {
     for i in 0..p.labels.len() { if p.labels[i] == name { return i + 1 } }
     p.labels.push(name.clone())
     p.labels.len()
+}
+
+/// Whether anything reaches the shared Delay and Reverb, or could while the song plays.
+priv fn Project.sends(p: Project) -> bool {
+    for s in 0..STRIPS {
+        if s == MASTER || (s < TRACKS && !p.used(s)) { continue }
+        for k in 2..4u64 {
+            let at = param(s, 0, k)
+            if p.params[at] > 0.0 || !p.lanes[at].is_empty() { return true }
+            for m in 0..MODS { if p.depth[m * PARAMS + at] != 0.0 { return true } }
+        }
+    }
+    false
+}
+
+/// What to print so that the files add up to everything that goes into the master. A track is one of them,
+/// unless its bus has effects: those work on all of its tracks at once, so there the bus is.
+pub fn Project.stems(p: Project) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in p.order {
+        if !p.used(t) { continue }
+        let to = p.settings[ROUTE + t]
+        if to == 0 || p.last_effect(BUS + to - 1) < 2 { out.push(t) }
+    }
+    for b in 0..BUSES {
+        if p.last_effect(BUS + b) < 2 { continue }
+        for t in 0..TRACKS {
+            if p.used(t) && p.settings[ROUTE + t] == b + 1 {
+                out.push(BUS + b)
+                break
+            }
+        }
+    }
+    if p.sends() { out.push(RETURNS) }
+    out
 }
 
 /// Copy from the original into an unused slot. Reuse the audio files, with independent regions.
@@ -101,10 +135,10 @@ pub fn Project.duplicate(p: Project, src: u64, t: u64) -> Option<Vec<Cmd>> {
     .Some(move out)
 }
 
-test "session commands round trip and reject corrupt row order and unsafe bus levels" {
+test "session commands round trip and reject corrupt row order and unknown settings" {
     let p = Project.demo()
     let before = p.clone()
-    for c in [Cmd.SwapRows { a: 0, b: 3 }, .Setting { i: ROUTE + 1, v: 2 }, .Setting { i: BUS, v: 149 }] {
+    for c in [Cmd.SwapRows { a: 0, b: 3 }, .Setting { i: ROUTE + 1, v: 2 }, .Setting { i: LIMIT, v: 1 }] {
         assert Cmd.decode(c.encode()) == .Some(c)
         let .Some(back) = p.inverse(c) else { assert false; return }
         p.apply(c)
@@ -114,9 +148,9 @@ test "session commands round trip and reject corrupt row order and unsafe bus le
     }
     let cycle = Cmd.Cycle { start: 5, end: 64 }
     assert Cmd.decode(cycle.encode()) == .Some(cycle)
-    p.settings[BUS] = 151
+    p.settings[LIMIT] = 2
     assert !p.valid()
-    p.settings[BUS] = 100
+    p.settings[LIMIT] = 0
     p.order[1] = 0
     assert !p.valid()
 }

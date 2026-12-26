@@ -247,6 +247,15 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let shelf = shoot("${args[0]}/presets.png", group_again(group))
         group.naming = .Some("Wide")
         let naming = shoot("${args[0]}/name.png", move group)
+        let desk = mid_song(engine.BUS, .Mixer)
+        for t in 0..2u64 { desk.song.apply(.Setting { i: engine.ROUTE + t, v: 1 }) }
+        for (slot, kind) in [(2u64, 6u64), (3, 9)] { for c in desk.song.install(engine.BUS, slot, kind) { desk.song.apply(c) } }
+        desk.song.apply(.Setting { i: engine.LIMIT, v: 1 })
+        desk.tel[engine.TEL_PEAK + engine.BUS] = 0.5
+        let buses = shoot("${args[0]}/buses.png", move desk)
+        let duck = mid_song(2, .Arrange)
+        duck.song.apply(.Param { p: engine.param(2, 2, 1), v: 0.0625 })
+        let ducks = shoot("${args[0]}/duck.png", move duck)
         let ways = mid_song(1, .Arrange)
         ways.songs = true
         let songs = shoot("${args[0]}/songs.png", move ways)
@@ -256,6 +265,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && blank && console && packed && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs && export { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && blank && console && packed && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs && export && buses && ducks { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

@@ -25,7 +25,11 @@ pub fn browse(folder: str) -> Vec<Shelved> needs { std.sys.Fs } {
     let out: Vec<Shelved> = []
     for name in names {
         let got: Option<engine.Preset> = try { .Some(std.json.decode<engine.Preset>(std.sys.Fs.read_text("$folder/$name$PRESET_END/preset.json")?)?) } catch { _ => .None }
-        if got is .Some(what) { if what.valid() { out.push(Shelved { name: name.clone(), what: what.clone() }) } }
+        if got is .Some(old) {
+            let what = old.clone()
+            what.renew()
+            if what.valid() { out.push(Shelved { name: name.clone(), what: what.clone() }) }
+        }
     }
     out
 }

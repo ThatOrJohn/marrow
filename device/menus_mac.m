@@ -47,7 +47,8 @@ uint32_t daw_menu_next(uint32_t flags) {
             @[], @[@26,@"Zoom In",@"="], @[@27,@"Zoom Out",@"-"], @[@28,@"Fit Song",@"0"],
             @[@29,@"Previous Page"], @[@30,@"Next Page"]]);
         NSMenu *mix = makeMenu(@"Mix", 5, @[
-            @[@31,@"Bus A Level…"], @[@32,@"Bus B Level…"], @[@33,@"Master Audio Unit…"],
+            @[@31,@"Bus A Level…"], @[@32,@"Bus B Level…"], @[@36,@"Turn Limiter On or Off"], @[],
+            @[@33,@"Master Audio Unit…"],
             @[@34,@"Bypass Master Audio Unit"], @[@35,@"Remove Master Audio Unit"]]);
         menus = @[file, tracks, arrange, mix];
     }

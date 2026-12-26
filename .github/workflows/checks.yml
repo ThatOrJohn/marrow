@@ -42,9 +42,7 @@ jobs:
 
   checks:
     needs: plan
-    # The local Mac runs the full gate and publishes this version after merge.
-    # Preserve PR checks and the normal hosted path for all other pushes.
-    if: needs.plan.outputs.native == 'yes' && !(github.event_name == 'push' && needs.plan.outputs.version == '0.4.0')
+    if: needs.plan.outputs.native == 'yes'
     outputs:
       version: ${{ needs.plan.outputs.version }}
     # Apple Silicon.

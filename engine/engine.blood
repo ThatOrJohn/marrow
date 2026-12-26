@@ -12,6 +12,10 @@ const TAKEN: u64 = 1024
 const NEVER: i64 = -4611686018427387904
 /// Regions fading out after a jump or an edit.
 const TAILS: u64 = 64
+/// Besides the strips, what a stem can be: what comes back from the shared Delay and Reverb, or everything
+/// that goes into the master. The second is the sum of the others.
+pub const RETURNS: u64 = 19
+pub const SUM: u64 = 20
 /// Devices waiting for the engine to put them in place, and ones it is done with. The second is never
 /// full: `supply` empties it first, and by the next time no more can be done with than were waiting,
 /// changing or next in line.
@@ -198,6 +202,7 @@ pub struct Engine {
     priv duck: audio.SidechainDucker
     priv glue: audio.GlueCompressor
     priv held: Vec<Held>
+    priv limiter: Limiter
     priv pending: Vec<Pending>
     /// Kicks in this block: frame and velocity.
     priv kicks: Vec<(u64, f32)>
@@ -209,7 +214,16 @@ pub struct Engine {
     /// Per track, the pattern playing and the one launched next, each plus one; zero is silence.
     pub clip: [u64; 16] = [0; 16]
     pub launched: [u64; 16] = [1; 16]
+    /// What comes out: a strip, `RETURNS`, or `SUM`.
     priv stem: u64 = MASTER
+    /// Per bus: its gain left and right, how much of it goes through the rack rather than past it, and how
+    /// much of what comes out of the rack skips the master's pump. Below zero before the first block.
+    priv bus_l: [f32; 2] = [-1.0; 2]
+    priv bus_r: [f32; 2] = [-1.0; 2]
+    priv bus_wet: [f32; 2] = [-1.0; 2]
+    priv bus_apart: [f32; 2] = [-1.0; 2]
+    /// How loud each track was in the last block.
+    priv keys: [f32; 16] = [0.0; 16]
     pub cycle_start: u64 = 0
     pub cycle_end: u64 = 0
     pub bar: u64 = 0
@@ -226,7 +240,7 @@ pub struct Engine {
     /// playback stops, so a fade-out doesn't spring back during the tail.
     pub spot: f64 = 0.0
     /// The control a hand is on, or `PARAMS` for none, and whether its moves are being recorded.
-    priv touched: u64 = 1904
+    priv touched: u64 = 2128
     priv writing: bool = false
     priv sweep: Sweep
     /// Where the hand was last seen, or -1 before the first look, with what value, and when that changed.
@@ -281,15 +295,17 @@ pub struct Engine {
     priv click_pitch: f32 = 0.0
     pub mods: [f32; 4] = [0.0; 4]
     /// Per strip, for the modulators inside its devices.
-    pulse: [Pulse; 17] = [Pulse {}; 17]
-    pub peak: [f32; 17] = [0.0; 17]
+    pulse: [Pulse; 19] = [Pulse {}; 19]
+    pub peak: [f32; 19] = [0.0; 19]
 }
 
 pub fn Engine.new(project: Project) -> Engine {
     let song = project.clone()
     song.make_room()
     song.retime()
+    let limiter = Limiter.new(song.settings[LIMIT] > 0)
     let e = Engine {
+        limiter: move limiter
         project: move song
         takes: Vec.with_capacity(TAKES)
         skips: Vec.with_capacity(TAKES)
@@ -694,7 +710,7 @@ pub fn Engine.midi(mut e: Engine, msg: u32, lag: f64) {
     let b = msg & 127
     // A note-on with no velocity is a note-off.
     if op == 9 && b > 0 {
-        if e.focus == MASTER || !e.project.used(e.focus) { return }
+        if e.focus >= MASTER || !e.project.used(e.focus) { return }
         let vel = b.to_f32() / 127.0
         if e.project.device(e.focus, 1) == DRUMS {
             e.hit(0, e.focus, DRUM_KEYS[a % 12], vel, 0.0)
@@ -1028,14 +1044,17 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
     e.gather(frames)
     e.now += frames.to_i64()
     lanes.spent.with { mut done => for s in 0..STRIPS { lanes.all[s].with { mut l => for i in 0..SLOTS - 1 { l[0].rack[i].settle(mut done) } } } }
+    // Before any of them renders, so that it doesn't matter which does first.
+    for t in 0..TRACKS { lanes.all[t].with { mut l => e.keys[t] = l[0].loud } }
     for s in 0..STRIPS {
         lanes.all[s].with { mut l =>
+            l[0].keys = e.keys
             if s < TRACKS { l[0].sample = e.project.samples[s] }
             for v in e.voices { if v.what.track == s && l[0].voices.len() < VOICES { l[0].voices.push(v) } }
             for k in 0..SLOTS * KNOBS { l[0].p[k] = e.eff[s * SLOTS * KNOBS + k] }
             l[0].wires.set(e.project.branches(s))
             l[0].tempo = e.tempo
-            l[0].audible = s == MASTER || e.project.audible(s)
+            l[0].audible = s >= MASTER || e.project.audible(s)
             for x in e.pending { if x.track == s && l[0].events.len() < EVENTS { l[0].events.push(x.ev) } }
         }
     }
@@ -1063,18 +1082,57 @@ priv fn Engine.click(mut e: Engine) -> f32 {
     x
 }
 
+/// How many frames later than usual the song comes out.
+@budget(max_heap_allocs: 0)
+pub fn Engine.late(e: Engine) -> u64 { if e.project.settings[LIMIT] > 0 { AHEAD } else { 0 } }
+
+/// Whether the tracks on bus `b` are all drums, which the master's pump leaves alone.
+@budget(max_heap_allocs: 0)
+priv fn Engine.only_drums(e: Engine, b: u64) -> bool {
+    let any = false
+    for t in 0..TRACKS {
+        if e.project.settings[ROUTE + t] != b + 1 || !e.project.used(t) { continue }
+        if e.project.device(t, 1) != DRUMS { return false }
+        any = true
+    }
+    any
+}
+
+/// A bus's gain, left and right. In the middle, both are just its level.
+@budget(max_heap_allocs: 0)
+priv fn Engine.bus_goal(e: Engine, b: u64) -> (f32, f32) {
+    let level = bus_gain(e.eff[param(BUS + b, 0, 0)])
+    let pan = e.eff[param(BUS + b, 0, 1)] * 2.0
+    (level * std.num.min(2.0 - pan, 1.0), level * std.num.min(pan, 1.0))
+}
+
 /// Mixes the rendered lanes into `out` (interleaved stereo, `frames` long).
 @budget(max_heap_allocs: 0)
 pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
-    // The master pump leaves drums alone, so they collect separately.
-    if e.stem < MASTER { for i in 0..frames * 2 { out[i] = 0.0 } }
-    let drums: [f32; 128] = [0.0; 128]
-    let rest: [f32; 128] = [0.0; 128]
+    if e.stem != MASTER { for i in 0..frames * 2 { out[i] = 0.0 } }
+    // The master pump leaves drums alone, so they collect separately. First what goes straight to the
+    // master, then what goes to each bus.
+    let drums: [f32; 384] = [0.0; 384]
+    let rest: [f32; 384] = [0.0; 384]
     let to_rev: [f32; 128] = [0.0; 128]
     let to_dly: [f32; 128] = [0.0; 128]
+    // Laid out the same way.
+    let gains: [f32; 384] = [1.0; 384]
+    for b in 0..BUSES {
+        let (l, r) = e.bus_goal(b)
+        if e.bus_l[b] < 0.0 {
+            e.bus_l[b] = l
+            e.bus_r[b] = r
+        }
+        for i in 0..frames {
+            e.bus_l[b] += (l - e.bus_l[b]) * 0.004
+            e.bus_r[b] += (r - e.bus_r[b]) * 0.004
+            gains[(b + 1) * 128 + i * 2] = e.bus_l[b]
+            gains[(b + 1) * 128 + i * 2 + 1] = e.bus_r[b]
+        }
+    }
     for t in 0..TRACKS {
-        let route = e.project.settings[ROUTE + t]
-        let gain: f32 = if route == 0 { 1.0 } else { e.project.settings[BUS + route - 1].to_f32() / 100.0 }
+        let to = e.project.settings[ROUTE + t] * 128
         let rev = e.eff[param(t, 0, 2)] * e.eff[param(t, 0, 2)]
         let dly = e.eff[param(t, 0, 3)] * e.eff[param(t, 0, 3)]
         let goal: f32 = if e.project.device(t, 1) == DRUMS { 1.0 } else { 0.0 }
@@ -1083,16 +1141,54 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
             if l[0].idle { l[0].apart = goal }
             let apart = l[0].apart
             for i in 0..(if l[0].idle { 0 } else { frames * 2 }) {
-                let x = l[0].out[i] * gain
+                let raw = l[0].out[i]
+                let x = raw * gains[to + i]
                 // Moves over while one instrument gives way to another.
                 if i % 2 == 0 && apart != goal { apart = clamp(apart + (goal * 2.0 - 1.0) / CHANGE.to_f32(), 0.0, 1.0) }
                 if e.stem == t { out[i] = x }
-                drums[i] += x * apart
-                rest[i] += x * (1.0 - apart)
+                drums[to + i] += raw * apart
+                rest[to + i] += raw * (1.0 - apart)
+                // A track's sends leave before the bus's effects, but follow its fader.
                 to_rev[i] += x * rev
                 to_dly[i] += x * dly
             }
             l[0].apart = apart
+        }
+    }
+    for b in 0..BUSES {
+        let from = (b + 1) * 128
+        let rev = e.eff[param(BUS + b, 0, 2)] * e.eff[param(BUS + b, 0, 2)]
+        let dly = e.eff[param(BUS + b, 0, 3)] * e.eff[param(BUS + b, 0, 3)]
+        let kind: f32 = if e.only_drums(b) { 1.0 } else { 0.0 }
+        lanes.all[BUS + b].with { mut l =>
+            for i in 0..frames * 2 { l[0].out[i] = drums[from + i] + rest[from + i] }
+            let goal: f32 = if l[0].bare() { 0.0 } else { 1.0 }
+            l[0].shared_effects(frames)
+            if e.bus_wet[b] < 0.0 {
+                e.bus_wet[b] = goal
+                e.bus_apart[b] = kind
+            }
+            let top: f32 = 0.0
+            for i in 0..frames * 2 {
+                if i % 2 == 0 {
+                    let by = 1.0 / CHANGE.to_f32()
+                    if e.bus_wet[b] != goal { e.bus_wet[b] = clamp(e.bus_wet[b] + (goal * 2.0 - 1.0) * by, 0.0, 1.0) }
+                    if e.bus_apart[b] != kind { e.bus_apart[b] = clamp(e.bus_apart[b] + (kind * 2.0 - 1.0) * by, 0.0, 1.0) }
+                }
+                // A rack can't keep the drums apart, so without one they go past it.
+                let (wet, apart) = (e.bus_wet[b], e.bus_apart[b])
+                let through = l[0].out[i] * wet
+                let g = gains[from + i]
+                let d = (drums[from + i] * (1.0 - wet) + through * apart) * g
+                let x = (rest[from + i] * (1.0 - wet) + through * (1.0 - apart)) * g
+                drums[i] += d
+                rest[i] += x
+                to_rev[i] += (d + x) * rev
+                to_dly[i] += (d + x) * dly
+                if e.stem == BUS + b { out[i] = d + x }
+                top = std.num.max(top, (d + x).abs())
+            }
+            e.peak[BUS + b] = std.num.max(top, e.peak[BUS + b] * 0.997)
         }
     }
     let next_kick: u64 = 0
@@ -1104,11 +1200,18 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
             }
             let (d_l, d_r) = e.delay.step(to_dly[i * 2], to_dly[i * 2 + 1])
             let (w_l, w_r) = e.reverb.step(to_rev[i * 2] + d_l * 0.2, to_rev[i * 2 + 1] + d_r * 0.2, false)
+            if e.stem == RETURNS {
+                out[i * 2] = d_l + w_l
+                out[i * 2 + 1] = d_r + w_r
+            } else if e.stem == SUM {
+                out[i * 2] = drums[i * 2] + rest[i * 2] + d_l + w_l
+                out[i * 2 + 1] = drums[i * 2 + 1] + rest[i * 2 + 1] + d_r + w_r
+            }
             let (p_l, p_r) = e.duck.step(rest[i * 2] + d_l + w_l, rest[i * 2 + 1] + d_r + w_r)
             l[0].out[i * 2] = drums[i * 2] + p_l
             l[0].out[i * 2 + 1] = drums[i * 2 + 1] + p_r
         }
-        l[0].master_effects(frames)
+        l[0].shared_effects(frames)
         let level = e.eff[param(MASTER, 0, 0)]
         let goal = level * level * 1.6
         let width = e.eff[param(MASTER, 0, 2)] * 2.0
@@ -1127,12 +1230,20 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
             let side = (g_l - g_r) * 0.5 * width
             let l_out = (mid + side) * e.master
             let r_out = (mid - side) * e.master
-            peak = std.num.max(peak, std.num.max(soft_clip(l_out).abs(), soft_clip(r_out).abs()))
+            // The limiter listens even while it is off, so that turning it on finds it ready.
+            let (a, b) = e.limiter.step(l_out, r_out)
+            let on = e.limiter.turn(e.project.settings[LIMIT] > 0)
+            let (x, y) = (soft_clip(l_out), soft_clip(r_out))
+            if on > 0.0 {
+                x += (a - x) * on
+                y += (b - y) * on
+            }
+            peak = std.num.max(peak, std.num.max(x.abs(), y.abs()))
             // After the mixer and its meter, so neither changes with the metronome.
             let tick = e.click()
             if e.stem == MASTER {
-                out[i * 2] = soft_clip(l_out + tick)
-                out[i * 2 + 1] = soft_clip(r_out + tick)
+                out[i * 2] = if on > 0.0 { clamp(x + tick, -1.0, 1.0) } else { soft_clip(l_out + tick) }
+                out[i * 2 + 1] = if on > 0.0 { clamp(y + tick, -1.0, 1.0) } else { soft_clip(r_out + tick) }
             }
         }
         e.peak[MASTER] = std.num.max(peak, e.peak[MASTER] * 0.997)
@@ -1178,7 +1289,8 @@ pub fn bounce_while(project: Project, move sounds: Vec<Vec<f32>>, slice: u64, mo
     bounce_strip(project, MASTER, move sounds, slice, more)
 }
 
-/// Print a track after its rack, fader and group gain, before shared returns and master processing.
+/// Prints one part of the mix before the master: a track or bus after its rack and fader, `RETURNS`, or `SUM`,
+/// which is what those that `Project.stems` lists add up to.
 pub fn bounce_strip(project: Project, stem: u64, move sounds: Vec<Vec<f32>>, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
     let lanes = lanes_with(project, move sounds)
     let crew = Crew.new()
@@ -1216,7 +1328,9 @@ priv fn roll(project: Project, stem: u64, lanes: Lanes, slice: u64, more: (u64, 
     e.stem = stem
     // A song that lasts a whole number of frames shouldn't lose one to rounding.
     let song = (e.project.frame_at((e.project.length() * BAR).to_f64()) + 0.000001).to_u64()
-    let frames = song + SR.to_u64() * 2
+    // What the limiter holds back at the start comes off again below.
+    let late = if stem == MASTER { e.late() } else { 0 }
+    let frames = song + SR.to_u64() * 2 + late
     let buf = audio.Buffer.silent(SR.to_u32(), frames)
     e.apply(lanes, .Follow(true))
     e.apply(lanes, .Play(song > 0))
@@ -1229,5 +1343,11 @@ priv fn roll(project: Project, stem: u64, lanes: Lanes, slice: u64, more: (u64, 
         at = end
         going = more(at, frames)
     }
-    if at == frames { .Some(move buf) } else { .None }
+    if at < frames { return .None }
+    if late > 0 {
+        let kept = (frames - late) * 2
+        for i in 0..kept { buf.samples[i] = buf.samples[i + late * 2] }
+        buf.samples.truncate(kept)
+    }
+    .Some(move buf)
 }
