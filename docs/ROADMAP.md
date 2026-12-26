@@ -41,8 +41,8 @@ Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a fixed window
 
 The people the tutorial is for need something to double-click.
 
-- `tools/make_app.sh` builds `Marrow.app`, and the window can start, open and switch songs, and the tutorial. Built on 2026-12-25. Tested by pressing through the built app, and opening songs as Finder does. Still to do: choose a song in the **Open a song** dialog by hand, and record with the microphone from the app.
-- It is on GitHub Releases, since 2026-12-25. macOS warns about apps that Apple hasn't notarized, and notarizing needs a paid membership: see "Paying for it". The steps for opening such a copy are in the README.
+- `tools/make_app.sh` builds `Marrow.app`, and the window can start, open and switch songs, and the tutorial. Built on 2026-12-25. Tested by pressing through the built app, and opening songs as Finder does. A real microphone was recorded from the app on 2026-12-25. Still to do: choose a song in the **Open a song** dialog by hand.
+- It is on GitHub Releases, since 2026-12-25. macOS warns about apps that Apple hasn't notarized, and notarizing needs a paid membership: see "Paying for it". The steps for opening such a copy are in the README, and a downloaded copy of 0.2.0 was opened on 2026-12-25.
 - **Export WAV**, on Home, makes a sound file of the song. Built on 2026-12-25. Tested by comparing the file with a bounce, byte for byte, and by exporting, replacing and stopping in the built app. Still to do: listen to the file.
 - **[Core]** Make exporting quicker. It renders on one thread, though the tracks could be shared out as they are when playing.
 
@@ -94,7 +94,7 @@ Built on 2026-12-25. A test records a sweep through the window and the engine, s
 
 **Done when** you can record a vocal over a beat, trim it, and reopen the song on another Mac.
 
-Built on 2026-12-25. A test records a made-up input over a beat through the window and the engine, checks that the take lines up to the frame, trims it, and gets the same samples from a copy of the folder. Still to do: record a real voice, choose a file in the open panel, open a song on another Mac, and listen. Things to know:
+Built on 2026-12-25. A test records a made-up input over a beat through the window and the engine, checks that the take lines up to the frame, trims it, and gets the same samples from a copy of the folder. A first recording from a real microphone, on 2026-12-25, looked good. Still to do: check by ear that a take is in time with the beat, choose a file in the open panel, open a song on another Mac, and listen. Things to know:
 
 - **Hear input** plays the input through headphones, without the track's effects. Built on 2026-12-25 and tested with made-up devices at five rates and with drifting clocks. Still to do: run `app.mic.main`, and sing with it.
 - A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
