@@ -86,16 +86,17 @@ fn paint_track(s: State, t: u64, left: u64, span: u64, h: f32, close: bool, mut 
 
 /// An audio track's row over `span` bars from `left`, in place of its patterns.
 fn tape_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
-    v.stack("r$t", ui.Box { w: .Fixed(LANE_W), h: .Fixed(LINE_H) }) { mut v =>
+    let height = if s.page == .Automate { LINE_H } else { s.row_height() }
+    v.stack("r$t", ui.Box { w: .Fixed(LANE_W), h: .Fixed(height) }) { mut v =>
         let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
         let bar = left
         while bar < left + span {
             let n = std.num.min(4 - bar % 4, left + span - bar)
             let w = LANE_W / span.to_f32()
-            slab_in(mut shapes, LANE_W, w * (bar - left).to_f32() + 1.0, 1.0, w * n.to_f32() - 2.0, LINE_H - 2.0, ink(if (bar / 4) % 2 == 0 { WELL } else { 0x24262C }))
+            slab_in(mut shapes, LANE_W, w * (bar - left).to_f32() + 1.0, 1.0, w * n.to_f32() - 2.0, height - 2.0, ink(if (bar / 4) % 2 == 0 { WELL } else { 0x24262C }))
             bar += n
         }
-        paint_track(s, t, left * engine.BAR, span * engine.BAR, LINE_H, false, mut shapes)
+        paint_track(s, t, left * engine.BAR, span * engine.BAR, height, false, mut shapes)
         v.tris(shapes)
     }
 }

@@ -49,6 +49,7 @@ pub enum Page {
     Notes
     /// One knob's automation.
     Automate
+    Mixer
 }
 
 const FULL: str = "This pattern can't hold any more notes"
@@ -101,6 +102,8 @@ pub enum Msg {
     /// Ask what to put somewhere, then answer with a device kind.
     Ask(Pick)
     Choose(u64)
+    FirstTrack(u64)
+    InsertEffect(u64)
     Cancel
     /// Swap an effect with the one before it.
     MoveBack { slot: u64 }
@@ -464,7 +467,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
 /// Whether `msg` would get in a recording's way, so that it has to end first.
 priv fn ends_recording(msg: Msg) -> bool {
     match msg {
-        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .UsePreset(_) | .RemoveTrack => true
+        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .RemoveTrack => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .OpenSong | .Go(_) | .Export => true
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
@@ -580,6 +583,11 @@ fn start_track(mut s: State, t: u64, kind: u64) needs { device.Sys } {
     if kind == engine.AUDIO { s.page = .Notes }
 }
 
+priv fn blank_track(mut s: State, t: u64, kind: u64) needs { device.Sys } {
+    start_track(mut s, t, kind)
+    if kind == engine.SAMPLER { s.notice = "Press I to choose a WAV file for the sampler to play" }
+}
+
 /// Goes back to the song's modulators.
 fn close_inside(mut s: State) {
     s.inside = .None
@@ -672,11 +680,22 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.songs = false
             s.welcome = false
         }
+        .FirstTrack(kind) => if s.song.first_track() == engine.MASTER && kind > 0 && kind < engine.kinds_for(1) {
+            blank_track(mut s, 0, kind)
+            s.picking = .None
+            s.page = .Notes
+        }
+        .InsertEffect(kind) => {
+            let slot = s.song.last_effect(s.track) + 1
+            if slot < engine.SLOTS && kind > 0 && kind < engine.kinds_for(slot) {
+                edit_all(mut s, s.song.install(s.track, slot, kind))
+                show_slot(mut s, slot)
+            }
+        }
         .Choose(kind) => {
             match s.picking {
                 .Some(.NewTrack) => if s.free_track() is .Some(t) {
-                    start_track(mut s, t, kind)
-                    if kind == engine.SAMPLER { s.notice = "Press I to choose a WAV file for the sampler to play" }
+                    blank_track(mut s, t, kind)
                 }
                 .Some(.Slot { strip, slot }) => {
                     edit_all(mut s, s.song.install(strip, slot, kind))

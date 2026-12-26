@@ -290,9 +290,9 @@ test "real presses reach the clips, on their own page and on the timeline" {
         let _ = w.step_with(s, mut sh, text, draw)
         let .Some(ci) = w.slab.shown.find(editor.child("clips")) else { assert false; return }
         let c = w.slab.shown.presented[ci]
-        w.input_with(mut s, ui.Input.Down { x: c.x + s.bar_w() * 3.0, y: c.y + 35.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
-        w.input_with(mut s, ui.Input.Move { x: c.x + s.bar_w() * 6.0, y: c.y + 35.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
-        w.input_with(mut s, ui.Input.Up { x: c.x + s.bar_w() * 6.0, y: c.y + 35.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Down { x: c.x + s.bar_w() * 3.0, y: c.y + s.row_height() * 1.5 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Move { x: c.x + s.bar_w() * 6.0, y: c.y + s.row_height() * 1.5 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: c.x + s.bar_w() * 6.0, y: c.y + s.row_height() * 1.5 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         assert s.track == 1 && s.song.regions[0].at == 5 * engine.BAR
         // The next frame gives the track its keys.
         let _ = w.step_with(s, mut sh, text, draw)

@@ -81,6 +81,8 @@ From source, `app.bounce.main` makes the same file without a window.
 - A sampler that plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
 - A metronome (**Click**), which bounces leave out.
+- Arrange shows the notes inside each pattern when the rows are tall enough. Choose a pattern below the timeline, then drag across bars to place it.
+- Mixer puts every channel and the master side by side. Drag a fader to set its level or click a channel name to see its rack. Click an effect in Insert FX to append it, or use Add effect to browse presets.
 - Mute, solo, shared reverb and delay, kick-driven pumping, glue compression, stereo width.
 - Undo and redo for every edit, and songs from earlier versions still open.
 - Closing the window or quitting with unsaved work asks whether to save it first.
@@ -89,6 +91,7 @@ From source, `app.bounce.main` makes the same file without a window.
 
 | Key | Does |
 |---|---|
+| Cmd-1, Cmd-2, Cmd-3, Cmd-4 | Switch to Arrange, Notes (Audio for recordings), Automate or Mixer |
 | Cmd-N | Start a new song |
 | Cmd-O | Open a song |
 | Cmd-E | Export the song as a WAV file |
