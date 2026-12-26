@@ -250,6 +250,16 @@ blood run app.shot.main -- DIR   # saves pictures of the window; add "app" or "l
 
 On a new clone, run `blood pkg fetch` first. GitHub runs these on every pull request.
 
+## Publishing a release
+
+1. In `tools/Info.plist`, increase `CFBundleShortVersionString` (for example, `0.4.0`) and increment `CFBundleVersion` (the build number).
+2. Optionally add `docs/releases/0.4.0.md` with highlights for musicians. Use the new version as the filename. GitHub adds the merged pull requests since the last release automatically.
+3. Open a pull request. The **Checks** run builds a downloadable **marrow-zip** artifact for review. Merge when ready to publish.
+
+After checks pass on the push to `main`, the **release** job verifies the ZIP against the merged commit, tags it (for example, `v0.4.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
+
+If a run fails, inspect the **Checks** log and any existing tag or draft before retrying the original run. The job skips versions already covered by the latest release and refuses to reuse an existing tag.
+
 ## License
 
 Marrow is free software: you can use, change and share it under the [GNU General Public License](LICENSE), version 3 or, if you prefer, any later version. It comes with no warranty.
