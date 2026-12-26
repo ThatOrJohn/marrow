@@ -60,7 +60,13 @@ A song's folder only opens in Marrow. A WAV file plays anywhere, so make one of 
 
 The file holds the timeline from bar 1 to the last bar with something in it, and two more seconds for echoes to fade. It has whatever you would hear with **Song**, so check that no track is muted or soloed by mistake. The metronome is left out. If Marrow says that the timeline is empty, your patterns aren't laid out along it yet: drag along a track on the **Arrange** page. Exporting doesn't save the song.
 
-From source, `app.bounce.main` makes the same file without a window.
+From source, `app.bounce.main` makes the same file without a window. It can also bring the file to a loudness, measured in LUFS:
+
+```sh
+blood run --release app.bounce.main -- --lufs -14 my.marrow out.wav
+```
+
+Why? A song that is quieter or louder than others is awkward in a playlist, and services that stream music ask for a certain loudness: often -14, or -16. European broadcast uses -23. A number nearer 0 is louder, and it can be from -36 to -6. To fit under -1 dBTP, a little below the loudest a file can hold, the loudest moments may be turned down. Marrow says so when it does that, and when a song can't get as loud as you asked. Listen to the file, because a lot of turning down takes the punch out of drums. The window's **Export WAV** leaves the loudness as it is.
 
 ## Working in 0.5.0
 

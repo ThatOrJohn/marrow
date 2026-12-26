@@ -1,0 +1,60 @@
+namespace app.bounce
+
+/// Two seconds of a steady tone, with a short burst `spike` times as loud halfway through.
+priv fn tone(level: f32, spike: f32) -> audio.Buffer {
+    let buf = audio.Buffer.silent(48000, 96000)
+    for i in 0..96000u64 {
+        let loud = if i >= 48000 && i < 48480 { level * spike } else { level }
+        let v = std.f32.sin(i.to_f32() * 0.13) * loud
+        buf.samples[i * 2] = v
+        buf.samples[i * 2 + 1] = v
+    }
+    buf
+}
+
+priv fn stats(buf: audio.Buffer) -> audio.LufsStats { audio.measure_lufs(buf.samples, buf.sample_rate) }
+
+test "a target with room to spare only changes the level, and nothing moves in time" {
+    for target in [-23.0f32, -14.0] {
+        let was = tone(0.05, 1.0)
+        let got = reach(tone(0.05, 1.0), target)
+        assert !got.held
+        assert (stats(got.buf).integrated_lufs - target).abs() < 0.2
+        assert got.buf.frames() == was.frames()
+        // The same gain on every sample.
+        let gain = got.buf.samples[2001 * 2] / was.samples[2001 * 2]
+        for i in 0..96000u64 { assert (got.buf.samples[i * 2] - was.samples[i * 2] * gain).abs() < 0.001 }
+    }
+}
+
+test "a loud target turns the peaks down, and nothing goes over the ceiling" {
+    let got = reach(tone(0.1, 8.0), -10.0)
+    assert got.held
+    let now = stats(got.buf)
+    assert (now.integrated_lufs + 10.0).abs() < 0.5
+    assert now.true_peak_dbtp <= CEILING && now.clipped_samples == 0
+}
+
+test "silence stays silent" {
+    let got = reach(audio.Buffer.silent(48000, 48000), -14.0)
+    for v in got.buf.samples { assert v == 0.0 }
+}
+
+test "the command line takes a target anywhere, and refuses what it can't use" {
+    let .Some(plain) = read_args(["out.wav"]) else { assert false; return }
+    assert plain.out == "out.wav" && plain.song is .None && plain.lufs is .None
+    let orders: Vec<Vec<str>> = [["--lufs", "-14", "a.marrow", "out.wav"], ["a.marrow", "out.wav", "--lufs", "-14"]]
+    for args in orders {
+        let .Some(got) = read_args(args) else { assert false; return }
+        assert got.out == "out.wav" && got.lufs == .Some(-14.0f32)
+        assert got.song == .Some("a.marrow")
+    }
+    assert read_args([]) is .None
+    assert read_args(["a", "b", "c"]) is .None
+    assert read_args(["out.wav", "--lufs"]) is .None
+    assert read_args(["--lufs", "loud", "out.wav"]) is .None
+    assert read_args(["--lufs", "nan", "out.wav"]) is .None
+    assert read_args(["--lufs", "14", "out.wav"]) is .None
+    assert read_args(["--lufs", "-14", "--lufs", "-16", "out.wav"]) is .None
+    assert read_args(["--peak", "out.wav"]) is .None
+}
