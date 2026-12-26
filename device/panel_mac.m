@@ -47,6 +47,21 @@ uint64_t daw_name_song(const uint8_t *home, size_t home_len, uint8_t *path, size
   }
 }
 
+// Main thread. Asks where to put a WAV file of the song, and suggests calling it `name`. macOS itself asks
+// before replacing a file.
+uint64_t daw_name_wav(const uint8_t *home, size_t home_len, const uint8_t *name, size_t name_len, uint8_t *path, size_t cap) {
+  @autoreleasepool {
+    NSSavePanel *p = [NSSavePanel savePanel];
+    p.directoryURL = folder_at(home, home_len);
+    p.allowedContentTypes = @[ UTTypeWAV ];
+    p.nameFieldStringValue = [[NSString alloc] initWithBytes:name length:name_len encoding:NSUTF8StringEncoding] ?: @"My song";
+    p.nameFieldLabel = @"Name:";
+    p.message = @"Export the song as a WAV file, which any music player can open";
+    p.prompt = @"Export";
+    return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
+  }
+}
+
 // The song that Finder last asked for, until the window takes it. Main thread only.
 static NSString *asked_for;
 

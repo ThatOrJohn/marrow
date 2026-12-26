@@ -16,7 +16,7 @@ pub enum Next {
 }
 
 /// The path that `ask` puts in the buffer it is given.
-priv fn path_from(ask: (mut [u8]) -> u64) -> Option<str> {
+fn path_from(ask: (mut [u8]) -> u64) -> Option<str> {
     let buf: Vec<u8> = Vec.filled(4096, 0)
     let n = ask(mut buf)
     if n == 0 { return .None }
@@ -76,6 +76,8 @@ pub fn start_song(mut s: State, path: str) needs { std.sys.Fs } {
 
 /// Opens what was double-clicked in Finder, if anything was.
 fn mind_finder(mut s: State) needs { device.Sys, std.sys.Fs } {
+    // It waits there until the WAV file is finished.
+    if s.export is .Some(_) { return }
     if path_from({ mut buf => device.Sys.opened(mut buf) }) is .Some(path) { go_to_song(mut s, path) }
 }
 

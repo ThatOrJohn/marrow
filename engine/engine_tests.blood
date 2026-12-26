@@ -919,3 +919,19 @@ test "recording and editing automation never allocates in the engine" {
     assert std.perf.heap_allocs() == before
     lanes.close()
 }
+
+test "a bounce in slices is the same bounce, and stops when told" {
+    let p = Project.demo()
+    for bar in 2..BARS { for t in 0..TRACKS { p.apply(.Clip { t, bar, v: 0 }) } }
+    let want = bounce(p)
+    let last: u64 = 0
+    let calls: u64 = 0
+    let .Some(got) = bounce_while(p, [], 4800) { done, all =>
+        assert done >= last && done <= all && all == want.frames()
+        last = done
+        calls += 1
+        true
+    } else { assert false; return }
+    assert got.samples == want.samples && last == want.frames() && calls > 40
+    assert bounce_while(p, [], 4800) { done, _ => done < 9600 } is .None
+}

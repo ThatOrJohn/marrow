@@ -684,10 +684,37 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
                 way(mut v, s, "demo", "Demo", false, "Hear a finished song, and take it apart.", .Cancel)
             } else {
                 way(mut v, s, "demo", "Demo", false, "Hear a finished song, and take it apart.", .Go(.Demo("${s.home}/Demo.marrow")))
+                way(mut v, s, "export", "Export WAV", false, "Turn this song into a sound file that you can send to anyone.", .Export)
                 v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
                     v.space()
                     chip(mut v, s, "cancel", "Cancel", 80.0, .None, .Cancel)
                 }
+            }
+        }
+    }
+}
+
+/// How far a WAV file has got. It takes the whole window, so that the song can't change under it.
+priv fn show_export(mut v: ui.View<Msg>, s: State, x: Export) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(20.0) })
+    let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
+    let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+    let back = v.style(ui.Style { bg: .Some(ink(WELL)), radius: 4.0 })
+    let fill = v.style(ui.Style { bg: .Some(ink(MASTER_INK)), radius: 4.0 })
+    let parts = x.path.split("/")
+    let name = parts[parts.len() - 1].clone()
+    if name.len() > 40 { name = "${name[0..name.floor_char_boundary(38)]}..." }
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("export", ui.Box { w: .Fixed(420.0), gap: 14.0, style: st }) { mut v =>
+            v.text("title", if x.stopping { "Stopping" } else { "Making $name" }, title)
+            v.row("bar", ui.Box { w: .Fixed(380.0), h: .Fixed(8.0), style: back }) { mut v =>
+                v.rect("made", ui.Box { w: .Fixed(380.0 * engine.clamp(x.made, 0.0, 1.0)), h: .Fill, style: fill })
+            }
+            v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                v.text("why", if x.made >= 1.0 { "Writing the file" } else { "${percent(x.made)}% of the timeline, and the echoes after it" }, dim)
+                v.space()
+                chip(mut v, s, "cancel", "Cancel", 80.0, .None, .StopExport)
             }
         }
     }
@@ -723,6 +750,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         ask_to_save(mut v, s)
         return
     }
+    if s.export is .Some(x) {
+        v.key(.Escape, NONE, .StopExport)
+        show_export(mut v, s, x)
+        return
+    }
     if s.naming is .Some(name) {
         v.key(.Escape, NONE, .StopNaming)
         v.key(.Enter, NONE, .SavePreset)
@@ -733,6 +765,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Escape, NONE, .Cancel)
         v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .NewSong)
         v.key(.Char { ch: 'o' }, ui.Mods { cmd: true }, .OpenSong)
+        if !s.welcome { v.key(.Char { ch: 'e' }, ui.Mods { cmd: true }, .Export) }
         show_songs(mut v, s)
         return
     }
@@ -786,6 +819,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 's' }, cmd, .Save)
         v.key(.Char { ch: 'n' }, cmd, .NewSong)
         v.key(.Char { ch: 'o' }, cmd, .OpenSong)
+        v.key(.Char { ch: 'e' }, cmd, .Export)
         for n in 0..engine.PATTERNS { v.key(.Char { ch: '1' + n.to_u32() }, NONE, .Pattern(n)) }
         let keys: [u8] = PLAY_KEYS
         for i in 0..keys.len() { v.key(.Char { ch: keys[i].to_u32() }, NONE, .Hit(i)) }

@@ -16,6 +16,7 @@ CoreMIDI ──notes──> engine thread
 window <──recorded notes and knob moves── engine thread
 window ──sounds, new devices──> engine thread
 window <──old devices── engine thread
+window <──orders, outcomes──> export thread
 audio input ──ring──> window
 audio input ──ring──> CoreAudio callback
 ```
@@ -23,6 +24,7 @@ audio input ──ring──> CoreAudio callback
 - **Window:** draws the song and turns gestures into `Cmd`s. `update` in `app/state.blood` is the only place that edits its copy.
 - **Engine thread:** applies commands between blocks of 64 frames, decides which notes start when, shares out the tracks, and mixes.
 - **Helpers:** render tracks. Tracks share nothing, so the result is the same samples whichever thread renders what.
+- **Export thread:** renders WAV files, with an engine of its own. See "Exporting".
 - **CoreMIDI:** calls us on its own thread, which only queues notes, the pedal and all-notes-off. The engine thread reads them itself, so the window can't delay a note. Changes to what is plugged in are only reported while the main thread runs its run loop, so `midi_start` belongs there.
 - **CoreAudio callback:** copies finished audio, and mixes in the input when the player asked to hear it. It is C only.
 
@@ -152,6 +154,16 @@ One window shows one song after another, and each gets an engine of its own.
 3. `daw_reset` empties every queue between the two threads. Anything `device_mac.c` keeps from one block to the next has to be cleared there.
 
 The file dialogs, and songs double-clicked in Finder, are in `device/panel_mac.m`.
+
+## Exporting
+
+`State.export` holds the WAV file being made, and while it does, the window shows only that. So the song can't change, and playing is stopped to leave the processor to the export.
+
+1. `start_export` in `app/export.blood` only sets it. `mind_export` runs after every `update`, like `hand_over`, and passes a copy of the song to `run_exporter` on a thread of its own.
+2. That copies the sounds out of the `Lanes` that are playing, so the file has what the player hears, saved or not, and calls `engine.bounce_while`. Every bounce goes through it, so an export has the same samples.
+3. `bounce_while` asks after each slice whether to go on. The file is only written once all of it is there, so stopping leaves nothing behind.
+
+Leaving the song calls `Exporter.finish`, which stops an export and ends the thread.
 
 ## Songs
 

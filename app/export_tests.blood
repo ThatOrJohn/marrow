@@ -1,0 +1,97 @@
+namespace app
+
+/// One bass note, laid over two bars.
+priv fn short_song() -> engine.Project {
+    let p = one_bass()
+    p.apply(.Note { at: 0, n: note(0, 8, 40) })
+    for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    p
+}
+
+/// Does what the other thread does with everything asked of it.
+priv fn work(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs } {
+    while x.orders.try_recv() is .Ok(order) { let _ = x.outcomes.try_send(make_wav(x, lanes, order)) }
+}
+
+test "a WAV made from the window is the song as it bounces, unsaved edits and sounds too" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = short_song()
+        for c in p.add_track(1, engine.AUDIO) { p.apply(c) }
+        p.sounds = ["hum.wav"]
+        for c in p.reshape(0, engine.Region { track: 1, at: 0, len: 90000 }) { p.apply(c) }
+        let hum: Vec<f32> = []
+        // Longer than is copied at once.
+        for i in 0..200000u64 { hum.push(std.f32.sin((i / 2).to_f32() * 0.03) * 0.3) }
+        let s = State.new(p.clone(), "home/Mine.marrow")
+        s.bring([hum.clone()])
+        let lanes = engine.Lanes.new(p)
+        defer lanes.close()
+        let x = Exporter.new()
+        defer x.close()
+        send_all(mut s, [.TogglePlay, .Edit(.Mute { t: 2, on: true })])
+        hand_over(mut s, lanes)
+        assert s.plain_song_name() == "Mine"
+
+        // Nowhere to put it.
+        start_export(mut s, "out/Mine")
+        assert !s.playing && s.export is .Some(_)
+        mind_export(mut s, x)
+        work(x, lanes)
+        mind_export(mut s, x)
+        assert s.export is .None && s.notice.starts_with("Couldn't write Mine.wav")
+
+        std.sys.Fs.make_dir_all("out")?
+        start_export(mut s, "out/Mine")
+        mind_export(mut s, x)
+        work(x, lanes)
+        mind_export(mut s, x)
+        assert s.export is .None && s.notice.starts_with("Made Mine.wav")
+        // It isn't a save.
+        assert s.dirty && !(std.sys.Fs.exists("home/Mine.marrow/song.json")?)
+        let want = audio.encode_wav_i24(engine.bounce_with(s.song, [hum.clone()]))?
+        assert std.sys.Fs.read("out/Mine.wav")? == want
+        assert want != audio.encode_wav_i24(engine.bounce(s.song))?
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "stopping an export leaves the file that was there, and the next one works" {
+    provide { device.Sys, std.sys.MemFs } {
+        std.sys.write_text("a.wav", "old")?
+        let s = State.new(short_song(), "a.marrow")
+        let lanes = engine.Lanes.new(s.song)
+        defer lanes.close()
+        let x = Exporter.new()
+        defer x.close()
+        // Before the other thread hears of it.
+        start_export(mut s, "a.wav")
+        send_all(mut s, [.StopExport])
+        mind_export(mut s, x)
+        assert s.export is .None
+        // And after.
+        start_export(mut s, "a.wav")
+        mind_export(mut s, x)
+        send_all(mut s, [.StopExport])
+        mind_export(mut s, x)
+        assert s.export is .Some(_)
+        work(x, lanes)
+        mind_export(mut s, x)
+        assert s.export is .None && s.notice.starts_with("Stopped")
+        assert std.sys.Fs.read_text("a.wav")? == "old"
+
+        start_export(mut s, "a.wav")
+        mind_export(mut s, x)
+        work(x, lanes)
+        mind_export(mut s, x)
+        assert s.notice.starts_with("Made a.wav") && std.sys.Fs.read("a.wav")?.len() > 100000
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "an empty timeline isn't exported, and says what to do" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "a.marrow")
+        start_export(mut s, "a.wav")
+        assert s.export is .None && s.notice.starts_with("The timeline is empty")
+    }
+}
