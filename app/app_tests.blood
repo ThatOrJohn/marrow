@@ -1143,7 +1143,7 @@ test "autosave recovers a complete edit and never replaces the saved song" {
         assert copy.dirty && copy.song.tempo == 144.0
         send_all(mut copy, [.Save])
         assert !copy.dirty && !(std.sys.Fs.exists("s.marrow/.recovery/song.json")?)
-        let old = copy.song.clone()
+        let old = copy.song.as_v11()
         old.version = 10
         old.order.clear()
         old.settings.clear()
@@ -1171,5 +1171,75 @@ test "a wide zoomed timeline keeps pointer positions aligned with reordered trac
         w.input_with(mut s, ui.Input.Down { x, y: b.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         assert s.song.timeline[engine.BARS + bar] == 1 && s.song.timeline[bar] == 0
         while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "buses are chosen, given effects and mixed like tracks, and the limiter is one press" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "mix.marrow")
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        send_all(mut s, [.Show(.Mixer), .Track(engine.BUS)])
+        let _ = w.step_with(s, mut sh, text, draw)
+        let mix = ui.key("root").child("mixer")
+        assert w.slab.shown.find(mix.child("channel17").child("fader")) is .Some(_)
+        assert w.slab.shown.find(mix.child("channel18").child("fader")) is .Some(_)
+        // It has no instrument, no mute, and isn't deleted.
+        let before = s.song.clone()
+        send_all(mut s, [.RemoveTrack, .Command(12), .Command(17), .Hit(0), .SelectAll, .Record])
+        assert s.song == before && !s.recording
+        send_all(mut s, [.InsertEffect(6)])
+        assert s.song.device(engine.BUS, 2) == 6 && strip_name(s.song, s.track) == "Bus A"
+        send_all(mut s, [.Track(1), .Command(17), .Command(36)])
+        assert s.song.settings[engine.ROUTE + 1] == 1 && s.song.settings[engine.LIMIT] == 1
+        assert readout(s, engine.param(engine.BUS, 0, 0)) == "100"
+        for p in [Page.Arrange, .Notes, .Automate, .Mixer] {
+            for t in [engine.BUS, engine.BUS + 1, engine.MASTER] {
+                send_all(mut s, [.Show(p), .Track(t)])
+                w.invalidate()
+                let _ = w.step_with(s, mut sh, text, draw)
+            }
+        }
+        // Cmd-Up and Cmd-Down go on past the tracks.
+        let cmd = ui.Mods { cmd: true }
+        send_all(mut s, [.Track(5)])
+        for want in [engine.MASTER, engine.BUS, engine.BUS + 1, engine.BUS + 1] {
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, text, draw)
+            w.input_with(mut s, ui.Input.Key { key: .Down, mods: cmd }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            assert s.track == want
+        }
+        for want in [engine.BUS, engine.MASTER, 5] {
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, text, draw)
+            w.input_with(mut s, ui.Input.Key { key: .Up, mods: cmd }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            assert s.track == want
+        }
+        assert save(s.path, s.song) && load("mix.marrow/song.json") == .Some(s.song.clone())
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a Duck's Key names the track it listens to" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "mix.marrow")
+        let key = engine.param(2, 2, 1)
+        assert s.song.device(2, 2) == engine.DUCK && readout(s, key) == "Kicks"
+        send_all(mut s, [.Edit(.Param { p: key, v: 2.0 / 16.0 })])
+        assert readout(s, key) == "Bass"
+        send_all(mut s, [.Edit(.Param { p: key, v: 1.0 })])
+        assert readout(s, key) == "(16)"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a version 11 song opens with its bus levels on the buses' faders" {
+    provide { device.Sys, std.sys.MemFs } {
+        let now = engine.Project.demo()
+        now.apply(.Param { p: engine.param(engine.BUS + 1, 0, 0), v: 1.0 })
+        std.sys.write_text("old.json", std.json.encode(now.as_v11()))?
+        assert load("old.json") == .Some(now.clone())
     }
 }

@@ -10,6 +10,7 @@ pub const INSTRUMENT_NAMES: [str; 9] = ["None", "Drums", "Bass", "Strings", "Lea
 pub const DRUM_NAMES: [str; 5] = ["Kick", "Clap", "Hat", "Open hat", "Rim"]
 pub const EFFECT_NAMES: [str; 10] = ["Empty", "Filter", "Drive", "Chorus", "Echo", "Reverb", "Squeeze", "Crush", "Duck", "Bell EQ"]
 
+pub const DUCK: u64 = 8
 /// Eight per kind; an empty name is a knob the device doesn't have.
 const INSTRUMENT_KNOBS: [str; 72] = [
     "", "", "", "", "", "", "", "",
@@ -42,7 +43,7 @@ const EFFECT_KNOBS: [str; 80] = [
     "Size", "Damp", "Mix", "", "", "", "", "",
     "Amount", "Gain", "Mix", "", "", "", "", "",
     "Bits", "Rate", "Mix", "", "", "", "", "",
-    "Amount", "", "", "", "", "", "", "",
+    "Amount", "Key", "Sense", "", "", "", "", "",
     "Freq", "Gain", "Q", "", "", "", "", "",
 ]
 const EFFECT_START: [f32; 80] = [
@@ -54,7 +55,7 @@ const EFFECT_START: [f32; 80] = [
     0.45, 0.4, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.5, 0.3, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.5, 0.3, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0,
-    0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.6, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.5, 0.6, 0.35, 0.0, 0.0, 0.0, 0.0, 0.0,
 ]
 /// The drum each key of an octave plays. In the octave from MIDI note 36 this follows General MIDI,
@@ -69,8 +70,18 @@ const BASE_NOTE: [u64; 9] = [48, 36, 36, 48, 60, 60, 48, 48, 60]
 
 pub const TRACK_KNOBS: [str; 8] = ["Level", "Pan", "Reverb", "Delay", "", "", "", ""]
 pub const MASTER_KNOBS: [str; 8] = ["Level", "Swing", "Width", "Pump", "Space", "Damp", "Echo", "Glue"]
+/// A bus has a track's knobs, but its level is a plain gain that reaches 150%, as it was before buses had racks.
+const BUS_START: [f32; 8] = [0.6666667, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 const TRACK_START: [f32; 8] = [0.65, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 const MASTER_START: [f32; 8] = [0.75, 0.0, 0.5, 0.0, 0.4, 0.45, 0.4, 0.35]
+
+/// The gain that a bus's Level knob stands for.
+@budget(max_heap_allocs: 0)
+pub fn bus_gain(knob: f32) -> f32 { knob * 1.5 }
+
+/// Which track a Duck's Key knob names, plus one, or 0 for every kick drum in the song.
+@budget(max_heap_allocs: 0)
+pub fn key_of(knob: f32) -> u64 { std.num.min((clamp(knob, 0.0, 1.0) * TRACKS.to_f32() + 0.5).to_u64(), TRACKS) }
 
 /// The name of knob `k` in rack `slot` of `strip`, given the kind of device there.
 pub fn knob_name(strip: u64, slot: u64, kind: u64, k: u64) -> str {
@@ -81,7 +92,7 @@ pub fn knob_name(strip: u64, slot: u64, kind: u64, k: u64) -> str {
 /// Where knob `k` starts when a device of `kind` is put in `slot`.
 @budget(max_heap_allocs: 0)
 pub fn knob_start(strip: u64, slot: u64, kind: u64, k: u64) -> f32 {
-    if slot == 0 { return if strip == MASTER { MASTER_START[k] } else { TRACK_START[k] } }
+    if slot == 0 { return if strip == MASTER { MASTER_START[k] } else if strip >= BUS { BUS_START[k] } else { TRACK_START[k] } }
     if slot == 1 { INSTRUMENT_START[kind * KNOBS + k] } else { EFFECT_START[kind * KNOBS + k] }
 }
 

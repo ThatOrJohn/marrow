@@ -31,12 +31,13 @@ priv fn fader(mut v: ui.View<Msg>, s: State, t: u64) {
 priv fn channel(mut v: ui.View<Msg>, s: State, t: u64, w: f32) {
     let rgb = strip_ink(t)
     let master = t == engine.MASTER
+    let track = t < engine.TRACKS
     let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 5.0, pad: ui.Insets.xy(3.0, 10.0), border_w: 1.0, border: .Some(ink(if t == s.track { rgb } else { PANEL })) })
     let value = v.style(words(13.0, ui.FACE_TABULAR_MONO, rgb))
-    v.col("channel$t", ui.Box { w: .Fixed(w), h: .Fill, gap: 10.0, align: .Center, style: st }) { mut v =>
-        let name = if w < 90.0 && !master { "${t + 1}" } else { strip_name(s.song, t) }
+    v.col("channel$t", ui.Box { w: .Fixed(w), h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
+        let name = if w < 90.0 && track { "${t + 1}" } else { strip_name(s.song, t) }
         dot(mut v, s, "track", name, w - 12.0, .Some(rgb), .Track(t))
-        if w < 90.0 && !master {
+        if w < 90.0 && track {
             let kind = v.style(words(11.0, ui.FACE_MEDIUM, TEXT))
             v.text("kind", engine.INSTRUMENT_NAMES[s.song.device(t, 1)], kind)
         }
@@ -49,17 +50,23 @@ priv fn channel(mut v: ui.View<Msg>, s: State, t: u64, w: f32) {
             }
         }
         v.space()
-        if !master { v.row("buttons", ui.Box { w: .Hug, gap: 5.0 }) { mut v => switches(mut v, s, t) } }
+        if track {
+            let route = s.song.settings[engine.ROUTE + t]
+            let name = if w >= 90.0 { route_name(route) } else if route == 0 { "Master" } else if route == 1 { "Bus A" } else { "Bus B" }
+            dot(mut v, s, "route", name, std.num.min(w - 12.0, 74.0), if route > 0 { .Some(BUS_INKS[route - 1]) } else { .None }, .Edit(.Setting { i: engine.ROUTE + t, v: (route + 1) % 3 }))
+        } else if master { limiter_dot(mut v, s, std.num.min(w - 8.0, 74.0)) }
+        if track { v.row("buttons", ui.Box { w: .Hug, gap: 5.0 }) { mut v => switches(mut v, s, t) } }
         fader(mut v, s, t)
         v.text("level", readout(s, engine.param(t, 0, 0)), value)
     }
 }
 
 fn mixer(mut v: ui.View<Msg>, s: State) {
-    let w = std.num.min(138.0, (v.width() - 24.0) / (track_count(s.song) + 1).to_f32() - 4.0)
+    let w = std.num.min(138.0, (v.width() - 28.0) / (track_count(s.song) + 1 + engine.BUSES).to_f32() - 4.0)
     v.row("mixer", ui.Box { h: .Fixed(MIDDLE_H + std.num.max(0.0, v.height() - window_h(s))), gap: 4.0 }) { mut v =>
         for t in s.song.order { if s.song.used(t) { channel(mut v, s, t, w) } }
         v.space()
+        for b in 0..engine.BUSES { channel(mut v, s, engine.BUS + b, w) }
         channel(mut v, s, engine.MASTER, w)
     }
 }

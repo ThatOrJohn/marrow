@@ -23,7 +23,7 @@ audio input ──ring──> CoreAudio callback
 
 - **Window:** draws the song and turns gestures into `Cmd`s. `update` in `app/state.blood` is the only place that edits its copy.
 - **Engine thread:** applies commands between blocks of 64 frames, decides which notes start when, shares out the tracks, and mixes.
-- **Helpers:** render tracks. Tracks share nothing, so the result is the same samples whichever thread renders what.
+- **Helpers:** render tracks. While a block renders, tracks share nothing, so the result is the same samples whichever thread renders what.
 - **Export thread:** renders WAV files, with an engine and helpers of its own. See "Exporting".
 - **CoreMIDI:** calls us on its own thread, which only queues notes, the pedal and all-notes-off. The engine thread reads them itself, so the window can't delay a note. Changes to what is plugged in are only reported while the main thread runs its run loop, so `midi_start` belongs there.
 - **CoreAudio callback:** copies finished audio, and mixes in the input when the player asked to hear it. It is C only.
@@ -99,6 +99,18 @@ An effect's last knob, `LEVEL`, is how loud it is, and only counts in a branch. 
 
 Slots are places, not devices. Moving an effect along copies everything in its slot, and the engine gets a new `Unit`, so what was ringing in an echo or reverb fades out. `split`, `reroute` and `take_out` in `engine/project.blood` work out those edits.
 
+## Buses and the limiter
+
+Strip 16 is the master, and 17 and 18 are the buses, added last so that no strip had to move. `ROUTE` in `Project.settings` says where each track goes. Tracks render in parallel as ever, and `Engine.mix` then runs each bus's rack on the engine thread, before the master's.
+
+1. While a bus's rack is empty, its tracks go past it, with drums still apart from the rest, because the master's pump leaves drums alone. A rack can't keep them apart, so what comes out of one is pumped unless every track on the bus is drums. Changing from one to the other is a crossfade.
+2. A bus's Level is a plain gain, `bus_gain`, from before buses had racks. `bus_goal` leaves both sides alone when its pan is in the middle.
+3. A Duck whose Key names a track follows how loud that was in the block before. `prepare` hands every lane the same numbers before any of them renders, so the samples still don't depend on which thread does what.
+
+`engine/limiter.blood` is the last thing on the master before the metronome. It holds the song back by `AHEAD` frames. `Engine.late` says so to `app/main.blood`, which adds it to what the device reports, so that recordings land where the player heard them. `roll` drops as many from the start of an export.
+
+`Project.stems` lists what to print so that the files add up to `SUM`, everything that goes into the master. A test checks it.
+
 ## Presets
 
 A `Preset`, in `engine/preset.blood`, is a run of rack slots: for each, its device, branch, group, knobs and inner modulators. With `instrument` it is a track's whole rack, and otherwise one effect or a group. It holds only what belongs to the devices. The song's modulators, automation and the mixer stay behind, and what they did to a slot is cleared when a preset is put there, as with any new device.
@@ -107,7 +119,7 @@ A `Preset`, in `engine/preset.blood`, is a run of rack slots: for each, its devi
 2. `use_effects` moves later effects to fit, leaves an empty slot where two splits would touch, and refuses a preset with branches inside a branch.
 3. On disk, a preset is `NAME.marrowpreset`, a folder with `preset.json` and a sampler's sound in `audio`: see `app/presets.blood`. A sound is copied into the song when the preset is used, so songs never depend on presets.
 
-`Preset.valid` must accept a file before anything else sees it. Presets have a version of their own, and store kinds and knobs by number as songs do. When what a slot holds changes, raise it, and convert old ones as songs are.
+`Preset.valid` must accept a file before anything else sees it. Presets have a version of their own, `Preset.renew` brings old ones up to date, and store kinds and knobs by number as songs do. When what a slot holds changes, raise it, and convert old ones as songs are.
 
 ## Modulators inside a device
 

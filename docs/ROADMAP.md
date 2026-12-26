@@ -29,7 +29,7 @@ To begin a starter task, read the item below, the [architecture notes](ARCHITECT
 | Inspired by | Works now | Biggest gap |
 |---|---|---|
 | Reason | One instrument and twelve effects per track, in a chain that can split into four branches | Splits inside splits, and knobs that turn several others |
-| Logic | 64-bar timeline, mute, solo, sends, master strip, metronome, MIDI keyboards, automation, audio tracks | Bus inserts, external sidechains, comping takes |
+| Logic | 64-bar timeline, mute, solo, sends, buses with racks, sidechain, limiter, master strip, metronome, MIDI keyboards, automation, audio tracks | Comping takes, more than two buses |
 | FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Sliced audio |
 | Bitwig | Four song-wide modulators that can move any knob, and three inside each device | Modulation per voice, clip launching |
 
@@ -130,12 +130,12 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### 7. Mixing and finishing
 
-- 0.4.0 has two shared gain buses. **[Core]** Add bus racks, routing and sidechain inputs. Tracks are rendered in parallel because they share nothing; routing ends that, so it needs a new order of work.
-- **[Core]** A limiter that looks ahead, with its delay made up for.
+- Two buses with racks, sends and automation of their own, and a Duck that can listen to any track. Built on 2026-12-26. Tested by comparing songs from before and after: the demo exports to the same bytes, and one that uses buses differs by less than 0.000001 of full scale. Still to do: follow the steps for Duck in the README, and listen. A bus can't go into another bus, and a Duck hears a track about 1.3 ms late, so that tracks can still render side by side.
+- A limiter that looks 5 ms ahead, with its delay made up for in exports and recordings. Built on 2026-12-26. Tested with noise and spikes far over full scale. Still to do: turn it on, raise the master's Level, and listen. It limits samples, not the true peaks between them.
 - 0.4.0 adds a stackable parametric Bell EQ.
-- 0.4.0 exports aligned tracks before shared returns and Master. **[Starter]** Export shared returns separately.
+- Stems for tracks, buses with effects, and the shared returns. Built on 2026-12-26. A test adds them up and compares the sum with what goes into the master.
 - **[Starter]** Loudness targets for bounces. `app.bounce.main` already measures loudness and true peak.
-- The mixer page shows channels, levels and meters. **[Starter]** Expand send controls on wide screens.
+- The mixer page shows channels, buses, levels and meters. **[Starter]** Show send controls when there are too many channels for them to fit side by side.
 
 **Done when** a song can be mixed through buses, and its stems add up to the mix before the master.
 

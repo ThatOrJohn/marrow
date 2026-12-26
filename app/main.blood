@@ -48,12 +48,14 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
     let budget_ns = engine.BLOCK.to_f32() / engine.SR * 1.0e9
     while device.Sys.wait(engine.BLOCK.to_u32()) == 1 {
         let t0 = std.perf.now_ns()
-        e.lag = device.Sys.lag().to_f64()
         while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+        // The limiter holds the song back a little, on top of what the device does.
+        let late = e.late().to_f64()
+        e.lag = device.Sys.lag().to_f64() + late
         while true {
             let msg = device.Sys.midi_pop()
             if msg == 0 { break }
-            e.midi((msg & 0xFFFF_FFFF).to_u32(), (msg >> 32).to_f64())
+            e.midi((msg & 0xFFFF_FFFF).to_u32(), (msg >> 32).to_f64() + late)
         }
         e.prepare(lanes, engine.BLOCK)
         device.Sys.jobs_open(engine.TRACKS.to_u32())
@@ -62,7 +64,7 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
         e.mix(lanes, mut out, engine.BLOCK)
         if e.mark >= 0 {
             // Before `write`, because it counts from the block that is about to be written.
-            device.Sys.mark(e.mark.to_u32())
+            device.Sys.mark(e.mark.to_u32() + e.late().to_u32())
             e.mark = -1
         }
         let _ = device.Sys.au_render(mut out, 0)

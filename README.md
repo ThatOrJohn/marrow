@@ -62,23 +62,27 @@ The file holds the timeline from bar 1 to the last bar with something in it, and
 
 From source, `app.bounce.main` makes the same file without a window.
 
-## Working in 0.4.0
+## Working in 0.5.0
 
 **Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
 
 **Arrange.** Click the first bar on the ruler and choose **Arrange → Set Loop Start at Cue**. Click the last bar and choose **Loop Through Cue**. The orange line marks the inclusive range. Clear Loop returns to normal playback. To mark a section, click a bar and choose **Name Marker at Cue**. Yellow ticks identify markers. Jump between them from Arrange, or click a marked bar to see its name. Cmd-= and Cmd-minus zoom around the cue. Use Previous Page and Next Page to move through the song, or Cmd-0 to fit it. Markers are saved. Loop and zoom are temporary and don't shorten exports.
 
-**Mix.** Click **To Master** on a Mix card to cycle between Bus A, Bus B and Master. Each bus is a shared gain control before sends and Master. Set its level in Mix from 0 to 150%. There are no separate bus insert racks. Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of cut or boost at either end. Higher Q narrows the band. Stack cards for multiple bands.
+**Mix.** A bus is a channel that several tracks go through together, so that one effect or fader works on all of them. In the Mixer, press **To Master** on a track to send it to Bus A, press again for Bus B, and once more for the master. Click **Bus A** to open its rack: it takes effects, presets, modulators and automation like a track. Its Level goes from 0 to 150, and 100 changes nothing. A track's own Reverb and Delay sends leave before the bus's effects. Mix → Bus A Level sets an exact number.
 
-**Stems.** Choose File → Export Stems and select a parent folder. Each track gets a numbered stereo WAV in a new Stems folder. The files share the full timeline and two-second tail, include track inserts, fader, pan and bus gain, and ignore mute and solo. Shared returns and Master processing are excluded. Cancelling leaves completed files in place.
+Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of cut or boost at either end. Higher Q narrows the band. Stack cards for multiple bands.
+
+**Limiter.** Press **Limiter off** on the master to turn it on. It turns the song down just before a peak that would be too loud, and lets it back up after, so you can raise the master's Level without crackling. Nothing comes out above -1 dBFS, just under the loudest a file can hold. While it is on, you hear everything 5 ms later. Recordings and exports make up for that. A master Audio Unit comes after the limiter, and can go over it again.
+
+**Stems.** Stems are the parts of a song as separate files, for mixing somewhere else. Choose File → Export Stems and select a parent folder. Each track gets a numbered stereo WAV in a new Stems folder, with its effects, fader, pan and bus level. A bus with effects gets one file in place of its tracks, because its effects work on all of them at once. **Delay and Reverb** holds what the shared sends make. Laid on top of each other, the files add up to the song as it goes into the master. They share the full timeline and two-second tail, and ignore mute and solo. Master processing is left out. Cancelling leaves completed files in place.
 
 **Audio Units.** Mix → Master Audio Unit loads one compatible in-process stereo AUv2 effect at 48 kHz. Choose only trusted plug-ins. Use the generic controls to configure it, then apply, bypass or remove it. This first version supports up to 48 writable parameters, with no latency compensation, instrument hosting or AUv3 support. The insert applies to playback and the window's WAV export. It is cleared on song change or quit. Reopening a song or bouncing from the command line uses only the saved rack. The signed app may reject third-party units under macOS library validation.
 
-**Recovery.** Completed edits are snapshotted about every 30 seconds while dirty. Active takes and gestures wait until finished. Reopen the song after a crash to load the snapshot as unsaved work. Save to keep it or close without saving to discard it. Explicit Save still writes the main song. Saving upgrades older songs to format 11, so keep a copy for older versions.
+**Recovery.** Completed edits are snapshotted about every 30 seconds while dirty. Active takes and gestures wait until finished. Reopen the song after a crash to load the snapshot as unsaved work. Save to keep it or close without saving to discard it. Explicit Save still writes the main song. Saving upgrades older songs to format 12, so keep a copy for older versions.
 
 ## What works
 
-- Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush, duck or Bell EQ). The master takes twelve effects too.
+- Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush, duck or Bell EQ). The master and both buses take twelve effects too.
 - Effects in a chain, or split into as many as four branches that play side by side, each with its own level.
 - Groups of effects that move, leave and are saved as one.
 - Presets of an effect, a group, or a track's instrument with all its effects, which any song can use.
@@ -97,6 +101,7 @@ From source, `app.bounce.main` makes the same file without a window.
 - A metronome (**Click**), which bounces leave out.
 - Arrange shows the notes inside each pattern when the rows are tall enough. Choose a pattern below the timeline, then drag across bars to place it.
 - Mixer puts every channel and the master side by side. Drag a fader to set its level or click a channel name to see its rack. Click an effect in Insert FX to append it, or use Add effect to browse presets.
+- Two buses that tracks can share effects and a fader on, a limiter on the master, and stems that add up to the mix.
 - Mute, solo, shared reverb and delay, kick-driven pumping, glue compression, stereo width.
 - Undo and redo for every edit, and songs from earlier versions still open.
 - Closing the window or quitting with unsaved work asks whether to save it first.
@@ -194,6 +199,16 @@ After you press a preset the choice stays open, so you can press one after anoth
 
 Presets are folders in `~/Library/Application Support/Marrow/Presets`. In Finder, press Shift-Cmd-G and paste that to rename or delete them, or to copy them to another Mac.
 
+**Duck** turns a track down while something else sounds, which makes room for it. It can follow every kick in the song, or any one track. To hear it, on the demo:
+
+1. Press **Strings** in the track list. Its rack has a **Duck** card.
+2. Drag **Key** up a little, until it reads **Drums**. Duck now listens to the whole drum track, not only its kicks.
+3. Drag **Amount** to 100, and **Sense** to 80 or so. Higher Sense reacts to quieter sound.
+4. Click bar 5 on the ruler and press Space. The strings dip at each drum hit and swell back. If they don't, check that Drums isn't muted: a track you can't hear doesn't duck anything.
+5. Drag Key down to **Kicks** to hear how it was.
+
+A preset doesn't remember which track Key was on, because another song has other tracks.
+
 A modulator moves a knob for you, over and over. The song's four can move any knob. The three behind **Mod** belong to one device, and are the only ones that can follow its track's notes:
 
 | Shape | Does |
@@ -270,13 +285,11 @@ On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts o
 
 ## Publishing a release
 
-1. In `tools/Info.plist`, increase `CFBundleShortVersionString` (for example, `0.4.0`) and increment `CFBundleVersion` (the build number).
-2. Optionally add `docs/releases/0.4.0.md` with highlights for musicians. Use the new version as the filename. GitHub adds the merged pull requests since the last release automatically.
+1. In `tools/Info.plist`, increase `CFBundleShortVersionString` (for example, `0.5.0`) and increment `CFBundleVersion` (the build number).
+2. Optionally add `docs/releases/0.5.0.md` with highlights for musicians. Use the new version as the filename. GitHub adds the merged pull requests since the last release automatically.
 3. Open a pull request. The **Checks** run builds a downloadable **marrow-zip** artifact for review. Merge when ready to publish.
 
-For 0.4.0, GitHub runs the native checks on the pull request. The version-bump push skips the second hosted Mac build and publication because this release uses the local workflow below.
-
-For other versions, after checks pass on the push to `main`, the **release** job verifies the ZIP against the merged commit, tags it (for example, `v0.4.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
+After checks pass on the push to `main`, the **release** job verifies the ZIP against the merged commit, tags it (for example, `v0.5.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
 
 If a run fails, inspect the **Checks** log and any existing tag or draft before retrying the original run. The job skips versions already covered by the latest release and refuses to reuse an existing tag.
 

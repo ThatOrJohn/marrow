@@ -61,7 +61,9 @@ priv fn smooth(mut e: Engine, lanes: Lanes, cmds: Vec<Cmd>, slack: f32) -> bool 
 test "putting an effect in, swapping it and taking it out don't click" {
     let (e, lanes) = humming()
     let _ = change(mut e, lanes, [], 9600)
-    let strips: [u64; 2] = [2, MASTER]
+    let strips: [u64; 3] = [2, MASTER, BUS]
+    // An empty bus is no change, and neither is the way to it.
+    assert smooth(mut e, lanes, [.Setting { i: ROUTE + 2, v: 1 }], 0.0015)
     for strip in strips {
         for kind in 1..EFFECT_NAMES.len() {
             // Crushed sound is all steps, so there is no telling a click apart.
@@ -149,5 +151,14 @@ test "splitting, moving between branches and joining again don't click" {
     let hurry: Vec<f32> = []
     for i in 0..20u64 { hurry.append_copy(change(mut e, lanes, [.Branch { strip: 2, slot: 2 + i % 3, v: i % 5 }], 192)) }
     assert bend(hurry) < 0.0015
+    lanes.close()
+}
+
+test "a bus's level and pan, and the limiter, don't click" {
+    let (e, lanes) = humming()
+    let _ = change(mut e, lanes, [.Setting { i: ROUTE + 2, v: 1 }], 9600)
+    for c in [Cmd.Param { p: param(BUS, 0, 0), v: 0.2 }, .Param { p: param(BUS, 0, 1), v: 0.0 }, .Param { p: param(BUS, 0, 0), v: 1.0 }, .Setting { i: LIMIT, v: 1 }, .Setting { i: LIMIT, v: 0 }] {
+        assert smooth(mut e, lanes, [c], 0.003)
+    }
     lanes.close()
 }

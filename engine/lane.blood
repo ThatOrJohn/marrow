@@ -36,6 +36,9 @@ pub struct Lane {
     pub p: [f32; 112] = [0.0; 112]
     pub tempo: f32 = 120.0
     pub audible: bool = true
+    /// How loud each track was in the block before, for `Duck`, and how loud this one is.
+    pub keys: [f32; 16] = [0.0; 16]
+    pub loud: f32 = 0.0
     pub events: Vec<Event>
     /// Interleaved stereo, `BLOCK` frames.
     pub out: Vec<f32>
@@ -76,6 +79,10 @@ fn Lane.samples(l: Lane) -> bool {
 fn Lane.configure(mut l: Lane) {
     for i in 0..l.rack.len() {
         if l.rack[i].current() { for k in 0..KNOBS { l.rack[i].now.p[k] = l.p[(i + 1) * KNOBS + k] } }
+        if l.rack[i].now.kind == DUCK && i > 0 {
+            let key = key_of(l.rack[i].now.p[1])
+            l.rack[i].now.key = if key > 0 { l.keys[key - 1] } else { 0.0 }
+        }
         l.rack[i].now.configure(l.tempo)
         if !l.rack[i].was.is_empty() { l.rack[i].was[0].configure(l.tempo) }
     }
@@ -94,9 +101,19 @@ priv fn Lane.handle(mut l: Lane, kind: EventKind, sample_len: u64) {
     }
 }
 
-/// The master's rack: takes this block's kicks and knobs, then runs `out` through the effects.
+/// Whether nothing in the rack can change what goes through it, not even a change that is under way.
 @budget(max_heap_allocs: 0)
-pub fn Lane.master_effects(mut l: Lane, frames: u64) {
+fn Lane.bare(l: Lane) -> bool {
+    if !l.wires.plain() { return false }
+    for i in 1..l.rack.len() {
+        if l.rack[i].now.kind != 0 || !l.rack[i].was.is_empty() || !l.rack[i].current() { return false }
+    }
+    true
+}
+
+/// The rack of the master or a bus: takes this block's kicks and knobs, then runs `out` through the effects.
+@budget(max_heap_allocs: 0)
+pub fn Lane.shared_effects(mut l: Lane, frames: u64) {
     l.configure()
     for i in 0..l.events.len() { l.handle(l.events[i].kind, 0) }
     l.events.clear()
@@ -164,6 +181,7 @@ fn Lane.render(mut l: Lane, sound: [f32], frames: u64) {
     if l.idle {
         l.events.clear()
         l.peak = 0.0
+        l.loud = 0.0
         return
     }
     l.configure()
@@ -183,6 +201,7 @@ fn Lane.render(mut l: Lane, sound: [f32], frames: u64) {
         l.out[n * 2 + 1] = b
         peak = std.num.max(peak, std.num.max(a.abs(), b.abs()))
     }
+    l.loud = peak
     // Meters fall about 20 dB a second.
     l.peak = std.num.max(peak, l.peak * 0.997)
 }

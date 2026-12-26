@@ -7,8 +7,8 @@
 namespace engine
 
 /// The tempo's lane, and how many lanes there are with it.
-pub const TEMPO: u64 = 1904
-pub const LANES: u64 = 1905
+pub const TEMPO: u64 = 2128
+pub const LANES: u64 = 2129
 pub const SLOWEST: f32 = 40.0
 pub const FASTEST: f32 = 240.0
 /// One BPM in a point's value, counting from `SLOWEST`. Whole tempos are whole numbers this way.

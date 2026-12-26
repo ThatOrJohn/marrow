@@ -102,7 +102,8 @@ test "stems print aligned tracks and apply the bus level before Master" {
         let .Some(commands) = song.duplicate(0, 1) else { assert false; return }
         for c in commands { song.apply(c) }
         song.settings[engine.ROUTE + 1] = 1
-        song.settings[engine.BUS] = 0
+        song.params[engine.param(engine.BUS, 0, 0)] = 0.0
+        song.params[engine.param(0, 0, 2)] = 0.5
         let lanes = engine.Lanes.new(song)
         defer lanes.close()
         let x = Exporter.new()
@@ -113,5 +114,10 @@ test "stems print aligned tracks and apply the bus level before Master" {
         assert a.frames() == b.frames() && a.samples != b.samples
         // The 24-bit encoder adds deterministic dither even to silence.
         assert std.sys.Fs.read("Stems/2 - Bass 2.wav")? == audio.encode_wav_i24(audio.Buffer.silent(48000, a.frames()))?
+        assert audio.decode_wav(std.sys.Fs.read("Stems/3 - Delay and Reverb.wav")?)?.frames() == a.frames()
+        // With effects on the bus, it stands for its tracks.
+        for c in song.install(engine.BUS, 2, 2) { song.apply(c) }
+        assert make_wav(x, lanes, Order { path: "Again", song: song.clone(), stems: true }) is .Made(_)
+        assert std.sys.Fs.exists("Again/2 - Bus A.wav")? && !(std.sys.Fs.exists("Again/2 - Bass 2.wav")?)
     }
 }

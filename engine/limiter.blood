@@ -1,0 +1,81 @@
+/// The master's limiter. It hears the song a little before it lets it out, so the gain is already down
+/// when a peak arrives, and a peak never has to be bent to fit.
+///
+/// For every frame it works out the gain that fits it under the ceiling, holds the lowest of the last
+/// `SPAN`, and averages that over another `SPAN`. By the time a frame comes out, all of the average has
+/// seen it, so the result is under the ceiling and moves without corners.
+namespace engine
+
+/// How many frames later the song comes out while the limiter is on: 5 ms. Exports leave them out again.
+pub const AHEAD: u64 = 239
+const SPAN: u64 = 240
+/// The loudest it lets out: -1 dBFS, which leaves room for what MP3 and AAC add.
+pub const CEILING: f32 = 0.8912509
+
+struct Limiter {
+    /// The last `SPAN` frames, interleaved, the gain each needs, and what the average is made of.
+    wait: Vec<f32>
+    need: Vec<f32>
+    held: Vec<f32>
+    at: u64 = 0
+    low: f32 = 1.0
+    /// Frames since `low` came in.
+    age: u64 = 0
+    hold: f32 = 1.0
+    sum: f64 = 240.0
+    /// How much of it is heard. Turning it on or off crossfades.
+    share: f32 = 0.0
+}
+
+fn Limiter.new(on: bool) -> Limiter {
+    Limiter { wait: Vec.filled(SPAN * 2, 0.0), need: Vec.filled(SPAN, 1.0), held: Vec.filled(SPAN, 1.0), share: if on { 1.0 } else { 0.0 } }
+}
+
+/// Takes the next frame, and gives the one from `AHEAD` ago, under the ceiling.
+@budget(max_heap_allocs: 0)
+fn Limiter.step(mut x: Limiter, l: f32, r: f32) -> (f32, f32) {
+    // Damaged sound comes out as silence rather than staying in the average.
+    let a = if l.abs() < 1000000.0 { l } else { 0.0 }
+    let b = if r.abs() < 1000000.0 { r } else { 0.0 }
+    let i = x.at
+    let next = if i + 1 == SPAN { 0 } else { i + 1 }
+    x.wait[i * 2] = a
+    x.wait[i * 2 + 1] = b
+    let (c, d) = (x.wait[next * 2], x.wait[next * 2 + 1])
+    let top = std.num.max(a.abs(), b.abs())
+    let need = if top > CEILING { CEILING / top } else { 1.0 }
+    x.need[i] = need
+    x.age += 1
+    if need <= x.low {
+        x.low = need
+        x.age = 0
+    } else if x.age >= SPAN {
+        // The lowest has gone out. The newest of those left counts, so that it lasts longest.
+        x.low = need
+        x.age = 0
+        for k in 1..SPAN {
+            let n = x.need[(i + SPAN - k) % SPAN]
+            if n < x.low {
+                x.low = n
+                x.age = k
+            }
+        }
+    }
+    // Back up in about 100 ms.
+    let up = x.hold + (1.0 - x.hold) * 0.0002
+    x.hold = if x.low < 1.0 || x.hold < 0.99999 { std.num.min(up, x.low) } else { 1.0 }
+    x.sum += x.hold.to_f64() - x.held[i].to_f64()
+    x.held[i] = x.hold
+    x.at = next
+    let gain = std.num.min((x.sum / SPAN.to_f64()).to_f32(), 1.0)
+    // Only rounding is left for this to catch.
+    (clamp(c * gain, -CEILING, CEILING), clamp(d * gain, -CEILING, CEILING))
+}
+
+/// Moves towards on or off, a frame at a time.
+@budget(max_heap_allocs: 0)
+fn Limiter.turn(mut x: Limiter, on: bool) -> f32 {
+    let by = 1.0 / CHANGE.to_f32()
+    x.share = clamp(x.share + (if on { by } else { -by }), 0.0, 1.0)
+    x.share
+}
