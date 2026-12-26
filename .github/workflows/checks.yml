@@ -10,11 +10,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
+  # A later push must not cancel a version bump while it builds.
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   checks:
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
     # Apple Silicon.
     runs-on: macos-15
     timeout-minutes: 45
@@ -24,6 +27,17 @@ jobs:
       BLOOD_SHA256: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - run: python3 tools/test_release.py
+
+      - name: Check for a version bump
+        id: bump
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 tools/release.py check
 
       - name: Install Blood
         run: |
@@ -57,3 +71,36 @@ jobs:
         with:
           name: window
           path: ${{ runner.temp }}/shots
+          overwrite: true
+
+      - uses: actions/upload-artifact@v7
+        if: steps.bump.outputs.version
+        with:
+          name: marrow-zip
+          path: build/Marrow-${{ steps.bump.outputs.version }}.zip
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.checks.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-marrow
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: marrow-zip
+          path: build
+      - name: Publish the checked ZIP and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.checks.outputs.version }}
+        run: python3 tools/release.py publish
