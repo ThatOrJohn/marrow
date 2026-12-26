@@ -8,15 +8,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-app=build/Marrow.app
-rm -rf "$app" build/Marrow.iconset
+out=build
+suffix=
+if [ -n "$(git status --porcelain)" ]; then
+  out=build/preview
+  suffix=" (local edits)"
+fi
+app="$out/Marrow.app"
+rm -rf "$app" "$out/Marrow.iconset"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Licenses"
 
 blood build app.home.main --release -o "$app/Contents/MacOS/Marrow" &
 building=$!
-swift tools/icon.swift build/Marrow.iconset
-iconutil -c icns build/Marrow.iconset -o "$app/Contents/Resources/Marrow.icns"
-rm -rf build/Marrow.iconset
+swift tools/icon.swift "$out/Marrow.iconset"
+iconutil -c icns "$out/Marrow.iconset" -o "$app/Contents/Resources/Marrow.icns"
+rm -rf "$out/Marrow.iconset"
 wait $building
 
 cp tools/Info.plist "$app/Contents/Info.plist"
@@ -30,13 +36,13 @@ done
 cp LICENSE "$app/Contents/Resources/Licenses/Marrow.txt"
 cp "$home/LICENSE" "$app/Contents/Resources/Licenses/Blood.txt"
 cp "$home/THIRD-PARTY-NOTICES.md" "$home/UNICODE-LICENSE.txt" "$app/Contents/Resources/Licenses/"
-echo "Marrow $version, built from https://github.com/ThatOrJohn/marrow at $(git rev-parse HEAD)" >"$app/Contents/Resources/Licenses/Source.txt"
+echo "Marrow $version, built from https://github.com/ThatOrJohn/marrow at $(git rev-parse HEAD)$suffix" >"$app/Contents/Resources/Licenses/Source.txt"
 
 if [ -n "${SIGN:-}" ]; then stamp=--timestamp; else stamp=--timestamp=none; fi
 codesign --force --options runtime $stamp --entitlements tools/entitlements.plist --sign "${SIGN:--}" "$app"
 codesign --verify --strict "$app"
 
-zip=build/Marrow-$version.zip
+zip="$out/Marrow-$version.zip"
 rm -f "$zip"
 ditto -c -k --keepParent "$app" "$zip"
 if [ -n "${NOTARY:-}" ]; then

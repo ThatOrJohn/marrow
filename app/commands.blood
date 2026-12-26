@@ -1,0 +1,112 @@
+namespace app
+
+/// Resolve menu commands against the selection when the window handles them.
+fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
+    let active = !s.asking && !s.songs && s.naming is .None && s.export is .None
+    let flags: u32 = (if active { 1 } else { 0 }) + (if s.track != engine.MASTER { 2 } else { 0 }) + (if s.free_track() is .Some(_) { 4 } else { 0 })
+    match device.Sys.menu_next(flags) {
+        0 => .None
+        1 => .Some(.NewSong)
+        2 => .Some(.OpenSong)
+        3 => .Some(.Save)
+        4 => .Some(.Export)
+        5 => .Some(.Stems)
+        10 => .Some(.Ask(.NewTrack))
+        18 => if s.track != engine.MASTER { .Some(.RemoveTrack) } else { .None }
+        n => .Some(.Command(n.to_u64()))
+    }
+}
+
+fn State.neighbor(s: State, down: bool) -> Option<(u64, u64)> {
+    let previous = engine.TRACKS
+    for i in 0..engine.TRACKS {
+        let t = s.song.order[i]
+        if !s.song.used(t) { continue }
+        if previous != engine.TRACKS {
+            if down && s.song.order[previous] == s.track { return .Some((previous, i)) }
+            if !down && t == s.track { return .Some((i, previous)) }
+        }
+        previous = i
+    }
+    .None
+}
+
+fn set_label(mut s: State, i: u64, name: str) needs { device.Sys } {
+    if name.len() > 64 { s.notice = "Choose a shorter name (up to 64 UTF-8 bytes)."; return }
+    let v = s.song.intern(name.trim())
+    edit_all(mut s, [.Setting { i, v }])
+}
+
+fn command(mut s: State, n: u64) needs { device.Sys } {
+    let t = s.track
+    if n < 20 && t == engine.MASTER { return }
+    match n {
+        11 | 23 | 31 | 32 => {
+            let i = if n == 11 { engine.LABEL + t } else if n == 23 { engine.MARKER + s.cue } else { engine.BUS + (n - 31) }
+            let initial = if n == 11 { strip_name(s.song, t) } else if n == 23 { s.song.label(i) } else { "${s.song.settings[i]}" }
+            let kind: u32 = if n == 11 { 0 } else if n == 23 { 1 } else { (n - 29).to_u32() }
+            let bytes = std.bytes.of_str(initial)
+            let .Some(value) = path_from({ mut buf => device.Sys.prompt(kind, bytes, mut buf) }) else { return }
+            if n < 30 { set_label(mut s, i, value.trim()) } else {
+                let level: u64 = try { std.json.decode<u64>(value.trim())? } catch { _ => 151 }
+                if level <= 150 { edit_all(mut s, [.Setting { i, v: level }]) } else { s.notice = "Use a whole number from 0 to 150." }
+            }
+        }
+        12 => {
+            let .Some(to) = s.free_track() else { s.notice = "All 16 tracks are in use."; return }
+            let .Some(cmds) = s.song.duplicate(t, to) else { s.notice = "There is no room for more audio clips."; return }
+            edit_all(mut s, cmds)
+            let label = s.song.label(engine.LABEL + t)
+            if label.len() > 0 {
+                let v = s.song.intern("${label[0..label.floor_char_boundary(std.num.min(58, label.len()))]} copy")
+                edit(mut s, .Setting { i: engine.LABEL + to, v })
+            }
+            choose_pattern(mut s, to, s.pattern[t])
+            s.track = to
+            s.picking = .None
+            s.rack_left = 2
+        }
+        13 | 14 => if s.neighbor(n == 14) is .Some((a, b)) { edit_all(mut s, [.SwapRows { a, b }]) }
+        15 => edit_all(mut s, [.Mute { t, on: !s.song.mute[t] }])
+        16 => edit_all(mut s, [.Solo { t, on: !s.song.solo[t] }])
+        17 => {
+            let i = engine.ROUTE + t
+            let v = (s.song.settings[i] + 1) % 3
+            edit_all(mut s, [.Setting { i, v }])
+            s.notice = if v == 0 { "Output to Master" } else if v == 1 { "Output to Bus A" } else { "Output to Bus B" }
+        }
+        20 => { s.cycle_start = s.cue; s.cycle_end = 0; send(mut s, .Cycle { start: 0, end: 0 }); s.notice = "Choose the last bar on the ruler, then Loop Through Cue." }
+        21 => {
+            if s.cue < s.cycle_start { s.notice = "Choose an end bar at or after the start."; return }
+            s.cycle_end = s.cue + 1
+            s.cue = s.cycle_start
+            s.follow = true
+            send(mut s, .Follow(true))
+            send(mut s, .Seek(s.cue))
+            send(mut s, .Cycle { start: s.cycle_start, end: s.cycle_end })
+        }
+        22 => { s.cycle_start = 0; s.cycle_end = 0; send(mut s, .Cycle { start: 0, end: 0 }) }
+        24 | 25 => for step in 1..engine.BARS + 1 {
+            let bar = (s.cue + (if n == 24 { engine.BARS - step } else { step })) % engine.BARS
+            if s.song.settings[engine.MARKER + bar] != 0 {
+                s.cue = bar
+                s.origin = std.num.min(bar, engine.BARS - s.arrange_bars())
+                s.notice = s.song.label(engine.MARKER + bar)
+                send(mut s, .Seek(bar))
+                break
+            }
+        }
+        33 | 34 | 35 => if path_from({ mut buf => device.Sys.au_action(n.to_u32(), mut buf) }) is .Some(text) { s.notice = text.clone() }
+        26 | 27 | 28 | 29 | 30 => {
+            s.page = .Arrange
+            let size = s.arrange_bars()
+            if n == 28 { s.arrange_zoom = 0; s.origin = 0 } else if n == 29 {
+                s.origin -= std.num.min(size, s.origin)
+            } else if n == 30 { s.origin = std.num.min(s.origin + size, engine.BARS - size) } else {
+                s.arrange_zoom = if n == 26 { std.num.max(4, size / 2) } else { std.num.min(engine.BARS, size * 2) }
+                s.origin = std.num.min(s.cue - std.num.min(s.cue, s.arrange_zoom / 2), engine.BARS - s.arrange_zoom)
+            }
+        }
+        _ => ()
+    }
+}

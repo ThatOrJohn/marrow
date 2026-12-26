@@ -13,32 +13,32 @@ pub fn decibels(gain: u64) -> str {
 }
 
 /// One clip, over `span` ticks from `left`, in a strip `h` high starting `top` down.
-fn paint_region(p: engine.Project, r: engine.Region, wave: Wave, left: f32, span: f32, top: f32, h: f32, rgb: u32, picked: bool, close: bool, mut out: Vec<ui.engine.TriInst>) {
-    let x0 = (r.at.to_f32() - left) * LANE_W / span
-    let x1 = std.num.max((p.region_end(r).to_f32() - left) * LANE_W / span, x0 + 2.0)
-    if x1 <= 0.0 || x0 >= LANE_W { return }
-    slab_in(mut out, LANE_W, x0, top, x1 - x0 - 1.0, h, ui.Color.mix_srgb(ink(PANEL), ink(rgb), if picked { 0.42 } else { 0.26 }))
+fn paint_region(width: f32, p: engine.Project, r: engine.Region, wave: Wave, left: f32, span: f32, top: f32, h: f32, rgb: u32, picked: bool, close: bool, mut out: Vec<ui.engine.TriInst>) {
+    let x0 = (r.at.to_f32() - left) * width / span
+    let x1 = std.num.max((p.region_end(r).to_f32() - left) * width / span, x0 + 2.0)
+    if x1 <= 0.0 || x0 >= width { return }
+    slab_in(mut out, width, x0, top, x1 - x0 - 1.0, h, ui.Color.mix_srgb(ink(PANEL), ink(rgb), if picked { 0.42 } else { 0.26 }))
     let light = if picked { ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.5) } else { ink(rgb) }
     let each = r.len.to_f32() / (x1 - x0)
     let gain = std.f32.pow(10.0, (r.gain.to_f32() - engine.UNITY.to_f32()) / 200.0)
     let x = std.num.max(x0, 0.0)
-    while x < std.num.min(x1 - 1.0, LANE_W) {
+    while x < std.num.min(x1 - 1.0, width) {
         let f = (x - x0) * each
         let level = wave.over(r.from + f.to_u64(), r.from + (f + COLUMN * each).to_u64()) * gain
         if f < r.fade_in.to_f32() { level *= f / r.fade_in.to_f32() }
         if r.len.to_f32() - f < r.fade_out.to_f32() { level *= (r.len.to_f32() - f) / r.fade_out.to_f32() }
         let tall = std.num.max(engine.clamp(level, 0.0, 1.0) * (h - 2.0), 1.0)
-        slab_in(mut out, LANE_W, x, top + (h - tall) / 2.0, COLUMN - if close { 0.5 } else { 0.0 }, tall, light)
+        slab_in(mut out, width, x, top + (h - tall) / 2.0, COLUMN - if close { 0.5 } else { 0.0 }, tall, light)
         x += COLUMN
     }
     if !close { return }
-    slab_in(mut out, LANE_W, x0, top, 2.0, h, light)
-    slab_in(mut out, LANE_W, x1 - 3.0, top, 2.0, h, light)
+    slab_in(mut out, width, x0, top, 2.0, h, light)
+    slab_in(mut out, width, x1 - 3.0, top, 2.0, h, light)
     // The handles to drag for fades.
     let a = x0 + r.fade_in.to_f32() / each
     let b = x1 - r.fade_out.to_f32() / each
-    slab_in(mut out, LANE_W, a, top, 8.0, 8.0, ink(TEXT))
-    slab_in(mut out, LANE_W, b - 9.0, top, 8.0, 8.0, ink(TEXT))
+    slab_in(mut out, width, a, top, 8.0, 8.0, ink(TEXT))
+    slab_in(mut out, width, b - 9.0, top, 8.0, 8.0, ink(TEXT))
 }
 
 /// The sound the selected sampler plays, with a line where its Start and End knobs are. What a
@@ -78,25 +78,26 @@ fn sample_wave(mut v: ui.View<Msg>, s: State, rgb: u32) {
 }
 
 /// Every clip on track `t`, and the take being recorded on it.
-fn paint_track(s: State, t: u64, left: u64, span: u64, h: f32, close: bool, mut out: Vec<ui.engine.TriInst>) {
+fn paint_track(width: f32, s: State, t: u64, left: u64, span: u64, h: f32, close: bool, mut out: Vec<ui.engine.TriInst>) {
     let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
-    for (r, picked) in s.preview_regions(t) { paint_region(s.song, r, s.waves[r.sound], left.to_f32(), span.to_f32(), 1.0, h - 2.0, rgb, picked, close, mut out) }
-    if s.live_region() is .Some(r) { if r.track == t { paint_region(s.song, r, s.live, left.to_f32(), span.to_f32(), 1.0, h - 2.0, 0xF25555, false, false, mut out) } }
+    for (r, picked) in s.preview_regions(t) { paint_region(width, s.song, r, s.waves[r.sound], left.to_f32(), span.to_f32(), 1.0, h - 2.0, rgb, picked, close, mut out) }
+    if s.live_region() is .Some(r) { if r.track == t { paint_region(width, s.song, r, s.live, left.to_f32(), span.to_f32(), 1.0, h - 2.0, 0xF25555, false, false, mut out) } }
 }
 
 /// An audio track's row over `span` bars from `left`, in place of its patterns.
 fn tape_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
+    let width = arrange_width(mut v, s)
     let height = if s.page == .Automate { LINE_H } else { s.row_height() }
-    v.stack("r$t", ui.Box { w: .Fixed(LANE_W), h: .Fixed(height) }) { mut v =>
+    v.stack("r$t", ui.Box { w: .Fixed(width), h: .Fixed(height) }) { mut v =>
         let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
         let bar = left
         while bar < left + span {
             let n = std.num.min(4 - bar % 4, left + span - bar)
-            let w = LANE_W / span.to_f32()
-            slab_in(mut shapes, LANE_W, w * (bar - left).to_f32() + 1.0, 1.0, w * n.to_f32() - 2.0, height - 2.0, ink(if (bar / 4) % 2 == 0 { WELL } else { 0x24262C }))
+            let w = width / span.to_f32()
+            slab_in(mut shapes, width, w * (bar - left).to_f32() + 1.0, 1.0, w * n.to_f32() - 2.0, height - 2.0, ink(if (bar / 4) % 2 == 0 { WELL } else { 0x24262C }))
             bar += n
         }
-        paint_track(s, t, left * engine.BAR, span * engine.BAR, height, false, mut shapes)
+        paint_track(width, s, t, left * engine.BAR, span * engine.BAR, height, false, mut shapes)
         v.tris(shapes)
     }
 }
@@ -144,7 +145,7 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
         v.stack("tape", ui.Box { w: .Fixed(LANE_W), h: .Fixed(TAPE_H) }) { mut v =>
             let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(2048)
             lane_lines(s, TAPE_H, mut shapes)
-            paint_track(s, s.track, s.lane_left * engine.BAR, s.span * engine.BAR, TAPE_H, true, mut shapes)
+            paint_track(LANE_W, s, s.track, s.lane_left * engine.BAR, s.span * engine.BAR, TAPE_H, true, mut shapes)
             v.tris(shapes)
             v.canvas("head", ui.Size { w: LANE_W, h: TAPE_H }) { mut c, _ =>
                 let spot = s.tel[engine.TEL_SPOT]

@@ -127,6 +127,9 @@ pub enum Msg {
     /// Scroll the rack so that this effect is on show.
     ShowSlot(u64)
     RemoveTrack
+    Context(u64)
+    Command(u64)
+    Stems
     ClipDown { t: u64, bar: u64 }
     ClipMove { t: u64, bar: u64 }
     Seek(u64)
@@ -219,6 +222,8 @@ pub struct Arrival { pub slot: u64, pub samples: Vec<f32> }
 pub struct Unwritten { pub name: str, pub bytes: Vec<u8> }
 
 pub struct State {
+    pub pending_snapshot: bool = false
+    pub snapshot_due: u64 = 0
     pub song: engine.Project
     /// The song's folder.
     pub path: str
@@ -237,6 +242,10 @@ pub struct State {
     pub held: u64 = 16
     /// The bar playback starts from.
     pub cue: u64 = 0
+    pub cycle_start: u64 = 0
+    pub cycle_end: u64 = 0
+    pub arrange_zoom: u64 = 0
+    pub origin: u64 = 0
     pub picking: Option<Pick> = .None
     /// Where presets are kept, or nothing if there is no such place.
     pub presets: str = ""
@@ -402,6 +411,7 @@ priv fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.S
     if back == c { return .None }
     s.redo.clear()
     s.dirty = true
+    s.pending_snapshot = true
     s.song.apply(c)
     send(mut s, c)
     .Some(back)
@@ -467,7 +477,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
 /// Whether `msg` would get in a recording's way, so that it has to end first.
 priv fn ends_recording(msg: Msg) -> bool {
     match msg {
-        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .RemoveTrack => true
+        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .RemoveTrack | .Command(_) | .Stems | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .OpenSong | .Go(_) | .Export => true
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
@@ -495,6 +505,7 @@ priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
     }
     if undo { s.redo.push(move back) } else { s.undo.push(move back) }
     s.dirty = true
+    s.pending_snapshot = true
     // The step may have taken the selected track away.
     if s.track != engine.MASTER && !s.song.used(s.track) { s.track = s.song.first_track() }
     s.picking = .None
@@ -519,7 +530,7 @@ pub fn State.song_name(s: State) -> str {
 
 priv fn save_song(mut s: State) -> bool needs { std.sys.Fs } {
     let ok = write_rest(mut s) && save(s.path, s.song)
-    if ok { s.dirty = false }
+    if ok { s.dirty = false; clear_snapshot(mut s) }
     // Only the name: a whole path is too long for the line it shares with the hint.
     s.status = if ok { "Saved ${s.song_name()}" } else { "Couldn't save ${s.path}" }
     ok
@@ -735,9 +746,24 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.picking = .None
         }
         .ShowSlot(slot) => show_slot(mut s, slot)
+        .Command(n) => command(mut s, n)
+        .Stems => ask_stems(mut s)
+        .Context(t) => if t < engine.TRACKS && s.song.used(t) {
+            s.track = t
+            s.picking = .None
+            s.rack_left = 2
+            device.Sys.track_menu()
+        }
         .RemoveTrack => if is_track {
+            let neighbor = s.neighbor(true) ?? (s.neighbor(false) ?? (0, engine.TRACKS))
+            let name = strip_name(s.song, s.track)
             edit_all(mut s, [.Device { strip: s.track, slot: 1, kind: 0 }])
-            s.track = s.song.first_track()
+            // Keep the next row under the selection, or the previous one at the end.
+            s.track = if neighbor.1 == engine.TRACKS { engine.MASTER } else { s.song.order[neighbor.1] }
+            s.rack_left = 2
+            s.picking = .None
+            s.gesture = .None
+            s.notice = "Deleted $name. Press Cmd-Z to undo."
         }
         .ClipDown { t, bar } => {
             s.held = s.fitted_bars()
@@ -756,6 +782,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .Seek(bar) => {
             s.cue = bar
+            s.notice = s.song.label(engine.MARKER + bar)
             send(mut s, .Seek(bar))
         }
         .Arm(x) => s.armed = if s.armed == .Some(x) { .None } else { .Some(x) }
@@ -911,13 +938,13 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         } else {
             s.notice = "Couldn't save ${s.path}"
         }
-        .CloseAnyway => close(mut s, mut cmds)
+        .CloseAnyway => { clear_snapshot(mut s); close(mut s, mut cmds) }
         .AskSongs => s.songs = !s.songs
         .NewSong => ask_for_new(mut s)
         .OpenSong => ask_for_song(mut s)
         .Go(to) => go(mut s, to.clone())
         .Export => ask_for_wav(mut s)
-        .StopExport => if s.export is .Some(x) { s.export = .Some(Export { path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }
+        .StopExport => if s.export is .Some(x) { s.export = .Some(Export { stems: x.stems, path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }
         .Tick => {
             mind_finder(mut s)
             flush(mut s)

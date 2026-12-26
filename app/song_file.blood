@@ -19,7 +19,9 @@ pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
             q.tidy()
             return .Some(q)
         }
-        if p.version == 10 {
+        if p.version == 10 { p.init_session() }
+        if p.version == 11 {
+            if p.lanes.len() != engine.LANES { return .None }
             // Whatever the file says about these, the lane decides.
             p.retime()
             if !p.valid() { return .None }
@@ -177,4 +179,25 @@ test "sounds decode at any rate and width, and junk doesn't" {
     assert decode_sound(audio.encode_wav_f32(same)?) == .Some(tone)
     assert decode_sound([1, 2, 3]) is .None
     assert decode_sound(audio.encode_wav_mono_i16([], 44100)?) is .None
+}
+
+/// A recovery snapshot shares the song's immutable audio files. Never overwrite song.json
+/// until an explicit Save. Skip active takes and gestures, which aren't complete edits.
+fn autosave(mut s: State, now: u64) needs { std.sys.Fs } {
+    if !s.dirty || !s.pending_snapshot || s.unfinished() || s.gesture != .None || s.export is .Some(_) { return }
+    if s.snapshot_due == 0 { s.snapshot_due = now + 30_000_000_000 }
+    if now < s.snapshot_due { return }
+    s.snapshot_due = now + 30_000_000_000
+    if write_rest(mut s) && save("${s.path}/.recovery", s.song) {
+        s.pending_snapshot = false
+    } else { s.notice = "Autosave failed. Save the song before closing." }
+}
+
+fn clear_snapshot(mut s: State) needs { std.sys.Fs } {
+    s.pending_snapshot = false
+    s.snapshot_due = 0
+    let file = "${s.path}/.recovery/song.json"
+    if std.sys.Fs.exists(file) ?? false {
+        try { std.sys.Fs.remove(file)? } catch { _ => s.notice = "Couldn't remove the recovery copy." }
+    }
 }

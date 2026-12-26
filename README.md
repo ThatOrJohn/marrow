@@ -62,9 +62,23 @@ The file holds the timeline from bar 1 to the last bar with something in it, and
 
 From source, `app.bounce.main` makes the same file without a window.
 
+## Working in 0.4.0
+
+**Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
+
+**Arrange.** Click the first bar on the ruler and choose **Arrange → Set Loop Start at Cue**. Click the last bar and choose **Loop Through Cue**. The orange line marks the inclusive range. Clear Loop returns to normal playback. To mark a section, click a bar and choose **Name Marker at Cue**. Yellow ticks identify markers. Jump between them from Arrange, or click a marked bar to see its name. Cmd-= and Cmd-minus zoom around the cue. Use Previous Page and Next Page to move through the song, or Cmd-0 to fit it. Markers are saved. Loop and zoom are temporary and don't shorten exports.
+
+**Mix.** Click **To Master** on a Mix card to cycle between Bus A, Bus B and Master. Each bus is a shared gain control before sends and Master. Set its level in Mix from 0 to 150%. There are no separate bus insert racks. Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of cut or boost at either end. Higher Q narrows the band. Stack cards for multiple bands.
+
+**Stems.** Choose File → Export Stems and select a parent folder. Each track gets a numbered stereo WAV in a new Stems folder. The files share the full timeline and two-second tail, include track inserts, fader, pan and bus gain, and ignore mute and solo. Shared returns and Master processing are excluded. Cancelling leaves completed files in place.
+
+**Audio Units.** Mix → Master Audio Unit loads one compatible in-process stereo AUv2 effect at 48 kHz. Choose only trusted plug-ins. Use the generic controls to configure it, then apply, bypass or remove it. This first version supports up to 48 writable parameters, with no latency compensation, instrument hosting or AUv3 support. The insert applies to playback and the window's WAV export. It is cleared on song change or quit. Reopening a song or bouncing from the command line uses only the saved rack. The signed app may reject third-party units under macOS library validation.
+
+**Recovery.** Completed edits are snapshotted about every 30 seconds while dirty. Active takes and gestures wait until finished. Reopen the song after a crash to load the snapshot as unsaved work. Save to keep it or close without saving to discard it. Explicit Save still writes the main song. Saving upgrades older songs to format 11, so keep a copy for older versions.
+
 ## What works
 
-- Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush or duck). The master takes twelve effects too.
+- Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush, duck or Bell EQ). The master takes twelve effects too.
 - Effects in a chain, or split into as many as four branches that play side by side, each with its own level.
 - Groups of effects that move, leave and are saved as one.
 - Presets of an effect, a group, or a track's instrument with all its effects, which any song can use.
@@ -93,6 +107,8 @@ From source, `app.bounce.main` makes the same file without a window.
 |---|---|
 | Cmd-1, Cmd-2, Cmd-3, Cmd-4 | Switch to Arrange, Notes (Audio for recordings), Automate or Mixer |
 | Cmd-N | Start a new song |
+| Cmd-T | Choose an instrument or preset for a new track |
+| Cmd-Delete | Delete the selected track. Cmd-Z restores it |
 | Cmd-O | Open a song |
 | Cmd-E | Export the song as a WAV file |
 | Space | Play or stop |
@@ -103,6 +119,8 @@ From source, `app.bounce.main` makes the same file without a window.
 | W | Record knobs as you move them, or stop doing so |
 | C | Turn the metronome on or off |
 | Cmd-Z, Shift-Cmd-Z, Cmd-S | Undo, redo, save |
+
+To delete a whole track, click its name and then **Delete** beside **Add track**. In the Mixer, select a channel and click **Delete track** on its instrument card. Master stays in every song. Delete without Cmd still edits the selection in the editor.
 
 In the piano roll:
 
@@ -244,11 +262,11 @@ A copy takes the place of whatever was in the stretch it lands on. Lanes play wi
 ```sh
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
-blood test device app
+blood test device app --release
 blood run app.shot.main -- DIR   # saves pictures of the window; add "app" or "lesson" for only the app or the tutorial
 ```
 
-On a new clone, run `blood pkg fetch` first. GitHub runs these on every pull request.
+On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.
 
 ## Publishing a release
 
@@ -256,9 +274,15 @@ On a new clone, run `blood pkg fetch` first. GitHub runs these on every pull req
 2. Optionally add `docs/releases/0.4.0.md` with highlights for musicians. Use the new version as the filename. GitHub adds the merged pull requests since the last release automatically.
 3. Open a pull request. The **Checks** run builds a downloadable **marrow-zip** artifact for review. Merge when ready to publish.
 
-After checks pass on the push to `main`, the **release** job verifies the ZIP against the merged commit, tags it (for example, `v0.4.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
+For 0.4.0, GitHub runs the native checks on the pull request. The version-bump push skips the second hosted Mac build and publication because this release uses the local workflow below.
+
+For other versions, after checks pass on the push to `main`, the **release** job verifies the ZIP against the merged commit, tags it (for example, `v0.4.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
 
 If a run fails, inspect the **Checks** log and any existing tag or draft before retrying the original run. The job skips versions already covered by the latest release and refuses to reuse an existing tag.
+
+### When macOS runners are backed up
+
+On a clean Apple Silicon Mac checkout of the exact version-bump commit on GitHub main, run `python3 tools/local_release.py` to run the checks and verify the ZIP locally. Use `python3 tools/local_release.py --publish` to run that same process and publish with the signed-in GitHub CLI. This also runs the silent full audio probe. Both paths require the version and build to have increased from the first parent. The local command rechecks the remote head after building and uses the same tag and ZIP checks as Actions. If Actions publishes first, the local command skips the existing release. No persistent self-hosted runner is required.
 
 ## License
 

@@ -128,3 +128,19 @@ int32_t daw_mic_allowed(void) {
     default: return 2;
   }
 }
+
+uint64_t daw_stem_folder(const uint8_t *home, size_t n, uint8_t *path, size_t cap) {
+  @autoreleasepool {
+    NSOpenPanel *p = NSOpenPanel.openPanel;
+    p.canChooseDirectories = YES;
+    p.canChooseFiles = NO;
+    p.directoryURL = folder_at(home, n);
+    p.prompt = @"Export Stems";
+    p.message = @"Choose a parent folder. Each track will be saved in a new Stems folder.";
+    if ([p runModal] != NSModalResponseOK) return 0;
+    NSURL *url = [p.URL URLByAppendingPathComponent:@"Stems"];
+    for (int i = 2; [NSFileManager.defaultManager fileExistsAtPath:url.path]; ++i)
+        url = [p.URL URLByAppendingPathComponent:[NSString stringWithFormat:@"Stems %d", i]];
+    return give(url.path, path, cap);
+  }
+}

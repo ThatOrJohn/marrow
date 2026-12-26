@@ -1068,3 +1068,108 @@ test "first track opens its editor and can be undone" {
         assert s.song == engine.Project.empty()
     }
 }
+
+test "track controls delete only the selected track and leave Master alone" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.marrow")
+        let before = s.song.clone()
+        send_all(mut s, [.Track(1), .Ask(.Slot { strip: 1, slot: 1 })])
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let head = ui.key("root").child("middle").child("tracks").child("head")
+        let .Some(i) = w.slab.shown.find(head.child("delete")) else { assert false; return }
+        let b = w.slab.shown.presented[i]
+        w.input_with(mut s, ui.Input.Down { x: b.x + 8.0, y: b.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: b.x + 8.0, y: b.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert !s.song.used(1) && s.track == 2 && s.picking is .None
+        assert s.notice.contains("Bass")
+        send_all(mut s, [.Undo, .Track(1)])
+        assert s.song == before
+        let cmd = ui.Mods { cmd: true }
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, text, draw)
+        w.input_with(mut s, ui.Input.Key { key: .Backspace }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song == before
+        w.input_with(mut s, ui.Input.Key { key: .Backspace, mods: cmd }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert !s.song.used(1) && s.track == 2
+        send_all(mut s, [.Undo, .Track(engine.MASTER)])
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, text, draw)
+        assert w.slab.shown.find(head.child("delete")) is .None
+        w.input_with(mut s, ui.Input.Key { key: .Delete, mods: cmd }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song == before
+        w.input_with(mut s, ui.Input.Key { key: .Char { ch: 't' }, mods: cmd }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.picking == .Some(.NewTrack)
+    }
+}
+
+test "duplicating tracks copies their music and routing with independent undoable edits" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "album.marrow")
+        send_all(mut s, [.Track(1), .Command(17)])
+        set_label(mut s, engine.LABEL + 1, "Bass DI")
+        set_label(mut s, engine.MARKER + 3, "Verse")
+        let before = s.song.clone()
+        send_all(mut s, [.Command(12)])
+        assert s.track == 6 && strip_name(s.song, 6) == "Bass DI copy"
+        assert s.song.settings[engine.ROUTE + 6] == 1
+        assert s.song.notes[engine.clip_slot(6, 0)] == before.notes[engine.clip_slot(1, 0)]
+        assert s.song.valid()
+        send_all(mut s, [.Command(13)])
+        assert track_on_row(s.song, 5) == .Some(6)
+        assert save(s.path, s.song) && load("album.marrow/song.json") == .Some(s.song.clone())
+        send_all(mut s, [.Undo, .Undo])
+        assert !s.song.used(6) && s.song.order == before.order
+        send_all(mut s, [.Redo, .Redo, .Command(25), .Command(26)])
+        assert s.cue == 3 && s.arrange_bars() < 24
+        assert s.song.label(engine.MARKER + 3) == "Verse"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "autosave recovers a complete edit and never replaces the saved song" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.marrow")
+        assert save(s.path, s.song)
+        send_all(mut s, [.Edit(.Tempo(144.0))])
+        autosave(mut s, 1)
+        assert !(std.sys.Fs.exists("s.marrow/.recovery/song.json")?)
+        autosave(mut s, 31_000_000_000)
+        assert load("s.marrow/song.json") == .Some(one_bass())
+        let .Ok(copy) = open_next(.Song("s.marrow")) else { assert false; return }
+        assert copy.dirty && copy.song.tempo == 144.0
+        send_all(mut copy, [.Save])
+        assert !copy.dirty && !(std.sys.Fs.exists("s.marrow/.recovery/song.json")?)
+        let old = copy.song.clone()
+        old.version = 10
+        old.order.clear()
+        old.settings.clear()
+        std.sys.write_text("old.json", std.json.encode(old))?
+        assert load("old.json") == .Some(copy.song.clone())
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a wide zoomed timeline keeps pointer positions aligned with reordered tracks" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "wide.marrow")
+        send_all(mut s, [.Track(1), .Command(13), .Seek(40), .Command(26)])
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W + 240.0, WIN_H + 90.0)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let key = ui.key("root").child("middle").child("editor").child("clips")
+        let .Some(i) = w.slab.shown.find(key) else { assert false; return }
+        let b = w.slab.shown.presented[i]
+        assert b.w == TIMELINE_W + 240.0
+        let x = b.x + b.w * 0.9
+        let bar = s.origin + (0.9 * s.arrange_bars().to_f32()).to_u64()
+        w.input_with(mut s, ui.Input.Down { x, y: b.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song.timeline[engine.BARS + bar] == 1 && s.song.timeline[bar] == 0
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

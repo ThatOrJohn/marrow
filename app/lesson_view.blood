@@ -51,7 +51,7 @@ fn aim_bars(mut c: ui.canvas.Ctx, s: State) {
     let .Some(t) = s.track_of(instrument_of(task)) else { return }
     if to == from || s.step_done() { return }
     let row: u64 = 0
-    for i in 0..t { if s.song.used(i) { row += 1 } }
+    for i in s.song.order { if i == t { break }; if s.song.used(i) { row += 1 } }
     outline(mut c, s.bar_w() * from.to_f32(), s.row_height() * row.to_f32(), s.bar_w() * (to - from).to_f32(), s.row_height())
 }
 
