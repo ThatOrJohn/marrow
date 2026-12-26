@@ -2,7 +2,7 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), inspired by Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation. It isn't connected with any of them. macOS on Apple Silicon.
 
-[Download the app](https://github.com/ThatOrJohn/marrow/releases/latest) for Apple Silicon Macs. It isn't notarized by Apple, so see [The app](#the-app) for how to open it. To build it yourself, or to run Marrow from source, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then run `blood pkg fetch` once in this folder.
+[Download the app](https://github.com/ThatOrJohn/marrow/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Marrow from source, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then run `blood pkg fetch` once in this folder.
 
 ## The app
 
@@ -13,7 +13,16 @@ open build/Marrow.app
 
 It opens on a choice of the tutorial, a new song, one of yours, or the demo. **Home**, at the top left, brings that back. Songs are kept in the Marrow folder inside Music unless you choose another place, and double-clicking one in Finder opens it.
 
-A copy that Apple hasn't notarized is stopped the first time it is opened on another Mac. To open it anyway, try once, then go to System Settings, Privacy & Security, scroll down, and press **Open Anyway**. Only do this with a copy from somewhere you trust.
+### Opening it the first time
+
+The first time, macOS says **"Marrow.app" Not Opened**, and that Apple could not verify it is free of malware. That is because this copy isn't notarized by Apple, which takes a paid membership. It doesn't mean that anything was found. If you got it from somewhere you trust, such as the [releases page](https://github.com/ThatOrJohn/marrow/releases/latest):
+
+1. Press **Done**, not **Move to Trash**.
+2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**.
+3. Beside the message about Marrow, press **Open Anyway**. If it isn't there, try to open Marrow again, press **Done**, and look again: it goes away after about an hour.
+4. Press **Open Anyway** once more, and enter your password or use Touch ID.
+
+After that it opens normally. Each new version you download asks once more.
 
 ## From source
 
