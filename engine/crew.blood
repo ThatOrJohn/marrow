@@ -1,0 +1,71 @@
+/// Several threads rendering one bounce.
+///
+/// The live engine shares out its tracks through `device/`, which has one queue for the whole program and
+/// real-time threads. A bounce can run while that is in use, so it has a queue of its own. Its threads only
+/// ever call `render_lane`, so the samples don't depend on how many there are, or on which gets which track.
+namespace engine
+
+/// Threads that help with a bounce. With the one that asked, that's the four fast cores of the smallest
+/// Apple Silicon chips. A slower core would hold up every block that it took a track of.
+const CREW: u64 = 3
+
+struct Crew {
+    /// The next track to render, how many there are and the block's length, 16 bits each. Being one number,
+    /// they change together, so a helper that wakes late just takes a track of the current block.
+    jobs: std.sync.Atomic<u64>
+    /// Tracks of this block that aren't finished.
+    left: std.sync.Atomic<u64>
+    over: std.sync.Atomic<bool>
+    ready: std.sync.Semaphore
+    done: std.sync.Semaphore
+}
+
+fn Crew.new() -> Crew {
+    Crew {
+        jobs: std.sync.Atomic.new(0u64), left: std.sync.Atomic.new(0u64), over: std.sync.Atomic.new(false)
+        ready: std.sync.Semaphore.new(0), done: std.sync.Semaphore.new(0)
+    }
+}
+
+/// The next track and the block's length, or none when all of the tracks are taken.
+priv fn Crew.take(c: Crew) -> Option<(u64, u64)> {
+    let j = c.jobs.load(.Acquire)
+    while j & 0xFFFF < (j >> 16) & 0xFFFF {
+        let (seen, won) = c.jobs.compare_exchange(j, j + 1, .AcqRel, .Acquire)
+        if won { return .Some((j & 0xFFFF, j >> 32)) }
+        j = seen
+    }
+    .None
+}
+
+/// Renders tracks of the current block until none are left to take.
+priv fn Crew.work(c: Crew, lanes: Lanes) {
+    while c.take() is .Some((track, frames)) {
+        render_lane(lanes, track, frames)
+        if c.left.fetch_sub(1, .AcqRel) == 1 { c.done.release(1) }
+    }
+}
+
+/// Renders every track's next block, and returns once all of them are finished.
+fn Crew.render(c: Crew, lanes: Lanes, frames: u64) {
+    c.left.store(TRACKS, .Relaxed)
+    c.jobs.store(frames << 32 | TRACKS << 16, .Release)
+    c.ready.release(CREW)
+    c.work(lanes)
+    c.done.acquire(1)
+}
+
+/// What each helper does until `Crew.finish`.
+fn Crew.help(c: Crew, lanes: Lanes) {
+    while true {
+        c.ready.acquire(1)
+        if c.over.load(.Acquire) { return }
+        c.work(lanes)
+    }
+}
+
+/// Lets the helpers go. None of them may be needed again.
+fn Crew.finish(c: Crew) {
+    c.over.store(true, .Release)
+    c.ready.release(CREW)
+}

@@ -9,12 +9,12 @@ priv fn short_song() -> engine.Project {
 }
 
 /// Does what the other thread does with everything asked of it.
-priv fn work(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs } {
+priv fn work(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs, std.tasks.Tasks } {
     while x.orders.try_recv() is .Ok(order) { let _ = x.outcomes.try_send(make_wav(x, lanes, order)) }
 }
 
 test "a WAV made from the window is the song as it bounces, unsaved edits and sounds too" {
-    provide { device.Sys, std.sys.MemFs } {
+    provide { device.Sys, std.sys.MemFs, std.tasks.PoolTasks } {
         let p = short_song()
         for c in p.add_track(1, engine.AUDIO) { p.apply(c) }
         p.sounds = ["hum.wav"]
@@ -56,7 +56,7 @@ test "a WAV made from the window is the song as it bounces, unsaved edits and so
 }
 
 test "stopping an export leaves the file that was there, and the next one works" {
-    provide { device.Sys, std.sys.MemFs } {
+    provide { device.Sys, std.sys.MemFs, std.tasks.PoolTasks } {
         std.sys.write_text("a.wav", "old")?
         let s = State.new(short_song(), "a.marrow")
         let lanes = engine.Lanes.new(s.song)
