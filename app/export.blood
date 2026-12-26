@@ -1,0 +1,148 @@
+/// Making a WAV file of the song from the window.
+///
+/// A long song takes a while to render, so a thread of its own does it. The window only asks, shows how far
+/// it has got, and hears how it went. Playing stops meanwhile, so the two don't compete for the processor.
+namespace app
+
+/// How many frames are rendered between looks at whether to stop: a tenth of a second.
+const SLICE: u64 = 4800
+
+/// A WAV file being made, as the window sees it.
+pub struct Export {
+    pub path: str
+    /// How much of it is rendered, from 0 to 1.
+    pub made: f32 = 0.0
+    /// The other thread has been told about it.
+    pub sent: bool = false
+    /// The player pressed Cancel. It ends when the other thread says so.
+    pub stopping: bool = false
+}
+
+pub struct Order { pub path: str, pub song: engine.Project }
+
+pub enum Outcome {
+    /// How many seconds it lasts.
+    Made(u64)
+    Stopped
+    Failed
+}
+
+/// What the window and the thread that makes WAV files share.
+pub struct Exporter {
+    orders: std.sync.Channel<Order>
+    outcomes: std.sync.Channel<Outcome>
+    /// Thousandths rendered so far.
+    made: std.sync.Atomic<u64>
+    stop: std.sync.Atomic<bool>
+}
+
+pub fn Exporter.new() -> Exporter {
+    Exporter { orders: std.sync.Channel.new(0), outcomes: std.sync.Channel.new(0), made: std.sync.Atomic.new(0u64), stop: std.sync.Atomic.new(false) }
+}
+
+/// Drops whatever is being made, and lets `run_exporter` end.
+pub fn Exporter.finish(x: Exporter) {
+    x.stop.store(true, .Release)
+    std.sync.Channel.close(x.orders)
+}
+
+pub fn Exporter.close(move x: Exporter) {
+    let Exporter { orders, outcomes, made, stop } = move x
+    std.sync.Channel.release(move orders)
+    std.sync.Channel.release(move outcomes)
+    let _ = std.sync.Atomic.into_inner(move made)
+    let _ = std.sync.Atomic.into_inner(move stop)
+}
+
+/// Makes WAV files until `Exporter.finish`.
+pub fn run_exporter(x: Exporter, lanes: engine.Lanes) needs { std.sys.Fs } {
+    while true {
+        let order = try { x.orders.recv()? } catch { _ => return }
+        let _ = x.outcomes.try_send(make_wav(x, lanes, order))
+    }
+}
+
+/// Renders a song with the sounds that `lanes` has, and writes it once all of it is there, so stopping
+/// leaves whatever had that name alone.
+fn make_wav(x: Exporter, lanes: engine.Lanes, order: Order) -> Outcome needs { std.sys.Fs } {
+    let sounds: Vec<Vec<f32>> = []
+    for i in 0..order.song.sounds.len() { sounds.push(lanes.copy_sound(i)) }
+    let got = engine.bounce_while(order.song, move sounds, SLICE) { done, all =>
+        x.made.store(done * 1000 / all, .Relaxed)
+        !x.stop.load(.Acquire)
+    }
+    let .Some(buf) = got else { return .Stopped }
+    try {
+        let bytes = audio.encode_wav_i24(buf)?
+        if x.stop.load(.Acquire) { return .Stopped }
+        std.sys.Fs.write(order.path, bytes)?
+        .Made(buf.frames() / buf.sample_rate.to_u64())
+    } catch { _ => .Failed }
+}
+
+/// Asks where to put a WAV file of the song. Waits for the answer.
+fn ask_for_wav(mut s: State) needs { device.Sys } {
+    if s.export is .Some(_) || !can_export(mut s) { return }
+    let home = std.bytes.of_str(s.home)
+    let name = std.bytes.of_str(s.plain_song_name())
+    if path_from({ mut buf => device.Sys.name_wav(home, name, mut buf) }) is .Some(path) { start_export(mut s, path) }
+}
+
+/// Whether there is a finished song to export. If not, says why.
+priv fn can_export(mut s: State) -> bool {
+    if s.unfinished() {
+        s.notice = "Still finishing the recording. Try again."
+    } else if s.song.length() == 0 {
+        s.notice = "The timeline is empty, so there is nothing to export. On the Arrange page, drag along a track to lay down its pattern."
+    } else {
+        return true
+    }
+    false
+}
+
+/// The song's name without `.marrow`, for the file to be called.
+pub fn State.plain_song_name(s: State) -> str {
+    let name = s.song_name()
+    for end in [".marrow", ".daw"] { if name.ends_with(end) { return name[0..name.len() - end.len()].clone() } }
+    name
+}
+
+/// Begins a WAV file at `path`.
+pub fn start_export(mut s: State, path: str) needs { device.Sys } {
+    if !can_export(mut s) { return }
+    halt(mut s)
+    s.songs = false
+    s.gesture = .None
+    s.picking = .None
+    s.export = .Some(Export { path: if std.text.ascii_lower_str(path).ends_with(".wav") { path.clone() } else { "$path.wav" } })
+}
+
+/// Passes on what the window wants to the other thread, and what that has to say to the window.
+pub fn mind_export(mut s: State, x: Exporter) {
+    let .Some(now) = s.export else { return }
+    if !now.sent {
+        if now.stopping {
+            s.export = .None
+            return
+        }
+        x.stop.store(false, .Release)
+        x.made.store(0, .Relaxed)
+        let _ = x.orders.try_send(Order { path: now.path.clone(), song: s.song.clone() })
+        s.export = .Some(Export { path: now.path.clone(), sent: true })
+        return
+    }
+    if now.stopping { x.stop.store(true, .Release) }
+    let parts = now.path.split("/")
+    let name = parts[parts.len() - 1].clone()
+    match x.outcomes.try_recv() {
+        .Ok(how) => {
+            s.export = .None
+            s.notice = match how {
+                .Made(secs) => "Made $name, ${secs / 60} min ${secs % 60} s long. You can send it to anyone."
+                .Stopped => "Stopped. No file was made."
+                .Failed => "Couldn't write $name. Check that there is room on the disk, or choose another folder."
+            }
+        }
+        .Err(_) => s.export = .Some(Export { path: now.path.clone(), sent: true, stopping: now.stopping, made: x.made.load(.Relaxed).to_f32() / 1000.0 })
+    }
+}

@@ -202,6 +202,9 @@ pub enum Msg {
     NewSong
     OpenSong
     Go(Next)
+    /// Ask where to put a WAV file of the song, then make it. Or stop making it.
+    Export
+    StopExport
     /// While idle: see whether a keyboard came, went or is being played.
     Look
 }
@@ -276,6 +279,8 @@ pub struct State {
     pub welcome: bool = false
     /// Where the player's songs are kept, unless they choose another place.
     pub home: str = ""
+    /// The WAV file being made. Nothing else can be done until it is finished or stopped.
+    pub export: Option<Export> = .None
     /// The song to go to, once whatever isn't saved has been settled.
     pub next: Option<Next> = .None
     /// It has been: this song is finished with.
@@ -461,7 +466,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .UsePreset(_) | .RemoveTrack => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .OpenSong | .Go(_) => true
+        .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .OpenSong | .Go(_) | .Export => true
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
         _ => false
     }
@@ -525,6 +530,16 @@ priv fn close(mut s: State, mut cmds: ui.Cmds<Msg>) {
     }
     s.closed = true
     cmds.quit()
+}
+
+/// Whether a recording of notes, audio or a knob is still coming in.
+pub fn State.unfinished(s: State) -> bool { s.taking || s.sweeping }
+
+/// Stops playing, if anything is.
+fn halt(mut s: State) needs { device.Sys } {
+    if !s.playing { return }
+    s.playing = false
+    send(mut s, .Play(false))
 }
 
 /// Refreshes what the engine and the MIDI inputs report. True if anything can be heard.
@@ -882,6 +897,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .NewSong => ask_for_new(mut s)
         .OpenSong => ask_for_song(mut s)
         .Go(to) => go(mut s, to.clone())
+        .Export => ask_for_wav(mut s)
+        .StopExport => if s.export is .Some(x) { s.export = .Some(Export { path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }
         .Tick => {
             mind_finder(mut s)
             flush(mut s)
@@ -890,7 +907,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             let loud = listen(mut s)
             mind_input(mut s)
             let teaching = mind_lesson(mut s, true)
-            s.quiet_ticks = if teaching || s.hearing || s.playing || s.taking || s.sweeping || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)
             } else {

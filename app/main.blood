@@ -89,7 +89,7 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
 }
 
 /// Runs the window until it closes or `s.leaving`. Returns the exit status.
-priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: engine.Lanes) -> u8 needs { ui.WindowHost, device.Sys, std.sys.Fs } {
+priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: engine.Lanes, exporter: Exporter) -> u8 needs { ui.WindowHost, device.Sys, std.sys.Fs } {
     let opened = r.is_open(ui.app.MAIN)
     while !s.leaving && r.next(
         mut s,
@@ -106,6 +106,7 @@ priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: 
         { mut s, move m, mut c =>
             update(mut s, m, mut c)
             hand_over(mut s, lanes)
+            mind_export(mut s, exporter)
         },
     ) {
         if r.is_open(ui.app.MAIN) { opened = true } else if !opened { return 2 }
@@ -150,16 +151,21 @@ pub fn run_songs(move first: Next, welcome: bool) -> u8 needs { std.sys.Host, de
         let song = state.song.clone()
         let lanes = engine.Lanes.new(song)
         hand_over(mut state, lanes)
+        let exporter = Exporter.new()
         let code = scope {
             let audio_thread = fork { run_engine(song, lanes) }
+            let export_thread = fork { run_exporter(exporter, lanes) }
             if device.Sys.midi_start() != 0 { state.status = "MIDI input isn't available" }
-            let code = run_window(mut r, mut state, lanes)
+            let code = run_window(mut r, mut state, lanes, exporter)
             device.Sys.in_stop()
             device.Sys.hear_stop()
             device.Sys.stop()
+            exporter.finish()
             std.tasks.Task.join_ok(move audio_thread)
+            std.tasks.Task.join_ok(move export_thread)
             code
         }
+        exporter.close()
         lanes.close()
         if !state.leaving { return code }
         let .Some(to) = state.next else { return code }

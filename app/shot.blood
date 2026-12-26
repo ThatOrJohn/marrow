@@ -245,9 +245,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let ways = mid_song(1, .Arrange)
         ways.songs = true
         let songs = shoot("${args[0]}/songs.png", move ways)
+        let making = mid_song(1, .Arrange)
+        making.export = .Some(app.Export { path: "Music/Marrow/First song.wav", made: 0.42, sent: true })
+        let export = shoot("${args[0]}/export.png", move making)
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs && export { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

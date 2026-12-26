@@ -150,6 +150,20 @@ pub fn Lanes.put(x: Lanes, i: u64, move samples: Vec<f32>) {
     x.sounds[i].with { mut s => std.mem.swap(mut s, mut samples) }
 }
 
+/// Copies sound `i`, a second at a time, so the engine never waits long for its lock.
+pub fn Lanes.copy_sound(x: Lanes, i: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    while true {
+        let from = out.len()
+        let all = x.sounds[i].with { mut s =>
+            out.append_copy(s.slice(from, std.num.min(from + 96000, s.len())))
+            s.len()
+        }
+        if out.len() >= all { break }
+    }
+    out
+}
+
 pub fn Lanes.close(move x: Lanes) {
     let Lanes { all, sounds, spares, spent } = move x
     let _ = std.sync.Mutex.into_inner(move spares)
@@ -1130,6 +1144,13 @@ pub fn bounce(project: Project) -> audio.Buffer { bounce_with(project, []) }
 
 /// The same, for a song with sounds: one for each of `project.sounds`, as interleaved stereo at 48 kHz.
 pub fn bounce_with(project: Project, move sounds: Vec<Vec<f32>>) -> audio.Buffer {
+    bounce_while(project, move sounds, BLOCK * 1024) { _, _ => true } ?? audio.Buffer.silent(SR.to_u32(), 0)
+}
+
+/// The same, but calls `more` with the frames done and the frames in all after every `slice` frames, and
+/// gives up if it says no. `slice` has to be a whole number of blocks, or the samples would change.
+pub fn bounce_while(project: Project, move sounds: Vec<Vec<f32>>, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> {
+    assert slice > 0 && slice % BLOCK == 0
     let e = Engine.new(project)
     let lanes = Lanes.new(project)
     for i in 0..sounds.len() { lanes.put(i, std.mem.take(mut sounds[i])) }
@@ -1139,9 +1160,15 @@ pub fn bounce_with(project: Project, move sounds: Vec<Vec<f32>>) -> audio.Buffer
     let buf = audio.Buffer.silent(SR.to_u32(), frames)
     e.apply(lanes, .Follow(true))
     e.apply(lanes, .Play(song > 0))
-    e.render(lanes, mut buf.samples.slice_mut(0, song * 2))
-    e.apply(lanes, .Play(false))
-    e.render(lanes, mut buf.samples.slice_mut(song * 2, frames * 2))
+    let at: u64 = 0
+    let going = more(0, frames)
+    while going && at < frames {
+        if at == song { e.apply(lanes, .Play(false)) }
+        let end = std.num.min(at + slice, if at < song { song } else { frames })
+        e.render(lanes, mut buf.samples.slice_mut(at * 2, end * 2))
+        at = end
+        going = more(at, frames)
+    }
     lanes.close()
-    buf
+    if at == frames { .Some(move buf) } else { .None }
 }

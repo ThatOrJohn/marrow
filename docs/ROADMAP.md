@@ -42,8 +42,9 @@ Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a fixed window
 The people the tutorial is for need something to double-click.
 
 - `tools/make_app.sh` builds `Marrow.app`, and the window can start, open and switch songs, and the tutorial. Built on 2026-12-25. Tested by pressing through the built app, and opening songs as Finder does. Still to do: choose a song in the **Open a song** dialog by hand, and record with the microphone from the app.
-- **[Starter]** Put it on GitHub Releases. macOS warns about apps that Apple hasn't notarized, and notarizing needs a paid membership: see "Paying for it". The steps for opening such a copy are in the README.
-- **[Starter]** A way to make a WAV file from the app. Only `app.bounce.main` can now.
+- It is on GitHub Releases, since 2026-12-25. macOS warns about apps that Apple hasn't notarized, and notarizing needs a paid membership: see "Paying for it". The steps for opening such a copy are in the README.
+- **Export WAV**, on Home, makes a sound file of the song. Built on 2026-12-25. Tested by comparing the file with a bounce, byte for byte, and by exporting, replacing and stopping in the built app. Still to do: listen to the file.
+- **[Core]** Make exporting quicker. It renders on one thread, though the tracks could be shared out as they are when playing.
 
 **Done when** someone who has never used a terminal can download Marrow, finish the tutorial, and open their song again the next day.
 

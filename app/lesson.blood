@@ -163,7 +163,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         .Finish => (
             "You've made a song",
             "Press Finish to have the whole window to yourself. Try this next: press Drums, then Notes, then pattern 2, write a busier beat, and lay it over the last bars.",
-            "Finish also brings back the four modulators, which move knobs for you. README.md explains those and the rest, and how to turn a song into a WAV file that you can send to people."
+            "Finish also brings back the four modulators, which move knobs for you. To send your song to someone, press Home, then Export WAV. README.md explains the rest."
         )
     }
 }

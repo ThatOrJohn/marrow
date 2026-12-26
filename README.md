@@ -39,11 +39,19 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 
 It explains each step in a strip across the window, and outlines what to press in yellow. It notices when you have done a step and moves on, and says so if you stray. You write a beat, a bass line and a tune, lay them along the timeline, add an echo, mix a little, and save. No keyboard or music knowledge is needed, but headphones help.
 
-The song is saved as `first-song.marrow` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.marrow`, to start again. To turn the song into a WAV file that you can send to people:
+The song is saved as `first-song.marrow` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.marrow`, to start again. To send the song to people, see [Sending a song to someone](#sending-a-song-to-someone).
 
-```sh
-blood run --release app.bounce.main -- first-song.marrow first-song.wav
-```
+## Sending a song to someone
+
+A song's folder only opens in Marrow. A WAV file plays anywhere, so make one of those to send:
+
+1. Press **Home**, then **Export WAV**. Cmd-E does the same.
+2. Choose a name and a place, and press **Export**. The music stops while the file is made. That can take from seconds to a few minutes, depending on the song and the Mac, and **Cancel** gives up without leaving a file.
+3. Find the file in Finder and press Space to hear it.
+
+The file holds the timeline from bar 1 to the last bar with something in it, and two more seconds for echoes to fade. It has whatever you would hear with **Song**, so check that no track is muted or soloed by mistake. The metronome is left out. If Marrow says that the timeline is empty, your patterns aren't laid out along it yet: drag along a track on the **Arrange** page. Exporting doesn't save the song.
+
+From source, `app.bounce.main` makes the same file without a window.
 
 ## What works
 
@@ -67,12 +75,14 @@ blood run --release app.bounce.main -- first-song.marrow first-song.wav
 - Mute, solo, shared reverb and delay, kick-driven pumping, glue compression, stereo width.
 - Undo and redo for every edit, and songs from earlier versions still open.
 - Closing the window or quitting with unsaved work asks whether to save it first.
+- Export a song as a 24-bit WAV file.
 - A song is a folder, `NAME.marrow`, with its sounds inside, so copying the folder to another Mac copies everything. Opening an older `NAME.json` and saving makes `NAME.marrow` beside it, and leaves the old file alone. Songs called `NAME.daw`, from before the program was called Marrow, still open, and save where they are.
 
 | Key | Does |
 |---|---|
 | Cmd-N | Start a new song |
 | Cmd-O | Open a song |
+| Cmd-E | Export the song as a WAV file |
 | Space | Play or stop |
 | R | Record into the selected track, or stop |
 | I | Import a WAV file into the selected audio or sampler track |
