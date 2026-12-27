@@ -92,7 +92,9 @@ fn quick_hint(s: State, root: ui.Id, hover: ui.Id) -> str {
     if hover == bar.child("play") { return "Play / Stop  ·  Space starts or stops playback. In Arrange, click a bar number to choose where to start." }
     if hover == bar.child("record") { return if s.tape() { "Record  ·  R records audio on the selected track. Check the input before starting." } else { "Record  ·  Press R and play notes on your keyboard. Turn on Click to keep time." } }
     if hover == bar.child("click") { return "Click  ·  Press C to hear the beat as you play. Try matching each kick to a click." }
-    if hover == bar.child("tempo") { return "Tempo  ·  Drag BPM up to speed up the beat or down to slow it down." }
+    if hover == bar.child("pace").child("tempo") { return "Tempo  ·  Beats per minute. Drag the number up to speed up or down to slow down." }
+    if hover == bar.child("pace").child("slower") { return "Slower  ·  Take one beat per minute off the tempo. Drag the number for bigger changes." }
+    if hover == bar.child("pace").child("faster") { return "Faster  ·  Add one beat per minute to the tempo. Drag the number for bigger changes." }
     if hover == bar.child("key") || hover == bar.child("scale") { return "Key and scale  ·  Click to cycle through choices. Use the scale as a guide when writing a melody." }
     if hover == bar.child("songs") { return "Home  ·  Open a song, start a new one or choose a lesson in Learn." }
     if hover == bar.child("save") { return "Save  ·  Cmd-S keeps your edits. The star means the song has unsaved changes." }

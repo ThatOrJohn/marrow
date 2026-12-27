@@ -57,6 +57,7 @@ pub enum Page {
 }
 
 const FULL: str = "This pattern can't hold any more notes"
+const TEMPO_HELD: str = "The tempo follows its lane. Change it on the Automate page, or clear the lane there."
 const LANE_FULL: str = "This lane can't hold any more points"
 
 /// A modulator that knobs can be assigned to: one of the song's, or one inside a device, by `engine.inner`.
@@ -151,6 +152,8 @@ pub enum Msg {
     LookInside { slot: u64 }
     KnobDown(u64)
     TempoDown
+    /// Speed up by this many BPM, or slow down.
+    StepTempo(i64)
     /// Points dragged up since the press.
     DragTo(f32)
     /// A press on the piano roll. `grab` is how many ticks count as touching a note's end.
@@ -402,6 +405,9 @@ pub fn State.new(move song: engine.Project, path: str) -> State {
     show_notes(mut s)
     s
 }
+
+/// Whether the tempo's lane decides how fast the song goes now, and not the number.
+priv fn State.tempo_held(s: State) -> bool { s.song.tempo_moves() && (s.follow || s.launching) }
 
 pub fn State.can_undo(s: State) -> bool { !s.undo.is_empty() }
 pub fn State.can_redo(s: State) -> bool { !s.redo.is_empty() }
@@ -947,6 +953,9 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.knob = engine.TEMPO
             s.gesture = .Tempo { from: s.song.tempo }
         }
+        .StepTempo(by) => if s.tempo_held() { s.notice = TEMPO_HELD } else {
+            edit_all(mut s, [.Tempo(engine.clamp(s.song.tempo + by.to_f32(), engine.SLOWEST, engine.FASTEST))])
+        }
         .DragTo(up) => match s.gesture {
             .Knob { p, from } => {
                 let v = from + up / 160.0
@@ -957,9 +966,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
                     .None => turn(mut s, p, from, engine.clamp(v, 0.0, 1.0))
                 }
             }
-            .Tempo { from } => if s.song.tempo_moves() && (s.follow || s.launching) {
-                s.notice = "The tempo follows its lane. Change it on the Automate page, or clear the lane there."
-            } else { edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), engine.SLOWEST, engine.FASTEST))) }
+            .Tempo { from } => if s.tempo_held() { s.notice = TEMPO_HELD } else { edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), engine.SLOWEST, engine.FASTEST))) }
             .Gain { r, from } => {
                 // A tenth of a decibel each half point, in half decibels.
                 let v = (from.to_f32() + up * 2.0) / 5.0
@@ -1011,7 +1018,11 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.lane_scrolled = x - bars.to_f32()
             s.lane_left = std.num.clamp(s.lane_left.to_i64() + bars, 0, (engine.BARS - s.span).to_i64()).to_u64()
         }
-        .Release => if s.gesture is .Section { .. } { settle_section(mut s) } else if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
+        .Release => if s.gesture is .Tempo { from } {
+            s.gesture = .None
+            // A click changes nothing, so say what would.
+            if s.tempo_held() { s.notice = TEMPO_HELD } else if s.song.tempo == from { s.notice = "Tempo  ·  Drag the number up to speed up or down to slow down, or press - and + for one beat per minute at a time." }
+        } else if s.gesture is .Section { .. } { settle_section(mut s) } else if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
         .Hit(row) => if is_track && row < s.song.rows(s.track) { send(mut s, .Preview { t: s.track, pitch: s.song.note(s.track, row) }) }
         .Record => if s.recording {
             stop_recording(mut s)

@@ -549,6 +549,49 @@ test "editing a section is one undo step that the engine follows, and the choice
     }
 }
 
+test "the tempo steps by buttons, drags, and explains itself on a click" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.json")
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let bar = ui.key("root").child("transport")
+        // Nothing along the top covers what is next to it, or runs off the window.
+        let end: f32 = 0.0
+        for id in [
+            bar.child("record"), bar.child("position"), bar.child("pace"), bar.child("key"), bar.child("scale"), bar.child("pages").child("arrange"), bar.child("pages").child("mixer")
+            bar.child("mode").child("song"), bar.child("mode").child("loop"), bar.child("click"), bar.child("undo"), bar.child("redo"), bar.child("save"),
+        ] {
+            let .Some(i) = w.slab.shown.find(id) else { assert false; return }
+            let b = w.slab.shown.presented[i]
+            assert b.x >= end
+            end = b.x + b.w
+        }
+        assert end <= WIN_W
+        for (name, want) in [("faster", 121.0f32), ("slower", 120.0), ("slower", 119.0)] {
+            let .Some(i) = w.slab.shown.find(bar.child("pace").child(name)) else { assert false; return }
+            let b = w.slab.shown.presented[i]
+            w.input_with(mut s, ui.Input.Down { x: b.x + 8.0, y: b.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            w.input_with(mut s, ui.Input.Up { x: b.x + 8.0, y: b.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            assert s.song.tempo == want
+        }
+        send_all(mut s, [.TempoDown, .Release])
+        assert s.song.tempo == 119.0 && s.notice.contains("Drag the number") && s.gesture == .None
+        send_all(mut s, [.TempoDown, .DragTo(30.0), .Release])
+        assert s.song.tempo == 129.0 && s.notice == ""
+        send_all(mut s, [.Undo])
+        assert s.song.tempo == 119.0
+        send_all(mut s, [.Edit(.Tempo(240.0)), .StepTempo(1)])
+        assert s.song.tempo == 240.0
+        // A lane decides the tempo of the song, so the buttons say so and leave it alone.
+        send_all(mut s, [.Edit(.Point { p: engine.TEMPO, at: 0, v: 80 * engine.BPM }), .StepTempo(-1)])
+        assert s.song.tempo == 240.0 && s.notice.contains("lane")
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
 /// Runs the engine for `blocks`, passing everything between it and the window as `app.main` does.
 priv fn run(mut s: State, mut e: engine.Engine, lanes: engine.Lanes, blocks: u64) -> Vec<f32> needs { device.Sys, std.sys.Fs } {
     let heard: Vec<f32> = []

@@ -316,7 +316,7 @@ On the Automate page, press a knob to see its lane. A mark under a knob means it
 | Control-drag | Erase points |
 | Scroll | See other bars, when zoomed in |
 
-The tempo has a lane too: press the **BPM** number to see it, between 40 and 240. BPM turns green once the lane has points, and the number then shows the tempo where the song is.
+To set the tempo, drag the **BPM** number at the top up or down, or press **-** and **+** beside it for one beat per minute at a time. The tempo has a lane too: press the number to see it, between 40 and 240. BPM turns green once the lane has points, and the number then shows the tempo where the song is.
 
 - To speed up or slow down gradually, click a point where the change starts and another where it ends.
 - To change at once, click a point at bar 1 first, to hold the tempo the song has now. Then shift-drag a level line over the bars that should differ. The tempo jumps at both ends of it.
