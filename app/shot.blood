@@ -105,6 +105,23 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
         ("lay", .LayBass, .Arrange), ("echo", .AddEcho, .Arrange), ("pan", .Pan, .Arrange), ("finish", .Finish, .Arrange),
     ]
     for (name, task, page) in steps { if !shoot("$dir/lesson_$name.png", learning(task, page)) { ok = false } }
+    let menu = app.State.new(engine.Project.empty(), "song.marrow")
+    menu.songs = true
+    menu.learning = true
+    menu.first_label = "Resume  ·  7 / 20"
+    if !shoot("$dir/learn.png", move menu) { ok = false }
+    for (name, step) in [("mic", 0u64), ("add_audio", 1), ("input", 2), ("take", 3)] {
+        let .Ok(s) = app.open_next(.Recording("Recording audio.marrow")) else { return false }
+        s.tel[engine.TEL_LOAD] = 0.12
+        if step > 1 {
+            let cmds = ui.Cmds.new<app.Msg>()
+            app.update(mut s, .Ask(.NewTrack), mut cmds)
+            app.update(mut s, .Choose(engine.AUDIO), mut cmds)
+        }
+        s.lesson = .Some(app.Lesson { course: .Recording, step, clock: 210 })
+        s.notice = ""
+        if !shoot("$dir/lesson_$name.png", move s) { ok = false }
+    }
     ok
 }
 

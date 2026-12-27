@@ -168,7 +168,7 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
         .OpenNotes | .Kick | .Loop | .ClapAndHat | .AddDrums => picture_beat(mut c, now)
         .AddBass | .BassLine | .AddBells | .Melody => picture_drag(mut c, now)
         .AddEcho => picture_echo(mut c, now)
-        .Level => picture_level(mut c, now)
+        .InputCheck | .CutTake | .HearTake | .Level => picture_level(mut c, now)
         .Pan => picture_pan(mut c, now)
         _ => picture_song(mut c, now)
     }
@@ -176,8 +176,11 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
 
 /// The step in hand: its picture, its words, and the ways out of it.
 priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
-    let task = TASKS[l.step]
+    let task = l.current()
     let (name, what, why) = words_of(task)
+    if task == .CutTake && s.taping {
+        what = if s.recording { "Speak or clap along after the count-in. Press Space to stop and keep the take." } else { "Finishing the take…" }
+    }
     let done = s.step_done()
     let warning = s.lesson_warning()
     let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(ink(if done { LESSON_GREEN } else { LINE })) })
@@ -191,15 +194,15 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
             v.row("head", ui.Box { gap: 10.0, align: .Baseline }) { mut v =>
                 v.text("name", name, title)
                 let (got, all) = s.lesson_count()
-                let where = "Step ${l.step + 1} of ${TASKS.len()}"
+                let where = "Step ${l.step + 1} of ${l.course.count()}"
                 v.text("count", if done { "Done" } else if all > 0 { "$where, $got of $all" } else { where }, count)
             }
             v.text("what", what, ask)
             v.text("why", if done { why } else { warning ?? why }, because)
         }
         v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
-            let last = l.step + 1 == TASKS.len()
-            let read = task == .Welcome || last || done
+            let last = l.step + 1 == l.course.count()
+            let read = task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
             chip(mut v, s, "next", if last { "Finish" } else if read { "Next" } else { "Skip this step" }, 132.0, .None, .NextStep)
             v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                 if l.step > 0 { chip(mut v, s, "back", "Back", 50.0, .None, .LastStep) }

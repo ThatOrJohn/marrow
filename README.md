@@ -32,7 +32,7 @@ New to music software? Start with the tutorial, which takes you from an empty wi
 blood run --release app.learn.main
 ```
 
-In the app, press **Tutorial** instead.
+In the app, press **Learn** instead, then choose **Make your first song**.
 
 Otherwise:
 
@@ -50,11 +50,20 @@ Click **Help ?** to expand Quick Help below the rack. Click **Hide help** to res
 
 Click empty space to clear focus and select a track with **Cmd-Up** or **Cmd-Down** to check for common playback problems, including mute, solo, missing clips and empty patterns. Help leaves the song and playback alone. Notices take priority over hints.
 
-## The tutorial
+## Learn
+
+**Learn** on the Home screen lists the lessons. Start with either one, and press **1** or **2** to open it from the keyboard.
+
+- **Make your first song** takes 20 steps, with no instrument needed.
+- **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
+
+Each lesson has its own practice song in `Music/Marrow`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
+
+### Make your first song
 
 It explains each step in a strip across the window, and outlines what to press in yellow. It notices when you have done a step and moves on, and says so if you stray. You write a beat, a bass line and a tune, lay them along the timeline, add an echo, mix a little, and save. No keyboard or music knowledge is needed, but headphones help.
 
-The song is saved as `first-song.marrow` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.marrow`, to start again. To send the song to people, see [Sending a song to someone](#sending-a-song-to-someone).
+From source, the song is saved as `first-song.marrow` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.marrow`, to start again. To send the song to people, see [Sending a song to someone](#sending-a-song-to-someone).
 
 ## Playing a set in Live
 

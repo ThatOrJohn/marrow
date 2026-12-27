@@ -1,0 +1,153 @@
+namespace app
+
+const RECORDING: str = "home/Recording audio.marrow"
+
+priv fn recording() -> State needs { std.sys.Fs } {
+    let .Ok(s) = open_next(.Recording(RECORDING)) else { return State.new(engine.Project.empty(), RECORDING) }
+    s.home = "home"
+    move s
+}
+
+/// Presses what is outlined until the step is done, or until only Next is left.
+priv fn press_on(mut s: State) needs { device.Sys, std.sys.Fs } {
+    for _ in 0..4u64 {
+        if s.step_done() { return }
+        let .Some(msg) = s.lesson_aim() else { return }
+        if msg == .NextStep { return }
+        act(mut s, [msg])
+    }
+}
+
+test "the recording lesson runs from an empty track to a saved take" {
+    provide { device.Sys, std.sys.MemFs } {
+        device.Sys.in_pretend()
+        let s = recording()
+        s.input = 2
+        assert s.task() == .Some(.MicIntro) && !s.dirty && s.song.valid() && s.song.length() == 4
+        let e = engine.Engine.new(s.song)
+        let lanes = engine.Lanes.new(s.song)
+        let heard: Vec<f32> = []
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.AddAudio) && !s.step_done()
+        press_on(mut s)
+        assert s.step_done() && s.tape()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.InputCheck) && s.aims_at(.NextStep)
+        act(mut s, [.NextStep])
+        // Nothing has opened the microphone yet.
+        assert s.task() == .Some(.CutTake) && !s.taping && !s.hearing && s.aims_at(.Record)
+        act(mut s, [.Record])
+        assert s.taping && !s.step_done()
+        // The count-in and two bars.
+        roll_tape(mut s, mut e, lanes, 4500, mut heard)
+        assert s.task() == .Some(.CutTake) && !s.step_done()
+        act(mut s, [.TogglePlay])
+        roll_tape(mut s, mut e, lanes, 24, mut heard)
+        assert !s.taping && s.has_take() && s.step_done()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.HearTake) && !s.step_done()
+        press_on(mut s)
+        assert s.step_done()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.StopTake) && !s.step_done()
+        press_on(mut s)
+        assert s.step_done()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.SaveIt) && s.dirty
+        press_on(mut s)
+        assert !s.dirty && s.step_done()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.AudioFinish) && lesson_label(.Recording, "home") == "Review"
+        let kept = s.song.clone()
+        act(mut s, [.NextStep])
+        assert s.lesson is .None
+        // Reviewing starts over, and keeps the take.
+        let again = recording()
+        assert again.task() == .Some(.MicIntro) && again.song == kept && again.has_take()
+        lanes.close()
+    }
+}
+
+test "each lesson resumes on its own, in its own song" {
+    provide { device.Sys, std.sys.MemFs } {
+        assert lesson_label(.First, "home") == "Start" && lesson_label(.Recording, "home") == "Start"
+        let .Ok(first) = open_next(Course.First.destination("home")) else { assert false; return }
+        act(mut first, [.NextStep, .Ask(.NewTrack), .Choose(engine.DRUMS), .NextStep, .NextStep, .Save])
+        assert first.task() == .Some(.Kick)
+        let s = recording()
+        press_on(mut s)
+        act(mut s, [.NextStep])
+        press_on(mut s)
+        act(mut s, [.NextStep, .Save])
+        assert lesson_label(.First, "home") == "Resume  ·  4 / 20"
+        assert lesson_label(.Recording, "home") == "Resume  ·  3 / 8"
+        let .Ok(back) = open_next(Course.First.destination("home")) else { assert false; return }
+        assert back.task() == .Some(.Kick) && back.song == first.song
+        let there = recording()
+        assert there.task() == .Some(.InputCheck) && there.song == s.song && there.tape()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "leaving a lesson without saving forgets the steps that went with the edits" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = recording()
+        act(mut s, [.NextStep])
+        press_on(mut s)
+        act(mut s, [.NextStep, .NextStep])
+        assert s.task() == .Some(.CutTake) && s.dirty
+        act(mut s, [.Go(Course.First.destination("home"))])
+        assert s.asking && !s.leaving
+        act(mut s, [.CloseAnyway])
+        assert s.leaving
+        let again = recording()
+        assert again.task() == .Some(.AddAudio) && again.track_of(engine.AUDIO) is .None
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a lesson saved while stopping playback comes back to the listening step" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = beat()
+        p.sounds = ["take.wav"]
+        for c in p.reshape(0, engine.Region { track: 1, at: 0, len: 96000 }) { p.apply(c) }
+        assert save(RECORDING, p)
+        // Without a bookmark, the song itself says how far the player got.
+        let s = recording()
+        assert s.task() == .Some(.HearTake) && s.tape()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.StopTake)
+        assert recording().task() == .Some(.HearTake)
+        // A bookmark that makes no sense is ignored.
+        for junk in ["99", "nope", "-1"] {
+            std.sys.write_text("$RECORDING/.recording-step", junk)?
+            assert recording().task() == .Some(.HearTake)
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Learn opens from Home and goes back to it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.marrow")
+        s.home = "home"
+        act(mut s, [.AskSongs, .BrowseLessons])
+        assert s.songs && s.learning && s.first_label == "Start" && s.recording_label == "Start"
+        act(mut s, [.BackHome])
+        assert s.songs && !s.learning
+        act(mut s, [.BrowseLessons, .Go(Course.Recording.destination(s.home))])
+        assert s.leaving && s.next == .Some(.Recording(RECORDING))
+        // Looking at the lessons leaves nothing behind.
+        assert !(std.sys.Fs.exists("home")?)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "every recording step is brief enough for the strip" {
+    for task in RECORD_STEPS {
+        let (name, what, why) = words_of(task)
+        assert name.len() > 0 && name.len() < 40
+        assert what.len() > 0 && what.len() < 200
+        assert why.len() > 0 && why.len() < 260
+    }
+}

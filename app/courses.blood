@@ -1,0 +1,86 @@
+/// Each course has its own practice project. The song format stays independent of Learn.
+namespace app
+
+@derive(Copy, Eq)
+pub enum Course { First, Recording }
+
+const RECORD_STEPS: [Task; 8] = [
+    .MicIntro, .AddAudio, .InputCheck, .CutTake, .HearTake, .StopTake, .SaveIt, .AudioFinish,
+]
+
+fn Course.count(c: Course) -> u64 { if c == .First { TASKS.len() } else { RECORD_STEPS.len() } }
+fn Lesson.current(l: Lesson) -> Task { if l.course == .First { TASKS[l.step] } else { RECORD_STEPS[l.step] } }
+
+fn Course.folder(c: Course, home: str) -> str {
+    if c == .First { "$home/First song.marrow" } else { "$home/Recording audio.marrow" }
+}
+
+fn Course.destination(c: Course, home: str) -> Next {
+    if c == .First { .Learn(c.folder(home)) } else { .Recording(c.folder(home)) }
+}
+
+/// Four bars of kick and clap leave room for a voice or a handclap.
+fn recording_song() -> engine.Project {
+    let p = engine.Project.empty()
+    for cmd in p.add_track(0, engine.DRUMS) { p.apply(cmd) }
+    for i in 0..4u64 {
+        p.apply(.Note { at: 0, n: engine.Note { start: i * engine.BEAT, len: 240, pitch: 36 + i % 2 * 3, vel: 96 } })
+    }
+    for bar in 0..4u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    p
+}
+
+fn State.has_take(s: State) -> bool {
+    let .Some(t) = s.track_of(engine.AUDIO) else { return false }
+    for r in s.song.regions { if r.track == t && r.len > 0 { return true } }
+    false
+}
+
+priv fn Course.marker(c: Course, folder: str) -> str {
+    if c == .First { "$folder/.first-song-step" } else { "$folder/.recording-step" }
+}
+
+fn Course.bookmark(c: Course, folder: str) -> Option<u64> needs { std.sys.Fs } {
+    let n: u64 = try { std.json.decode<u64>(std.sys.Fs.read_text(c.marker(folder))?)? } catch { _ => return .None }
+    if n < c.count() { .Some(n) } else { .None }
+}
+
+/// Only checkpoint steps backed by saved work. Discarding edits must not advance a saved lesson.
+fn bookmark_lesson(mut s: State) needs { std.sys.Fs } {
+    let .Some(l) = s.lesson else { return }
+    if s.dirty || s.taking || s.recording { return }
+    try {
+        std.sys.Fs.make_dir_all(s.path)?
+        std.sys.Fs.write_atomic(l.course.marker(s.path), std.json.encode(l.step))?
+    } catch { _ => s.notice = "Couldn't remember this step. Learn can still use the saved song." }
+}
+
+fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
+    if course == .First {
+        begin_lesson(mut s)
+    } else {
+        let step: u64 = 0
+        if s.track_of(engine.AUDIO) is .Some(t) {
+            s.track = t
+            s.focus = t
+            s.page = .Notes
+            step = if s.has_take() { 4 } else { 2 }
+        }
+        s.lesson = .Some(Lesson { course, step })
+    }
+    // A recovery snapshot can be further along than the last explicit save.
+    if !s.dirty && course.bookmark(s.path) is .Some(step) {
+        // A finished lesson is read again from the start.
+        s.lesson = .Some(Lesson { course, step: if step + 1 == course.count() { 0 } else { step } })
+        // Nothing is playing yet, so there is nothing to stop.
+        if s.task() == .Some(.StopTake) { s.lesson = .Some(Lesson { course, step: step - 1 }) }
+    }
+}
+
+fn lesson_label(c: Course, home: str) -> str needs { std.sys.Fs } {
+    let folder = c.folder(home)
+    if c.bookmark(folder) is .Some(i) {
+        return if i + 1 == c.count() { "Review" } else { "Resume  ·  ${i + 1} / ${c.count()}" }
+    }
+    if find_song(folder).file is .Some(_) || (std.sys.Fs.exists("$folder/.recovery/song.json") ?? false) { "Resume" } else { "Start" }
+}
