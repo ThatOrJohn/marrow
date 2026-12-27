@@ -44,7 +44,7 @@ pub shareable extern service Sys {
     fn pick_song(home: [u8], mut path: [u8]) -> u64 = "daw_pick_song"
     fn stem_folder(home: [u8], mut path: [u8]) -> u64 = "daw_stem_folder"
     fn name_song(home: [u8], mut path: [u8]) -> u64 = "daw_name_song"
-    fn name_wav(home: [u8], name: [u8], mut path: [u8]) -> u64 = "daw_name_wav"
+    fn name_wav(home: [u8], name: [u8], mut path: [u8], mut target: [u8]) -> u64 = "daw_name_wav"
     fn au_render(mut lr: [f32], offline: u32) -> i32 = "daw_au_render"
     fn au_action(action: u32, mut text: [u8]) -> u64 = "daw_au_action"
     fn menu_next(flags: u32) -> u32 = "daw_menu_next"

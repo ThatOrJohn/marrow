@@ -37,7 +37,7 @@ test "commands survive the queue encoding" {
         .Tempo(133.5), .Key(11), .Scale(3), .Shape { m: 2, v: 5 }, .Rate { m: 1, v: 6 },
         .Mute { t: 15, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
         .Preview { t: 15, pitch: 127 }, .Device { strip: MASTER, slot: SLOTS - 1, kind: 8 }, .Branch { strip: MASTER, slot: SLOTS - 1, v: BRANCHES }, .Group { strip: MASTER, slot: SLOTS - 1, v: EFFECTS }, .Clip { t: 15, bar: 63, v: 8 },
-        .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
+        .Scene(8), .Capture(true), .Capture(false), .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
         .Point { p: PARAMS - 1, at: SONG_TICKS - 1, v: FULL }, .Point { p: 0, at: 0, v: 0 }, .Unpoint { p: PARAMS - 1, at: SONG_TICKS - 1 },
         .Touch { p: PARAMS - 1, write: true }, .Touch { p: 0, write: false }, .Untouch,
         .Region { r: REGIONS - 1, part: .Len, v: SOUND_FRAMES }, .Region { r: 0, part: .Track, v: 0 }, .Sample { t: 15, v: SOUNDS }, .Began(63),
@@ -949,4 +949,48 @@ test "a bounce shared between threads is the same bounce, and stops when told" {
         assert got.samples == want.samples && last == want.frames() && calls > 40
         assert bounce_while(p, [hum.clone()], 4800) { done, _ => done < 9600 } is .None
     }
+}
+
+test "capture prints the scene heard at the bar line, including individual stops" {
+    let p = Project.empty()
+    for t in 0..2u64 { for c in p.add_track(t, 3) { p.apply(c) } }
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    defer lanes.close()
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Scene(2))
+    e.apply(lanes, .Capture(true))
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 100)
+    e.apply(lanes, .Scene(3))
+    e.apply(lanes, .Scene(5))
+    e.apply(lanes, .Launch { t: 1, v: 0 })
+    assert e.clip[0] == 2 && e.clip[1] == 2
+    let _ = render_n(mut e, lanes, 96000)
+    e.apply(lanes, .Play(false))
+    assert e.taken == [
+        .Clip { t: 0, bar: 0, v: 2 }, .Clip { t: 1, bar: 0, v: 2 },
+        .Clip { t: 0, bar: 1, v: 5 }, .Clip { t: 1, bar: 1, v: 0 }, .Capture(false)
+    ]
+}
+
+test "a captured performance sounds the same from the timeline" {
+    let p = Project.empty()
+    for c in p.add_track(0, 2) { p.apply(c) }
+    p.apply(.Note { at: 0, n: p.cell_note(0, 0, 0, 2) })
+    p.apply(.Note { at: 1, n: p.cell_note(0, 5, 0, 2) })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    defer lanes.close()
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Capture(true))
+    e.apply(lanes, .Play(true))
+    let first = render_n(mut e, lanes, 48000)
+    e.apply(lanes, .Scene(2))
+    let rest = render_n(mut e, lanes, 144000)
+    assert peak_of(first) > 0.01 && peak_of(rest[48000 * 2..]) > 0.01
+    for c in e.taken { p.apply(c) }
+    let replay = play(p, 0, 192000)
+    assert replay[0..first.len()] == first
+    assert replay[first.len()..] == rest
 }

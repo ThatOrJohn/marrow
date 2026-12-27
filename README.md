@@ -2,7 +2,7 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), inspired by Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation. It isn't connected with any of them. macOS on Apple Silicon.
 
-[Download the app](https://github.com/ThatOrJohn/marrow/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Marrow from source, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then run `blood pkg fetch` once in this folder.
+[Download the app](https://github.com/ThatOrJohn/marrow/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Marrow from source, install [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), then run `blood pkg fetch` once in this folder.
 
 ## The app
 
@@ -50,12 +50,22 @@ It explains each step in a strip across the window, and outlines what to press i
 
 The song is saved as `first-song.marrow` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.marrow`, to start again. To send the song to people, see [Sending a song to someone](#sending-a-song-to-someone).
 
+## Playing a set in Live
+
+Open the demo and press **Live** (Cmd-5). Press **2** for the opening groove, **3** to bring in the lead and bells, then **5** for a breakdown. Each numbered column plays the corresponding pattern on every instrument. A dash is a rest. A pad shows a preview of the notes you wrote on the Notes page.
+
+Click any pad to change just that track. **Stop** at the right pauses its pattern and **Stop all** clears the grid for a new build while the clock runs. A launch starts playback in Pattern mode. Once playing, changes wait for the next bar. Yellow marks the last choice you made before the downbeat. Space stops playback.
+
+**Capture to song** restarts the current selection at bar 1 and **replaces instrument clips** on the timeline one bar at a time. Play scenes or individual pads, then press Space. A partial final bar counts as a whole bar. Capture ends after 64 bars at most. **Undo** restores the whole pass. Choose **Song** and press Play to hear it, or open Arrange to edit it. Save to keep it.
+
+Capture records pattern choices. It leaves subsequent bars, audio regions and automation alone. Audio regions and timeline automation play in Song mode, so they can change the sound when you switch back.
+
 ## Sending a song to someone
 
 A song's folder only opens in Marrow. A WAV file plays anywhere, so make one of those to send:
 
 1. Press **Home**, then **Export WAV**. Cmd-E does the same.
-2. Choose a name and a place, and press **Export**. The music stops while the file is made. That can take from seconds to a few minutes, depending on the song and the Mac, and **Cancel** gives up without leaving a file.
+2. Choose a name and a place. Leave **Loudness** at **Keep mix level** or select a target from -36 to -6 LUFS, then press **Export**. The music stops while the file is made. That can take from seconds to a few minutes, depending on the song and the Mac, and **Cancel** gives up without leaving a file.
 3. Find the file in Finder and press Space to hear it.
 
 The file holds the timeline from bar 1 to the last bar with something in it, and two more seconds for echoes to fade. It has whatever you would hear with **Song**, so check that no track is muted or soloed by mistake. The metronome is left out. If Marrow says that the timeline is empty, your patterns aren't laid out along it yet: drag along a track on the **Arrange** page. Exporting doesn't save the song.
@@ -66,9 +76,9 @@ From source, `app.bounce.main` makes the same file without a window. It can also
 blood run --release app.bounce.main -- --lufs -14 my.marrow out.wav
 ```
 
-Why? A song that is quieter or louder than others is awkward in a playlist, and services that stream music ask for a certain loudness: often -14, or -16. European broadcast uses -23. A number nearer 0 is louder, and it can be from -36 to -6. To fit under -1 dBTP, a little below the loudest a file can hold, the loudest moments may be turned down. Marrow says so when it does that, and when a song can't get as loud as you asked. Listen to the file, because a lot of turning down takes the punch out of drums. The window's **Export WAV** leaves the loudness as it is.
+Why? A song that is quieter or louder than others is awkward in a playlist, and services that stream music ask for a certain loudness: often -14, or -16. European broadcast uses -23. A number nearer 0 is louder, and it can be from -36 to -6. To fit under -1 dBTP, a little below the loudest a file can hold, the loudest moments may be turned down. Marrow says so when it does that, and when a song can't get as loud as you asked. Listen to the file, because a lot of turning down takes the punch out of drums. In the app the target applies after the master Audio Unit. It only affects this export. Stems always keep their relative levels.
 
-## Working in 0.5.0
+## Working in 0.6.0
 
 **Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
 
@@ -116,7 +126,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 
 | Key | Does |
 |---|---|
-| Cmd-1, Cmd-2, Cmd-3, Cmd-4 | Switch to Arrange, Notes (Audio for recordings), Automate or Mixer |
+| Cmd-1, Cmd-2, Cmd-3, Cmd-4, Cmd-5 | Switch to Arrange, Notes (Audio for recordings), Automate, Mixer or Live |
 | Cmd-N | Start a new song |
 | Cmd-T | Choose an instrument or preset for a new track |
 | Cmd-Delete | Delete the selected track. Cmd-Z restores it |
@@ -125,7 +135,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 | Space | Play or stop |
 | R | Record into the selected track, or stop |
 | I | Import a WAV file into the selected audio or sampler track |
-| 1-8 | Choose the selected track's pattern |
+| 1-8 | Launch a scene in Live, or choose the selected track's pattern elsewhere |
 | A S D F G H J K L ; | Play the selected track |
 | W | Record knobs as you move them, or stop doing so |
 | C | Turn the metronome on or off |

@@ -131,6 +131,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let hello = shoot("${args[0]}/welcome.png", move home)
         let blank = shoot("${args[0]}/blank.png", app.State.new(engine.Project.empty(), "New.marrow"))
         let a = shoot("${args[0]}/arrange.png", mid_song(1, .Arrange))
+        let live = mid_song(1, .Live)
+        live.follow = false
+        live.pattern[0] = 2
+        let grid = shoot("${args[0]}/live.png", move live)
         let console = shoot("${args[0]}/mixer.png", mid_song(1, .Mixer))
         let full = mid_song(1, .Mixer)
         for t in 6..engine.TRACKS { for cmd in full.song.add_track(t, 3) { full.song.apply(cmd) } }
@@ -265,6 +269,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && blank && console && packed && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs && export && buses && ducks { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && blank && grid && console && packed && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs && export && buses && ducks { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

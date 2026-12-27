@@ -192,6 +192,10 @@ pub enum Cmd {
     Follow(bool)
     /// Play pattern `v - 1` on a track from the next bar, or stop the track with `0`.
     Launch { t: u64, v: u64 }
+    /// Queue one column atomically, including silence (zero).
+    Scene(u64)
+    /// Send the actual pattern choices back at each downbeat.
+    Capture(bool)
     /// The bar playback starts from.
     Seek(u64)
     Preview { t: u64, pitch: u64 }
@@ -253,6 +257,8 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Preview { t, pitch } => pack(13, t, pitch, 0)
         .Device { strip, slot, kind } => pack(14, strip, slot, kind.to_u32())
         .Clip { t, bar, v } => pack(15, t, bar, v.to_u32())
+        .Scene(v) => pack(38, 0, 0, v.to_u32())
+        .Capture(on) => pack(39, 0, 0, if on { 1 } else { 0 })
         .Launch { t, v } => pack(16, t, 0, v.to_u32())
         .Seek(v) => pack(17, 0, 0, v.to_u32())
         .Metronome(on) => pack(18, 0, 0, if on { 1 } else { 0 })
@@ -321,6 +327,8 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         33 => .Some(.InnerRate { n: a, v: hi })
         35 => .Some(.SwapRows { a, b })
         36 => .Some(.Setting { i: a, v: hi })
+        38 => .Some(.Scene(hi))
+        39 => .Some(.Capture(hi != 0))
         37 => .Some(.Cycle { start: b, end: a })
         34 => .Some(.Group { strip: b, slot: a, v: hi })
         _ => .None

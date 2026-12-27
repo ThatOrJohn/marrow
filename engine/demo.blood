@@ -69,6 +69,19 @@ pub fn Project.demo() -> Project {
     lay(mut p, 4, 0, 6, 12)
     lay(mut p, 5, 0, 8, 16)
 
+    // Stock the Live grid from the demo's arrangement without changing timeline playback.
+    let scenes: [u64; 6] = [2, 6, 12, 8, 10, 4]
+    for i in 0..scenes.len() {
+        for t in 0..6u64 {
+            let v = p.timeline[t * BARS + scenes[i]]
+            let at = clip_slot(t, i + 1)
+            if v > 0 && p.notes[at].is_empty() {
+                let notes = p.notes[clip_slot(t, v - 1)].clone()
+                p.notes[at] = move notes
+            }
+        }
+    }
+
     all(mut p, p.install(3, 2, 4))
     all(mut p, p.install(4, 2, 5))
     all(mut p, p.install(5, 2, 3))

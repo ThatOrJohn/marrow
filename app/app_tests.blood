@@ -1243,3 +1243,32 @@ test "a version 11 song opens with its bus levels on the buses' faders" {
         assert load("old.json") == .Some(now.clone())
     }
 }
+
+test "Live pads follow reordered rows and capture replaces only played bars in one undo step" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "live.marrow")
+        send_all(mut s, [.Track(1), .Command(13), .Show(.Live)])
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let key = ui.key("root").child("middle").child("live").child("row1").child("pad2")
+        let .Some(i) = w.slab.shown.find(key) else { assert false; return }
+        let b = w.slab.shown.presented[i]
+        assert b.y < 120.0
+        w.input_with(mut s, ui.Input.Down { x: b.x + 20.0, y: b.y + 20.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.playing && !s.follow && s.pattern[1] == 2 && s.pattern[0] == 0
+        let before = s.song.clone()
+        send_all(mut s, [.Fire { t: engine.MASTER, v: 4 }, .Capture, .Fire { t: 1, v: 0 }])
+        assert s.capturing && s.stopped[1] && s.pattern[0] == 3
+        recorded(mut s, [.Clip { t: 0, bar: 0, v: 4 }, .Clip { t: 1, bar: 0, v: 0 }])
+        send_all(mut s, [.TogglePlay])
+        recorded(mut s, [.Clip { t: 0, bar: 1, v: 2 }, .Capture(false)])
+        assert !s.capturing && !s.playing && !s.taking && s.printed == 2
+        assert s.song.timeline[0] == 4 && s.song.timeline[1] == 2 && s.song.timeline[2] == before.timeline[2]
+        send_all(mut s, [.Undo])
+        assert s.song == before
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
