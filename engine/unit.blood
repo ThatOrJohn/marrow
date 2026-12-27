@@ -33,6 +33,7 @@ pub struct Unit {
     // Effects.
     priv tape: Vec<audio.TapeSaturator> = []
     priv chorus: Vec<audio.EnsembleChorus> = []
+    priv phaser: Vec<Phaser> = []
     priv echo: Vec<Repeats> = []
     priv reverb: Vec<audio.HouseholderFdnReverb> = []
     priv glue: Vec<audio.GlueCompressor> = []
@@ -60,6 +61,7 @@ pub fn Unit.new(strip: u64, slot: u64, kind: u64) -> Unit {
             6 => u.glue.push(audio.GlueCompressor.new(-14.0, 4.0, 0.0, 1.0))
             7 => u.grit.push(audio.GritFx.new(12.0, 1.0, 0.0, 0.0))
             8 => u.duck.push(audio.SidechainDucker.new(0.0))
+            10 => u.phaser.push(Phaser.new())
             _ => ()
         }
         return u
@@ -218,6 +220,8 @@ fn Unit.configure(mut u: Unit, tempo: f32) {
             u.svf_l.set_params(hz, q)
             u.svf_r.set_params(hz, q)
         }
+        // From one sweep in 20 seconds to six a second, as for the chorus.
+        10 => u.phaser[0].set_params(0.05 + x * x * 6.0, y, z)
         _ => ()
     }
 }
@@ -257,6 +261,7 @@ fn Unit.step(mut f: Unit, l: f32, r: f32) -> (f32, f32) {
             (a * f.dip, b * f.dip)
         }
         9 => (l + f.a * f.svf_l.step(.BandPass, l), r + f.a * f.svf_r.step(.BandPass, r))
+        10 => f.phaser[0].step(l, r)
         _ => (l, r)
     }
 }

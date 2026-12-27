@@ -147,6 +147,8 @@ Patterns, audio clips, automation, tempo changes and markers all move together, 
 
 Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of cut or boost at either end. Higher Q narrows the band. Stack cards for multiple bands.
 
+**Phaser** sweeps two notches up and down through the sound. Press **Presets** in the rack and choose **Phaser**. Rate sets the speed, Depth how far the notches travel, and Mix how deep they cut. It is easiest to hear on Strings.
+
 **Limiter.** Press **Limiter off** on the master to turn it on. It turns the song down just before a peak that would be too loud, and lets it back up after, so you can raise the master's Level without crackling. Nothing comes out above -1 dBFS, just under the loudest a file can hold. While it is on, you hear everything 5 ms later. Recordings and exports make up for that. A master Audio Unit comes after the limiter, and can go over it again.
 
 **Stems.** Stems are the parts of a song as separate files, for mixing somewhere else. Choose File → Export Stems and select a parent folder. Each track gets a numbered stereo WAV in a new Stems folder, with its effects, fader, pan and bus level. A bus with effects gets one file in place of its tracks, because its effects work on all of them at once. **Delay and Reverb** holds what the shared sends make. Laid on top of each other, the files add up to the song as it goes into the master. They share the full timeline and two-second tail, and ignore mute and solo. Master processing is left out. Cancelling leaves completed files in place.
@@ -157,7 +159,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 
 ## What works
 
-- Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush, duck or Bell EQ). The master and both buses take twelve effects too.
+- Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush, duck, Bell EQ or phaser). The master and both buses take twelve effects too.
 - Effects in a chain, or split into as many as four branches that play side by side, each with its own level.
 - Groups of effects that move, leave and are saved as one.
 - Presets of an effect, a group, or a track's instrument with all its effects, which any song can use.

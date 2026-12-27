@@ -8,7 +8,7 @@ pub const AUDIO: u64 = 7
 pub const SAMPLER: u64 = 8
 pub const INSTRUMENT_NAMES: [str; 9] = ["None", "Drums", "Bass", "Strings", "Lead", "Bells", "Pluck", "Audio", "Sampler"]
 pub const DRUM_NAMES: [str; 5] = ["Kick", "Clap", "Hat", "Open hat", "Rim"]
-pub const EFFECT_NAMES: [str; 10] = ["Empty", "Filter", "Drive", "Chorus", "Echo", "Reverb", "Squeeze", "Crush", "Duck", "Bell EQ"]
+pub const EFFECT_NAMES: [str; 11] = ["Empty", "Filter", "Drive", "Chorus", "Echo", "Reverb", "Squeeze", "Crush", "Duck", "Bell EQ", "Phaser"]
 
 pub const DUCK: u64 = 8
 /// Eight per kind; an empty name is a knob the device doesn't have.
@@ -34,7 +34,7 @@ const INSTRUMENT_START: [f32; 72] = [
     0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.0, 1.0, 0.5, 0.0, 0.3, 1.0, 0.0, 0.0,
 ]
-const EFFECT_KNOBS: [str; 80] = [
+const EFFECT_KNOBS: [str; 88] = [
     "", "", "", "", "", "", "", "",
     "Cutoff", "Reso", "Shape", "", "", "", "", "",
     "Drive", "Warm", "Mix", "", "", "", "", "",
@@ -45,8 +45,9 @@ const EFFECT_KNOBS: [str; 80] = [
     "Bits", "Rate", "Mix", "", "", "", "", "",
     "Amount", "Key", "Sense", "", "", "", "", "",
     "Freq", "Gain", "Q", "", "", "", "", "",
+    "Rate", "Depth", "Mix", "", "", "", "", "",
 ]
-const EFFECT_START: [f32; 80] = [
+const EFFECT_START: [f32; 88] = [
     0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.6, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.4, 0.5, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0,
@@ -57,6 +58,7 @@ const EFFECT_START: [f32; 80] = [
     0.5, 0.3, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.6, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0,
     0.5, 0.6, 0.35, 0.0, 0.0, 0.0, 0.0, 0.0,
+    0.25, 0.6, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
 ]
 /// The drum each key of an octave plays. In the octave from MIDI note 36 this follows General MIDI,
 /// where pads send, with claps for snares and rims for toms; the others repeat it.

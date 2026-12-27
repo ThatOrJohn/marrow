@@ -1,0 +1,61 @@
+namespace engine
+
+/// The loudest left and right of each 10 ms of a sine at `hz`, which has to be 50 or more, after a tenth of a second to settle.
+priv fn loudness_of_sweep(mut p: Phaser, hz: f32, seconds: f32) -> Vec<(f32, f32)> {
+    let tops: Vec<(f32, f32)> = []
+    let (l, r): (f32, f32) = (0.0, 0.0)
+    for i in 0..(seconds * SR).to_u64() {
+        let x = std.f64.sin(i.to_f64() * hz.to_f64() / 48000.0 * 2.0 * std.f64.PI).to_f32()
+        let (a, b) = p.step(x, x)
+        l = std.num.max(l, a.abs())
+        r = std.num.max(r, b.abs())
+        if i % 480 == 479 {
+            if i > 4800 { tops.push((l, r)) }
+            l = 0.0
+            r = 0.0
+        }
+    }
+    tops
+}
+
+test "a phaser that stands still cuts its two notches and leaves the rest" {
+    // Each of four stages turns the sound by 45 degrees at the first notch, and by 135 at the second.
+    for (hz, low, high) in [(331.4f32, 0.0f32, 0.02f32), (1926.0, 0.0, 0.02), (800.0, 0.98, 1.001), (50.0, 0.95, 1.001), (15000.0, 0.95, 1.001)] {
+        let p = Phaser.new()
+        p.set_params(1.0, 0.0, 1.0)
+        for (l, r) in loudness_of_sweep(mut p, hz, 0.5) { assert l >= low && l <= high && (l - r).abs() < 0.001 }
+    }
+}
+
+test "a phaser sweeps its notches, one side ahead of the other" {
+    let p = Phaser.new()
+    p.set_params(1.0, 1.0, 1.0)
+    let (least, most, apart): (f32, f32, f32) = (1.0, 0.0, 0.0)
+    let tops = loudness_of_sweep(mut p, 700.0, 3.1)
+    for (l, r) in tops {
+        assert l <= 1.01 && r <= 1.01
+        least = std.num.min(least, l)
+        most = std.num.max(most, l)
+        apart = std.num.max(apart, (l - r).abs())
+    }
+    assert least < 0.15 && most > 0.95 && apart > 0.5
+    // One sweep a second: it comes round to the same place 100 of these later.
+    for i in 0..100u64 { assert (tops[i].0 - tops[i + 100].0).abs() < 0.03 }
+}
+
+test "the fastest and deepest phaser hardly gets louder than its input" {
+    for hz in [50.0f32, 200.0, 700.0, 2000.0, 6000.0, 12000.0] {
+        let p = Phaser.new()
+        p.set_params(6.05, 1.0, 1.0)
+        for (l, r) in loudness_of_sweep(mut p, hz, 2.0) { assert l <= 1.05 && r <= 1.05 }
+    }
+}
+
+test "a phaser with its mix at zero changes nothing" {
+    let p = Phaser.new()
+    p.set_params(2.0, 1.0, 0.0)
+    for i in 0..4800u64 {
+        let x = (i % 97).to_f32() / 97.0 - 0.5
+        assert p.step(x, -x) == (x, -x)
+    }
+}
