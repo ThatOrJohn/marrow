@@ -1330,3 +1330,36 @@ test "Live Write follows the track pad while the master loops a different sectio
         while device.Sys.cmd_pop() != 0 {}
     }
 }
+
+test "Quick Help follows the transport and diagnoses the selected track without editing" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "help.marrow")
+        let root = ui.Id.root()
+        let bar = root.child("transport")
+        let before = s.song.clone()
+        s.notice = "Keep this"
+        s.playing = true
+        s.capturing = true
+        send_all(mut s, [.ToggleHelp])
+        assert s.quick_help && s.capturing && s.playing && s.notice == "Keep this"
+        assert quick_hint(s, root, bar.child("play")).contains("Space")
+        assert quick_hint(s, root, bar.child("pages").child("mixer")).contains("Cmd-4")
+        send_all(mut s, [.ToggleHelp])
+        assert !s.quick_help && !s.can_undo() && s.song == before
+        s.capturing = false
+        s.playing = false
+        s.follow = true
+        assert quick_hint(s, root, ui.Id.none()).contains("no bars")
+        s.follow = false
+        assert quick_hint(s, root, ui.Id.none()).contains("empty")
+        s.song.mute[0] = true
+        assert quick_hint(s, root, ui.Id.none()).contains("muted")
+        for c in s.song.add_track(1, 2) { s.song.apply(c) }
+        s.song.solo[1] = true
+        assert quick_hint(s, root, ui.Id.none()).contains("solo group")
+        s.track = 1
+        assert quick_hint(s, root, ui.Id.none()).contains("empty")
+        s.tel[engine.TEL_LOAD] = -1.0
+        assert quick_hint(s, root, ui.Id.none()).contains("No audio output")
+    }
+}

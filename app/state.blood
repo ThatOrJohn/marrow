@@ -98,6 +98,7 @@ pub enum Msg {
     /// Play the timeline, or loop each track's current pattern.
     Follow(bool)
     ToggleMetronome
+    ToggleHelp
     /// Choose the pattern the selected track edits and loops.
     Pattern(u64)
     /// Choose the same pattern on every track.
@@ -227,6 +228,8 @@ pub struct Arrival { pub slot: u64, pub samples: Vec<f32> }
 pub struct Unwritten { pub name: str, pub bytes: Vec<u8> }
 
 pub struct State {
+    pub quick_help: bool = false
+    help_target: HelpTarget = HelpTarget {}
     pub pending_snapshot: bool = false
     pub snapshot_due: u64 = 0
     pub song: engine.Project
@@ -731,12 +734,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
     let was_on = s.track
     // Dragging a knob that refused the press mustn't wipe away the reason.
     let refused = s.gesture == .None && (msg is .DragTo(_) || msg is .Release)
-    if !(msg is .Tick || msg is .Look || refused) { s.notice = "" }
+    if !(msg is .Tick || msg is .Look || msg is .ToggleHelp || refused) { s.notice = "" }
     // Keep the track layout and undo step stable until the audio thread finishes the pass.
     if s.capturing {
         match msg {
             .Fire { .. } => if !s.playing { return }
-            .Tick | .Look | .Capture | .ToggleMetronome => ()
+            .Tick | .Look | .Capture | .ToggleHelp | .ToggleMetronome => ()
             .TogglePlay | .Record | .Escape => { halt(mut s); return }
             .Close => halt(mut s)
             _ => { s.notice = "Stop capture before editing the song."; return }
@@ -773,6 +776,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.launching = false
             if !on && s.page == .Live { begin_live(mut s) }
         }
+        .ToggleHelp => s.quick_help = !s.quick_help
         .ToggleMetronome => {
             s.metronome = !s.metronome
             send(mut s, .Metronome(s.metronome))

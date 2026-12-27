@@ -1,0 +1,163 @@
+namespace app
+
+priv struct HelpWindow {
+    state: State
+    messages: Vec<Msg> = []
+}
+
+/// Route through the real layout and key map, including hover-dependent redraws.
+priv fn help_input(mut w: ui.Scene<Msg>, mut window: HelpWindow, e: ui.Input) needs { device.Sys, std.sys.Fs } {
+    window.messages = []
+    w.input_with(mut window, e, { a, mut v => draw(a.state, mut v) }, { mut a, move m, move cmds =>
+        a.messages.push(move m)
+        move cmds
+    })
+    let cmds = ui.Cmds.new<Msg>()
+    for m in window.messages { update(mut window.state, m, mut cmds) }
+    // The queued edits landed outside the scene callback. Publish them before hit testing.
+    w.invalidate()
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
+}
+
+/// Read what the panel actually rendered, including notice priority and topic splitting.
+priv fn panel_text(w: ui.Scene<Msg>, key: str) -> str {
+    let id = ui.key("root").child("foot").child("panel").child(key)
+    let .Some(node) = w.slab.v.decl.find(id) else { return "" }
+    let i = node.to_u64()
+    let start = w.slab.v.decl.text_at[i].to_u64()
+    let end = start + w.slab.v.decl.text_len[i].to_u64()
+    try { std.text.from_utf8_slice(w.slab.v.decl.bytes[start..end])? } catch { _ => "" }
+}
+
+priv fn panel_copy(w: ui.Scene<Msg>) -> str {
+    "${panel_text(w, "title")} ${panel_text(w, "detail")}"
+}
+
+priv fn check_point(mut w: ui.Scene<Msg>, mut s: State, id: ui.Id, expected: str) -> bool {
+    let .Some(r) = w.rect_of(id) else { return false }
+    w.input_with(mut s, .Move { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 }, draw, { mut _state, move _m, move cmds => move cmds })
+    let sh = ui.FakeShell {}
+    assert w.hovered() == id
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    panel_copy(w).contains(expected)
+}
+
+test "Quick Help keyboard and pointer hits across the workstation" {
+    provide { device.Sys, std.sys.MemFs } {
+        let window = HelpWindow { state: State.new(engine.Project.demo(), "help.marrow") }
+        for c in window.state.song.add_track(6, engine.AUDIO) { window.state.song.apply(c) }
+        let w = ui.Scene.open<Msg>(2048, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
+        let root = ui.key("root")
+        let mid = root.child("middle")
+        let cmd = ui.Mods { cmd: true }
+        help_input(mut w, mut window, .Key { key: .Char { ch: '/' }, mods: ui.Mods { shift: true } })
+        assert window.state.quick_help
+        assert check_point(mut w, mut window.state, root.child("transport").child("play"), "Space")
+        assert check_point(mut w, mut window.state, mid.child("tracks").child("t0").child("strip").child("mute"), "Mute")
+        assert check_point(mut w, mut window.state, root.child("mods").child("m0").child("arm"), "Assign")
+        assert check_point(mut w, mut window.state, root.child("rack").child("d0").child("knobs").child("k0"), "Level")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '2' }, mods: cmd })
+        assert check_point(mut w, mut window.state, mid.child("editor").child("tools").child("quantize"), "Quantize")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '3' }, mods: cmd })
+        assert check_point(mut w, mut window.state, mid.child("editor").child("tools").child("write"), "Write")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '4' }, mods: cmd })
+        assert check_point(mut w, mut window.state, root.child("mixer").child("channel0").child("fader"), "Level")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '5' }, mods: cmd })
+        assert check_point(mut w, mut window.state, mid.child("live").child("capture").child("take"), "Capture")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '?' }, mods: ui.Mods { shift: true } })
+        assert !window.state.quick_help && !window.state.dirty
+        assert w.rect_of(root.child("foot").child("panel")) is .None
+        assert w.rect_of(root.child("foot").child("hint")) is .Some(_)
+        let .Some(button) = w.rect_of(root.child("foot").child("help")) else { assert false; return }
+        let x = button.x + button.w * 0.5
+        let y = button.y + button.h * 0.5
+        help_input(mut w, mut window, .Down { x, y })
+        help_input(mut w, mut window, .Up { x, y })
+        assert window.state.quick_help
+        help_input(mut w, mut window, .Key { key: .Char { ch: '2' }, mods: cmd })
+        for _ in 0..6u64 { help_input(mut w, mut window, .Key { key: .Down, mods: cmd }) }
+        assert window.state.tape()
+        assert check_point(mut w, mut window.state, mid.child("editor").child("tools").child("hear"), "Hear input")
+        assert check_point(mut w, mut window.state, root.child("path").child("add"), "Add effect")
+        help_input(mut w, mut window, .Key { key: .Char { ch: 't' }, mods: cmd })
+        assert check_point(mut w, mut window.state, root.child("pick").child("kinds").child("cancel"), "Close")
+        let .Some(close) = w.rect_of(root.child("foot").child("help")) else { assert false; return }
+        help_input(mut w, mut window, .Down { x: close.x + 8.0, y: close.y + 8.0 })
+        help_input(mut w, mut window, .Up { x: close.x + 8.0, y: close.y + 8.0 })
+        assert !window.state.quick_help && !window.state.dirty
+        assert w.rect_of(root.child("foot").child("panel")) is .None
+    }
+}
+
+/// Follow the same order as the runner: route, sample focus, then redraw if the target changed.
+priv fn help_after(mut w: ui.Scene<Msg>, mut s: State, event: ui.Input) -> str {
+    w.input_with(mut s, event, draw, { mut _state, move _m, move cmds => move cmds })
+    if track_help(mut s, w) { w.invalidate() }
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    panel_copy(w)
+}
+
+test "Tab takes Quick Help from a parked pointer and hover can hand it back" {
+    let s = State.new(engine.Project.demo(), "focus.marrow")
+    s.quick_help = true
+    let w = ui.Scene.open<Msg>(2048, WIN_W, WIN_H)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let root = ui.key("root")
+    let bar = root.child("transport")
+    let mute = root.child("middle").child("tracks").child("t0").child("strip").child("mute")
+    let .Some(r) = w.rect_of(mute) else { assert false; return }
+    let over = ui.Input.Move { x: r.x + 4.0, y: r.y + 4.0 }
+    assert help_after(mut w, mut s, over).contains("Mute")
+    assert help_after(mut w, mut s, .Key { key: .Tab }).contains("Home")
+    assert w.focused() == bar.child("songs") && w.hovered() == mute
+    assert help_after(mut w, mut s, .Key { key: .Tab }).contains("Space")
+    assert help_after(mut w, mut s, .Key { key: .Tab, mods: ui.Mods { shift: true } }).contains("Home")
+    assert help_after(mut w, mut s, .Move { x: 1.0, y: 1.0 }).contains("Home")
+    assert help_after(mut w, mut s, over).contains("Mute")
+    assert w.focused() == bar.child("songs")
+    assert help_after(mut w, mut s, .Move { x: 1.0, y: 1.0 }).contains("Home")
+    assert help_after(mut w, mut s, .Focus { id: mute }).contains("Mute")
+    assert help_after(mut w, mut s, .Key { key: .Tab }).contains("Solo")
+    let _ = help_after(mut w, mut s, .Down { x: 1.0, y: 1.0 })
+    let _ = help_after(mut w, mut s, .Up { x: 1.0, y: 1.0 })
+    assert s.help_target.focus.is_none() && s.help_target.parents.is_empty()
+    assert help_after(mut w, mut s, .Key { key: .Tab }).contains("Home")
+    assert !s.dirty && !s.playing && !s.song.mute[0] && !s.song.solo[0]
+    s.quick_help = false
+    assert track_help(mut s, w) && s.help_target.focus.is_none()
+}
+
+test "Quick Help fits below the rack and gives notices priority even in a lesson" {
+    let s = State.new(engine.Project.demo(), "layout.marrow")
+    s.quick_help = true
+    let root = ui.key("root")
+    let foot = root.child("foot")
+    for i in 0..3u64 {
+        if i == 1 { s.page = .Mixer }
+        if i == 2 { s.page = .Arrange; s.lesson = .Some(Lesson {}) }
+        let height = window_h(s)
+        let w = ui.Scene.open<Msg>(4096, WIN_W, height)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let .Some(rack) = w.rect_of(root.child("rack")) else { assert false; return }
+        let .Some(box) = w.rect_of(foot) else { assert false; return }
+        let .Some(status) = w.rect_of(foot.child("status")) else { assert false; return }
+        let .Some(detail) = w.rect_of(foot.child("panel").child("detail")) else { assert false; return }
+        assert rack.bottom() < box.y && box.bottom() <= height
+        assert detail.right() < status.x && detail.bottom() <= box.bottom()
+        assert status.right() <= box.right()
+        s.notice = "Audio unavailable  ·  Check the output."
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert panel_text(w, "title") == "Notice" && panel_text(w, "detail") == s.notice
+        s.notice = ""
+    }
+}
