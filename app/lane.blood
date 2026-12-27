@@ -40,9 +40,15 @@ pub fn State.lane_title(s: State, p: u64) -> str {
     if device.len() == 0 || slot == 1 { "$of, ${s.lane_name(p)}" } else { "$of, $device ${s.lane_name(p)}" }
 }
 
+/// Live pads can be playing different parts of the same timeline.
+fn State.control_spot(s: State, p: u64) -> f32 {
+    let t = p / (engine.SLOTS * engine.KNOBS)
+    if s.launching && t < engine.TRACKS { s.tel[engine.TEL_TRACK_SPOT + t] } else { s.tel[engine.TEL_SPOT] }
+}
+
 /// What knob `p` is set to now: its lane's value where the song is, unless a hand is on it.
 pub fn State.reads(s: State, p: u64) -> f32 {
-    let spot = s.tel[engine.TEL_SPOT]
+    let spot = s.control_spot(p)
     if s.song.lanes[p].is_empty() || spot < 0.0 { return s.song.params[p] }
     if s.gesture is .Knob { p: held, .. } { if held == p && s.touching { return s.song.params[p] } }
     engine.value_at(s.song.lanes[p], spot.to_f64())
@@ -51,7 +57,7 @@ pub fn State.reads(s: State, p: u64) -> f32 {
 /// The tempo now, where the song is.
 pub fn State.bpm(s: State) -> f32 {
     let spot = s.tel[engine.TEL_SPOT]
-    if !s.follow || !s.song.tempo_moves() { s.song.tempo } else { engine.tempo_of(engine.value_at(s.song.lanes[engine.TEMPO], spot.to_f64())) }
+    if (!s.follow && !s.launching) || spot < 0.0 || !s.song.tempo_moves() { s.song.tempo } else { engine.tempo_of(engine.value_at(s.song.lanes[engine.TEMPO], spot.to_f64())) }
 }
 
 /// Where lane `p` runs while it is empty.
@@ -79,16 +85,16 @@ priv fn turn(mut s: State, p: u64, from: f32, v: f32) needs { device.Sys, std.sy
         if v == from { return }
         // An earlier move may still be on its way.
         collect(mut s)
-        s.sweeping = s.write && s.playing && s.follow && !s.sweeping && s.tel[engine.TEL_LOAD] >= 0.0
+        s.sweeping = s.write && s.playing && (s.follow || (s.launching && s.control_spot(p) >= 0.0)) && !s.sweeping && s.tel[engine.TEL_LOAD] >= 0.0
         turn_to(mut s, p, from)
         s.touching = true
         send(mut s, .Touch { p, write: s.sweeping })
         if !s.sweeping {
             if s.write && s.playing && !s.follow {
-                s.notice = "Automation follows the timeline. Choose Song to record knobs."
+                s.notice = "Launch a pad or choose Song to record knobs."
             } else if s.write && !s.playing {
                 s.notice = "Press Play first, then move a knob to record it."
-            } else if !s.song.lanes[p].is_empty() && s.tel[engine.TEL_SPOT] >= 0.0 {
+            } else if !s.song.lanes[p].is_empty() && s.control_spot(p) >= 0.0 {
                 s.notice = "This knob follows its lane again when you let go. Press W to record your moves."
             }
         }
@@ -140,7 +146,7 @@ pub fn State.preview_lane(s: State) -> Vec<engine.Point> {
             if !s.sweeping || p != s.sweep_of || s.swept.is_empty() { return lane }
             // The newest point is only sent once the curve bends, so add where the hand is now.
             let live = s.swept.clone()
-            let now = engine.Point.new(s.tel[engine.TEL_SPOT].to_f64(), s.song.params[p])
+            let now = engine.Point.new(s.control_spot(p).to_f64(), s.song.params[p])
             if now.at > live[live.len() - 1].at { live.push(now) }
             engine.redrawn(lane, live)
         }

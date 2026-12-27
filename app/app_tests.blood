@@ -522,6 +522,7 @@ priv fn run(mut s: State, mut e: engine.Engine, lanes: engine.Lanes, blocks: u64
         for c in e.taken { let _ = device.Sys.take_push(c.encode()) }
         e.taken.clear()
         device.Sys.tel_set(engine.TEL_SPOT.to_u32(), e.spot.to_f32())
+        for t in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_TRACK_SPOT + t).to_u32(), e.track_spot[t].to_f32()) }
         if i % 12 == 11 {
             send_all(mut s, [.Tick])
             hand_over(mut s, lanes)
@@ -1262,6 +1263,9 @@ test "Live pads follow reordered rows and capture replaces only played bars in o
         let before = s.song.clone()
         send_all(mut s, [.Fire { t: engine.MASTER, v: 4 }, .Capture, .Fire { t: 1, v: 0 }])
         assert s.capturing && s.stopped[1] && s.pattern[0] == 3
+        for bar in 0..2u64 {
+            for t in [0u64, 1, 2, 3, 4, 5, engine.MASTER] { recorded(mut s, [.Source { t, bar, from: bar }]) }
+        }
         recorded(mut s, [.Clip { t: 0, bar: 0, v: 4 }, .Clip { t: 1, bar: 0, v: 0 }])
         send_all(mut s, [.TogglePlay])
         recorded(mut s, [.Clip { t: 0, bar: 1, v: 2 }, .Capture(false)])
@@ -1269,6 +1273,60 @@ test "Live pads follow reordered rows and capture replaces only played bars in o
         assert s.song.timeline[0] == 4 && s.song.timeline[1] == 2 && s.song.timeline[2] == before.timeline[2]
         send_all(mut s, [.Undo])
         assert s.song == before
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Live captures an audio-only set with automation, saves it, and undoes the entire pass" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = engine.Project.empty()
+        for c in p.add_track(0, engine.AUDIO) { p.apply(c) }
+        p.sounds = ["take.wav"]
+        let r = engine.Region { track: 0, at: engine.BAR * 2 + engine.BEAT, len: 24000 }
+        for c in p.reshape(0, r) { p.apply(c) }
+        p.apply(.Point { p: 0, at: 0, v: 12000 })
+        p.apply(.Point { p: 0, at: engine.BAR * 2, v: 50000 })
+        let s = State.new(p.clone(), "set.marrow")
+        s.bring([Vec.filled(48000, 0.2f32)])
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        defer lanes.close()
+        hand_over(mut s, lanes)
+        send_all(mut s, [.Show(.Live), .LiveSpan, .Fire { t: 0, v: 2 }, .Capture])
+        assert s.capturing && s.live_span == 2
+        let heard = run(mut s, mut e, lanes, 600)
+        assert s.song == p && s.printed == 1
+        assert heard[60000].abs() > 0.01
+        assert s.reads(0) > 0.7 && s.tel[engine.TEL_SPOT] < engine.BAR.to_f32()
+        send_all(mut s, [.TogglePlay])
+        let _ = run(mut s, mut e, lanes, 24)
+        assert !s.capturing && !s.playing && s.song.regions[1].at == engine.BEAT
+        assert s.song.lanes[0][0].v == 50000 && e.project.lanes[0] == s.song.lanes[0]
+        assert save(s.path, s.song) && load("set.marrow/song.json") == .Some(s.song.clone())
+        send_all(mut s, [.Undo])
+        assert s.song == p
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Live Write follows the track pad while the master loops a different section" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = one_bass()
+        let s = State.new(p.clone(), "live.marrow")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        defer lanes.close()
+        send_all(mut s, [.Show(.Live), .Fire { t: 0, v: 4 }, .ToggleWrite])
+        let _ = run(mut s, mut e, lanes, 48)
+        assert s.page == .Live && s.write
+        send_all(mut s, [.KnobDown(0), .DragTo(-30.0)])
+        let _ = run(mut s, mut e, lanes, 48)
+        send_all(mut s, [.DragTo(-55.0), .Release])
+        let _ = run(mut s, mut e, lanes, 24)
+        assert !s.sweeping && s.song.lanes[0].len() >= 2
+        for x in s.song.lanes[0] { assert x.at >= 3 * engine.BAR && x.at < 4 * engine.BAR }
+        send_all(mut s, [.Undo])
+        assert s.song == p
         while device.Sys.cmd_pop() != 0 {}
     }
 }

@@ -94,6 +94,7 @@ pub enum Msg {
     /// Track or whole column (MASTER), with zero for stop.
     Fire { t: u64, v: u64 }
     Capture
+    LiveSpan
     /// Play the timeline, or loop each track's current pattern.
     Follow(bool)
     ToggleMetronome
@@ -238,6 +239,9 @@ pub struct State {
     pub stopped: [bool; 16] = [false; 16]
     pub capturing: bool = false
     pub printed: u64 = 0
+    pub live_span: u64 = 1
+    pub launching: bool = false
+    priv performance: Vec<engine.Cmd> = []
     pub page: Page = .Arrange
     pub follow: bool = true
     pub metronome: bool = false
@@ -315,7 +319,7 @@ pub struct State {
     supplied: bool = false
     pub ticking: bool = false
     priv quiet_ticks: u64 = 0
-    pub tel: [f32; 103] = [0.0; 103]
+    pub tel: [f32; 119] = [0.0; 119]
     /// Recording, as far as the player is concerned.
     pub recording: bool = false
     /// From pressing Record until the engine has handed over the last note.
@@ -395,7 +399,7 @@ fn flush(mut s: State) needs { device.Sys } {
     }
     if sent == s.outbox.len() {
         s.outbox.clear()
-    } else {
+    } else if sent > 0 {
         s.outbox = s.outbox.slice(sent, s.outbox.len())
     }
 }
@@ -453,6 +457,7 @@ priv fn start_recording(mut s: State) needs { device.Sys } {
     // The engine does the same: it counts in unless the patterns, or for audio the song, are playing already.
     s.playing = true
     s.follow = s.taping
+    if s.taping { s.launching = false }
     send(mut s, .Record { t: s.track, on: true })
 }
 
@@ -466,15 +471,26 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
             }
             .Point { p, at, v } => sweep_on(mut s, p, engine.Point { at, v })
             .Untouch => sweep_over(mut s)
-            .Clip { bar, .. } => if s.capturing {
+            .Clip { bar, .. } | .Source { bar, .. } => if s.capturing {
                 s.printed = bar + 1
-                if make(mut s, c) is .Some(back) { s.take.push(back) }
+                s.performance.push(c)
             }
             .Capture(false) => if s.capturing {
+                halt(mut s)
                 s.capturing = false
                 s.taking = false
-                if !s.take.is_empty() { s.undo.push(std.mem.replace(mut s.take, [])) }
-                s.notice = "Captured ${s.printed} bars. Choose Song to hear the timeline."
+                if s.printed == 0 {
+                    s.notice = "Stopped before the first bar."
+                } else if s.song.performance(s.performance, s.printed) is .Some(edits) {
+                    for change in edits { if make(mut s, change) is .Some(back) { s.take.push(back) } }
+                    if !s.take.is_empty() { s.undo.push(std.mem.replace(mut s.take, [])) }
+                    s.clip = .None
+                    s.psel.clear()
+                    s.notice = "Captured ${s.printed} bars. Choose Song to hear the timeline."
+                } else {
+                    s.notice = "Capture didn't fit. Try fewer bars or simplify the clips and lanes. The song is unchanged."
+                }
+                s.performance.clear()
             }
             .Began(bar) => s.began = .Some(bar)
             _ => if s.taking {
@@ -661,6 +677,11 @@ pub fn State.has_inside(s: State, slot: u64) -> bool {
     slot > 0 && (s.song.device(s.track, slot) > 0 || s.song.branch_of(s.track, slot) > 0)
 }
 
+priv fn begin_live(mut s: State) needs { device.Sys } {
+    s.launching = true
+    send(mut s, .Live(s.live_span))
+}
+
 /// Play from rest or join the next downbeat. A scene travels as one command.
 priv fn fire(mut s: State, t: u64, v: u64) needs { device.Sys } {
     if t > engine.MASTER || v > engine.PATTERNS || (s.taking && !s.capturing) { return }
@@ -668,6 +689,7 @@ priv fn fire(mut s: State, t: u64, v: u64) needs { device.Sys } {
         s.follow = false
         send(mut s, .Follow(false))
     }
+    if !s.launching { begin_live(mut s) }
     for row in 0..engine.TRACKS {
         if t != engine.MASTER && t != row { continue }
         s.stopped[row] = v == 0
@@ -683,11 +705,7 @@ priv fn fire(mut s: State, t: u64, v: u64) needs { device.Sys } {
 /// Start a new pass at bar one, so multi-bar clips replay in phase.
 priv fn capture(mut s: State) needs { device.Sys } {
     if s.capturing { halt(mut s); return }
-    let instrument = false
-    for t in 0..engine.TRACKS {
-        if s.song.used(t) && s.song.device(t, 1) != engine.AUDIO { instrument = true }
-    }
-    if !instrument { s.notice = "Add an instrument to capture a performance."; return }
+    if s.song.first_track() == engine.MASTER { s.notice = "Add a track to capture a performance."; return }
     if s.unfinished() || s.tel[engine.TEL_LOAD] < 0.0 {
         s.notice = "Finish recording and connect an audio output to capture a performance."
         return
@@ -701,6 +719,7 @@ priv fn capture(mut s: State) needs { device.Sys } {
     s.taking = true
     s.playing = true
     send(mut s, .Follow(false))
+    begin_live(mut s)
     send(mut s, .Capture(true))
     send(mut s, .Play(true))
 }
@@ -732,15 +751,27 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             edit(mut s, c)
         }
         .TogglePlay => {
+            if !s.playing && s.page == .Live && !s.follow { begin_live(mut s) }
             s.playing = !s.playing
             send(mut s, .Play(s.playing))
         }
-        .Show(page) => s.page = page
+        .Show(page) => {
+            s.page = page
+            if page == .Live && !s.follow && !s.launching { begin_live(mut s) }
+        }
+        .LiveSpan => {
+            if s.playing { s.notice = "Stop playback before changing bars per scene." } else {
+                s.live_span = if s.live_span == 8 { 1 } else { s.live_span * 2 }
+                if s.launching { begin_live(mut s) }
+            }
+        }
         .Fire { t, v } => fire(mut s, t, v)
         .Capture => capture(mut s)
         .Follow(on) => {
             s.follow = on
             send(mut s, .Follow(on))
+            s.launching = false
+            if !on && s.page == .Live { begin_live(mut s) }
         }
         .ToggleMetronome => {
             s.metronome = !s.metronome
@@ -892,7 +923,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
                     .None => turn(mut s, p, from, engine.clamp(v, 0.0, 1.0))
                 }
             }
-            .Tempo { from } => if s.song.tempo_moves() && s.follow {
+            .Tempo { from } => if s.song.tempo_moves() && (s.follow || s.launching) {
                 s.notice = "The tempo follows its lane. Change it on the Automate page, or clear the lane there."
             } else { edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), engine.SLOWEST, engine.FASTEST))) }
             .Gain { r, from } => {
@@ -932,7 +963,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .ClearLane => edit_all(mut s, s.song.relane(s.lane(), []))
         .ToggleWrite => {
             s.write = !s.write
-            if s.write { s.page = .Automate }
+            if s.write && s.page != .Live { s.page = .Automate }
         }
         .NextSpan => {
             // Keep what is being heard, or would be, on show.

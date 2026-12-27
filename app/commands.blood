@@ -81,6 +81,7 @@ fn command(mut s: State, n: u64) needs { device.Sys } {
             s.cycle_end = s.cue + 1
             s.cue = s.cycle_start
             s.follow = true
+            s.launching = false
             send(mut s, .Follow(true))
             send(mut s, .Seek(s.cue))
             send(mut s, .Cycle { start: s.cycle_start, end: s.cycle_end })

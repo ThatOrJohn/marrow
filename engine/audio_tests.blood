@@ -327,3 +327,124 @@ test "playing and editing audio never allocates in the engine" {
     assert std.perf.heap_allocs() == before
     lanes.close()
 }
+
+test "Live launches audio and track automation independently, and prints what played" {
+    let p = tape()
+    let level = param(1, 0, 0)
+    let master = param(MASTER, 0, 0)
+    let bus = param(BUS, 0, 0)
+    for k in [level, master, bus] {
+        p.apply(.Point { p: k, at: 0, v: 20000 })
+        p.apply(.Point { p: k, at: BAR - 1, v: 20000 })
+        p.apply(.Point { p: k, at: BAR, v: 48000 })
+        p.apply(.Point { p: k, at: 2 * BAR, v: 32000 })
+    }
+    put(mut p, 0, Region { track: 1, at: BAR + BEAT, from: 200, len: 24000, fade_in: 120, fade_out: 80, gain: 570 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    defer lanes.close()
+    lanes.put(0, hiss(26000))
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Live(1))
+    e.apply(lanes, .Scene(1))
+    e.apply(lanes, .Launch { t: 1, v: 2 })
+    e.apply(lanes, .Capture(true))
+    e.apply(lanes, .Play(true))
+    let first = frames_of(mut e, lanes, 48000)
+    assert loudest(first[0..48000]) == 0.0 && loudest(first[48000..]) > 0.01
+    assert e.eff[level] > 0.5 && e.eff[master] < 0.4 && e.eff[bus] < 0.4
+    e.apply(lanes, .Scene(2))
+    e.apply(lanes, .Launch { t: 1, v: 0 })
+    let rest = frames_of(mut e, lanes, 144000)
+    assert e.eff[master] > 0.45 && e.eff[bus] > 0.45 && e.eff[level] == p.params[level]
+    assert loudest(rest[100000..]) < 0.001
+    let .Some(edits) = p.performance(e.taken, 2) else { assert false; return }
+    for c in edits { p.apply(c) }
+    assert p.regions[0].at == BEAT && p.regions[0].from == 200 && p.regions[0].gain == 570
+    assert p.regions[0].fade_in == 120 && p.regions[0].fade_out == 80
+    assert p.valid()
+    let replay = bounce_with(p, [hiss(26000)]).samples
+    assert furthest(replay, first) < 0.0001
+}
+
+test "Live can start inside a long region, loop two bars and stop on the downbeat" {
+    let p = tape()
+    put(mut p, 0, Region { track: 1, len: 384000 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    defer lanes.close()
+    lanes.put(0, hiss(384000))
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Live(2))
+    e.apply(lanes, .Scene(2))
+    e.apply(lanes, .Capture(true))
+    e.apply(lanes, .Play(true))
+    let pass = frames_of(mut e, lanes, 192000)
+    assert loudest(pass) > 0.05
+    let again = frames_of(mut e, lanes, 10000)
+    // Let the initial master fader ramp settle before comparing identical frames.
+    assert furthest(pass[12000..20000], again[12000..]) < 0.0001
+    e.apply(lanes, .Scene(0))
+    let end = frames_of(mut e, lanes, 96000)
+    assert loudest(end[180000..]) < 0.001
+    let .Some(edits) = p.performance(e.taken, 4) else { assert false; return }
+    for c in edits { p.apply(c) }
+    assert p.regions[0].from == 192000 && p.regions[0].len == 192000
+    assert p.regions[1].from == 192000 && p.regions[1].len == 96000 && p.regions[1].at == BAR * 2
+}
+
+test "Live scene tempo follows the selected section and ordinary Pattern restores fixed tempo" {
+    let p = tape()
+    p.apply(.Point { p: TEMPO, at: 0, v: 80 * BPM })
+    p.apply(.Point { p: TEMPO, at: BAR, v: 200 * BPM })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    defer lanes.close()
+    e.apply(lanes, .Follow(false))
+    e.apply(lanes, .Live(1))
+    e.apply(lanes, .Scene(2))
+    e.apply(lanes, .Play(true))
+    let _ = frames_of(mut e, lanes, 48000)
+    assert e.clock == BAR && e.tempo == 240.0
+    e.apply(lanes, .Follow(false))
+    let _ = frames_of(mut e, lanes, 24000)
+    assert e.clock == BAR + BEAT && e.tempo == 120.0
+}
+
+test "Live rejects a capture that would overflow audio slots or a lane" {
+    let p = tape()
+    let take: Vec<Cmd> = []
+    for bar in 0..2u64 {
+        for t in [1u64, MASTER] { take.push(.Source { t, bar, from: 2 }) }
+    }
+    for i in 0..REGIONS { put(mut p, i, Region { track: 1, at: 2 * BAR, len: 480 }) }
+    assert p.performance(take, 2) is .None
+    let q = tape()
+    for i in 0..POINTS { q.apply(.Point { p: param(1, 0, 0), at: BAR * 2 + i, v: i }) }
+    assert q.performance(take, 2) is .None
+}
+
+test "capture preserves later audio and pins ramps on both sides of a jump" {
+    let p = tape()
+    put(mut p, 0, Region { track: 1, at: 0, len: 288000 })
+    let k = param(1, 0, 1)
+    p.apply(.Point { p: k, at: 0, v: 0 })
+    p.apply(.Point { p: k, at: BAR * 4, v: 61440 })
+    let .Some(edits) = p.performance([.Source { t: 1, bar: 0, from: 2 }, .Source { t: MASTER, bar: 0, from: 0 }], 1) else { assert false; return }
+    for c in edits { p.apply(c) }
+    assert p.regions[0].at == BAR && p.regions[0].from == 96000 && p.regions[0].len == 192000
+    assert p.regions[1].at == 0 && p.regions[1].from == 192000 && p.regions[1].len == 96000
+    assert p.lanes[k][0].v == 30720 && p.lanes[k][1].v == 46076 && p.lanes[k][2].v == 15360
+    assert p.valid()
+}
+
+test "the scene clock limits a captured audio pad from a slower section" {
+    let p = tape()
+    put(mut p, 0, Region { track: 1, len: 96000 })
+    p.apply(.Point { p: TEMPO, at: 0, v: 80 * BPM })
+    p.apply(.Point { p: TEMPO, at: BAR - 1, v: 80 * BPM })
+    p.apply(.Point { p: TEMPO, at: BAR, v: 200 * BPM })
+    let .Some(edits) = p.performance([.Source { t: 1, bar: 0, from: 0 }, .Source { t: MASTER, bar: 0, from: 1 }], 1) else { assert false; return }
+    for c in edits { p.apply(c) }
+    assert p.regions[0].len == 48000 && p.tempo_at(0.0) == 240.0 && p.valid()
+}

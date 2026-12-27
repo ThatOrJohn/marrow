@@ -37,7 +37,7 @@ test "commands survive the queue encoding" {
         .Tempo(133.5), .Key(11), .Scale(3), .Shape { m: 2, v: 5 }, .Rate { m: 1, v: 6 },
         .Mute { t: 15, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
         .Preview { t: 15, pitch: 127 }, .Device { strip: MASTER, slot: SLOTS - 1, kind: 8 }, .Branch { strip: MASTER, slot: SLOTS - 1, v: BRANCHES }, .Group { strip: MASTER, slot: SLOTS - 1, v: EFFECTS }, .Clip { t: 15, bar: 63, v: 8 },
-        .Scene(8), .Capture(true), .Capture(false), .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
+        .Live(8), .Source { t: MASTER, bar: 63, from: BARS }, .Scene(8), .Capture(true), .Capture(false), .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
         .Point { p: PARAMS - 1, at: SONG_TICKS - 1, v: FULL }, .Point { p: 0, at: 0, v: 0 }, .Unpoint { p: PARAMS - 1, at: SONG_TICKS - 1 },
         .Touch { p: PARAMS - 1, write: true }, .Touch { p: 0, write: false }, .Untouch,
         .Region { r: REGIONS - 1, part: .Len, v: SOUND_FRAMES }, .Region { r: 0, part: .Track, v: 0 }, .Sample { t: 15, v: SOUNDS }, .Began(63),

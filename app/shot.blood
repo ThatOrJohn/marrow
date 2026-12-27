@@ -131,7 +131,18 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let hello = shoot("${args[0]}/welcome.png", move home)
         let blank = shoot("${args[0]}/blank.png", app.State.new(engine.Project.empty(), "New.marrow"))
         let a = shoot("${args[0]}/arrange.png", mid_song(1, .Arrange))
-        let live = mid_song(1, .Live)
+        let live = with_audio(mid_song(1, .Live))
+        live.taping = false
+        live.recording = false
+        live.hearing = false
+        live.began = .None
+        live.clip = .None
+        live.launching = true
+        live.live_span = 2
+        live.tel[engine.TEL_CLIP + 6] = 1.0
+        for i in 0..17u64 {
+            live.song.apply(.Point { p: engine.param(6, 0, 0), at: i * engine.BAR, v: (i * 27900 + 11000) % 65535 })
+        }
         live.follow = false
         live.pattern[0] = 2
         let grid = shoot("${args[0]}/live.png", move live)
