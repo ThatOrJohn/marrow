@@ -7,6 +7,22 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    BeatIntro
+    OpenBeat
+    LoopBeat
+    Hats
+    SoftHats
+    Swing
+    Fill
+    PlaceFill
+    HearFill
+    BeatFinish
+    SoundIntro
+    Darken
+    Swell
+    Ring
+    AddChorus
+    SoundFinish
     AutoIntro
     OpenLane
     FadeStart
@@ -74,6 +90,7 @@ pub const PICTURE_TICKS: u64 = 1200
 const BASS: u64 = 2
 const BELLS: u64 = 5
 const ECHO: u64 = 4
+const CHORUS: u64 = 3
 /// The bar where the bells come in, counted from 0.
 const BELLS_IN: u64 = 8
 const SONG_BARS: u64 = 16
@@ -86,6 +103,86 @@ pub fn State.task(s: State) -> Option<Task> {
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .BeatIntro => (
+            "Bring a beat to life",
+            "Press Next to turn a plain kick and clap into a groove with hats, swing and a fill.",
+            "A groove is the feel of a rhythm. How hard each hit lands and exactly when it lands matter as much as which drums you choose."
+        )
+        .OpenBeat => (
+            "Open the beat",
+            "Select Drums if needed, then press Notes or Cmd-2.",
+            "Each row is a drum and each box is a sixteenth, a quarter of a beat. The kick and clap already mark the four beats."
+        )
+        .LoopBeat => (
+            "Loop the pattern",
+            "Press Pattern, then Play or Space. Leave it running while you work.",
+            "Pattern repeats the bar you’re editing, so you hear every change on the next pass."
+        )
+        .Hats => (
+            "Fill the Hat row",
+            "Press the first box in the Hat row and drag across to the last one.",
+            "Sixteen even hats sound busy and mechanical at first. The next two steps fix that."
+        )
+        .SoftHats => (
+            "Tuck the hats behind the beat",
+            "Hold Shift and drag a box from the left of the Open hat row to the right end of the Hat row. Then, in Velocity below, drag a hat’s bar down to about half.",
+            "Velocity is how hard a hit lands. Quieter hats keep the motion and let the kick and clap lead."
+        )
+        .Swing => (
+            "Add some swing",
+            "Press Master in the track list. On the Master card in the rack, drag Swing up to about 50.",
+            "Swing makes every other sixteenth land a little late. Listen for the hats going from a straight tick to a lilt. It applies to the whole song."
+        )
+        .Fill => (
+            "Write a drum fill",
+            "Go back to Drums and press pattern 2. Click the outlined boxes to finish it.",
+            "A fill is a short burst that breaks the pattern. It tells the listener that something new is about to start."
+        )
+        .PlaceFill => (
+            "Put the fill in bar 4",
+            "Press Arrange. With pattern 2 chosen, click bar 4 in the Drums row.",
+            "Three bars set up the groove and the fourth breaks it. Fills usually go at the end of a group of four or eight bars."
+        )
+        .HearFill => (
+            "Hear the fill arrive",
+            "Press Song, then Play. Listen through to bar 4.",
+            "Song follows the timeline. Notice how three steady bars make the change in the fourth stand out."
+        )
+        .BeatFinish => (
+            "Keep the groove going",
+            "Press Finish. Try moving Swing between 0 and 70, or write a different fill in pattern 3.",
+            "Hats, swing and fills work with any beat. Undo and Redo let you compare the straight and swung versions."
+        )
+        .SoundIntro => (
+            "Shape a sound",
+            "Press Next to turn bright strings into a soft, slow pad using the instrument’s own knobs.",
+            "The notes stay the same. You’ll change how bright the sound is, how it starts and ends, and how wide it feels."
+        )
+        .Darken => (
+            "Take the edge off",
+            "On the Strings card in the rack, drag Cutoff down to about 25.",
+            "Cutoff belongs to a filter that holds back frequencies above it. Listen for the fizz going first, leaving the warm part of the chord."
+        )
+        .Swell => (
+            "Let each chord swell",
+            "Drag Attack up to about 65.",
+            "Attack is how long a note takes to reach full strength. A slow one fades in like a bowed string. A fast one starts at once, like a key being struck."
+        )
+        .Ring => (
+            "Blur the changes",
+            "Drag Release up to about 80. Listen to the end of each chord.",
+            "Release is how long a note takes to fade after it ends. A long one lets a chord hang over the start of the next."
+        )
+        .AddChorus => (
+            "Make it wider",
+            "Press Add effect, then Chorus.",
+            "Chorus mixes in copies that drift slightly out of tune, as if several players had joined in. Headphones make the width easier to hear."
+        )
+        .SoundFinish => (
+            "Your own pad",
+            "Press Finish. Try Attack near 0 and Release near 20 for a short stab from the same instrument.",
+            "Cutoff, Attack and Release appear on many instruments and do the same job. Press the Strings card’s name to save the sound as a preset."
+        )
         .AutoIntro => (
             "Draw a fade",
             "Press Next to make the strings fade away over four bars of drums.",
@@ -149,7 +246,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         .StopPractice => (
             "Listen through the last bar",
             "When you have heard the four bars, press Stop or Space.",
-            "Compare the strings with the steady drum beat. Go Back if you want to adjust your work."
+            "Think about what changed as it played. Go Back if you want to adjust your work."
         )
         .MicIntro => (
             "Record your first take",
@@ -299,6 +396,8 @@ fn State.track_of(s: State, kind: u64) -> Option<u64> {
 fn instrument_of(task: Task) -> u64 {
     match task {
         .OpenLane | .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => STRINGS
+        .Darken | .Swell | .Ring | .AddChorus => STRINGS
+        .OpenBeat | .Hats | .SoftHats | .Fill | .PlaceFill => engine.DRUMS
         .AddAudio | .InputCheck | .CutTake | .HearTake => engine.AUDIO
         .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums => engine.DRUMS
         .AddBass | .BassLine | .LayBass => BASS
@@ -307,11 +406,20 @@ fn instrument_of(task: Task) -> u64 {
     }
 }
 
-/// The notes that a step asks for, all in the first pattern.
+/// The pattern that a step is about, counted from 0.
+fn pattern_of(task: Task) -> u64 { if task == .Fill || task == .PlaceFill { 1 } else { 0 } }
+
+/// The notes that a step asks for, all in the step's pattern.
 fn notes_of(task: Task) -> Vec<engine.Note> {
     let at: Vec<(u64, u64, u64)> = match task {
         .Kick => [(0, 1, 36), (4, 1, 36), (8, 1, 36), (12, 1, 36)]
         .ClapAndHat => [(4, 1, 39), (12, 1, 39), (2, 1, 42), (6, 1, 42), (10, 1, 42), (14, 1, 42)]
+        .Hats => {
+            let row: Vec<(u64, u64, u64)> = []
+            for i in 0..16u64 { row.push((i, 1, 42)) }
+            row
+        }
+        .Fill => [(10, 1, 36), (12, 1, 39), (13, 1, 39), (14, 1, 39), (15, 1, 39)]
         .BassLine => [(2, 1, 36), (6, 1, 36), (10, 1, 39), (14, 1, 43)]
         .Melody => [(0, 4, 67), (4, 2, 72), (6, 2, 70), (8, 6, 67), (14, 2, 63)]
         _ => []
@@ -325,6 +433,7 @@ fn bars_of(task: Task) -> (u64, u64) {
         .LayDrums => (0, SONG_BARS)
         .LayBass => (4, SONG_BARS)
         .LayBells => (BELLS_IN, SONG_BARS)
+        .PlaceFill => (FILL_BAR, FILL_BAR + 1)
         _ => (0, 0)
     }
 }
@@ -333,10 +442,10 @@ fn bars_of(task: Task) -> (u64, u64) {
 @derive(Copy, Eq)
 enum Standing { Missing, Short, Right }
 
-priv fn State.standing(s: State, t: u64, want: engine.Note) -> Standing {
+priv fn State.standing(s: State, t: u64, pattern: u64, want: engine.Note) -> Standing {
     let drums = s.song.device(t, 1) == engine.DRUMS
     let got: Standing = .Missing
-    for n in s.song.notes[engine.clip_slot(t, 0)] {
+    for n in s.song.notes[engine.clip_slot(t, pattern)] {
         if n.start != want.start || n.slide { continue }
         // Several keys play the same drum.
         if if drums { engine.DRUM_KEYS[n.pitch % 12] != engine.DRUM_KEYS[want.pitch % 12] } else { n.pitch != want.pitch } { continue }
@@ -346,11 +455,14 @@ priv fn State.standing(s: State, t: u64, want: engine.Note) -> Standing {
     got
 }
 
+/// The effect that a step adds.
+fn effect_of(task: Task) -> u64 { if task == .AddChorus { CHORUS } else { ECHO } }
+
 /// The notes still to be written.
 pub fn State.notes_left(s: State) -> Vec<engine.Note> {
     let .Some(task) = s.task() else { return [] }
     let .Some(t) = s.track_of(instrument_of(task)) else { return notes_of(task) }
-    notes_of(task).filter { n => s.standing(t, n) != .Right }
+    notes_of(task).filter { n => s.standing(t, pattern_of(task), n) != .Right }
 }
 
 /// How many of the step's notes or bars are there, and how many it asks for.
@@ -361,7 +473,11 @@ pub fn State.lesson_count(s: State) -> (u64, u64) {
     let (from, to) = bars_of(task)
     let got: u64 = 0
     if s.track_of(instrument_of(task)) is .Some(t) {
-        for bar in from..to { if s.song.timeline[t * engine.BARS + bar] > 0 { got += 1 } }
+        for bar in from..to {
+            let v = s.song.timeline[t * engine.BARS + bar]
+            // A bar for the fill already plays the plain beat.
+            if if task == .PlaceFill { v == pattern_of(task) + 1 } else { v > 0 } { got += 1 }
+        }
     }
     (got, to - from)
 }
@@ -377,6 +493,16 @@ pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
         .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => false
+        .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish => false
+        .OpenBeat => s.page == .Notes && s.drums()
+        .LoopBeat => s.playing && !s.follow
+        .SoftHats => {
+            let (soft, loud) = s.soft_hats()
+            soft >= 12 && soft == s.hats().len() && loud
+        }
+        .Swing => s.song.params[SWING_KNOB] >= 0.35
+        .HearFill => s.playing && s.follow && s.tel[engine.TEL_BAR] >= FILL_BAR.to_f32()
+        .Darken | .Swell | .Ring => s.practice_done(task)
         .OpenLane => s.page == .Automate && s.track_of(STRINGS) == .Some(s.track) && s.lane() == engine.param(s.track, 0, 0)
         .OpenMixer => s.page == .Mixer
         .PlayPractice => s.playing && s.follow
@@ -389,16 +515,16 @@ pub fn State.step_done(s: State) -> bool {
         .StopTake => !s.playing
         .AddDrums | .AddBass | .AddBells => s.track_of(instrument_of(task)) is .Some(_)
         .OpenNotes => s.page == .Notes && s.drums()
-        .Kick | .ClapAndHat | .BassLine | .Melody | .LayDrums | .LayBass | .LayBells => {
+        .Kick | .ClapAndHat | .BassLine | .Melody | .LayDrums | .LayBass | .LayBells | .Hats | .Fill | .PlaceFill => {
             let (got, all) = s.lesson_count()
             got == all
         }
         .Loop => s.playing && !s.follow
         .OpenArrange => s.page == .Arrange && !s.playing
         .Listen => s.playing && s.follow && s.tel[engine.TEL_BAR] >= BELLS_IN.to_f32()
-        .AddEcho => {
-            let .Some(t) = s.track_of(BELLS) else { return false }
-            for slot in 2..engine.SLOTS { if s.song.device(t, slot) == ECHO { return true } }
+        .AddEcho | .AddChorus => {
+            let .Some(t) = s.track_of(instrument_of(task)) else { return false }
+            for slot in 2..engine.SLOTS { if s.song.device(t, slot) == effect_of(task) { return true } }
             false
         }
         .Level => s.bells_moved(0)
@@ -419,6 +545,11 @@ priv fn leaves_a_trace(task: Task) -> bool {
 fn State.detour(s: State) -> Option<(Msg, str)> {
     let .Some(task) = s.task() else { return .None }
     if s.step_done() { return .None }
+    if task == .Swing {
+        if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see Swing.")) }
+        if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
+        return if !s.playing { .Some((.TogglePlay, "Press Play to hear the swing as you add it.")) } else { .None }
+    }
     let kind = instrument_of(task)
     let adds = task == .AddAudio || task == .AddDrums || task == .AddBass || task == .AddBells
     if kind == 0 || adds { return .None }
@@ -427,7 +558,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
         let next: Msg = if s.picking == .Some(.NewTrack) { .Choose(kind) } else { .Ask(.NewTrack) }
         return .Some((next, "The $name track isn't there. Press Add track, then $name, or press Undo."))
     }
-    if bars_of(task).1 > 0 {
+    if bars_of(task).1 > 0 && task != .PlaceFill {
         return if s.page != .Arrange { .Some((.Show(.Arrange), "This is done on the timeline. Press Arrange.")) } else { .None }
     }
     if task == .Balance || task == .Spread || task == .SendReverb {
@@ -441,6 +572,15 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Mix controls.")) }
     }
     if s.track != t { return .Some((.Track(t), "Another track is selected. Press $name in the track list.")) }
+    if task == .Darken || task == .Swell || task == .Ring {
+        if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Strings card.")) }
+        if !s.playing { return .Some((.TogglePlay, "Press Play to hear the sound change as you shape it.")) }
+        return .None
+    }
+    if task == .PlaceFill {
+        if s.pattern[t] != 1 { return .Some((.Pattern(1), "The fill is in pattern 2. Press 2 to choose it.")) }
+        return if s.page != .Arrange { .Some((.Show(.Arrange), "Press Arrange to see the timeline.")) } else { .None }
+    }
     if task == .FadeStart || task == .FadeEnd {
         let level = engine.param(t, 0, 0)
         if s.lane() != level { return .Some((.KnobDown(level), "Click Level on the Mix card to return to the strings’ level lane.")) }
@@ -450,9 +590,14 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
         if s.page != .Notes { return .Some((.Show(.Notes), "Press Audio to see the input and waveform.")) }
         if task == .HearTake && !s.has_take() { return .Some((.LastStep, "There is no take yet. Press Back to record one.")) }
     }
-    if notes_of(task).is_empty() { return .None }
+    if notes_of(task).is_empty() && task != .SoftHats { return .None }
     if s.page != .Notes { return .Some((.Show(.Notes), "The notes are on another page. Press Notes.")) }
-    if s.pattern[t] != 0 { return .Some((.Pattern(0), "This is pattern ${s.pattern[t] + 1}. Press 1, at the top, to go back to the one you started.")) }
+    let want = pattern_of(task)
+    if s.pattern[t] != want {
+        return .Some((.Pattern(want), if want == 0 { "This is pattern ${s.pattern[t] + 1}. Press 1, at the top, to go back to the one you started." } else { "Press ${want + 1}, at the top. The start of the fill is there already." }))
+    }
+    if task == .Fill && s.follow { return .Some((.Follow(false), "Song is playing the timeline. Press Pattern to hear the fill as you write it.")) }
+    if task == .SoftHats && s.pans { return .Some((.TogglePans, "The lane below shows Pan. Press Pan to switch it to Velocity.")) }
     .None
 }
 
@@ -460,15 +605,21 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
 pub fn State.lesson_warning(s: State) -> Option<str> {
     if s.detour() is .Some((_, why)) { return .Some(why.clone()) }
     let .Some(task) = s.task() else { return .None }
-    if (task == .PlayPractice || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if (task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press Pattern.") }
-    if task == .Listen && s.playing && !s.follow { return .Some("That is the patterns repeating, not the timeline. Press Song.") }
+    if task == .SoftHats && s.gesture == .None {
+        let (soft, loud) = s.soft_hats()
+        if s.hats().len() < 12 { return .Some("Some hats are missing. Press Back to fill in the Hat row.") }
+        if !loud { return .Some("The kick or clap got quieter too. Press Cmd-Z, then select only the hats.") }
+        if soft > 0 { return .Some("Only some of the hats changed. Select the whole row, then drag one bar to move them together.") }
+    }
+    if (task == .Listen || task == .HearFill) && s.playing && !s.follow { return .Some("That is the patterns repeating, not the timeline. Press Song.") }
     if task == .SaveIt && s.dirty && s.status.starts_with("Couldn't") { return .Some("${s.status}. Check that there is room on the disk, and that you may write to that folder.") }
     if s.track_of(instrument_of(task)) is .Some(t) {
         for n in notes_of(task) {
-            if s.gesture == .None && s.standing(t, n) == .Short { return .Some("A note is shorter than its outline. Drag the note's right end to where the outline ends.") }
+            if s.gesture == .None && s.standing(t, pattern_of(task), n) == .Short { return .Some("A note is shorter than its outline. Drag the note's right end to where the outline ends.") }
         }
     }
     // Drums always fit, but pitches can be scrolled away.
@@ -486,6 +637,12 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
         .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => .Some(.NextStep)
+        .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish => .Some(.NextStep)
+        .OpenBeat => .Some(.Show(.Notes))
+        .Swing => .Some(.KnobDown(SWING_KNOB))
+        .Darken => .Some(.KnobDown(engine.param(t, 1, 0)))
+        .Swell => .Some(.KnobDown(engine.param(t, 1, 4)))
+        .Ring => .Some(.KnobDown(engine.param(t, 1, 3)))
         .OpenMixer => .Some(.Show(.Mixer))
         .OpenLane | .Balance => .Some(.KnobDown(engine.param(t, 0, 0)))
         .Spread => .Some(.KnobDown(engine.param(t, 0, 1)))
@@ -498,11 +655,11 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
         .StopTake => .Some(.TogglePlay)
         .AddAudio | .AddDrums | .AddBass | .AddBells => .Some(if s.picking == .Some(.NewTrack) { .Choose(instrument_of(task)) } else { .Ask(.NewTrack) })
         .OpenNotes => .Some(if !s.drums() { .Track(t) } else { .Show(.Notes) })
-        .Loop => .Some(if s.follow { .Follow(false) } else { .TogglePlay })
+        .Loop | .LoopBeat => .Some(if s.follow { .Follow(false) } else { .TogglePlay })
         .OpenArrange => .Some(if s.playing { .TogglePlay } else { .Show(.Arrange) })
-        .Listen => if !s.follow { .Some(.Follow(true)) } else if !s.playing { .Some(.TogglePlay) } else { .None }
-        .AddEcho => match s.picking {
-            .Some(.Slot { slot, .. }) => .Some(if slot > 1 { .Choose(ECHO) } else { .Cancel })
+        .Listen | .HearFill => if !s.follow { .Some(.Follow(true)) } else if !s.playing { .Some(.TogglePlay) } else { .None }
+        .AddEcho | .AddChorus => match s.picking {
+            .Some(.Slot { slot, .. }) => .Some(if slot > 1 { .Choose(effect_of(task)) } else { .Cancel })
             .Some(.NewTrack) => .Some(.Cancel)
             .None => .Some(.Ask(.Slot { strip: t, slot: std.num.min(s.song.last_effect(t) + 1, engine.SLOTS - 1) }))
         }

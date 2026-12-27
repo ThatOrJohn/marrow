@@ -147,13 +147,14 @@ test "Learn opens from Home and goes back to it" {
     }
 }
 
-test "every recording step is brief enough for the strip" {
-    for task in RECORD_STEPS {
+test "every follow-up step is brief enough for the strip" {
+    for course in [Course.Recording, .Automation, .Mixing, .Beats, .Sound] { for step in 0..course.count() {
+        let task = Lesson { course, step }.current()
         let (name, what, why) = words_of(task)
         assert name.len() > 0 && name.len() < 40
         assert what.len() > 0 && what.len() < 200
         assert why.len() > 0 && why.len() < 260
-    }
+    } }
 }
 
 test "automation and mixing keep separate songs, steps and review states" {
@@ -279,6 +280,163 @@ test "Learn keys and pointer gestures reach the practice controls" {
                 assert practice.state.task() == .Some(.Balance) && practice.state.step_done()
             }
             while device.Sys.cmd_pop() != 0 {}
+        }
+    }
+}
+
+/// Leaves a lesson as closing the window would, and opens it from the disk.
+priv fn reopened(course: Course) -> State needs { std.sys.Fs } {
+    let .Ok(s) = open_next(course.destination("home")) else { return State.new(engine.Project.empty(), "missing") }
+    move s
+}
+
+test "the beat lesson goes from a plain beat to a fill, and undo reopens its steps" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Beats)
+        let bar_end = engine.BAR - 20
+        assert s.task() == .Some(.BeatIntro) && s.song.valid() && s.song.length() == 4 && !s.dirty
+        act(mut s, [.Show(.Arrange), .NextStep])
+        press_on(mut s)
+        assert s.page == .Notes && s.step_done()
+        act(mut s, [.NextStep])
+        press_on(mut s)
+        assert s.playing && !s.follow && s.step_done()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.Hats) && s.notes_left().len() == 16
+        act(mut s, [.RollDown { tick: 20, row: 2, grab: 10, how: .Plain }])
+        for i in 1..16u64 { act(mut s, [.RollMove { tick: i * engine.STEP + 20, row: 2 }]) }
+        act(mut s, [.Release])
+        assert s.step_done()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.SoftHats) && s.lesson_warning() is .None && !s.hats_picked()
+        // One hat by itself isn't the row, and the lesson says so.
+        act(mut s, [.VelocityDown { tick: engine.STEP, vel: 60, grab: 40 }, .Release])
+        assert !s.step_done() && s.lesson_warning() is .Some(_)
+        act(mut s, [.Undo])
+        // Everything together takes the kick down too.
+        act(mut s, [.SelectAll, .VelocityDown { tick: engine.STEP, vel: 60, grab: 40 }, .Release])
+        assert !s.step_done() && s.lesson_warning() is .Some(_)
+        act(mut s, [.Undo, .Escape])
+        act(mut s, [.RollDown { tick: 0, row: 3, grab: 10, how: .Extend }, .RollMove { tick: bar_end, row: 2 }, .Release])
+        assert s.hats_picked() && !s.step_done()
+        act(mut s, [.TogglePans])
+        assert s.aims_at(.TogglePans)
+        act(mut s, [.TogglePans, .VelocityDown { tick: 0, vel: 60, grab: 40 }, .Release])
+        assert s.step_done() && s.hats().len() == 16
+        act(mut s, [.Undo])
+        assert !s.step_done()
+        act(mut s, [.Redo, .NextStep, .Save])
+        assert lesson_label(.Beats, "home") == "Resume  ·  6 / 12"
+        // The next day.
+        let b = reopened(.Beats)
+        assert b.task() == .Some(.Swing) && b.song == s.song && b.aims_at(.Track(engine.MASTER))
+        act(mut b, [.Track(engine.MASTER)])
+        assert b.aims_at(.TogglePlay)
+        act(mut b, [.TogglePlay])
+        assert b.aims_at(.KnobDown(SWING_KNOB))
+        act(mut b, [.KnobDown(SWING_KNOB), .DragTo(80.0), .Release])
+        assert b.step_done()
+        act(mut b, [.NextStep])
+        assert b.task() == .Some(.Fill) && b.notes_left().len() == 5 && b.aims_at(.Track(0))
+        press_on(mut b)
+        assert b.track == 0 && b.pattern[0] == 1 && b.page == .Notes && b.detour() is .None
+        for n in b.notes_left() { act(mut b, [.RollDown { tick: n.start + 20, row: b.row_of(n), grab: 10, how: .Plain }, .Release]) }
+        assert b.step_done()
+        act(mut b, [.NextStep])
+        assert b.task() == .Some(.PlaceFill) && !b.step_done() && b.lesson_count() == (0, 1)
+        press_on(mut b)
+        assert b.page == .Arrange && !b.step_done()
+        act(mut b, [.ClipDown { t: 0, bar: 3 }, .Release])
+        assert b.step_done() && b.song.length() == 4
+        act(mut b, [.NextStep])
+        assert b.lesson_warning() is .Some(_)
+        press_on(mut b)
+        assert b.playing && b.follow && !b.step_done()
+        b.tel[engine.TEL_BAR] = 3.0
+        assert b.step_done()
+        act(mut b, [.NextStep, .TogglePlay, .NextStep, .Save, .NextStep])
+        assert b.task() == .Some(.BeatFinish) && lesson_label(.Beats, "home") == "Review"
+        assert reopened(.Beats).task() == .Some(.BeatIntro) && reopened(.Beats).song == b.song
+        // Without its bookmark, the song says how far the player got.
+        std.sys.write_text("home/Beats and rhythm.marrow/.beats-step", "nope")?
+        assert reopened(.Beats).task() == .Some(.HearFill)
+        assert lesson_label(.Sound, "home") == "Start"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the sound lesson shapes the strings without touching their notes" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Sound)
+        let was = s.song.clone()
+        assert s.task() == .Some(.SoundIntro)
+        act(mut s, [.NextStep])
+        press_on(mut s)
+        assert s.playing && s.follow && s.step_done()
+        act(mut s, [.NextStep])
+        for (task, knob, by) in [(Task.Darken, 0u64, -48.0f32), (.Swell, 4, 56.0), (.Ring, 3, 48.0)] {
+            let p = engine.param(1, 1, knob)
+            assert s.task() == .Some(task) && !s.step_done()
+            act(mut s, [.Track(0)])
+            assert s.aims_at(.Track(1))
+            act(mut s, [.Track(1)])
+            assert s.aims_at(.KnobDown(p))
+            act(mut s, [.KnobDown(p), .DragTo(by), .Release])
+            assert s.step_done()
+            act(mut s, [.Undo])
+            assert !s.step_done()
+            act(mut s, [.Redo, .NextStep, .Save])
+        }
+        assert lesson_label(.Sound, "home") == "Resume  ·  6 / 9"
+        let b = reopened(.Sound)
+        assert b.task() == .Some(.AddChorus) && b.track == 1 && b.song == s.song
+        press_on(mut b)
+        assert b.step_done() && b.song.device(1, 2) == CHORUS
+        act(mut b, [.NextStep, .NextStep, .Save, .NextStep])
+        assert b.task() == .Some(.SoundFinish) && lesson_label(.Sound, "home") == "Review"
+        assert b.song.notes == was.notes && b.song.timeline == was.timeline
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the new lessons change what is heard" {
+    let plain = beat_song()
+    for i in 0..16u64 { plain.apply(.Note { at: 0, n: engine.Note { start: i * engine.STEP, len: 240, pitch: 42, vel: 60 } }) }
+    let swung = plain.clone()
+    swung.apply(.Param { p: SWING_KNOB, v: 0.5 })
+    assert engine.bounce(plain).samples != engine.bounce(swung).samples
+    for (knob, v) in [(0u64, 0.2f32), (4, 0.7), (3, 0.85)] {
+        let p = practice_song()
+        let before = engine.bounce(p).samples.clone()
+        p.apply(.Param { p: engine.param(1, 1, knob), v })
+        assert engine.bounce(p).samples != before
+    }
+}
+
+test "all six lessons fit on the Learn screen and answer to their keys" {
+    provide { device.Sys, std.sys.MemFs } {
+        let root = ui.key("root").child("learn")
+        let rows: [(Course, str, u32); 6] = [
+            (.First, "first", '1'), (.Recording, "recording", '2'), (.Automation, "automation", '3')
+            (.Mixing, "mixing", '4'), (.Beats, "beats", '5'), (.Sound, "sound", '6'),
+        ]
+        let last: f32 = 0.0
+        for (course, id, key) in rows {
+            let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.marrow") }
+            menu.state.home = "home"
+            act(mut menu.state, [.BrowseLessons])
+            let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(menu.state, mut sh, ui.OutlineText {}, draw)
+            let .Some(head) = w.rect_of(root.child("head")) else { assert false; return }
+            let .Some(keys) = w.rect_of(root.child("keys")) else { assert false; return }
+            assert head.y >= 0.0 && keys.bottom() <= WIN_H
+            let .Some(button) = w.rect_of(root.child(id).child("open")) else { assert false; return }
+            assert button.y > last
+            last = button.bottom()
+            help_input(mut w, mut menu, .Key { key: .Char { ch: key } })
+            assert menu.state.next == .Some(course.destination("home"))
         }
     }
 }

@@ -87,7 +87,7 @@ fn mind_finder(mut s: State) needs { device.Sys, std.sys.Fs } {
 pub fn open_next(to: Next) -> Result<State, str> needs { std.sys.Fs } {
     let (path, song) = match to {
         .Song(p) => (p.clone(), engine.Project.empty())
-        .Practice { path, .. } => (path.clone(), practice_song())
+        .Practice { course, path } => (path.clone(), course.song())
         .Recording(p) => (p.clone(), recording_song())
         .Learn(p) => (p.clone(), engine.Project.empty())
         .Demo(p) => (p.clone(), engine.Project.demo())

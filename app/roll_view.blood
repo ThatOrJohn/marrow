@@ -204,6 +204,10 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
                     let h = VELOCITY_H * n.vel.to_f32() / 127.0
                     slab(mut bars, roll_x(s, n.start) + 1.0, VELOCITY_H - h, 4.0, h, note_ink(strip_ink(s.track), n.vel, on))
                 }
+                if s.task() == .Some(.SoftHats) && !s.step_done() && s.detour() is .None && s.hats_picked() {
+                    for y in [0.0f32, VELOCITY_H - 2.0] { slab(mut bars, 0.0, y, ROLL_W, 2.0, ink(AIM)) }
+                    for x in [0.0f32, ROLL_W - 2.0] { slab(mut bars, x, 0.0, 2.0, VELOCITY_H, ink(AIM)) }
+                }
                 v.tris(bars)
             }
             v.on_input { move e =>

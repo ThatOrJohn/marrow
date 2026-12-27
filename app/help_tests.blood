@@ -161,3 +161,64 @@ test "Quick Help fits below the rack and gives notices priority even in a lesson
         s.notice = ""
     }
 }
+
+test "Show me how opens the lesson about what is pointed at" {
+    provide { device.Sys, std.sys.MemFs } {
+        let root = ui.key("root")
+        let mid = root.child("middle")
+        let knobs = root.child("rack").child("d1").child("knobs")
+        let targets: [(ui.Id, Page, Course); 6] = [
+            (root.child("transport").child("pages").child("automate"), .Arrange, .Automation)
+            (root.child("mixer").child("channel2").child("fader"), .Mixer, .Mixing)
+            (mid.child("editor").child("dynamics").child("velocity"), .Notes, .Beats)
+            (knobs.child("k${engine.param(2, 1, 0)}"), .Arrange, .Sound)
+            (root.child("path").child("add"), .Arrange, .Sound)
+            (root.child("transport").child("pages").child("notes"), .Arrange, .First),
+        ]
+        let key = ui.Input.Key { key: .Char { ch: 'l' }, mods: ui.Mods { cmd: true } }
+        for (id, page, course) in targets {
+            let window = HelpWindow { state: State.new(engine.Project.demo(), "mine.marrow") }
+            window.state.home = "home"
+            window.state.quick_help = true
+            window.state.track = 2
+            window.state.page = page
+            show_notes(mut window.state)
+            let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
+            assert check_point(mut w, mut window.state, id, "Cmd-L opens the ${course.title()} lesson")
+            // Unsaved work is asked about first.
+            window.state.dirty = true
+            help_input(mut w, mut window, key)
+            assert window.state.asking && !window.state.leaving && window.state.next == .Some(course.destination("home"))
+        }
+        // With help closed, or in a lesson already, the key does nothing.
+        for i in 0..2u64 {
+            let window = HelpWindow { state: State.new(engine.Project.demo(), "mine.marrow") }
+            window.state.quick_help = i == 1
+            if i == 1 { window.state.lesson = .Some(Lesson {}) }
+            let w = ui.Scene.open<Msg>(4096, WIN_W, window_h(window.state))
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
+            let .Some(r) = w.rect_of(root.child("transport").child("pages").child("automate")) else { assert false; return }
+            help_input(mut w, mut window, .Move { x: r.x + 4.0, y: r.y + 4.0 })
+            help_input(mut w, mut window, key)
+            assert window.state.next is .None && !window.state.leaving
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Quick Help notices a level at zero, unless a lane moves it" {
+    let s = State.new(engine.Project.demo(), "quiet.marrow")
+    let level = engine.param(s.track, 0, 0)
+    assert sound_hint(s) is .None
+    s.song.apply(.Param { p: level, v: 0.0 })
+    assert (sound_hint(s) ?? "").contains("Level at zero")
+    s.song.apply(.Point { p: level, at: 0, v: 40000 })
+    assert sound_hint(s) is .None
+    s.song.apply(.Param { p: engine.param(engine.MASTER, 0, 0), v: 0.0 })
+    assert (sound_hint(s) ?? "").contains("Master Level")
+}

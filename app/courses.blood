@@ -2,7 +2,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound }
 
 const RECORD_STEPS: [Task; 8] = [
     .MicIntro, .AddAudio, .InputCheck, .CutTake, .HearTake, .StopTake, .SaveIt, .AudioFinish,
@@ -14,7 +14,19 @@ const AUTO_STEPS: [Task; 8] = [
 const MIX_STEPS: [Task; 9] = [
     .MixIntro, .OpenMixer, .PlayPractice, .Balance, .Spread, .SendReverb, .StopPractice, .SaveIt, .MixFinish,
 ]
+const BEAT_STEPS: [Task; 12] = [
+    .BeatIntro, .OpenBeat, .LoopBeat, .Hats, .SoftHats, .Swing, .Fill, .PlaceFill, .HearFill, .StopPractice, .SaveIt, .BeatFinish,
+]
+const SOUND_STEPS: [Task; 9] = [
+    .SoundIntro, .PlayPractice, .Darken, .Swell, .Ring, .AddChorus, .StopPractice, .SaveIt, .SoundFinish,
+]
 const STRINGS: u64 = 3
+/// The master's knob that delays every other sixteenth.
+const SWING_KNOB: u64 = engine.param(engine.MASTER, 0, 1)
+/// The row of the drum grid that has the closed hats.
+const HAT_ROW: u64 = 2
+/// The bar that the fill goes in, counted from 0.
+const FILL_BAR: u64 = 3
 
 fn Course.count(c: Course) -> u64 {
     match c {
@@ -22,6 +34,8 @@ fn Course.count(c: Course) -> u64 {
         .Recording => RECORD_STEPS.len()
         .Automation => AUTO_STEPS.len()
         .Mixing => MIX_STEPS.len()
+        .Beats => BEAT_STEPS.len()
+        .Sound => SOUND_STEPS.len()
     }
 }
 
@@ -31,6 +45,8 @@ fn Lesson.current(l: Lesson) -> Task {
         .Recording => RECORD_STEPS[l.step]
         .Automation => AUTO_STEPS[l.step]
         .Mixing => MIX_STEPS[l.step]
+        .Beats => BEAT_STEPS[l.step]
+        .Sound => SOUND_STEPS[l.step]
     }
 }
 
@@ -40,6 +56,20 @@ fn Course.folder(c: Course, home: str) -> str {
         .Recording => "$home/Recording audio.marrow"
         .Automation => "$home/Automation.marrow"
         .Mixing => "$home/Mixing.marrow"
+        .Beats => "$home/Beats and rhythm.marrow"
+        .Sound => "$home/Sound design.marrow"
+    }
+}
+
+/// What the player knows it as.
+fn Course.title(c: Course) -> str {
+    match c {
+        .First => "Make your first song"
+        .Recording => "Record audio"
+        .Automation => "Automation"
+        .Mixing => "Mixing"
+        .Beats => "Beats & Rhythm"
+        .Sound => "Sound Design"
     }
 }
 
@@ -47,7 +77,7 @@ fn Course.destination(c: Course, home: str) -> Next {
     match c {
         .First => .Learn(c.folder(home))
         .Recording => .Recording(c.folder(home))
-        .Automation | .Mixing => .Practice { course: c, path: c.folder(home) }
+        .Automation | .Mixing | .Beats | .Sound => .Practice { course: c, path: c.folder(home) }
     }
 }
 
@@ -58,6 +88,20 @@ fn practice_song() -> engine.Project {
     let demo = engine.Project.demo()
     for n in demo.notes[engine.clip_slot(2, 0)] { p.apply(.Note { at: engine.clip_slot(1, 0), n }) }
     for bar in 0..4u64 { p.apply(.Clip { t: 1, bar, v: 1 }) }
+    p
+}
+
+/// The song that a course starts from.
+fn Course.song(c: Course) -> engine.Project { if c == .Beats { beat_song() } else { practice_song() } }
+
+/// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
+fn beat_song() -> engine.Project {
+    let p = recording_song()
+    let at = engine.clip_slot(0, 1)
+    for (step, pitch) in [(0u64, 36u64), (4, 39), (8, 36)] {
+        p.apply(.Note { at, n: engine.Note { start: step * engine.STEP, len: 240, pitch, vel: 96 } })
+    }
+    for step in 0..12u64 { p.apply(.Note { at, n: engine.Note { start: step * engine.STEP, len: 240, pitch: 42, vel: 60 } }) }
     p
 }
 
@@ -84,6 +128,8 @@ priv fn Course.marker(c: Course, folder: str) -> str {
         .Recording => "$folder/.recording-step"
         .Automation => "$folder/.automation-step"
         .Mixing => "$folder/.mixing-step"
+        .Beats => "$folder/.beats-step"
+        .Sound => "$folder/.sound-step"
     }
 }
 
@@ -105,13 +151,13 @@ fn bookmark_lesson(mut s: State) needs { std.sys.Fs } {
 fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
     if course == .First {
         begin_lesson(mut s)
-    } else if course == .Automation || course == .Mixing {
+    } else if course != .Recording {
         s.span = 4
         let step: u64 = 0
         // Recover from the actual edits when the bookmark is missing or stale after recovery.
         for i in 0..course.count() {
-            let l = Lesson { course, step: i }
-            if s.practice_done(l.current()) { step = i + 1 }
+            s.lesson = .Some(Lesson { course, step: i })
+            if s.task() is .Some(task) && practice_trace(task) && s.step_done() { step = i + 1 }
         }
         s.lesson = .Some(Lesson { course, step })
     } else {
@@ -131,8 +177,9 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         // Nothing is playing yet, so there is nothing to stop.
         if s.task() == .Some(.StopTake) { s.lesson = .Some(Lesson { course, step: step - 1 }) }
     }
-    if s.lesson is .Some(l) && l.step >= 2 && (course == .Automation || course == .Mixing) {
-        s.page = if course == .Automation { .Automate } else { .Mixer }
+    if s.lesson is .Some(l) && l.step >= 2 && course == .Beats { s.page = .Notes }
+    if s.lesson is .Some(l) && l.step >= 2 && (course == .Automation || course == .Mixing || course == .Sound) {
+        s.page = if course == .Automation { .Automate } else if course == .Mixing { .Mixer } else { s.page }
         if s.track_of(STRINGS) is .Some(t) {
             s.track = t
             s.focus = t
@@ -147,6 +194,44 @@ fn lesson_label(c: Course, home: str) -> str needs { std.sys.Fs } {
         return if i + 1 == c.count() { "Review" } else { "Resume  ·  ${i + 1} / ${c.count()}" }
     }
     if find_song(folder).file is .Some(_) || (std.sys.Fs.exists("$folder/.recovery/song.json") ?? false) { "Resume" } else { "Start" }
+}
+
+/// Whether the practice song itself shows that a step was done.
+priv fn practice_trace(task: Task) -> bool {
+    match task {
+        .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => true
+        .Hats | .SoftHats | .Swing | .Fill | .PlaceFill => true
+        .Darken | .Swell | .Ring | .AddChorus => true
+        _ => false
+    }
+}
+
+/// The hats in the lesson's first pattern.
+fn State.hats(s: State) -> Vec<engine.Note> {
+    let .Some(t) = s.track_of(engine.DRUMS) else { return [] }
+    s.song.notes[engine.clip_slot(t, 0)].filter { n => engine.DRUM_KEYS[n.pitch % 12] == HAT_ROW }
+}
+
+/// Whether every hat is selected and nothing else is, so that a drag changes them together.
+fn State.hats_picked(s: State) -> bool {
+    let hats = s.hats()
+    let picked = s.picked()
+    if hats.is_empty() || picked.len() != hats.len() { return false }
+    for n in picked { if s.row_of(n) != HAT_ROW { return false } }
+    true
+}
+
+/// How many hats are quieter than the beat, and whether the rest of the beat is still loud.
+fn State.soft_hats(s: State) -> (u64, bool) {
+    let soft: u64 = 0
+    for n in s.hats() { if n.vel <= 80 { soft += 1 } }
+    let loud = true
+    if s.track_of(engine.DRUMS) is .Some(t) {
+        for n in s.song.notes[engine.clip_slot(t, 0)] {
+            if engine.DRUM_KEYS[n.pitch % 12] != HAT_ROW && n.vel < 85 { loud = false }
+        }
+    }
+    (soft, loud)
 }
 
 /// Check the resulting sound controls, regardless of which gesture changed them.
@@ -165,6 +250,9 @@ fn State.practice_done(s: State, task: Task) -> bool {
         .Balance => (s.song.params[level] - 0.45).abs() <= 0.06
         .Spread => (s.song.params[engine.param(t, 0, 1)] - 0.7).abs() <= 0.06
         .SendReverb => (s.song.params[engine.param(t, 0, 2)] - 0.25).abs() <= 0.06
+        .Darken => s.song.params[engine.param(t, 1, 0)] <= 0.32
+        .Swell => s.song.params[engine.param(t, 1, 4)] >= 0.58
+        .Ring => s.song.params[engine.param(t, 1, 3)] >= 0.72
         _ => false
     }
 }
