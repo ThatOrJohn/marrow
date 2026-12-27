@@ -308,6 +308,8 @@ pub struct State {
     pub learning: bool = false
     pub first_label: str = "Start"
     pub recording_label: str = "Start"
+    pub automation_label: str = "Start"
+    pub mixing_label: str = "Start"
     /// Where the player's songs are kept, unless they choose another place.
     pub home: str = ""
     /// The WAV file being made. Nothing else can be done until it is finished or stopped.
@@ -1061,6 +1063,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.songs = true
             s.first_label = lesson_label(.First, s.home)
             s.recording_label = lesson_label(.Recording, s.home)
+            s.automation_label = lesson_label(.Automation, s.home)
+            s.mixing_label = lesson_label(.Mixing, s.home)
         }
         .BackHome => s.learning = false
         .NewSong => ask_for_new(mut s)

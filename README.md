@@ -52,10 +52,12 @@ Click empty space to clear focus and select a track with **Cmd-Up** or **Cmd-Dow
 
 ## Learn
 
-**Learn** on the Home screen lists the lessons. Start with either one, and press **1** or **2** to open it from the keyboard.
+**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **4** to open a lesson from the keyboard.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
+- **Automation** takes 8 steps. Place two points on the Strings level lane to fade the chords over a steady drum beat. Listen back in Song mode.
+- **Mixing** takes 9 steps. Balance the strings against the drums, pan them to the right and send some of their sound to reverb. Use headphones or stereo speakers to hear the placement.
 
 Each lesson has its own practice song in `Music/Marrow`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 

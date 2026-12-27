@@ -7,6 +7,19 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    AutoIntro
+    OpenLane
+    FadeStart
+    FadeEnd
+    AutoFinish
+    MixIntro
+    OpenMixer
+    Balance
+    Spread
+    SendReverb
+    MixFinish
+    PlayPractice
+    StopPractice
     MicIntro
     AddAudio
     InputCheck
@@ -73,6 +86,71 @@ pub fn State.task(s: State) -> Option<Task> {
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .AutoIntro => (
+            "Draw a fade",
+            "Press Next to make the strings fade away over four bars of drums.",
+            "Automation remembers how a control changes over time. You’ll draw two points and hear the level move between them."
+        )
+        .OpenLane => (
+            "Find the level lane",
+            "Open Automate, select Strings and click Level in the Mix card if needed.",
+            "The lane shows time from left to right. Higher points mean louder strings. The drums have their own lane."
+        )
+        .FadeStart => (
+            "Set the starting level",
+            "Click inside the yellow circle high in the first bar.",
+            "Before the first point the level stays steady. Start high enough to hear the strings clearly."
+        )
+        .FadeEnd => (
+            "Bring the strings down",
+            "Click the low yellow circle in bar three. Look for a line sloping down between the points.",
+            "The second point sets the new level. Drag it left for a quicker fade or right for a slower one."
+        )
+        .AutoFinish => (
+            "Try the opposite",
+            "Press Finish. Try moving the first point low and the last one high for a fade in.",
+            "The drums stay steady because the lane belongs to Strings. Cmd-Z takes back the last edit."
+        )
+        .MixIntro => (
+            "Mix two tracks",
+            "Press Next to balance drums and strings. Use headphones or two speakers to hear the stereo placement.",
+            "You’ll change how loud the strings are, where they sit and how far away they sound."
+        )
+        .OpenMixer => (
+            "Open the mixer",
+            "Press Mixer or Cmd-4. Find the Strings channel next to Drums.",
+            "Each column controls one channel. The tall fader changes its level and the meter shows the peaks."
+        )
+        .Balance => (
+            "Make room for the drums",
+            "Drag the Strings fader down until it reads about 45. Keep the drums where they are.",
+            "Listen for the attack of each drum hit. Lowering a competing part can bring a quieter one forward."
+        )
+        .Spread => (
+            "Move the strings right",
+            "Drag Pan up on the Strings channel to about 70.",
+            "The center is 50. A little separation can make the two parts easier to follow."
+        )
+        .SendReverb => (
+            "Add a little space",
+            "Drag Reverb up on Strings to about 25. Listen for the sound that lingers after each chord.",
+            "This sends part of the strings to a shared reverb. The original sound stays in the mix."
+        )
+        .MixFinish => (
+            "Make the mix yours",
+            "Press Finish and try balancing the channels again at a quieter listening volume.",
+            "Listen for both parts. The numbers were starting points, and your ears can guide the next changes."
+        )
+        .PlayPractice => (
+            "Listen to the song",
+            "Press Song if needed, then Play or Space. Listen to the strings against the drums.",
+            "Song follows the timeline and its automation. Pattern repeats the notes without those changes."
+        )
+        .StopPractice => (
+            "Listen through the last bar",
+            "When you have heard the four bars, press Stop or Space.",
+            "Compare the strings with the steady drum beat. Go Back if you want to adjust your work."
+        )
         .MicIntro => (
             "Record your first take",
             "Put on headphones and press Next. You’ll record a short sound over four bars of drums.",
@@ -220,6 +298,7 @@ fn State.track_of(s: State, kind: u64) -> Option<u64> {
 /// The instrument that a step is about, or `0`.
 fn instrument_of(task: Task) -> u64 {
     match task {
+        .OpenLane | .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => STRINGS
         .AddAudio | .InputCheck | .CutTake | .HearTake => engine.AUDIO
         .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums => engine.DRUMS
         .AddBass | .BassLine | .LayBass => BASS
@@ -297,6 +376,12 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
+        .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => false
+        .OpenLane => s.page == .Automate && s.track_of(STRINGS) == .Some(s.track) && s.lane() == engine.param(s.track, 0, 0)
+        .OpenMixer => s.page == .Mixer
+        .PlayPractice => s.playing && s.follow
+        .StopPractice => !s.playing
+        .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => s.practice_done(task)
         .MicIntro | .InputCheck | .AudioFinish | .Welcome | .Finish => false
         .AddAudio => s.track_of(engine.AUDIO) is .Some(_)
         .CutTake => !s.taking && !s.recording && s.has_take()
@@ -345,7 +430,22 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     if bars_of(task).1 > 0 {
         return if s.page != .Arrange { .Some((.Show(.Arrange), "This is done on the timeline. Press Arrange.")) } else { .None }
     }
+    if task == .Balance || task == .Spread || task == .SendReverb {
+        if s.page != .Mixer { return .Some((.Show(.Mixer), "Press Mixer to see the Strings channel.")) }
+        if !s.follow { return .Some((.Follow(true), "Press Song to hear the arrangement.")) }
+        if !s.playing { return .Some((.TogglePlay, "Press Play to hear the adjustments as you make them.")) }
+        return .None
+    }
+    if task == .OpenLane || task == .FadeStart || task == .FadeEnd {
+        if s.page != .Automate { return .Some((.Show(.Automate), "Press Automate to see the lane.")) }
+        if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Mix controls.")) }
+    }
     if s.track != t { return .Some((.Track(t), "Another track is selected. Press $name in the track list.")) }
+    if task == .FadeStart || task == .FadeEnd {
+        let level = engine.param(t, 0, 0)
+        if s.lane() != level { return .Some((.KnobDown(level), "Click Level on the Mix card to return to the strings’ level lane.")) }
+        if s.lane_left > 0 { return .Some((.NextSpan, "Scroll the lane back to bar one, or cycle the displayed span to Show all.")) }
+    }
     if kind == engine.AUDIO {
         if s.page != .Notes { return .Some((.Show(.Notes), "Press Audio to see the input and waveform.")) }
         if task == .HearTake && !s.has_take() { return .Some((.LastStep, "There is no take yet. Press Back to record one.")) }
@@ -360,7 +460,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
 pub fn State.lesson_warning(s: State) -> Option<str> {
     if s.detour() is .Some((_, why)) { return .Some(why.clone()) }
     let .Some(task) = s.task() else { return .None }
-    if (task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if (task == .PlayPractice || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press Pattern.") }
@@ -385,6 +485,13 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
+        .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => .Some(.NextStep)
+        .OpenMixer => .Some(.Show(.Mixer))
+        .OpenLane | .Balance => .Some(.KnobDown(engine.param(t, 0, 0)))
+        .Spread => .Some(.KnobDown(engine.param(t, 0, 1)))
+        .SendReverb => .Some(.KnobDown(engine.param(t, 0, 2)))
+        .PlayPractice => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }
+        .StopPractice => .Some(.TogglePlay)
         .MicIntro | .InputCheck | .AudioFinish => .Some(.NextStep)
         .CutTake => if s.playing { .Some(.TogglePlay) } else if s.taking { .None } else { .Some(.Record) }
         .HearTake => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }

@@ -996,7 +996,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             if s.notice.len() > 0 { v.text("why", s.notice, dim) }
             way(mut v, s, "new", "New song", true, "Start an empty session.    Cmd N", .NewSong)
             way(mut v, s, "open", "Open song", false, "Choose a saved project.    Cmd O", .OpenSong)
-            way(mut v, s, "learn", "Learn", false, "Make your first song or record audio. Pick up where you left off.", .BrowseLessons)
+            way(mut v, s, "learn", "Learn", false, "Make a song, record audio, automate a fade or mix two tracks.", .BrowseLessons)
             if s.welcome {
                 way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Cancel)
             } else {
@@ -1015,18 +1015,22 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
 }
 
 priv fn course_row(mut v: ui.View<Msg>, s: State, course: Course, label: str) {
-    let first = course == .First
-    let color = if first { MASTER_INK } else { 0x53DEB8 }
+    let (key, number, name, goal, needs_text, color) = match course {
+        .First => ("first", "01", "Make your first song", "Write a beat and melody, arrange the parts and mix your song.", "No instrument needed", MASTER_INK)
+        .Recording => ("recording", "02", "Record audio", "Record a voice or instrument over a four-bar drum beat.", "Microphone and headphones", 0x53DEB8u32)
+        .Automation => ("automation", "03", "Automation", "Draw a fade so the strings give way to the drums.", "Two tracks ready to play", 0x74B4FFu32)
+        .Mixing => ("mixing", "04", "Mixing", "Balance the strings and drums with level, pan and reverb.", "Headphones or stereo speakers", 0xB09AFFu32)
+    }
     let title = v.style(words(17.0, ui.FACE_SEMIBOLD, TEXT))
     let small = v.style(words(12.5, ui.FACE_REGULAR, DIM))
     let index = v.style(words(13.0, ui.FACE_SEMIBOLD, color))
     let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(20.0) })
-    v.row(if first { "first" } else { "recording" }, ui.Box { style: st, gap: 18.0, align: .Center }) { mut v =>
-        v.text("number", if first { "01" } else { "02" }, index)
+    v.row(key, ui.Box { style: st, gap: 18.0, align: .Center }) { mut v =>
+        v.text("number", number, index)
         v.col("description", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
-            v.text("title", if first { "Make your first song" } else { "Record audio" }, title)
-            v.text("goal", if first { "Write a beat and melody, arrange the parts and mix your song." } else { "Record a voice or instrument over a four-bar drum beat." }, small)
-            v.text("needs", if first { "${course.count()} steps   ·   No instrument needed" } else { "${course.count()} steps   ·   Microphone and headphones" }, index)
+            v.text("title", name, title)
+            v.text("goal", goal, small)
+            v.text("needs", "${course.count()} steps   ·   $needs_text", index)
         }
         chip(mut v, s, "open", label, 136.0, .Some(color), .Go(course.destination(s.home)))
     }
@@ -1046,7 +1050,9 @@ priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
             v.text("intro", "Start anywhere. Each lesson has its own practice song. Save before leaving to keep your work.", dim)
             course_row(mut v, s, .First, s.first_label)
             course_row(mut v, s, .Recording, s.recording_label)
-            v.text("keys", "Press 1 or 2 to open a lesson. Follow the yellow outlines at your own pace.", dim)
+            course_row(mut v, s, .Automation, s.automation_label)
+            course_row(mut v, s, .Mixing, s.mixing_label)
+            v.text("keys", "Press 1–4 to open a lesson. Follow the yellow outlines at your own pace.", dim)
         }
     }
 }
@@ -1123,6 +1129,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Escape, NONE, .BackHome)
         v.key(.Char { ch: '1' }, NONE, .Go(Course.First.destination(s.home)))
         v.key(.Char { ch: '2' }, NONE, .Go(Course.Recording.destination(s.home)))
+        v.key(.Char { ch: '3' }, NONE, .Go(Course.Automation.destination(s.home)))
+        v.key(.Char { ch: '4' }, NONE, .Go(Course.Mixing.destination(s.home)))
         learn_screen(mut v, s)
         return
     }

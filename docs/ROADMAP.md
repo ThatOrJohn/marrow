@@ -171,7 +171,8 @@ Keep **Make Your First Song** short. Built on 2026-12-25, `app.learn.main` goes 
 #### P1 · Open Learn and get unstuck
 
 - **Shipped in 0.8.0** **Learn** opens **Make your first song** and **Record audio** in separate practice songs and resumes each one. As lessons are added, keep letting players start any of them, skip ahead and resume without prerequisites. Aim for 3–8 minutes per follow-up lesson. Open a suitable practice song and leave the player with something musical they made.
-- **[Starter]** Write one lesson at a time, starting with automation and mixing. Use the README walkthroughs, `app/lesson.blood` and `app/courses.blood`. Keep the checks based on what changed in the song.
+- **Added after 0.8.0** Automation teaches a two-point level fade. Mixing covers fader balance, pan and reverb sends. Each has a separate practice song and bookmark.
+- **[Starter]** Write one lesson at a time. Use the README walkthroughs, `app/lesson.blood` and `app/courses.blood`. Keep the checks based on what changed in the song.
 - Quick Help now checks audio output, mute, solo and empty tracks or patterns on selection. Expand this into **Why can't I hear anything?** on demand. Check the current song and devices for soloed or muted tracks, disconnected inputs, an empty arrangement and recording setup problems. Explain the cause and offer to show the relevant control or apply a specific fix. For example, if the drums are soloed and the bass is silent, offer **Show me** and **Clear solo**.
 
 #### P2 · Hear the difference and try it in your song

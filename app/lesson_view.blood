@@ -167,9 +167,10 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
     match task {
         .OpenNotes | .Kick | .Loop | .ClapAndHat | .AddDrums => picture_beat(mut c, now)
         .AddBass | .BassLine | .AddBells | .Melody => picture_drag(mut c, now)
+        .AutoIntro | .OpenLane | .FadeStart | .FadeEnd | .AutoFinish => picture_fade(mut c, now)
         .AddEcho => picture_echo(mut c, now)
-        .InputCheck | .CutTake | .HearTake | .Level => picture_level(mut c, now)
-        .Pan => picture_pan(mut c, now)
+        .Balance | .SendReverb | .OpenMixer | .InputCheck | .CutTake | .HearTake | .Level => picture_level(mut c, now)
+        .Spread | .Pan => picture_pan(mut c, now)
         _ => picture_song(mut c, now)
     }
 }
@@ -178,6 +179,12 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
 priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
     let task = l.current()
     let (name, what, why) = words_of(task)
+    if task == .FadeEnd && !s.practice_done(.FadeStart) {
+        what = "The starting point is missing. Click the high yellow circle first, then the low one."
+    }
+    if task == .StopPractice && !s.playing {
+        what = "Playback is stopped. Press Next to save, or Space to listen again."
+    }
     if task == .CutTake && s.taping {
         what = if s.recording { "Speak or clap along after the count-in. Press Space to stop and keep the take." } else { "Finishing the take…" }
     }
@@ -202,7 +209,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         }
         v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
             let last = l.step + 1 == l.course.count()
-            let read = task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+            let read = task == .AutoIntro || task == .MixIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
             chip(mut v, s, "next", if last { "Finish" } else if read { "Next" } else { "Skip this step" }, 132.0, .None, .NextStep)
             v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                 if l.step > 0 { chip(mut v, s, "back", "Back", 50.0, .None, .LastStep) }
@@ -210,4 +217,14 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
             }
         }
     }
+}
+
+priv fn picture_fade(mut c: ui.canvas.Ctx, clock: u64) {
+    let left = ui.canvas.Pt.new(18.0, 14.0)
+    let right = ui.canvas.Pt.new(150.0, 70.0)
+    c.line(left, right, ui.canvas.StrokeStyle { width: 2.0, ink: ink(LESSON_GREEN) })
+    for point in [left, right] { c.arc(point, 5.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 3.0, ink: ink(AIM) }) }
+    let t = between((clock % 180).to_f32(), 0.0, 150.0)
+    let x = 18.0 + 132.0 * t
+    box_in(mut c, x, 14.0 + 56.0 * t, 2.0, 62.0 - 56.0 * t, ink(TEXT))
 }

@@ -19,6 +19,10 @@ priv fn fader(mut v: ui.View<Msg>, s: State, t: u64) {
         slab_in(mut bars, 52.0, 5.0, y - 8.0, 25.0, 16.0, ink(BG))
         slab_in(mut bars, 52.0, 6.0, y - 7.0, 23.0, 14.0, ink(rgb))
         slab_in(mut bars, 52.0, 6.0, y - 1.0, 23.0, 2.0, ink(BG))
+        if s.aims_at(.KnobDown(p)) {
+            for x in [0.0f32, 50.0] { slab_in(mut bars, 52.0, x, 0.0, 2.0, 176.0, ink(AIM)) }
+            for top in [0.0f32, 174.0] { slab_in(mut bars, 52.0, 0.0, top, 52.0, 2.0, ink(AIM)) }
+        }
         v.tris(bars)
     }
     v.on_drag { ev => match ev.kind {
