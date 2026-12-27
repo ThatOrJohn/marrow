@@ -64,6 +64,12 @@ fn sound_hint(s: State) -> Option<str> {
         }
         return .Some("Track ${t + 1} is muted. Click M on its row to bring it back into the mix.")
     }
+    // A lane moves the level by itself, so a low knob says nothing then.
+    for strip in [t, engine.MASTER] {
+        let level = engine.param(strip, 0, 0)
+        if s.song.params[level] > 0.01 || !s.song.lanes[level].is_empty() { continue }
+        return .Some(if strip == engine.MASTER { "The Master Level is at zero, so nothing can be heard. Open Mixer and drag its fader up." } else { "Track ${t + 1} has its Level at zero. Open Mixer and drag its fader up." })
+    }
     if s.launching || s.recording { return .None }
     if s.tape() {
         for r in s.song.regions { if r.len > 0 && r.track == t { return .None } }
@@ -295,6 +301,23 @@ priv fn dial_detail(name: str, kind: u64) -> str {
     if name == "Rate" { return if kind == 7 { "Change the sampling rate for a rougher digital texture." } else { "Set how quickly the chorus moves." } }
     if name == "Amount" { return if kind == engine.DUCK { "Set how far this sound dips when the key track plays." } else { "Control how strongly loud peaks are compressed." } }
     "Listen to the change while a phrase loops."
+}
+
+/// The lesson that teaches what `hint` explains, going by the name in front of it. A lesson in hand comes
+/// first, and nothing should lead away from a recording or a modulator being assigned.
+fn lesson_about(s: State, hint: str) -> Option<Course> {
+    if s.lesson is .Some(_) || s.armed is .Some(_) || s.unfinished() || s.capturing || !s.notice.is_empty() { return .None }
+    let end = hint.find("  ·  ") ?? 0
+    if end == 0 { return .None }
+    let name = hint[0..end]
+    for x in ["Swing", "Velocity", "Pattern"] { if name == x { return .Some(.Beats) } }
+    for x in ["Cutoff", "Attack", "Release", "Add effect"] { if name == x { return .Some(.Sound) } }
+    for x in ["Mixer", "Level", "Pan", "Reverb"] { if name == x { return .Some(.Mixing) } }
+    for x in ["Automate", "Automation"] { if name == x { return .Some(.Automation) } }
+    for x in ["Audio", "Import WAV", "Input", "Hear input"] { if name == x { return .Some(.Recording) } }
+    if name == "Record" && s.tape() { return .Some(.Recording) }
+    for x in ["Arrange", "Notes", "Add track"] { if name == x { return .Some(.First) } }
+    .None
 }
 
 /// Existing hints use a middle dot between the control name and the explanation.

@@ -36,6 +36,8 @@ fn aim_notes(mut c: ui.canvas.Ctx, s: State) {
     if s.track_of(instrument_of(task)) != .Some(s.track) { return }
     let rows = s.roll_rows()
     let row_h = ROLL_H / rows.to_f32()
+    // The box to drag, which starts in the empty row below the hats.
+    if task == .SoftHats && !s.step_done() && !s.hats_picked() { outline(mut c, 0.0, HAT_ROW.to_f32() * row_h, ROLL_W, 2.0 * row_h) }
     for n in s.notes_left() {
         let (a, b) = (engine.clamp(roll_x(s, n.start), 0.0, ROLL_W), engine.clamp(roll_x(s, n.start + n.len), 0.0, ROLL_W))
         let down = row_down(s, s.row_of(n))
@@ -165,12 +167,15 @@ priv fn picture_pan(mut c: ui.canvas.Ctx, clock: u64) {
 priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
     let now = std.num.min(clock, PICTURE_TICKS - 1)
     match task {
+        .BeatIntro | .OpenBeat | .LoopBeat | .Hats | .SoftHats | .Swing | .Fill | .HearFill | .BeatFinish => picture_beat(mut c, now)
+        .SoundIntro | .Darken => picture_filter(mut c, now)
+        .Swell | .Ring | .SoundFinish => picture_envelope(mut c, now)
         .OpenNotes | .Kick | .Loop | .ClapAndHat | .AddDrums => picture_beat(mut c, now)
         .AddBass | .BassLine | .AddBells | .Melody => picture_drag(mut c, now)
         .AutoIntro | .OpenLane | .FadeStart | .FadeEnd | .AutoFinish => picture_fade(mut c, now)
         .AddEcho => picture_echo(mut c, now)
         .Balance | .SendReverb | .OpenMixer | .InputCheck | .CutTake | .HearTake | .Level => picture_level(mut c, now)
-        .Spread | .Pan => picture_pan(mut c, now)
+        .Spread | .Pan | .AddChorus => picture_pan(mut c, now)
         _ => picture_song(mut c, now)
     }
 }
@@ -209,7 +214,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         }
         v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
             let last = l.step + 1 == l.course.count()
-            let read = task == .AutoIntro || task == .MixIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+            let read = task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
             chip(mut v, s, "next", if last { "Finish" } else if read { "Next" } else { "Skip this step" }, 132.0, .None, .NextStep)
             v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                 if l.step > 0 { chip(mut v, s, "back", "Back", 50.0, .None, .LastStep) }
@@ -227,4 +232,26 @@ priv fn picture_fade(mut c: ui.canvas.Ctx, clock: u64) {
     let t = between((clock % 180).to_f32(), 0.0, 150.0)
     let x = 18.0 + 132.0 * t
     box_in(mut c, x, 14.0 + 56.0 * t, 2.0, 62.0 - 56.0 * t, ink(TEXT))
+}
+
+/// Low to high frequencies, with the high ones held back as the filter closes and opens.
+priv fn picture_filter(mut c: ui.canvas.Ctx, clock: u64) {
+    let edge = 9.0 + 6.0 * std.f32.cos((clock % 240).to_f32() / 240.0 * 6.2832)
+    for i in 0..16u64 {
+        let x = 4.0 + 10.0 * i.to_f32()
+        let tall = 60.0 - 2.0 * i.to_f32()
+        let left = tall * engine.clamp(1.0 - (i.to_f32() - edge) / 3.0, 0.06, 1.0)
+        box_in(mut c, x, 74.0 - tall, 8.0, tall, ink(WELL))
+        box_in(mut c, x, 74.0 - left, 8.0, left, ink(INKS[2]))
+    }
+}
+
+/// How loud one note is over time: it swells, holds, and fades after it ends.
+priv fn picture_envelope(mut c: ui.canvas.Ctx, clock: u64) {
+    let points: [(f32, f32); 4] = [(10.0, 72.0), (64.0, 16.0), (100.0, 16.0), (158.0, 72.0)]
+    for i in 0..3u64 {
+        let (a, b) = (points[i], points[i + 1])
+        c.line(ui.canvas.Pt.new(a.0, a.1), ui.canvas.Pt.new(b.0, b.1), ui.canvas.StrokeStyle { width: 2.5, ink: ink(INKS[2]) })
+    }
+    box_in(mut c, 10.0 + 148.0 * between((clock % 200).to_f32(), 0.0, 170.0), 8.0, 2.0, 66.0, ink(TEXT))
 }

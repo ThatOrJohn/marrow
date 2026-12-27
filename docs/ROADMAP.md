@@ -159,9 +159,9 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### In-app help and lessons
 
-#### Done through 0.8.1
+#### Done through 0.8.2
 
-**Home → Learn** has four independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Marrow checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has six independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Marrow checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
@@ -169,10 +169,14 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 | 2 | Record audio | 8 | Choose an input, record over a drum beat and listen back | 0.8.0 |
 | 3 | Automation | 8 | Place two level points to fade the strings while the drums stay steady | 0.8.1 |
 | 4 | Mixing | 9 | Balance two tracks, pan the strings and send them to reverb | 0.8.1 |
+| 5 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
+| 6 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
 
 Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
 
 **Quick Help** shipped in 0.8.0. The collapsible panel follows pointer hover and keyboard focus across the workstation. **Help ?** or `?` toggles it during playback. It checks for missing audio output, mute, solo, missing clips and empty patterns.
+
+**Show me how** arrived in 0.8.2. When a lesson covers the control being explained, Quick Help names it and Cmd-L opens it. `lesson_about` in `app/help.blood` holds the links. Quick Help also notices a track or master level at zero.
 
 #### P0 · Check what players can do unaided
 
@@ -181,7 +185,7 @@ Each lesson has a separate practice song and bookmark. **Save** keeps the edits 
 
 #### P1 · Connect help to lessons and troubleshoot playback
 
-- **[Starter]** Link relevant Quick Help entries to lessons with **Show me how**. Explain what to listen for and offer a short experiment, such as changing the Strings reverb send while the beat loops.
+- **[Starter]** Add an experiment to Quick Help entries. Explain what to listen for and offer a short experiment, such as changing the Strings reverb send while the beat loops.
 - **[Core]** Share control descriptions and shortcuts across tooltips, Quick Help, lessons, searchable help and the keyboard reference.
 - **[Core]** Expand the current checks into **Why can't I hear anything?** on demand. Check disconnected inputs, recording setup and empty arrangements. Offer to show the relevant control or apply a specific fix, such as **Clear solo**.
 
@@ -197,10 +201,10 @@ Each lesson has a separate practice song and bookmark. **Save** keeps the edits 
 
 | Track | Remaining lesson work |
 | --- | --- |
-| Beats & Rhythm | Vary velocity, add swing and write a drum fill |
+| Beats & Rhythm | Accent single hits, use finer grids and quantize a played beat |
 | Melody & Harmony | Build bass lines and chords from scales and layer parts |
 | Recording | Trim, split, fade and balance recorded takes |
-| Sound Design | Shape a sound with oscillators, envelopes, filters and modulators |
+| Sound Design | Shape a sound with oscillators and modulators |
 | Arrangement & Automation | Build sections and transitions, record knob moves and edit several points |
 | Mixing | Set gain, shape a part with EQ and compression, and route tracks through buses |
 | Live Performance | Launch clips, change scenes and capture a performance |

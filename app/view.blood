@@ -996,7 +996,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             if s.notice.len() > 0 { v.text("why", s.notice, dim) }
             way(mut v, s, "new", "New song", true, "Start an empty session.    Cmd N", .NewSong)
             way(mut v, s, "open", "Open song", false, "Choose a saved project.    Cmd O", .OpenSong)
-            way(mut v, s, "learn", "Learn", false, "Make a song, record audio, automate a fade or mix two tracks.", .BrowseLessons)
+            way(mut v, s, "learn", "Learn", false, "Six short lessons: songs, recording, beats, sound, fades and mixing.", .BrowseLessons)
             if s.welcome {
                 way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Cancel)
             } else {
@@ -1015,20 +1015,22 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
 }
 
 priv fn course_row(mut v: ui.View<Msg>, s: State, course: Course, label: str) {
-    let (key, number, name, goal, needs_text, color) = match course {
-        .First => ("first", "01", "Make your first song", "Write a beat and melody, arrange the parts and mix your song.", "No instrument needed", MASTER_INK)
-        .Recording => ("recording", "02", "Record audio", "Record a voice or instrument over a four-bar drum beat.", "Microphone and headphones", 0x53DEB8u32)
-        .Automation => ("automation", "03", "Automation", "Draw a fade so the strings give way to the drums.", "Two tracks ready to play", 0x74B4FFu32)
-        .Mixing => ("mixing", "04", "Mixing", "Balance the strings and drums with level, pan and reverb.", "Headphones or stereo speakers", 0xB09AFFu32)
+    let (key, number, goal, needs_text, color) = match course {
+        .First => ("first", "01", "Write a beat and melody, arrange the parts and mix your song.", "No instrument needed", MASTER_INK)
+        .Recording => ("recording", "02", "Record a voice or instrument over a four-bar drum beat.", "Microphone and headphones", 0x53DEB8u32)
+        .Automation => ("automation", "03", "Draw a fade so the strings give way to the drums.", "Two tracks ready to play", 0x74B4FFu32)
+        .Mixing => ("mixing", "04", "Balance the strings and drums with level, pan and reverb.", "Headphones or stereo speakers", 0xB09AFFu32)
+        .Beats => ("beats", "05", "Turn a plain beat into a groove with hats, swing and a fill.", "Drums ready to play", 0xFF8A70u32)
+        .Sound => ("sound", "06", "Shape bright strings into a soft, wide pad.", "Two tracks ready to play", 0xF2A6D8u32)
     }
     let title = v.style(words(17.0, ui.FACE_SEMIBOLD, TEXT))
     let small = v.style(words(12.5, ui.FACE_REGULAR, DIM))
     let index = v.style(words(13.0, ui.FACE_SEMIBOLD, color))
-    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(20.0) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(20.0, 13.0) })
     v.row(key, ui.Box { style: st, gap: 18.0, align: .Center }) { mut v =>
         v.text("number", number, index)
-        v.col("description", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
-            v.text("title", name, title)
+        v.col("description", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+            v.text("title", course.title(), title)
             v.text("goal", goal, small)
             v.text("needs", "${course.count()} steps   ·   $needs_text", index)
         }
@@ -1041,7 +1043,7 @@ priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
     let title = v.style(words(30.0, ui.FACE_SEMIBOLD, TEXT))
     let dim = v.style(words(13.0, ui.FACE_REGULAR, DIM))
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
-        v.col("learn", ui.Box { w: .Fixed(690.0), gap: 16.0 }) { mut v =>
+        v.col("learn", ui.Box { w: .Fixed(690.0), gap: 11.0 }) { mut v =>
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Learn", title)
                 v.space()
@@ -1052,7 +1054,9 @@ priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
             course_row(mut v, s, .Recording, s.recording_label)
             course_row(mut v, s, .Automation, s.automation_label)
             course_row(mut v, s, .Mixing, s.mixing_label)
-            v.text("keys", "Press 1–4 to open a lesson. Follow the yellow outlines at your own pace.", dim)
+            course_row(mut v, s, .Beats, s.beats_label)
+            course_row(mut v, s, .Sound, s.sound_label)
+            v.text("keys", "Press 1–6 to open a lesson. Follow the yellow outlines at your own pace.", dim)
         }
     }
 }
@@ -1131,6 +1135,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: '2' }, NONE, .Go(Course.Recording.destination(s.home)))
         v.key(.Char { ch: '3' }, NONE, .Go(Course.Automation.destination(s.home)))
         v.key(.Char { ch: '4' }, NONE, .Go(Course.Mixing.destination(s.home)))
+        v.key(.Char { ch: '5' }, NONE, .Go(Course.Beats.destination(s.home)))
+        v.key(.Char { ch: '6' }, NONE, .Go(Course.Sound.destination(s.home)))
         learn_screen(mut v, s)
         return
     }
@@ -1253,6 +1259,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             let h = help_id(s, mut v)
             editor_help(s, root_id, h, mut v)
         } else { "" }
+        let more = lesson_about(s, help)
+        // A key, not a button: moving the pointer to a button would change what is being explained.
+        if more is .Some(course) { v.key(.Char { ch: 'l' }, cmd, .Go(course.destination(s.home))) }
         let hint = if s.notice.len() > 0 {
             s.notice.clone()
         } else if !help.is_empty() {
@@ -1280,12 +1289,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 "Click or drag to write notes. Drag a note to move it, or its end to stretch it. Shift-drag selects, option-drag copies, Control-drag erases. R records, Q quantizes, B slides."
             }
         }
-        footer(mut v, s, hint, dim)
+        footer(mut v, s, hint, more, dim)
     }
 }
 
 /// Keep the toggle at the same control ID in both layouts so opening help preserves Tab order.
-priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, dim: ui.StyleId) {
+priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, more: Option<Course>, dim: ui.StyleId) {
     let load = s.tel[engine.TEL_LOAD]
     let status = if load < 0.0 { "No audio output" } else if s.status.len() > 0 && !s.dirty { s.status.clone() } else { "Engine ${percent(load)}%" }
     let midi = if s.keyboards == 0 { "No MIDI keyboard" } else if s.keyboards == 1 { "1 MIDI input" } else { "${s.keyboards} MIDI inputs" }
@@ -1307,6 +1316,7 @@ priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, dim: ui.StyleId) {
     let body = v.style(words(13.0, ui.FACE_REGULAR, TEXT))
     let rule = v.style(ui.Style { bg: .Some(ink(LINE)) })
     let (title, detail) = help_lines(hint, notice)
+    if more is .Some(course) { title = "$title      Show me how: Cmd-L opens the ${course.title()} lesson" }
     v.row("foot", ui.Box { h: .Fixed(54.0), gap: 12.0, align: .Center, style: box }) { mut v =>
         chip(mut v, s, "help", "Hide help  ?", 86.0, .Some(0x53DEB8), .ToggleHelp)
         v.col("panel", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>

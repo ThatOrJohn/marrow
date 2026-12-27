@@ -110,6 +110,7 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
     menu.learning = true
     menu.first_label = "Resume  ·  7 / 20"
     menu.automation_label = "Resume  ·  4 / 8"
+    menu.beats_label = "Review"
     if !shoot("$dir/learn.png", move menu) { ok = false }
     for (name, course) in [("automation", app.Course.Automation), ("mixing", app.Course.Mixing)] {
         let .Ok(s) = app.open_next(course.destination("home")) else { return false }
@@ -124,6 +125,24 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
             s.page = .Mixer
             s.playing = true
         }
+        if !shoot("$dir/lesson_$name.png", move s) { ok = false }
+    }
+    let more: [(str, app.Course, u64); 8] = [
+        ("beat_intro", .Beats, 0), ("hats", .Beats, 3), ("soft_hats", .Beats, 4), ("swing", .Beats, 5), ("fill", .Beats, 6)
+        ("place_fill", .Beats, 7), ("darken", .Sound, 2), ("chorus", .Sound, 5),
+    ]
+    for (name, course, step) in more {
+        let .Ok(s) = app.open_next(course.destination("home")) else { return false }
+        s.playing = true
+        s.follow = course == .Sound
+        s.page = if step == 7 { .Arrange } else { .Notes }
+        if course == .Beats && step > 3 {
+            for i in 0..16u64 { s.song.apply(.Note { at: 0, n: engine.Note { start: i * engine.STEP, len: 240, pitch: 42, vel: if step > 4 { 60 } else { 100 } } }) }
+        }
+        s.track = if step == 5 && course == .Beats { engine.MASTER } else if course == .Sound { 1 } else { 0 }
+        if step == 6 || step == 7 { s.pattern[0] = 1 }
+        app.show_notes(mut s)
+        s.lesson = .Some(app.Lesson { course, step, clock: 110 })
         if !shoot("$dir/lesson_$name.png", move s) { ok = false }
     }
     for (name, step) in [("mic", 0u64), ("add_audio", 1), ("input", 2), ("take", 3)] {
