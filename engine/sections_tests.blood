@@ -1,0 +1,200 @@
+namespace engine
+
+/// One audio track, with eight bars of a sound that never repeats. A bar at 120 BPM is 96000 frames.
+priv fn long_take() -> Project {
+    let p = Project.empty()
+    for c in p.add_track(1, AUDIO) { p.apply(c) }
+    p.sounds = ["a.wav"]
+    put(mut p, 0, Region { track: 1, len: 768000 })
+    p
+}
+
+/// `p` after an edit, having checked that it is still a song, and that undo and the queue to the engine are exact.
+priv fn after(p: Project, what: Section, from: u64, to: u64) -> Project {
+    let .Some(order) = p.section_order(what, from, to) else { assert false; return p.clone() }
+    assert order.len() == BARS
+    let .Some(edits) = p.reorder(order) else { assert false; return p.clone() }
+    let q = p.clone()
+    let back: Vec<Cmd> = []
+    for c in edits {
+        assert Cmd.decode(c.encode()) == .Some(c)
+        let .Some(b) = q.inverse(c) else { assert false; return q }
+        back.push(b)
+        q.apply(c)
+    }
+    assert q.valid()
+    let was = q.clone()
+    back.reverse()
+    for c in back { was.apply(c) }
+    assert was == p
+    q
+}
+
+priv fn patterns(p: Project, t: u64, bars: u64) -> Vec<u64> { p.timeline.slice(t * BARS, t * BARS + bars) }
+
+/// The biggest difference between `frames` of two bounces, from frame `i` of one and `j` of the other.
+priv fn differ(a: [f32], i: u64, b: [f32], j: u64, frames: u64) -> f32 {
+    let top: f32 = 0.0
+    for n in 0..frames * 2 { top = std.num.max(top, (a[i * 2 + n] - b[j * 2 + n]).abs()) }
+    top
+}
+
+test "a section edit moves patterns and markers on every track" {
+    let p = Project.empty()
+    for t in [0u64, 2] { for c in p.add_track(t, 2) { p.apply(c) } }
+    for bar in 0..6u64 {
+        p.apply(.Clip { t: 0, bar, v: bar + 1 })
+        p.apply(.Clip { t: 2, bar, v: 6 - bar })
+    }
+    let verse = p.intern("Verse")
+    p.apply(.Setting { i: MARKER + 2, v: verse })
+
+    let q = after(p, .Duplicate, 1, 3)
+    assert patterns(q, 0, 9) == [1, 2, 3, 2, 3, 4, 5, 6, 0]
+    assert patterns(q, 2, 9) == [6, 5, 4, 5, 4, 3, 2, 1, 0]
+    assert q.label(MARKER + 2) == "Verse" && q.label(MARKER + 4) == "Verse"
+
+    let q = after(p, .Insert, 1, 3)
+    assert patterns(q, 0, 9) == [1, 0, 0, 2, 3, 4, 5, 6, 0]
+    assert q.label(MARKER + 2) == "" && q.label(MARKER + 4) == "Verse"
+
+    let q = after(p, .Delete, 1, 3)
+    assert patterns(q, 0, 6) == [1, 4, 5, 6, 0, 0]
+    assert q.label(MARKER + 2) == ""
+
+    assert patterns(after(p, .Move(5), 1, 3), 0, 7) == [1, 4, 5, 2, 3, 6, 0]
+    assert patterns(after(p, .Move(0), 1, 3), 2, 7) == [5, 4, 6, 3, 2, 1, 0]
+    assert patterns(after(p, .Move(64), 0, 1), 0, 6) == [2, 3, 4, 5, 6, 0]
+    assert after(p, .Move(2), 1, 3) == p && after(p, .Move(1), 1, 3) == p && after(p, .Move(3), 1, 3) == p
+}
+
+test "a section edit refuses to push anything off the end" {
+    let p = Project.empty()
+    for c in p.add_track(0, 2) { p.apply(c) }
+    p.apply(.Clip { t: 0, bar: 61, v: 1 })
+    assert p.section_order(.Duplicate, 0, 2) is .Some(_) && p.section_order(.Duplicate, 0, 3) is .None
+    assert p.section_order(.Insert, 0, 2) is .Some(_) && p.section_order(.Insert, 0, 3) is .None
+    // Nothing comes after it, so nothing is pushed.
+    assert p.section_order(.Insert, 62, 64) is .Some(_)
+    assert p.section_order(.Duplicate, 62, 64) is .None
+    assert p.section_order(.Delete, 0, 64) is .Some(_)
+    assert p.section_order(.Delete, 3, 3) is .None && p.section_order(.Delete, 60, 65) is .None
+    let name = p.intern("End")
+    p.apply(.Setting { i: MARKER + 63, v: name })
+    assert p.section_order(.Duplicate, 0, 1) is .None
+}
+
+test "duplicated audio repeats the same samples, and deleting the copy puts the sound back" {
+    let p = long_take()
+    let sound = hiss(768000)
+    let before = bounce_with(p, [sound.clone()]).samples
+    let q = after(p, .Duplicate, 1, 3)
+    assert q.length() == 10
+    let twice = bounce_with(q, [sound.clone()]).samples
+    let bar: u64 = 96000
+    // Past the few frames that a cut takes to fade.
+    let edge: u64 = 200
+    assert differ(twice, 20000, before, 20000, 3 * bar - 20000) < 0.0001
+    assert differ(twice, 3 * bar + edge, before, bar + edge, 2 * bar - edge) < 0.0001
+    assert differ(twice, 5 * bar + edge, before, 3 * bar + edge, 5 * bar - edge) < 0.0001
+    let again = bounce_with(after(q, .Delete, 3, 5), [sound.clone()]).samples
+    assert differ(again, 0, before, 0, 8 * bar) < 0.0001
+}
+
+test "cutting audio keeps its gain and outer fades, and silence is silent" {
+    let p = long_take()
+    put(mut p, 0, Region { track: 1, at: BEAT, len: 384000, gain: 570, fade_in: 120, fade_out: 80 })
+    let q = after(p, .Insert, 2, 4)
+    assert q.regions[0] == Region { track: 1, at: BEAT, len: 168000, gain: 570, fade_in: 120 }
+    assert q.regions[1] == Region { track: 1, at: 4 * BAR, from: 168000, len: 216000, gain: 570, fade_out: 80 }
+    let out = bounce_with(q, [hiss(768000)]).samples
+    for n in 2 * 96000 + 200..4 * 96000 { assert out[n * 2].abs() < 0.0001 }
+    // A clip that only just crosses the line doesn't leave a sliver behind.
+    put(mut p, 0, Region { track: 1, len: 96001 })
+    assert after(p, .Duplicate, 1, 2).free_regions(REGIONS).len() == REGIONS - 1
+}
+
+test "audio stops at the end of its section but can ring on past the song" {
+    let p = long_take()
+    put(mut p, 0, Region { track: 1, at: 63 * BAR, len: 200000 })
+    let q = after(p, .Delete, 0, 1)
+    assert q.regions[0].at == 62 * BAR && q.regions[0].len == 200000
+    assert after(p, .Move(0), 63, 64).regions[0].len == 96000
+}
+
+test "automation keeps its values at every cut and holds through new silence" {
+    let p = long_take()
+    let k = param(1, 0, 1)
+    p.apply(.Point { p: k, at: 0, v: 0 })
+    p.apply(.Point { p: k, at: 4 * BAR, v: 61440 })
+    for (what, from, to) in [(Section.Duplicate, 1u64, 2u64), (.Delete, 1, 2), (.Move(4), 1, 2), (.Insert, 2, 3)] {
+        let .Some(order) = p.section_order(what, from, to) else { assert false; return }
+        let q = after(p, what, from, to)
+        for bar in 0..BARS {
+            if order[bar] == BARS { continue }
+            for step in 0..16u64 {
+                let (x, y) = (value_at(q.lanes[k], (bar * BAR + step * STEP).to_f64()), value_at(p.lanes[k], (order[bar] * BAR + step * STEP).to_f64()))
+                assert (x - y).abs() < 0.0001
+            }
+        }
+    }
+    let q = after(p, .Insert, 2, 3)
+    let held = value_at(p.lanes[k], (2 * BAR - 1).to_f64())
+    assert (value_at(q.lanes[k], (2 * BAR + BEAT).to_f64()) - held).abs() < 0.0001
+    // A level lane gains no points, however often it is cut, and never runs out of them.
+    p.apply(.Unpoint { p: k, at: 0 })
+    let q = after(after(p, .Duplicate, 6, 8), .Insert, 7, 9)
+    assert q.lanes[k] == p.lanes[k]
+    assert after(p, .Delete, 3, 6).lanes[k].len() == 1
+}
+
+test "a section takes its tempo along, and audio keeps its speed" {
+    let p = long_take()
+    // 120, then 240 from bar 3 on.
+    p.apply(.Point { p: TEMPO, at: 0, v: 80 * BPM })
+    p.apply(.Point { p: TEMPO, at: 2 * BAR - 1, v: 80 * BPM })
+    p.apply(.Point { p: TEMPO, at: 2 * BAR, v: 200 * BPM })
+    put(mut p, 0, Region { track: 1, len: 240000 })
+    let q = after(p, .Move(0), 2, 3)
+    assert q.tempo_at(0.0) == 240.0 && q.tempo_at(BAR.to_f64()) == 120.0 && q.tempo_at((3 * BAR).to_f64()) == 240.0
+    let own: Vec<Region> = []
+    for r in q.regions { if r.len > 0 { own.push(r) } }
+    assert own.len() == 2
+    // The first piece in the new order keeps the clip's place in the table.
+    assert own[0].at == 0 && own[0].from == 192000 && own[0].len == 48000
+    assert own[1].at == BAR && own[1].from == 0 && own[1].len == 192000
+}
+
+test "a section edit changes nothing when the clips or a lane would overflow, and leaves removed tracks alone" {
+    let p = long_take()
+    for i in 0..REGIONS { put(mut p, i, Region { track: 1, len: 480 }) }
+    let .Some(order) = p.section_order(.Duplicate, 0, 1) else { assert false; return }
+    assert p.reorder(order) is .None
+    let q = long_take()
+    for i in 0..POINTS { q.apply(.Point { p: param(1, 0, 0), at: i, v: i }) }
+    assert q.reorder(order) is .None
+    let r = long_take()
+    for c in r.add_track(0, 2) { r.apply(c) }
+    r.apply(.Clip { t: 0, bar: 0, v: 1 })
+    r.apply(.Device { strip: 0, slot: 1, kind: 0 })
+    assert patterns(after(r, .Duplicate, 0, 1), 0, 2) == [1, 0]
+}
+
+test "a long pattern that a cut has shifted is noticed" {
+    let p = Project.empty()
+    for c in p.add_track(3, 2) { p.apply(c) }
+    p.apply(.Length { at: clip_slot(3, 0), bars: 4 })
+    for bar in 0..8u64 { p.apply(.Clip { t: 3, bar, v: 1 }) }
+    let cases: [(u64, u64, Option<(u64, u64)>); 3] = [(0, 4, .None), (4, 8, .None), (0, 2, .Some((3, 2)))]
+    for (from, to, want) in cases {
+        let .Some(order) = p.section_order(.Duplicate, from, to) else { assert false; return }
+        assert after(p, .Duplicate, from, to).shifted(p, order) == want
+    }
+}
+
+test "the demo with its drop played twice is still a song that bounces" {
+    let p = Project.demo()
+    let q = after(p, .Duplicate, 4, 8)
+    assert q.length() == p.length() + 4
+    for t in 0..6u64 { assert patterns(q, t, 12).slice(8, 12) == patterns(p, t, 8).slice(4, 8) }
+}

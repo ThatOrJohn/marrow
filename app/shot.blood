@@ -163,8 +163,8 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson") {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help]")
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
@@ -174,6 +174,26 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             s.quick_help = true
             s.song.mute[1] = true
             return if shoot("${args[0]}/help.png", move s) { 0 } else { 1 }
+        }
+        if part == "section" {
+            let s = mid_song(1, .Arrange)
+            s.cycle_start = 4
+            s.cycle_end = 8
+            s.cue = 12
+            let chosen = shoot("${args[0]}/section.png", move s)
+            let mid = app.State.new(engine.Project.demo(), "song.json")
+            let moves = ui.Cmds.new<app.Msg>()
+            provide { device.Sys, std.sys.MemFs } {
+                for m in [app.Msg.RulerDown(4), .RulerMove(6)] { app.update(mut mid, m, mut moves) }
+            }
+            if !shoot("${args[0]}/section_drag.png", move mid) { chosen = false }
+            // The same bars chosen by a drag and duplicated, as the window does it.
+            let twice = app.State.new(engine.Project.demo(), "song.json")
+            let cmds = ui.Cmds.new<app.Msg>()
+            provide { device.Sys, std.sys.MemFs } {
+                for m in [app.Msg.RulerDown(4), .RulerMove(5), .RulerMove(7), .Release, .Command(40)] { app.update(mut twice, m, mut cmds) }
+            }
+            return if chosen && shoot("${args[0]}/section_twice.png", move twice) { 0 } else { 1 }
         }
         let taught = part == "app"
         // The songs in them are only pretend.

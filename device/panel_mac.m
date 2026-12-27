@@ -79,11 +79,30 @@ uint64_t daw_name_wav(const uint8_t *home, size_t home_len, const uint8_t *name,
 // The song that Finder last asked for, until the window takes it. Main thread only.
 static NSString *asked_for;
 
+// The window shows no title bar, but macOS still treats a strip along the top as one: a drag there moves the
+// window, and a double-click zooms it. The top row of buttons reaches into that strip, so pressing Undo twice
+// zoomed. A window that can't be moved does neither, so it is one while the pointer is on that row. The bare
+// space around the row, in points, stays a title bar.
+static const CGFloat MARGIN = 13, LIGHTS = 64;
+
+static void mind_title_bar(NSEvent *e) {
+  NSWindow *w = e.window;
+  // File dialogs are windows too, and look after themselves.
+  if (![w isMemberOfClass:NSWindow.class] || !w.titlebarAppearsTransparent) return;
+  NSPoint p = e.locationInWindow;
+  BOOL strip = p.y >= NSMaxY(w.contentLayoutRect);
+  BOOL bare = w.frame.size.height - p.y <= MARGIN || p.x <= LIGHTS;
+  BOOL movable = !strip || bare;
+  if (w.movable != movable) w.movable = movable;
+}
+
 @interface DawOpens : NSObject
 @end
 @implementation DawOpens
 - (void)ready:(NSNotification *)n {
   (void)n;
+  [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved | NSEventMaskLeftMouseDown
+                                        handler:^NSEvent *(NSEvent *e) { mind_title_bar(e); return e; }];
   [NSAppleEventManager.sharedAppleEventManager setEventHandler:self
                                                    andSelector:@selector(open:reply:)
                                                  forEventClass:kCoreEventClass
@@ -100,7 +119,8 @@ static NSString *asked_for;
 }
 @end
 
-// Main thread, before the window opens. From then on, songs double-clicked in Finder wait in `daw_opened`.
+// Main thread, before the window opens. From then on, songs double-clicked in Finder wait in `daw_opened`, and
+// quick presses on the top row of buttons don't zoom the window.
 void daw_catch_opens(void) {
   static DawOpens *it;
   if (it) return;

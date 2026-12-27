@@ -14,7 +14,7 @@ priv fn tone(frames: u64) -> Vec<f32> {
 }
 
 /// Never the same twice, so that being a frame out shows.
-priv fn hiss(frames: u64) -> Vec<f32> {
+fn hiss(frames: u64) -> Vec<f32> {
     let out: Vec<f32> = []
     let x: u64 = 12345
     for _ in 0..frames * 2 {
@@ -32,7 +32,7 @@ priv fn tape() -> Project {
     p
 }
 
-priv fn put(mut p: Project, i: u64, r: Region) { for c in p.reshape(i, r) { p.apply(c) } }
+fn put(mut p: Project, i: u64, r: Region) { for c in p.reshape(i, r) { p.apply(c) } }
 
 priv fn frames_of(mut e: Engine, lanes: Lanes, frames: u64) -> Vec<f32> {
     let out: Vec<f32> = Vec.filled(frames * 2, 0.0)

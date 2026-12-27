@@ -107,7 +107,24 @@ Why? A song that is quieter or louder than others is awkward in a playlist, and 
 
 **Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
 
-**Arrange.** Click the first bar on the ruler and choose **Arrange → Set Loop Start at Cue**. Click the last bar and choose **Loop Through Cue**. The orange line marks the inclusive range. Clear Loop returns to normal playback. To mark a section, click a bar and choose **Name Marker at Cue**. Yellow ticks identify markers. Jump between them from Arrange, or click a marked bar to see its name. Cmd-= and Cmd-minus zoom around the cue. Use Previous Page and Next Page to move through the song, or Cmd-0 to fit it. Markers are saved. Loop and zoom are temporary and don't shorten exports.
+**Sections.** A section is a run of bars on every track at once, such as a verse. Turn one loop into a whole song by repeating it, then changing each copy. Drag across the bar numbers to choose one. It is shaded through every track as you drag, and its bars are named below the timeline, so check both before you let go. It loops when you press Play, and these buttons take the place of the pattern buttons:
+
+| Press | To |
+|---|---|
+| **Duplicate** (Shift-Cmd-D) | Play the section again right after itself. The rest of the song moves along |
+| **Insert empty bars** | Make room in front of it, as long as the section is |
+| **Move to bar** | Put it in front of another bar. Click that bar's number first |
+| **Delete bars** | Take it out and close the gap |
+| **Clear** (Esc) | Stop looping it, and choose nothing |
+
+Patterns, audio clips, automation, tempo changes and markers all move together, and one Undo takes it all back. Audio is cut at the edges of the section, and keeps playing from the same place in the recording. A pattern always starts from its beginning where its clip does, so cutting through a long one can change which part of it plays. Marrow says so when that happens. A song still holds 64 bars, and Marrow refuses an edit that would push music past the end. To hear it on the demo:
+
+1. Drag across the bar numbers from 5 to 8, and press Space. That part loops.
+2. Press **Duplicate**. Bars 9 to 12 are now a copy, and they are chosen.
+3. Press **Clear**, click bar 5 and press Space. The part plays twice before the song goes on.
+4. Press **Undo** to put the song back.
+
+**Arrange.** The Arrange menu can also set the loop from the cue, with **Set Loop Start at Cue** and **Loop Through Cue**. Clear Loop returns to normal playback. To mark a section, click a bar and choose **Name Marker at Cue**. Yellow ticks identify markers. Jump between them from Arrange, or click a marked bar to see its name. Cmd-= and Cmd-minus zoom around the cue. Use Previous Page and Next Page to move through the song, or Cmd-0 to fit it. Markers are saved. Loop and zoom are temporary and don't shorten exports.
 
 **Mix.** A bus is a channel that several tracks go through together, so that one effect or fader works on all of them. In the Mixer, press **To Master** on a track to send it to Bus A, press again for Bus B, and once more for the master. Click **Bus A** to open its rack: it takes effects, presets, modulators and automation like a track. Its Level goes from 0 to 150, and 100 changes nothing. A track's own Reverb and Delay sends leave before the bus's effects. Mix → Bus A Level sets an exact number.
 
@@ -299,7 +316,7 @@ On the Automate page, press a knob to see its lane. A mark under a knob means it
 | Control-drag | Erase points |
 | Scroll | See other bars, when zoomed in |
 
-The tempo has a lane too: press the **BPM** number to see it, between 40 and 240. BPM turns green once the lane has points, and the number then shows the tempo where the song is.
+To set the tempo, drag the **BPM** number at the top up or down, or press **-** and **+** beside it for one beat per minute at a time. The tempo has a lane too: press the number to see it, between 40 and 240. BPM turns green once the lane has points, and the number then shows the tempo where the song is.
 
 - To speed up or slow down gradually, click a point where the change starts and another where it ends.
 - To change at once, click a point at bar 1 first, to hold the tempo the song has now. Then shift-drag a level line over the bars that should differ. The tempo jumps at both ends of it.
@@ -319,7 +336,7 @@ A copy takes the place of whatever was in the stretch it lands on. Lanes play in
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
-blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson" or "help" for a subset
+blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help" or "section" for a subset
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.

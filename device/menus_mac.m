@@ -43,6 +43,7 @@ uint32_t daw_menu_next(uint32_t flags) {
             @[@18,@"Delete Track",@"\177"]]);
         NSMenu *arrange = makeMenu(@"Arrange", 4, @[
             @[@20,@"Set Loop Start at Cue"], @[@21,@"Loop Through Cue"], @[@22,@"Clear Loop"],
+            @[], @[@40,@"Duplicate Section",@"D"], @[@41,@"Insert Empty Bars"], @[@42,@"Move Section to Cue"], @[@43,@"Delete Section"],
             @[], @[@23,@"Name Marker at Cue…"], @[@24,@"Previous Marker"], @[@25,@"Next Marker"],
             @[], @[@26,@"Zoom In",@"="], @[@27,@"Zoom Out",@"-"], @[@28,@"Fit Song",@"0"],
             @[@29,@"Previous Page"], @[@30,@"Next Page"]]);
