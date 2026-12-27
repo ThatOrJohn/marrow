@@ -1,0 +1,183 @@
+/// Edits to whole sections: every track, the automation, the tempo and the markers move together.
+///
+/// Each edit is worked out as an order: for every bar of the new song, the bar of the old one that it
+/// plays, or `BARS` for silence. `Project.reorder` turns that into ordinary edits, so one undo step takes it back.
+namespace engine
+
+/// What to do with the bars from `from` up to `to`.
+@derive(Copy, Eq, Show)
+pub enum Section {
+    /// Play them twice, and move the rest along.
+    Duplicate
+    /// Put as many silent bars in front of them.
+    Insert
+    /// Take them out and close the gap.
+    Delete
+    /// Put them in front of this bar.
+    Move(u64)
+}
+
+/// The bar after the last one with anything in it, counting markers.
+priv fn Project.extent(p: Project) -> u64 {
+    let end = p.length()
+    for bar in 0..BARS { if p.settings[MARKER + bar] != 0 { end = std.num.max(end, bar + 1) } }
+    end
+}
+
+/// The order of bars after an edit, or `.None` if the end of the song would fall off the timeline.
+pub fn Project.section_order(p: Project, what: Section, from: u64, to: u64) -> Option<Vec<u64>> {
+    if from >= to || to > BARS { return .None }
+    let n = to - from
+    let end = p.extent()
+    let out: Vec<u64> = []
+    match what {
+        .Duplicate => {
+            if std.num.max(end, to) + n > BARS { return .None }
+            for bar in 0..to { out.push(bar) }
+            for bar in from..BARS - n { out.push(bar) }
+        }
+        .Insert => {
+            if end > from && end + n > BARS { return .None }
+            for bar in 0..from { out.push(bar) }
+            for _ in 0..n { out.push(BARS) }
+            for bar in from..BARS - n { out.push(bar) }
+        }
+        .Delete => {
+            for bar in 0..from { out.push(bar) }
+            for bar in to..BARS { out.push(bar) }
+            for _ in 0..n { out.push(BARS) }
+        }
+        .Move(at) => {
+            if at > BARS { return .None }
+            for bar in 0..BARS + 1 {
+                if bar == at { for x in from..to { out.push(x) } }
+                if bar < BARS && (bar < from || bar >= to) { out.push(bar) }
+            }
+            // In front of one of its own bars is where it is already.
+            if at > from && at < to {
+                out.clear()
+                for bar in 0..BARS { out.push(bar) }
+            }
+        }
+    }
+    .Some(out)
+}
+
+/// `lane` in another order. Both sides of each join are pinned, so a ramp through one keeps its values,
+/// and new silent bars hold the value before them.
+priv fn reordered_lane(lane: [Point], order: [u64]) -> Vec<Point> {
+    let all: Vec<Point> = []
+    // Whether the player put it there. The rest are pins, which can go again if they change nothing.
+    let own: Vec<bool> = []
+    let parts = runs(order, BARS)
+    for i in 0..parts.len() {
+        let (dest, from, len) = parts[i]
+        let end = dest + len - 1
+        if from == SONG_TICKS {
+            let v = if !all.is_empty() { all[all.len() - 1].v } else if i + 1 < parts.len() { Point.new(0.0, value_at(lane, parts[i + 1].1.to_f64())).v } else { lane[0].v }
+            all.push(Point { at: dest, v })
+            all.push(Point { at: end, v })
+            own.push(false)
+            own.push(false)
+            continue
+        }
+        let last = from + len - 1
+        all.push(Point.new(dest.to_f64(), value_at(lane, from.to_f64())))
+        own.push(find_point(lane, from).1)
+        for x in lane {
+            if x.at > from && x.at < last {
+                all.push(Point { at: dest + x.at - from, v: x.v })
+                own.push(true)
+            }
+        }
+        all.push(Point.new(end.to_f64(), value_at(lane, last.to_f64())))
+        own.push(find_point(lane, last).1)
+    }
+    let out: Vec<Point> = []
+    for i in 0..all.len() {
+        let (first, last) = (out.is_empty(), i + 1 == all.len())
+        let level = (first || out[out.len() - 1].v == all[i].v) && (last || all[i + 1].v == all[i].v)
+        if own[i] || !level || (first && last) { out.push(all[i]) }
+    }
+    out
+}
+
+/// Moves and cuts the audio to match. `clock` has the new tempo. False if there aren't enough clips left.
+priv fn reorder_audio(p: Project, clock: Project, order: [u64], mut edits: Vec<Cmd>) -> bool {
+    let free = p.free_regions(REGIONS)
+    let next: u64 = 0
+    let parts = runs(order, BARS)
+    for i in 0..REGIONS {
+        let r = p.regions[i]
+        if r.len == 0 || p.device(r.track, 1) != AUDIO { continue }
+        let stop = p.region_end(r)
+        let placed = false
+        for k in 0..parts.len() {
+            let (dest, from, len) = parts[k]
+            // Less than a tick over the line isn't worth a clip of its own.
+            if from == SONG_TICKS || r.at >= from + len || (r.at < from && stop <= from.to_f64() + 1.0) { continue }
+            let piece = if r.at < from { p.cut(r, from).1 } else { r }
+            piece.at = dest + piece.at - from
+            // What rings on past the end of the song still can, unless something now comes after it.
+            let open = from + len == SONG_TICKS && (k + 1 == parts.len() || parts[k + 1].1 == SONG_TICKS)
+            if !open && clock.region_end(piece) > (dest + len).to_f64() { piece = clock.cut(piece, dest + len).0 }
+            if piece.len == 0 { continue }
+            if piece.from > SOUND_FRAMES { return false }
+            if !placed {
+                edits.append_copy(p.reshape(i, piece))
+                placed = true
+            } else {
+                if next == free.len() { return false }
+                edits.append_copy(p.reshape(free[next], piece))
+                next += 1
+            }
+        }
+        if !placed { edits.push(.Region { r: i, part: .Len, v: 0 }) }
+    }
+    true
+}
+
+/// The edits that play the song's bars in another order, or `.None` if a lane or the clips would overflow.
+/// Tracks that were removed keep what they had, for undo.
+pub fn Project.reorder(p: Project, order: [u64]) -> Option<Vec<Cmd>> {
+    if order.len() != BARS { return .None }
+    let edits: Vec<Cmd> = []
+    for bar in 0..BARS {
+        let from = order[bar]
+        if from > BARS { return .None }
+        for t in 0..TRACKS {
+            let v = if from == BARS { 0 } else { p.timeline[t * BARS + from] }
+            if p.used(t) && v != p.timeline[t * BARS + bar] { edits.push(.Clip { t, bar, v }) }
+        }
+        let v = if from == BARS { 0 } else { p.settings[MARKER + from] }
+        if v != p.settings[MARKER + bar] { edits.push(.Setting { i: MARKER + bar, v }) }
+    }
+    let clock = p.clone()
+    for k in 0..LANES {
+        if p.lanes[k].is_empty() { continue }
+        let strip = k / (SLOTS * KNOBS)
+        if strip < TRACKS && !p.used(strip) { continue }
+        let lane = reordered_lane(p.lanes[k], order)
+        if lane.len() > POINTS { return .None }
+        edits.append_copy(p.relane(k, lane))
+        if k == TEMPO {
+            clock.lanes[TEMPO] = move lane
+            clock.retime()
+        }
+    }
+    if !reorder_audio(p, clock, order, mut edits) { return .None }
+    .Some(edits)
+}
+
+/// The first track, and the bar, where `now` plays another part of a long pattern than `was` did there. A
+/// pattern starts where its run of bars does, so cutting through one, or joining two, can shift it.
+pub fn Project.shifted(now: Project, was: Project, order: [u64]) -> Option<(u64, u64)> {
+    for bar in 0..BARS {
+        if order[bar] >= BARS { continue }
+        for t in now.order {
+            if !now.used(t) || now.timeline[t * BARS + bar] == 0 { continue }
+            if now.part(t, bar) != was.part(t, order[bar]) { return .Some((t, bar)) }
+        }
+    }
+    .None
+}

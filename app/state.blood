@@ -38,6 +38,9 @@ pub enum Gesture {
     Tape { r: u64, hold: Hold, tick: u64, now: engine.Region }
     /// Changing a clip's gain.
     Gain { r: u64, from: u64 }
+    /// Choosing a section on the ruler, from the bar that was pressed. Until the pointer has been over
+    /// another bar it is only a click, which leaves the section alone.
+    Section { from: u64, moved: bool }
 }
 
 /// What the middle of the window shows.
@@ -139,6 +142,9 @@ pub enum Msg {
     ClipDown { t: u64, bar: u64 }
     ClipMove { t: u64, bar: u64 }
     Seek(u64)
+    /// A press on the ruler, then a drag over more bars to choose a section.
+    RulerDown(u64)
+    RulerMove(u64)
     /// Arm a modulator, so knobs set how far it moves them.
     Arm(Source)
     /// Show what is inside a device in place of the song's modulators, or go back to those.
@@ -416,7 +422,7 @@ fn flush(mut s: State) needs { device.Sys } {
     }
 }
 
-priv fn send(mut s: State, c: engine.Cmd) needs { device.Sys } {
+fn send(mut s: State, c: engine.Cmd) needs { device.Sys } {
     s.outbox.push(c)
     flush(mut s)
 }
@@ -714,6 +720,19 @@ priv fn fire(mut s: State, t: u64, v: u64) needs { device.Sys } {
     }
 }
 
+priv fn seek(mut s: State, bar: u64) needs { device.Sys } {
+    s.cue = bar
+    s.notice = s.song.label(engine.MARKER + bar)
+    send(mut s, .Seek(bar))
+}
+
+/// Forgets what was picked in the lane and among the clips, because an edit has moved them.
+fn drop_picks(mut s: State) {
+    s.clip = .None
+    s.psel.clear()
+    s.gesture = .None
+}
+
 /// Start a new pass at bar one, so multi-bar clips replay in phase.
 priv fn capture(mut s: State) needs { device.Sys } {
     if s.capturing { halt(mut s); return }
@@ -900,11 +919,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             // A drag stays on the track it started on.
             if t == s.track { edit(mut s, .Clip { t, bar, v }) }
         }
-        .Seek(bar) => {
-            s.cue = bar
-            s.notice = s.song.label(engine.MARKER + bar)
-            send(mut s, .Seek(bar))
+        .Seek(bar) => seek(mut s, bar)
+        .RulerDown(bar) => {
+            seek(mut s, bar)
+            s.gesture = .Section { from: bar, moved: false }
         }
+        .RulerMove(bar) => stretch_section(mut s, bar)
         .Arm(x) => s.armed = if s.armed == .Some(x) { .None } else { .Some(x) }
         .LookInside { slot } => {
             s.inside = if s.inside == .Some(slot) { .None } else { .Some(slot) }
@@ -991,7 +1011,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.lane_scrolled = x - bars.to_f32()
             s.lane_left = std.num.clamp(s.lane_left.to_i64() + bars, 0, (engine.BARS - s.span).to_i64()).to_u64()
         }
-        .Release => if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
+        .Release => if s.gesture is .Section { .. } { settle_section(mut s) } else if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
         .Hit(row) => if is_track && row < s.song.rows(s.track) { send(mut s, .Preview { t: s.track, pitch: s.song.note(s.track, row) }) }
         .Record => if s.recording {
             stop_recording(mut s)
@@ -1019,6 +1039,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .Quantize => if is_track { quantize(mut s) }
         .SelectAll => if s.page == .Automate { select_points(mut s) } else if is_track { s.sel = s.song.notes[s.slot()].clone() }
         .Escape => {
+            if s.section() is .Some(_) { clear_section(mut s) }
             s.sel.clear()
             s.psel.clear()
             s.picking = .None

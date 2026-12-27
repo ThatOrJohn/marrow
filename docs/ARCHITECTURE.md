@@ -43,6 +43,14 @@ A Live launch selects both an instrument pattern and a section of the timeline. 
 
 The audio thread reports the source bar for each row and the master alongside instrument clip choices. The window collects the pass without editing any source material until capture stops. `Project.performance` in `engine/live.blood` joins adjacent source bars, pins automation at jumps and checks the available lane and region capacity before returning edits. Audio enters at its source offset and ends according to the captured tempo. The window applies ordinary commands in one undo step. No separate performance file is needed.
 
+## Section edits
+
+`Project.section_order` in `engine/sections.blood` describes duplicating, inserting, deleting or moving bars as a list: for each bar of the new song, the old bar it plays, or silence. `Project.reorder` turns any such list into ordinary commands for patterns, markers, automation, tempo and audio, so undo and the engine need nothing new. It checks that everything fits before returning any of them.
+
+Automation is pinned on both sides of each cut, so that every bar keeps the values it had. A pin that changes nothing is left out. Audio is cut in frames, against the new tempo. A pattern has no offset of its own in the timeline: it starts where its run of bars does. So a cut through a long one can shift it, and `Project.shifted` finds that, for the window to say so.
+
+The section chosen on the ruler is also the loop, in `State.cycle_start` and `cycle_end`.
+
 ## Time and recording
 
 Time in a song is counted in ticks, 240 to a sixteenth. The engine steps through them one at a time, placing each on its exact frame, so an edit to a pattern is heard as soon as playback reaches it. Swing changes how long sixteenths last, never where notes are stored.

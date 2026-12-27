@@ -507,7 +507,45 @@ test "pressing the timeline lays and clears clips, and the ruler moves the cue" 
         let r = w.slab.shown.presented[ri]
         w.input_with(mut s, ui.Input.Down { x: r.x + s.bar_w() * 9.5, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         assert s.cue == 9
+        // Letting go in the same bar is a click, which chooses nothing.
+        w.input_with(mut s, ui.Input.Up { x: r.x + s.bar_w() * 9.6, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.section() is .None
+        // Dragging leftwards works too, and a click elsewhere keeps the section.
+        w.input_with(mut s, ui.Input.Down { x: r.x + s.bar_w() * 6.5, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Move { x: r.x + s.bar_w() * 4.5, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: r.x + s.bar_w() * 4.5, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.section() == .Some((4, 7)) && s.cue == 4 && s.follow
+        send_all(mut s, [.RulerDown(9), .Release])
+        assert s.section() == .Some((4, 7)) && s.cue == 9
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, text, draw)
+        assert w.slab.shown.find(editor.child("section").child("duplicate")) is .Some(_)
+        send_all(mut s, [.Escape])
+        assert s.section() is .None
         let _ = engine_copy(one_bass())
+    }
+}
+
+test "editing a section is one undo step that the engine follows, and the choice moves with it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.json")
+        send_all(mut s, [.Command(40)])
+        assert s.song == engine.Project.demo() && !s.can_undo() && s.notice.len() > 0
+        send_all(mut s, [.RulerDown(4), .RulerMove(7), .Release, .Command(40)])
+        assert s.section() == .Some((8, 12)) && s.cue == 8 && s.song.length() == 20
+        send_all(mut s, [.Undo])
+        assert s.song == engine.Project.demo() && !s.can_undo()
+        send_all(mut s, [.Redo, .RulerDown(0), .Release, .Command(42)])
+        assert s.section() == .Some((0, 4)) && s.song.timeline.slice(0, 4) == [3, 3, 3, 3]
+        // Moving it into itself is refused, and says why.
+        let before = s.song.clone()
+        send_all(mut s, [.Command(42)])
+        assert s.song == before && s.notice.len() > 0
+        send_all(mut s, [.Command(41)])
+        assert s.section() == .Some((0, 4)) && s.song.length() == 24
+        send_all(mut s, [.Command(43)])
+        assert s.section() is .None && s.cue == 0 && s.song == before
+        assert engine_copy(engine.Project.demo()) == s.song
     }
 }
 

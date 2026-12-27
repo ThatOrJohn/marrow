@@ -211,6 +211,21 @@ fn playline(mut c: ui.canvas.Ctx, x: f32, h: f32, rgb: u32) {
     c.line(top, foot, ui.canvas.StrokeStyle { width: 2.0, ink: ink(rgb) })
 }
 
+/// Shades the chosen bars, as far as they are among the `span` from `left`. `edges` adds a line at either end,
+/// which would cover a bar number.
+priv fn shade_section(mut c: ui.canvas.Ctx, s: State, left: u64, span: u64, bar_w: f32, h: f32, edges: bool) {
+    let .Some((from, to)) = s.section() else { return }
+    let a = std.num.max(from, left)
+    let b = std.num.min(to, left + span)
+    if a >= b { return }
+    let (x, end) = (bar_w * (a - left).to_f32(), bar_w * (b - left).to_f32())
+    c.line(ui.canvas.Pt.new(x, h / 2.0), ui.canvas.Pt.new(end, h / 2.0), ui.canvas.StrokeStyle { width: h, ink: ui.Color.from_rgb(MASTER_INK, 0.05) })
+    if !edges { return }
+    let edge = ui.canvas.StrokeStyle { width: 2.0, ink: ink(MASTER_INK) }
+    if a == from { c.line(ui.canvas.Pt.new(x + 1.0, 0.0), ui.canvas.Pt.new(x + 1.0, h), edge) }
+    if b == to { c.line(ui.canvas.Pt.new(end - 1.0, 0.0), ui.canvas.Pt.new(end - 1.0, h), edge) }
+}
+
 priv fn meter(mut v: ui.View<Msg>, level: f32, w: f32, rgb: u32) {
     v.canvas("meter", ui.Size { w, h: 7.0 }) { mut c, _ =>
         let n = (w / 4.0).to_u64()
@@ -403,7 +418,8 @@ fn arrange_width(mut v: ui.View<Msg>, s: State) -> f32 {
     if s.page == .Arrange && s.lesson is .None { TIMELINE_W + std.num.max(0.0, v.width() - WIN_W) } else { TIMELINE_W }
 }
 
-/// Bar numbers and the cue over `span` bars from `left`. Clicking one moves the cue there.
+/// Bar numbers and the cue over `span` bars from `left`. Clicking one moves the cue there, and dragging
+/// over several chooses a section.
 fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
     let w = arrange_width(mut v, s)
     let bar_w = w / span.to_f32()
@@ -414,6 +430,7 @@ fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
             for i in 0..span / each { v.row("b$i", ui.Box { w: .Fixed(bar_w * each.to_f32()) }) { mut v => v.text("n", "${left + i * each + 1}", small) } }
         }
         v.canvas("cue", ui.Size { w, h: HEAD_H }) { mut c, _ =>
+            shade_section(mut c, s, left, span, bar_w, HEAD_H, false)
             for i in 0..span {
                 let x = bar_w * i.to_f32()
                 if s.song.settings[engine.MARKER + left + i] != 0 {
@@ -430,10 +447,15 @@ fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
                 c.line(ui.canvas.Pt.new(x, 24.0), ui.canvas.Pt.new(x + bar_w, 24.0), ui.canvas.StrokeStyle { width: 4.0, ink: ink(0x53DEB8) })
             }
         }
-        v.on_input { move e => match e.kind {
-            .Down { button: .Left, .. } => .Send(.Seek(left + std.num.min((std.num.max(e.x, 0.0) / bar_w).to_u64(), span - 1)))
-            _ => .Pass
-        } }
+        v.on_input { move e =>
+            let bar = left + std.num.min((std.num.max(e.x, 0.0) / bar_w).to_u64(), span - 1)
+            match e.kind {
+                .Down { button: .Left, .. } => .Send(.RulerDown(bar))
+                .Move => if s.gesture is .Section { .. } { .Send(.RulerMove(bar)) } else { .Pass }
+                .Up { .. } | .Cancel => if s.gesture is .Section { .. } { .Send(.Release) } else { .Pass }
+                _ => .Pass
+            }
+        }
     }
 }
 
@@ -599,6 +621,7 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
                 }
             }
             v.canvas("head", ui.Size { w, h }) { mut c, _ =>
+                shade_section(mut c, s, left, span, bar_w, h, true)
                 if s.playing && s.follow {
                     let x = bar_w * (s.tel[engine.TEL_BAR] + s.tel[engine.TEL_STEP] / 16.0 - left.to_f32())
                     if x >= 0.0 && x <= w { playline(mut c, x, h, TEXT) }
@@ -642,7 +665,26 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
             }
             v.space()
         }
-        if s.track < engine.MASTER && !s.tape() && rows > 0 { patterns(mut v, s) }
+        // A lesson may be pointing at the patterns.
+        if s.section() is .Some((from, to)) && rows > 0 && s.lesson is .None {
+            section_tools(mut v, s, from, to)
+        } else if s.track < engine.MASTER && !s.tape() && rows > 0 { patterns(mut v, s) }
+    }
+}
+
+/// What can be done with the section chosen on the ruler, in place of the patterns.
+priv fn section_tools(mut v: ui.View<Msg>, s: State, from: u64, to: u64) {
+    let name = v.style(words(12.0, ui.FACE_SEMIBOLD, MASTER_INK))
+    v.row("section", ui.Box { h: .Fixed(HEAD_H), gap: 6.0 }) { mut v =>
+        v.text("label", bars_name(from, to), name)
+        v.spacer("s", .Fixed(20.0), .Fixed(1.0))
+        dot(mut v, s, "duplicate", "Duplicate", 84.0, .None, .Command(40))
+        dot(mut v, s, "insert", "Insert empty bars", 124.0, .None, .Command(41))
+        let there = s.cue < from || s.cue > to
+        dot(mut v, s, "move", if there { "Move to bar ${s.cue + 1}" } else { "Move to cue" }, 106.0, .None, .Command(42))
+        dot(mut v, s, "delete", "Delete bars", 90.0, .None, .Command(43))
+        v.space()
+        dot(mut v, s, "clear", "Clear", 56.0, .None, .Command(22))
     }
 }
 
@@ -1281,7 +1323,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.tape() {
             "Drag a clip to move it, its ends to trim it, its top corners to fade it. Shift-click splits, option-drag copies, Control-click erases. R records, I imports."
         } else if s.page == .Arrange {
-            "Drag along a track to lay down its pattern, or over the same pattern to clear it. 1-8 choose the pattern. Click a bar number to play from there."
+            "Drag along a track to lay down its pattern, or over it again to clear it. 1-8 choose the pattern. Click a bar number to play from there, or drag for a section."
         } else {
             if s.drums() {
                 "Click or drag to write hits, click one to clear it. Shift-drag selects, option-drag copies, Control-drag erases. R records, Q quantizes."

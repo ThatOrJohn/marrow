@@ -1,0 +1,94 @@
+/// Choosing a section on the ruler, and editing all of its tracks at once. The section is also the loop, so
+/// what is about to change is what plays. See `engine/sections.blood`.
+namespace app
+
+/// The bars chosen, as the first and the one after the last.
+pub fn State.section(s: State) -> Option<(u64, u64)> {
+    if s.cycle_end > s.cycle_start { .Some((s.cycle_start, s.cycle_end)) } else { .None }
+}
+
+fn bars_name(from: u64, to: u64) -> str { if to == from + 1 { "Bar $to" } else { "Bars ${from + 1}–$to" } }
+
+fn choose_section(mut s: State, from: u64, to: u64) needs { device.Sys } {
+    s.cycle_start = from
+    s.cycle_end = to
+    s.cue = from
+    s.follow = true
+    s.launching = false
+    send(mut s, .Follow(true))
+    send(mut s, .Seek(from))
+    send(mut s, .Cycle { start: from, end: to })
+}
+
+fn clear_section(mut s: State) needs { device.Sys } {
+    s.cycle_start = 0
+    s.cycle_end = 0
+    send(mut s, .Cycle { start: 0, end: 0 })
+}
+
+/// Follows a drag along the ruler. Only the drawing changes until it ends, so the music carries on.
+fn stretch_section(mut s: State, bar: u64) {
+    let .Section { from, moved } = s.gesture else { return }
+    if bar == from && !moved { return }
+    s.gesture = .Section { from, moved: true }
+    s.cycle_start = std.num.min(from, bar)
+    s.cycle_end = std.num.max(from, bar) + 1
+}
+
+fn settle_section(mut s: State) needs { device.Sys } {
+    let chosen = s.gesture is .Section { moved: true, .. }
+    s.gesture = .None
+    if !chosen { return }
+    choose_section(mut s, s.cycle_start, s.cycle_end)
+    s.notice = "${bars_name(s.cycle_start, s.cycle_end)} will loop. Edit the section with the buttons on Arrange, or the Arrange menu. Esc clears the choice."
+}
+
+/// One undo step that changes the same bars on every track.
+fn edit_section(mut s: State, what: engine.Section) needs { device.Sys } {
+    let .Some((from, to)) = s.section() else {
+        s.notice = "Choose a section first: drag across the bar numbers above the tracks."
+        return
+    }
+    if s.unfinished() { s.notice = "Still finishing the recording. Try again."; return }
+    if what is .Move(at) && at >= from && at <= to {
+        s.notice = "Click a bar number outside the section to say where it goes, then move it."
+        return
+    }
+    let .Some(order) = s.song.section_order(what, from, to) else {
+        s.notice = "There isn't room: a song holds ${engine.BARS} bars. Delete some first."
+        return
+    }
+    let .Some(cmds) = s.song.reorder(order) else {
+        s.notice = "That would need more audio clips or automation points than a song can hold. Nothing changed."
+        return
+    }
+    let was = s.song.clone()
+    drop_picks(mut s)
+    edit_all(mut s, cmds)
+    let n = to - from
+    let name = bars_name(from, to).lower()
+    match what {
+        .Duplicate => {
+            choose_section(mut s, to, to + n)
+            s.notice = "Duplicated $name. The copy is chosen."
+        }
+        .Insert => {
+            choose_section(mut s, from, to)
+            s.notice = "Made room at $name."
+        }
+        .Delete => {
+            clear_section(mut s)
+            s.cue = from
+            send(mut s, .Seek(from))
+            s.notice = "Deleted $name. Press Cmd-Z to undo."
+        }
+        .Move(at) => {
+            let start = if at > from { at - n } else { at }
+            choose_section(mut s, start, start + n)
+            s.notice = "Moved $name to ${bars_name(start, start + n).lower()}."
+        }
+    }
+    if s.song.shifted(was, order) is .Some((t, bar)) {
+        s.notice = "${s.notice} ${strip_name(s.song, t)} now plays another part of its pattern at bar ${bar + 1}: a long pattern starts where its clip does."
+    }
+}

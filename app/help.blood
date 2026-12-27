@@ -185,7 +185,13 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == patterns.child("all") { return "Choose the same pattern number on every track. Each track keeps its own notes." }
     if within(s, h, patterns, mut v) { return "Pattern  ·  Press 1–8 to choose which part to edit. Switch to Pattern playback to loop it." }
     if within(s, h, ed.child("start"), mut v) { return "Start a track with this sound. Choose Audio for recordings or Sampler to play a WAV at different pitches." }
-    if within(s, h, ed.child("ruler"), mut v) { return "Click a bar number to choose where playback starts." }
+    if within(s, h, ed.child("ruler"), mut v) { return "Ruler  ·  Click a bar number to choose where playback starts. Drag across several to loop them, then duplicate, move or delete that section on Arrange." }
+    let section = ed.child("section")
+    if h == section.child("duplicate") { return "Duplicate  ·  Repeat these bars on every track and move the rest along. Change one copy to keep the song developing." }
+    if h == section.child("insert") { return "Insert empty bars  ·  Make room in front of this section, on every track. Try it for an intro or a pause." }
+    if h == section.child("move") { return "Move to cue  ·  Click a bar number outside the section, then press this to put the section in front of that bar." }
+    if h == section.child("delete") { return "Delete bars  ·  Take these bars out of every track and close the gap. Cmd-Z restores them." }
+    if h == section.child("clear") { return "Clear  ·  Stop looping these bars and bring the pattern buttons back. Esc does the same." }
     if h == tools.child("grid") { return "Grid  ·  Cycle the spacing used for snapping. Choose a finer grid for smaller timing changes." }
     if h == tools.child("span") || h == tools.child("zoom") { return "Zoom  ·  Show fewer bars for detailed edits or more bars to see the whole phrase." }
     if h == tools.child("write") { return WRITE_HELP }

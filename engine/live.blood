@@ -4,7 +4,7 @@ namespace engine
 
 /// Join consecutive source bars before cutting. A long recording or a ramp that
 /// runs through a downbeat must not restart there.
-priv fn runs(order: [u64], bars: u64) -> Vec<(u64, u64, u64)> {
+fn runs(order: [u64], bars: u64) -> Vec<(u64, u64, u64)> {
     let result: Vec<(u64, u64, u64)> = []
     let i: u64 = 0
     while i < bars {

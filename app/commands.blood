@@ -78,15 +78,13 @@ fn command(mut s: State, n: u64) needs { device.Sys } {
         20 => { s.cycle_start = s.cue; s.cycle_end = 0; send(mut s, .Cycle { start: 0, end: 0 }); s.notice = "Choose the last bar on the ruler, then Loop Through Cue." }
         21 => {
             if s.cue < s.cycle_start { s.notice = "Choose an end bar at or after the start."; return }
-            s.cycle_end = s.cue + 1
-            s.cue = s.cycle_start
-            s.follow = true
-            s.launching = false
-            send(mut s, .Follow(true))
-            send(mut s, .Seek(s.cue))
-            send(mut s, .Cycle { start: s.cycle_start, end: s.cycle_end })
+            choose_section(mut s, s.cycle_start, s.cue + 1)
         }
-        22 => { s.cycle_start = 0; s.cycle_end = 0; send(mut s, .Cycle { start: 0, end: 0 }) }
+        22 => clear_section(mut s)
+        40 => edit_section(mut s, .Duplicate)
+        41 => edit_section(mut s, .Insert)
+        42 => edit_section(mut s, .Move(s.cue))
+        43 => edit_section(mut s, .Delete)
         24 | 25 => for step in 1..engine.BARS + 1 {
             let bar = (s.cue + (if n == 24 { engine.BARS - step } else { step })) % engine.BARS
             if s.song.settings[engine.MARKER + bar] != 0 {
