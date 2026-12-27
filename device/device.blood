@@ -24,6 +24,7 @@ pub shareable extern service Sys {
     fn midi_sources() -> u32 = "daw_midi_sources"
     fn midi_feed(ump: [u32]) = "daw_midi_feed"
     fn midi_pop() -> u64 = "daw_midi_pop"
+    fn in_check() -> i32 = "daw_in_check"
     fn in_start() -> i32 = "daw_in_start"
     fn in_stop() = "daw_in_stop"
     fn in_pretend() = "daw_in_pretend"

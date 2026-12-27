@@ -541,6 +541,18 @@ int64_t daw_input_facts(AudioDeviceID dev, uint32_t *channels, double *hz) {
   return (int64_t)(frames * 1e9 / own.mSampleRate);
 }
 
+int32_t daw_mic_status(void); // panel_mac.m
+
+// UI thread, on demand. Do not open a stream or interrupt a take.
+int32_t daw_in_check(void) {
+  AudioObjectPropertyAddress at = {kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal,
+                                   kAudioObjectPropertyElementMain};
+  AudioDeviceID dev = 0;
+  UInt32 size = sizeof dev;
+  if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &at, 0, NULL, &size, &dev) || !dev) return 1;
+  return daw_mic_status();
+}
+
 // UI thread. Starts listening to the default input, afresh. Returns 0, or 1 = no input, 2 = the user hasn't
 // allowed it, 3 = the system is asking them now, or a failing OSStatus.
 int32_t daw_in_start(void) {

@@ -191,6 +191,7 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
 priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
     let task = l.current()
     let (name, what, why) = words_of(task)
+    let example = comparison(s)
     if task == .FadeEnd && !s.practice_done(.FadeStart) {
         what = "The starting point is missing. Click the high yellow circle first, then the low one."
     }
@@ -202,6 +203,11 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
     }
     let done = s.step_done()
     let warning = s.lesson_warning()
+    if s.preview_side is .Some(_) && example is .Some(pair) {
+        what = pair.listen.clone()
+        why = "Switch A and B while the loop plays. My mix returns to your settings."
+        warning = .None
+    }
     let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(ink(if done { LESSON_GREEN } else { LINE })) })
     let title = v.style(words(13.5, ui.FACE_SEMIBOLD, TEXT))
     let count = v.style(words(12.0, ui.FACE_MEDIUM, if done { LESSON_GREEN } else { DIM }))
@@ -215,6 +221,11 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
                 let (got, all) = s.lesson_count()
                 let where = "Step ${l.step + 1} of ${l.course.count()}"
                 v.text("count", if done { "Done" } else if all > 0 { "$where, $got of $all" } else { where }, count)
+                if example is .Some(pair) {
+                    dot(mut v, s, "before", pair.a, 76.0, if s.preview_side == .Some(false) { .Some(LESSON_GREEN) } else { .None }, .CompareLoop(false))
+                    dot(mut v, s, "after", pair.b, 76.0, if s.preview_side == .Some(true) { .Some(LESSON_GREEN) } else { .None }, .CompareLoop(true))
+                    dot(mut v, s, "mix", "My mix", 64.0, if s.preview_side is .None { .Some(LESSON_GREEN) } else { .None }, .MyMix)
+                }
             }
             v.text("what", what, ask)
             v.text("why", if done { why } else { warning ?? why }, because)

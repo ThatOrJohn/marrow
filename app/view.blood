@@ -1371,7 +1371,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         path(mut v, s)
         rack(mut v, s)
         let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
-        let help = if s.quick_help {
+        let help = if s.quick_help && !s.sound_check {
             let root_id = v.scope_id()
             let h = help_id(s, mut v)
             editor_help(s, root_id, h, mut v)
@@ -1435,15 +1435,31 @@ priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, more: Option<Course>, d
     let (title, detail) = help_lines(hint, notice)
     if more is .Some(course) { title = "$title      Show me how: Cmd-L opens the ${course.title()} lesson" }
     v.row("foot", ui.Box { h: .Fixed(54.0), gap: 12.0, align: .Center, style: box }) { mut v =>
-        chip(mut v, s, "help", "Hide help  ?", 86.0, .Some(0x53DEB8), .ToggleHelp)
-        v.col("panel", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-            v.text("title", title, heading)
-            v.text("detail", detail, body)
-        }
-        v.rect("rule", ui.Box { w: .Fixed(1.0), h: .Fixed(32.0), style: rule })
-        v.col("status", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
-            v.text("note", status, dim)
-            v.text("midi", midi, dim)
+        if s.sound_check {
+            let issue = diagnose(s)
+            chip(mut v, s, "done", "Done", 60.0, .Some(0x53DEB8), .ToggleSoundCheck)
+            let input = s.input_check is .Some(_)
+            v.col("panel", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                v.text("title", if notice { "Notice" } else if input { "Recording input" } else { "Why can't I hear anything?" }, heading)
+                v.text("detail", if notice { s.notice.clone() } else { issue.detail.clone() }, body)
+            }
+            if !notice && !issue.label.is_empty() && !s.capturing && !s.recording && !s.unfinished() {
+                chip(mut v, s, "fix", issue.label, 96.0, .Some(0x53DEB8), issue.action.clone())
+            }
+            if input { chip(mut v, s, "playback", "Playback", 82.0, .None, .CheckPlayback) }
+            chip(mut v, s, "input", if input { "Recheck" } else { "Check input" }, 94.0, .None, .CheckInput)
+        } else {
+            chip(mut v, s, "help", "Hide help  ?", 86.0, .Some(0x53DEB8), .ToggleHelp)
+            v.col("panel", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                v.text("title", title, heading)
+                v.text("detail", detail, body)
+            }
+            chip(mut v, s, "sound", "No sound?", 84.0, .None, .ToggleSoundCheck)
+            v.rect("rule", ui.Box { w: .Fixed(1.0), h: .Fixed(32.0), style: rule })
+            v.col("status", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
+                v.text("note", status, dim)
+                v.text("midi", midi, dim)
+            }
         }
     }
 }

@@ -103,6 +103,10 @@ pub enum Msg {
     Follow(bool)
     ToggleMetronome
     ToggleHelp
+    ToggleSoundCheck
+    CheckInput
+    CheckPlayback
+    ClearSolo
     /// Choose the pattern the selected track edits and loops.
     Pattern(u64)
     /// Choose the same pattern on every track.
@@ -219,6 +223,8 @@ pub enum Msg {
     CloseAnyway
     Tick
     /// The tutorial's buttons: go on, go back, or put it away.
+    CompareLoop(bool)
+    MyMix
     NextStep
     LastStep
     EndLesson
@@ -247,6 +253,8 @@ pub struct Unwritten { pub name: str, pub bytes: Vec<u8> }
 
 pub struct State {
     pub quick_help: bool = false
+    pub sound_check: bool = false
+    pub input_check: Option<i32> = .None
     help_target: HelpTarget = HelpTarget {}
     pub pending_snapshot: bool = false
     pub snapshot_due: u64 = 0
@@ -409,6 +417,8 @@ pub struct State {
     pub notice: str = ""
     /// Where the player is in the tutorial, while it is open.
     pub lesson: Option<Lesson> = .None
+    pub preview_side: Option<bool> = .None
+    pub preview_knob: u64 = 0
 }
 
 pub fn State.new(move song: engine.Project, path: str) -> State {
@@ -786,6 +796,7 @@ priv fn capture(mut s: State) needs { device.Sys } {
 }
 
 pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
+    if !(msg is .Tick || msg is .Look || msg is .CompareLoop(_)) { end_comparison(mut s) }
     let is_track = s.track < engine.TRACKS && s.song.used(s.track)
     let shown = s.on_show()
     let lane_shown = s.lane()
@@ -797,7 +808,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
     if s.capturing {
         match msg {
             .Fire { .. } => if !s.playing { return }
-            .Tick | .Look | .Capture | .ToggleHelp | .ToggleMetronome => ()
+            .Tick | .Look | .Capture | .ToggleHelp | .ToggleSoundCheck | .CheckInput | .CheckPlayback | .ToggleMetronome => ()
             .TogglePlay | .Record | .Escape => { halt(mut s); return }
             .Close => halt(mut s)
             _ => { s.notice = "Stop capture before editing the song."; return }
@@ -834,7 +845,24 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.launching = false
             if !on && s.page == .Live { begin_live(mut s) }
         }
-        .ToggleHelp => s.quick_help = !s.quick_help
+        .ToggleHelp => {
+            s.quick_help = !s.quick_help
+            s.sound_check = false
+            s.input_check = .None
+        }
+        .ToggleSoundCheck => {
+            s.sound_check = !s.sound_check
+            s.input_check = .None
+        }
+        .CheckInput => s.input_check = .Some(device.Sys.in_check())
+        .CheckPlayback => s.input_check = .None
+        .ClearSolo => {
+            let changes: Vec<engine.Cmd> = []
+            for t in 0..engine.TRACKS {
+                if s.song.used(t) && s.song.solo[t] { changes.push(.Solo { t, on: false }) }
+            }
+            if !changes.is_empty() { edit_all(mut s, changes) }
+        }
         .ToggleMetronome => {
             s.metronome = !s.metronome
             send(mut s, .Metronome(s.metronome))
@@ -1159,6 +1187,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             }
             return
         }
+        .CompareLoop(side) => compare_loop(mut s, side)
+        .MyMix => ()
         .NextStep => turn_page(mut s, true)
         .LastStep => turn_page(mut s, false)
         .EndLesson => s.lesson = .None

@@ -152,6 +152,15 @@ uint64_t daw_pick_wav(uint8_t *path, size_t cap) {
   }
 }
 
+// Read-only. Opening Help must never trigger a permission prompt.
+int32_t daw_mic_status(void) {
+  switch ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]) {
+    case AVAuthorizationStatusAuthorized: return 0;
+    case AVAuthorizationStatusNotDetermined: return 3;
+    default: return 2;
+  }
+}
+
 // 0 = go ahead, 2 = the user or their settings say no, 3 = the system is asking them now.
 int32_t daw_mic_allowed(void) {
   switch ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]) {

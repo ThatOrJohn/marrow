@@ -326,3 +326,57 @@ fn State.ruler_aim(s: State) -> Option<(u64, u64)> {
         _ => .None
     }
 }
+
+/// A listening example changes one engine parameter, never the practice project.
+struct Comparison {
+    knob: u64
+    a: str
+    b: str
+    before: f32 = 0.0
+    after: f32
+    listen: str
+}
+
+fn comparison(s: State) -> Option<Comparison> {
+    let .Some(l) = s.lesson else { return .None }
+    if s.recording || s.taping || s.capturing || s.unfinished() || s.launching || s.gesture != .None { return .None }
+    let pair = match l.course {
+        .Recording | .Mixing => {
+            let voice = l.course == .Recording
+            if voice && !s.has_take() { return .None }
+            let .Some(t) = s.track_of(if voice { engine.AUDIO } else { STRINGS }) else { return .None }
+            Comparison { knob: engine.param(t, 0, 2), a: "A  Dry", b: "B  Reverb", after: 0.45, listen: "Listen for the room trailing behind each sound." }
+        }
+        .Sound => {
+            let .Some(t) = s.track_of(STRINGS) else { return .None }
+            Comparison { knob: engine.param(t, 1, 0), a: "A  Bright", b: "B  Dark", before: 0.85, after: 0.24, listen: "Listen to the high frequencies in the strings as the filter closes." }
+        }
+        .Beats => if l.step < 5 {
+            Comparison { knob: engine.param(engine.MASTER, 0, 7), a: "A  Light", b: "B  Heavy", after: 0.85, listen: "Compare light and heavy master compression. Listen to the attack of the kick." }
+        } else {
+            Comparison { knob: SWING_KNOB, a: "A  Straight", b: "B  Swing", after: 0.6, listen: "Listen for every other sixteenth landing later on the hi-hat." }
+        }
+        _ => return .None
+    }
+    if !s.song.lanes[pair.knob].is_empty() { return .None }
+    .Some(move pair)
+}
+
+/// Restore before dispatching an edit, undo, stop, or lesson change.
+fn end_comparison(mut s: State) needs { device.Sys } {
+    if s.preview_side is .None { return }
+    let p = s.preview_knob
+    send(mut s, .Param { p, v: s.song.params[p] })
+    s.preview_side = .None
+}
+
+fn compare_loop(mut s: State, side: bool) needs { device.Sys } {
+    let .Some(pair) = comparison(s) else { return }
+    s.preview_knob = pair.knob
+    s.preview_side = .Some(side)
+    send(mut s, .Param { p: pair.knob, v: if side { pair.after } else { pair.before } })
+    if !s.playing {
+        s.playing = true
+        send(mut s, .Play(true))
+    }
+}

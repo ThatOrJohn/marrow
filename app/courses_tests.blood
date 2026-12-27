@@ -40,6 +40,7 @@ test "the recording lesson runs from an empty track to a saved take" {
         assert !s.aims_at(.NextInput)
         // Nothing has opened the microphone yet.
         assert s.task() == .Some(.CutTake) && !s.taping && !s.hearing && s.aims_at(.Record)
+        assert comparison(s) is .None
         act(mut s, [.Record])
         assert s.taping && !s.step_done()
         // The count-in and two bars.
@@ -48,6 +49,7 @@ test "the recording lesson runs from an empty track to a saved take" {
         act(mut s, [.TogglePlay])
         roll_tape(mut s, mut e, lanes, 24, mut heard)
         assert !s.taping && s.has_take() && s.step_done()
+        assert comparison(s) is .Some(_)
         act(mut s, [.NextStep])
         assert s.task() == .Some(.HearTake) && !s.step_done()
         press_on(mut s)
@@ -271,12 +273,26 @@ test "Learn keys and pointer gestures reach the practice controls" {
                 }
                 assert practice.state.task() == .Some(.PlayPractice)
             } else {
+                let head = root.child("lesson").child("words").child("head")
+                let .Some(ways) = scene.rect_of(root.child("lesson").child("ways")) else { assert false; return }
+                for key in ["before", "after", "mix", "before"] {
+                    let .Some(button) = scene.rect_of(head.child(key)) else { assert false; return }
+                    assert button.right() < ways.x
+                    let x = button.x + 8.0
+                    let y = button.y + 8.0
+                    help_input(mut scene, mut practice, .Down { x, y })
+                    help_input(mut scene, mut practice, .Up { x, y })
+                    if key == "mix" { assert practice.state.preview_side is .None }
+                    else { assert practice.state.preview_side == .Some(key == "after") }
+                    assert practice.state.playing && !practice.state.dirty
+                }
                 let .Some(fader) = scene.rect_of(root.child("mixer").child("channel1").child("fader")) else { assert false; return }
                 let x = fader.x + 16.0
                 let y = fader.y + 64.0
                 help_input(mut scene, mut practice, .Down { x, y })
                 help_input(mut scene, mut practice, .Move { x, y: y + 32.0 })
                 help_input(mut scene, mut practice, .Up { x, y: y + 32.0 })
+                assert practice.state.preview_side is .None
                 assert practice.state.task() == .Some(.Balance) && practice.state.step_done()
             }
             while device.Sys.cmd_pop() != 0 {}
@@ -496,5 +512,58 @@ test "the arranging lesson turns the loop into a song, and undo reopens its step
         // Taking parts away left the notes alone.
         assert s.song.notes == start.notes
         while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+priv fn preview_audio(course: Course, step: u64, side: bool) -> Vec<f32> needs { device.Sys, std.sys.Fs } {
+    while device.Sys.cmd_pop() != 0 {}
+    let s = State.new(course.song(), "preview.osso")
+    s.lesson = .Some(Lesson { course, step })
+    if s.task() == .Some(.Swing) {
+        for i in 0..16u64 { s.song.apply(.Note { at: 0, n: engine.Note { start: i * engine.STEP, len: 240, pitch: 42, vel: 80 } }) }
+    }
+    let .Some(pair) = comparison(s) else { assert false; return [] }
+    let p = pair.knob
+    s.song.apply(.Param { p, v: 0.37 })
+    let original = s.song.clone()
+    let e = engine.Engine.new(s.song)
+    let lanes = engine.Lanes.new(s.song)
+    act(mut s, [.CompareLoop(side)])
+    let out: Vec<f32> = Vec.filled(engine.BLOCK * 2, 0.0)
+    let heard: Vec<f32> = []
+    while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+    assert e.playing && e.project.params[p] == (if side { pair.after } else { pair.before })
+    for _ in 0..360u64 {
+        e.render(lanes, mut out)
+        heard.append_copy(out)
+        act(mut s, [.Tick])
+    }
+    assert s.task() == .Some(Lesson { course, step }.current())
+    assert s.song == original && !s.dirty && !s.can_undo()
+    act(mut s, [.CompareLoop(!side)])
+    while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) {
+        assert !(c is .Play(_))
+        e.apply(lanes, c)
+    }
+    assert e.project.params[p] == (if side { pair.before } else { pair.after })
+    act(mut s, [.MyMix])
+    while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+    assert e.project == original && e.playing && s.preview_side is .None
+    act(mut s, [.CompareLoop(true), .EndLesson])
+    while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+    assert e.project == original && s.preview_side is .None
+    lanes.close()
+    move heard
+}
+
+test "Learn compares the same loop without writing the song or restarting playback" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (course, step) in [(Course.Mixing, 2u64), (.Sound, 1), (.Beats, 2), (.Beats, 5)] {
+            let a = preview_audio(course, step, false)
+            let b = preview_audio(course, step, true)
+            let change: f32 = 0.0
+            for i in 0..a.len() { change += (a[i] - b[i]).abs() }
+            assert change > 1.0
+        }
     }
 }

@@ -59,7 +59,10 @@ test "Quick Help keyboard and pointer hits across the workstation" {
         assert check_point(mut w, mut window.state, root.child("transport").child("play"), "Space")
         assert check_point(mut w, mut window.state, mid.child("tracks").child("t0").child("strip").child("mute"), "Mute")
         assert check_point(mut w, mut window.state, root.child("mods").child("m0").child("arm"), "Assign")
-        assert check_point(mut w, mut window.state, root.child("rack").child("d0").child("knobs").child("k0"), "Level")
+        let strip = root.child("rack").child("d0").child("knobs")
+        assert check_point(mut w, mut window.state, strip.child("k0"), "Level")
+        assert check_point(mut w, mut window.state, strip.child("k2"), "room after each note")
+        assert panel_text(w, "title").contains("Mixing")
         help_input(mut w, mut window, .Key { key: .Char { ch: '2' }, mods: cmd })
         assert check_point(mut w, mut window.state, mid.child("editor").child("tools").child("quantize"), "Quantize")
         help_input(mut w, mut window, .Key { key: .Char { ch: '3' }, mods: cmd })
@@ -221,4 +224,71 @@ test "Quick Help notices a level at zero, unless a lane moves it" {
     assert sound_hint(s) is .None
     s.song.apply(.Param { p: engine.param(engine.MASTER, 0, 0), v: 0.0 })
     assert (sound_hint(s) ?? "").contains("Master Level")
+}
+
+priv fn press_help(mut w: ui.Scene<Msg>, mut window: HelpWindow, key: str) needs { device.Sys, std.sys.Fs } {
+    let .Some(r) = w.rect_of(ui.key("root").child("foot").child(key)) else { assert false; return }
+    let x = r.x + r.w * 0.5
+    let y = r.y + r.h * 0.5
+    help_input(mut w, mut window, .Move { x, y })
+    help_input(mut w, mut window, .Down { x, y })
+    help_input(mut w, mut window, .Up { x, y })
+}
+
+test "No sound follows each fix and clears the solo group in one undo step" {
+    provide { device.Sys, std.sys.MemFs } {
+        let window = HelpWindow { state: State.new(engine.Project.demo(), "check.osso") }
+        window.state.quick_help = true
+        window.state.track = 0
+        window.state.song.apply(.Mute { t: 0, on: true })
+        for t in [1u64, 2u64] { window.state.song.apply(.Solo { t, on: true }) }
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
+        press_help(mut w, mut window, "sound")
+        assert panel_copy(w).contains("solo group") && !window.state.dirty
+        press_help(mut w, mut window, "fix")
+        assert panel_copy(w).contains("muted")
+        assert !window.state.song.solo[1] && !window.state.song.solo[2]
+        press_help(mut w, mut window, "fix")
+        assert !window.state.song.mute[0]
+        let undo = ui.Input.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } }
+        help_input(mut w, mut window, undo)
+        assert window.state.song.mute[0] && !window.state.song.solo[1]
+        help_input(mut w, mut window, undo)
+        assert window.state.song.solo[1] && window.state.song.solo[2]
+        press_help(mut w, mut window, "input")
+        assert window.state.input_check is .Some(_)
+        assert !window.state.hear && !window.state.hearing && !window.state.taping
+        press_help(mut w, mut window, "playback")
+        assert panel_copy(w).contains("solo group")
+        press_help(mut w, mut window, "done")
+        assert !window.state.sound_check && window.state.quick_help
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Sound checks distinguish missing bars, empty patterns and unavailable devices" {
+    let s = State.new(engine.Project.demo(), "check.osso")
+    s.track = 0
+    s.follow = true
+    for bar in 0..engine.BARS { s.song.timeline[bar] = 0 }
+    assert diagnose(s).action == .Show(.Arrange)
+    s.song.notes[0].clear()
+    s.song.timeline[0] = 1
+    assert diagnose(s).detail.contains("empty patterns")
+    s.follow = false
+    s.pattern[0] = 0
+    assert diagnose(s).action == .Show(.Notes)
+    s.tel[engine.TEL_LOAD] = -1.0
+    assert diagnose(s).detail.contains("No audio output")
+    s.input_check = .Some(1)
+    assert diagnose(s).detail.contains("No input")
+    s.input_check = .Some(2)
+    assert diagnose(s).detail.contains("Privacy")
+    s.input_check = .Some(3)
+    assert diagnose(s).detail.contains("permission")
+    s.input_check = .Some(0)
+    assert diagnose(s).detail.contains("audio track")
 }
