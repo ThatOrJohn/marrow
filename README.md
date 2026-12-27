@@ -161,7 +161,7 @@ Patterns, audio clips, automation, tempo changes and markers all move together, 
 
 Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of cut or boost at either end. Higher Q narrows the band. Stack cards for multiple bands.
 
-**Phaser** sweeps two notches up and down through the sound. Press **Presets** in the rack and choose **Phaser**. Rate sets the speed, Depth how far the notches travel, and Mix how deep they cut. It is easiest to hear on Strings.
+**Phaser** sweeps two notches up and down through the sound. Press **Phaser** under **INSERT FX** in the rack. Rate sets the speed, Depth how far the notches travel, and Mix how deep they cut. It is easiest to hear on Strings.
 
 **Limiter.** Press **Limiter off** on the master to turn it on. It turns the song down just before a peak that would be too loud, and lets it back up after, so you can raise the master's Level without crackling. Nothing comes out above -1 dBFS, just under the loudest a file can hold. While it is on, you hear everything 5 ms later. Recordings and exports make up for that. A master Audio Unit comes after the limiter, and can go over it again.
 
