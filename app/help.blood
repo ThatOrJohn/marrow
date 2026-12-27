@@ -64,7 +64,10 @@ fn sound_hint(s: State) -> Option<str> {
 
 fn playback_issue(s: State) -> Option<SoundIssue> {
     if s.tel[engine.TEL_LOAD] < 0.0 { return .Some(SoundIssue { detail: "No audio output. Check the output device in Sound settings." }) }
-    let t = s.track
+    track_issue(s, s.track)
+}
+
+fn track_issue(s: State, t: u64) -> Option<SoundIssue> {
     let selected = t < engine.TRACKS && s.song.used(t)
     if selected && !s.song.audible(t) {
         for i in 0..engine.TRACKS {
@@ -74,16 +77,27 @@ fn playback_issue(s: State) -> Option<SoundIssue> {
         }
         return .Some(SoundIssue { detail: "Track ${t + 1} is muted. Click M on its row to bring it back into the mix.", label: "Unmute", action: .Edit(.Mute { t, on: false }) })
     }
-    for strip in [engine.MASTER, t] {
+    let route = if selected { s.song.settings[engine.ROUTE + t] } else { 0 }
+    for strip in [engine.MASTER, t, if route > 0 { engine.BUS + route - 1 } else { engine.MASTER }] {
         if strip != engine.MASTER && !selected { continue }
         let level = engine.param(strip, 0, 0)
-        if s.song.params[level] > 0.01 || !s.song.lanes[level].is_empty() { continue }
-        let detail = if strip == engine.MASTER { "Master Level is at zero. Slowly raise the master fader." } else { "Track ${t + 1} has its Level at zero. Slowly raise its fader." }
+        if (s.follow || s.launching) && !s.song.lanes[level].is_empty() {
+            let rises = false
+            for point in s.song.lanes[level] { if point.value() > 0.01 { rises = true; break } }
+            if rises { continue }
+            return .Some(SoundIssue { detail: "${strip_name(s.song, strip)} has a Level lane at zero. Raise a point in Automate.", label: "Automate", action: .Show(.Automate) })
+        }
+        if s.song.params[level] > 0.01 { continue }
+        let detail = if strip >= engine.MASTER { "${strip_name(s.song, strip)} Level is at zero. Slowly raise its fader." } else { "Track ${t + 1} has its Level at zero. Slowly raise its fader." }
         return .Some(SoundIssue { detail, label: "Show Mixer", action: .Show(.Mixer) })
     }
     if !selected || s.launching || s.recording { return .None }
-    if s.tape() {
-        for r in s.song.regions { if r.len > 0 && r.track == t { return .None } }
+    if s.song.device(t, 1) == engine.AUDIO {
+        for r in s.song.regions {
+            if r.len == 0 || r.track != t { continue }
+            if s.follow { return .None }
+            return .Some(SoundIssue { detail: "Audio clips play in Song. Switch from Pattern to hear this track.", label: "Song", action: .Follow(true) })
+        }
         return .Some(SoundIssue { detail: "Track ${t + 1} has no audio clips. Press I to import audio or R to record a take.", label: "Show Audio", action: .Show(.Notes) })
     }
     if s.follow {
@@ -98,6 +112,9 @@ fn playback_issue(s: State) -> Option<SoundIssue> {
         return .Some(SoundIssue { detail: "Track ${t + 1} has no bars in Song. Drag across its row to place a pattern.", label: "Arrange", action: .Show(.Arrange) })
     }
     let n = s.pattern[t]
+    if s.stopped[t] {
+        return .Some(SoundIssue { detail: "Track ${t + 1} was stopped in Live. Relaunch pattern ${n + 1} to hear it.", label: "Relaunch", action: .Pattern(n) })
+    }
     if s.song.notes[engine.clip_slot(t, n)].is_empty() {
         return .Some(SoundIssue { detail: "Pattern ${n + 1} on track ${t + 1} is empty. Add notes or press 1–8 to choose another.", label: "Show Notes", action: .Show(.Notes) })
     }
@@ -115,9 +132,9 @@ fn diagnose(s: State) -> SoundIssue {
     }
     if playback_issue(s) is .Some(issue) { return issue }
     if s.track >= engine.TRACKS || !s.song.used(s.track) { return SoundIssue { detail: "Select a track to check its playback, or press Cmd-T to add one." } }
+    if (s.playing || s.launching) && s.tel[engine.TEL_PEAK + engine.MASTER] > 0.002 { return SoundIssue { detail: "The master meter shows signal. Check your output device and system volume." } }
     if s.launching { return SoundIssue { detail: "In Live, launch a populated pad or scene and wait for the next bar.", label: "Show Live", action: .Show(.Live) } }
     if !s.playing { return SoundIssue { detail: "Playback is stopped. Press Space to play and watch the Mixer meters.", label: "Show Mixer", action: .Show(.Mixer) } }
-    if s.tel[engine.TEL_PEAK + engine.MASTER] > 0.002 { return SoundIssue { detail: "The master meter shows signal. Check your output device and system volume." } }
     SoundIssue { detail: "Check for notes or clips at the playhead, then check the Mixer meters.", label: "Show Mixer", action: .Show(.Mixer) }
 }
 
@@ -222,7 +239,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == patterns.child("all") { return "Choose the same pattern number on every track. Each track keeps its own notes." }
     if within(s, h, patterns, mut v) { return "Pattern  ·  Press 1–8 to choose which part to edit. Switch to Pattern playback to loop it." }
     if within(s, h, ed.child("start"), mut v) { return "Start a track with this sound. Choose Audio for recordings or Sampler to play a WAV at different pitches." }
-    if within(s, h, ed.child("ruler"), mut v) { return "Ruler  ·  Click a bar number to choose where playback starts. Drag across several to loop them, then duplicate, move or delete that section on Arrange." }
+    if within(s, h, ed.child("ruler"), mut v) { return "Ruler  ·  Click a bar to start there. Drag across bars to loop, duplicate, move or delete a section." }
     let section = ed.child("section")
     if h == section.child("duplicate") { return "Duplicate  ·  Repeat these bars on every track and move the rest along. Change one copy to keep the song developing." }
     if h == section.child("insert") { return "Insert empty bars  ·  Make room in front of this section, on every track. Try it for an intro or a pause." }
@@ -295,12 +312,17 @@ priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
 priv fn dial_help(s: State, t: u64, slot: u64, k: u64) -> str {
     let name = s.song.knob_name(t, slot, k)
     if s.armed is .Some(_) { return "$name  ·  Drag to set modulation depth. The colored arc shows how far the knob moves." }
-    let detail = dial_detail(name, s.song.device(t, slot))
+    let detail = dial_detail(name, s.song.device(t, slot), t, slot)
     "$name  ·  $detail Drag up or down to adjust."
 }
 
-priv fn dial_detail(name: str, kind: u64) -> str {
-    if name == "Level" { return "Lower one track until you can pick out the others, then bring it back." }
+priv fn dial_detail(name: str, kind: u64, strip: u64, slot: u64) -> str {
+    if name == "Level" {
+        if slot >= 2 { return "Balance this effect branch against the other branches before they combine." }
+        if strip == engine.MASTER { return "Adjust the whole mix. Watch the master meter as you raise the level." }
+        if strip >= engine.BUS { return "Adjust all tracks routed to this bus together." }
+        return "Lower one track until you can pick out the others, then bring it back."
+    }
     if name == "Pan" { return "Move one part left, then right. Listen for what stays in the center." }
     if name == "Reverb" { return "Raise the send, then return it to zero. Listen for the room after each note." }
     if name == "Delay" { return "Raise the send on a short hit. Count the echoes between beats." }

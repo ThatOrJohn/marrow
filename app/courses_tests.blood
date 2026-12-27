@@ -50,6 +50,10 @@ test "the recording lesson runs from an empty track to a saved take" {
         roll_tape(mut s, mut e, lanes, 24, mut heard)
         assert !s.taping && s.has_take() && s.step_done()
         assert comparison(s) is .Some(_)
+        s.follow = false
+        assert comparison(s) is .None
+        assert diagnose(s).action == .Follow(true) && diagnose(s).detail.contains("Song")
+        act(mut s, [.Follow(true)])
         act(mut s, [.NextStep])
         assert s.task() == .Some(.HearTake) && !s.step_done()
         press_on(mut s)
@@ -556,6 +560,30 @@ priv fn preview_audio(course: Course, step: u64, side: bool) -> Vec<f32> needs {
     move heard
 }
 
+test "Mixing reverb stays distinct over drums after balancing and panning Strings" {
+    let s = State.new(practice_song(), "mix.osso")
+    s.lesson = .Some(Lesson { course: .Mixing, step: 5 })
+    s.song.apply(.Param { p: engine.param(1, 0, 0), v: 0.45 })
+    s.song.apply(.Param { p: engine.param(1, 0, 1), v: 0.7 })
+    let .Some(pair) = comparison(s) else { assert false; return }
+    assert pair.knob == engine.param(1, 0, 2) && pair.before == 0.0
+    let dry = engine.bounce(s.song)
+    s.song.apply(.Param { p: pair.knob, v: pair.after })
+    let wet = engine.bounce(s.song)
+    let reference: f64 = 0.0
+    let difference: f64 = 0.0
+    let total: f64 = 0.0
+    for i in 0..dry.samples.len() {
+        let x = dry.samples[i].to_f64()
+        let y = wet.samples[i].to_f64()
+        reference += x * x
+        difference += (y - x) * (y - x)
+        total += y * y
+    }
+    // Difference within 10 dB of the dry mix, with less than 1 dB of gain.
+    assert difference > reference * 0.1 && total < reference * 1.2589
+}
+
 test "Learn compares the same loop without writing the song or restarting playback" {
     provide { device.Sys, std.sys.MemFs } {
         for (course, step) in [(Course.Mixing, 2u64), (.Sound, 1), (.Beats, 2), (.Beats, 5)] {
@@ -566,4 +594,28 @@ test "Learn compares the same loop without writing the song or restarting playba
             assert change > 1.0
         }
     }
+}
+
+test "Comparisons check the lesson instrument even when another track is selected" {
+    let s = State.new(practice_song(), "compare.osso")
+    s.track = 0
+    s.lesson = .Some(Lesson { course: .Mixing, step: 5 })
+    assert comparison(s) is .Some(_)
+    s.song.mute[1] = true
+    assert comparison(s) is .None
+    s.song.mute[1] = false
+    s.song.solo[0] = true
+    assert comparison(s) is .None
+    s.song.solo[0] = false
+    s.song.settings[engine.ROUTE + 1] = 1
+    for strip in [1u64, engine.BUS, engine.MASTER] {
+        let p = engine.param(strip, 0, 0)
+        s.song.params[p] = 0.0
+        assert comparison(s) is .None
+        s.song.params[p] = 0.6
+        assert comparison(s) is .Some(_)
+    }
+    s.lesson = .Some(Lesson { course: .Beats, step: 2 })
+    s.song.mute[0] = true
+    assert comparison(s) is .None
 }

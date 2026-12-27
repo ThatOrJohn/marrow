@@ -340,15 +340,23 @@ struct Comparison {
 fn comparison(s: State) -> Option<Comparison> {
     let .Some(l) = s.lesson else { return .None }
     if s.recording || s.taping || s.capturing || s.unfinished() || s.launching || s.gesture != .None { return .None }
+    let kind = match l.course {
+        .Recording => engine.AUDIO
+        .Mixing | .Sound => STRINGS
+        .Beats => engine.DRUMS
+        _ => return .None
+    }
+    let .Some(t) = s.track_of(kind) else { return .None }
+    if track_issue(s, t) is .Some(_) { return .None }
     let pair = match l.course {
         .Recording | .Mixing => {
             let voice = l.course == .Recording
-            if voice && !s.has_take() { return .None }
-            let .Some(t) = s.track_of(if voice { engine.AUDIO } else { STRINGS }) else { return .None }
-            Comparison { knob: engine.param(t, 0, 2), a: "A  Dry", b: "B  Reverb", after: 0.45, listen: "Listen for the room trailing behind each sound." }
+            // The send is squared. Sustained strings need a stronger example over the drums.
+            let amount: f32 = if voice { 0.45 } else { 0.85 }
+            let cue = if voice { "Listen for the room trailing behind each sound." } else { "Listen to the strings as the chords change. On B, the last chord lingers under the next." }
+            Comparison { knob: engine.param(t, 0, 2), a: "A  Dry", b: "B  Reverb", after: amount, listen: cue }
         }
         .Sound => {
-            let .Some(t) = s.track_of(STRINGS) else { return .None }
             Comparison { knob: engine.param(t, 1, 0), a: "A  Bright", b: "B  Dark", before: 0.85, after: 0.24, listen: "Listen to the high frequencies in the strings as the filter closes." }
         }
         .Beats => if l.step < 5 {

@@ -206,7 +206,6 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
     if s.preview_side is .Some(_) && example is .Some(pair) {
         what = pair.listen.clone()
         why = "Switch A and B while the loop plays. My mix returns to your settings."
-        warning = .None
     }
     let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(ink(if done { LESSON_GREEN } else { LINE })) })
     let title = v.style(words(13.5, ui.FACE_SEMIBOLD, TEXT))
@@ -228,7 +227,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
                 }
             }
             v.text("what", what, ask)
-            v.text("why", if done { why } else { warning ?? why }, because)
+            v.text("why", if done && s.preview_side is .None { why } else { warning ?? why }, because)
         }
         v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
             let last = l.step + 1 == l.course.count()

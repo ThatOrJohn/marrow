@@ -23,6 +23,10 @@ priv fn help_input(mut w: ui.Scene<Msg>, mut window: HelpWindow, e: ui.Input) ne
 /// Read what the panel actually rendered, including notice priority and topic splitting.
 priv fn panel_text(w: ui.Scene<Msg>, key: str) -> str {
     let id = ui.key("root").child("foot").child("panel").child(key)
+    scene_text(w, id)
+}
+
+priv fn scene_text(w: ui.Scene<Msg>, id: ui.Id) -> str {
     let .Some(node) = w.slab.v.decl.find(id) else { return "" }
     let i = node.to_u64()
     let start = w.slab.v.decl.text_at[i].to_u64()
@@ -142,19 +146,31 @@ test "Quick Help fits below the rack and gives notices priority even in a lesson
     s.quick_help = true
     let root = ui.key("root")
     let foot = root.child("foot")
-    for i in 0..3u64 {
+    for i in 0..4u64 {
         if i == 1 { s.page = .Mixer }
         if i == 2 { s.page = .Arrange; s.lesson = .Some(Lesson {}) }
+        if i == 3 { s.lesson = .None; s.cycle_end = 2 }
         let height = window_h(s)
         let w = ui.Scene.open<Msg>(4096, WIN_W, height)
         w.prefer(.Instant)
         let sh = ui.FakeShell {}
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        if i == 2 {
+            let ruler = root.child("middle").child("editor").child("ruler")
+            let .Some(r) = w.rect_of(ruler) else { assert false; return }
+            assert help_after(mut w, mut s, .Move { x: r.x + 5.0, y: r.y + 5.0 }).contains("Ruler")
+        }
+        if i == 3 {
+            let duplicate = root.child("middle").child("editor").child("section").child("duplicate")
+            assert check_point(mut w, mut s, duplicate, "Duplicate")
+        }
         let .Some(rack) = w.rect_of(root.child("rack")) else { assert false; return }
         let .Some(box) = w.rect_of(foot) else { assert false; return }
         let .Some(status) = w.rect_of(foot.child("status")) else { assert false; return }
         let .Some(detail) = w.rect_of(foot.child("panel").child("detail")) else { assert false; return }
         assert rack.bottom() < box.y && box.bottom() <= height
+        let .Some(sound) = w.rect_of(foot.child("sound")) else { assert false; return }
+        assert detail.right() < sound.x && detail.h < 24.0
         assert detail.right() < status.x && detail.bottom() <= box.bottom()
         assert status.right() <= box.right()
         s.notice = "Audio unavailable  ·  Check the output."
@@ -303,4 +319,65 @@ test "Quick Help distinguishes Phaser and Chorus knobs with the same names" {
     for c in s.song.install(0, 2, 3) { s.song.apply(c) }
     assert dial_help(s, 0, 2, 0).contains("chorus")
     assert dial_help(s, 0, 2, 1).contains("chorus")
+}
+
+test "Live checks master signal before suggesting a launch" {
+    let s = State.new(engine.Project.demo(), "live.osso")
+    s.launching = true
+    s.playing = true
+    assert diagnose(s).action == .Show(.Live)
+    s.tel[engine.TEL_PEAK + engine.MASTER] = 0.2
+    assert diagnose(s).detail.contains("meter shows signal")
+}
+
+test "Only the routed bus can silence the selected track and its lane can restore it" {
+    let s = State.new(engine.Project.demo(), "bus.osso")
+    let p = engine.param(engine.BUS + 1, 0, 0)
+    s.song.apply(.Param { p, v: 0.0 })
+    assert playback_issue(s) is .None
+    s.song.apply(.Setting { i: engine.ROUTE + s.track, v: 2 })
+    assert diagnose(s).detail.contains("Bus B") && diagnose(s).action == .Show(.Mixer)
+    s.song.apply(.Point { p, at: 0, v: 0 })
+    assert diagnose(s).detail.contains("Level lane")
+    s.song.apply(.Point { p, at: engine.BAR, v: 40000 })
+    assert playback_issue(s) is .None
+    s.follow = false
+    assert diagnose(s).detail.contains("Bus B")
+}
+
+test "Pattern can relaunch a track stopped in Live" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "stop.osso")
+        s.stopped[s.track] = true
+        assert playback_issue(s) is .None
+        s.follow = false
+        let issue = diagnose(s)
+        assert issue.detail.contains("stopped in Live") && issue.action == .Pattern(s.pattern[s.track])
+        send_all(mut s, [issue.action])
+        assert !s.stopped[s.track] && playback_issue(s) is .None
+    }
+}
+
+test "Level help describes the actual strip or effect branch" {
+    let s = State.new(engine.Project.demo(), "levels.osso")
+    s.song.branch[2] = 1
+    assert dial_help(s, 0, 0, 0).contains("Lower one track")
+    assert dial_help(s, engine.MASTER, 0, 0).contains("whole mix")
+    assert dial_help(s, engine.BUS, 0, 0).contains("this bus")
+    assert dial_help(s, 0, 2, engine.LEVEL).contains("effect branch")
+}
+
+test "A comparison keeps the lesson warning beside the listening cue" {
+    let s = State.new(beat_song(), "warning.osso")
+    s.lesson = .Some(Lesson { course: .Beats, step: 4 })
+    s.preview_side = .Some(true)
+    s.playing = true
+    let .Some(warning) = s.lesson_warning() else { assert false; return }
+    let .Some(pair) = comparison(s) else { assert false; return }
+    let w = ui.Scene.open<Msg>(4096, WIN_W, window_h(s))
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let words = ui.key("root").child("lesson").child("words")
+    assert scene_text(w, words.child("what")) == pair.listen
+    assert scene_text(w, words.child("why")) == warning
 }
