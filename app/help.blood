@@ -334,6 +334,10 @@ priv fn dial_detail(name: str, kind: u64) -> str {
     if name == "Shape" { return "Change the filter response to emphasize different frequencies." }
     if name == "Warm" { return "Soften the bright edge of distortion." }
     if name == "Mix" { return "Start dry, then blend in the effect. Listen for what changes first." }
+    if kind == 10 {
+        if name == "Rate" { return "Set how quickly the Phaser sweeps two notches through the sound." }
+        if name == "Depth" { return "Set how far the Phaser’s two notches travel on each sweep." }
+    }
     if name == "Depth" { return "Set how far the chorus sweeps." }
     if name == "Time" { return "Change the spacing between echoes." }
     if name == "Repeat" { return "Control how much echo feeds back into the next repeat." }

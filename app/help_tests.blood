@@ -292,3 +292,15 @@ test "Sound checks distinguish missing bars, empty patterns and unavailable devi
     s.input_check = .Some(0)
     assert diagnose(s).detail.contains("audio track")
 }
+
+test "Quick Help distinguishes Phaser and Chorus knobs with the same names" {
+    let s = State.new(engine.Project.demo(), "help.osso")
+    for c in s.song.install(0, 2, 10) { s.song.apply(c) }
+    let rate = dial_help(s, 0, 2, 0)
+    let depth = dial_help(s, 0, 2, 1)
+    assert rate.contains("Rate") && rate.contains("how quickly the Phaser") && !rate.contains("chorus")
+    assert depth.contains("Depth") && depth.contains("how far the Phaser") && !depth.contains("chorus")
+    for c in s.song.install(0, 2, 3) { s.song.apply(c) }
+    assert dial_help(s, 0, 2, 0).contains("chorus")
+    assert dial_help(s, 0, 2, 1).contains("chorus")
+}
