@@ -85,8 +85,8 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .InputCheck => (
             "Choose an input",
-            "Check the input beside Import WAV. Click it to cycle through the channels if needed, then press Next.",
-            "Use the channel your microphone is plugged into. Leave Hear input off unless you want to monitor through headphones."
+            "Find Input 1 at the top of the Audio panel, to the right of Import WAV. If your microphone uses another channel, click to change it. Then press Next.",
+            "For a built-in, headset or USB microphone, keep Input 1. On an audio interface, match the socket. Leave Hear input off unless you’re wearing headphones."
         )
         .CutTake => (
             "Catch a phrase",
@@ -410,6 +410,8 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
 /// Whether what sends `msg` is what to press next.
 pub fn State.aims_at(s: State, msg: Msg) -> bool {
     if s.lesson is .None { return false }
+    // This step is about a button that may be fine as it is, so both it and Next are outlined.
+    if msg == .NextInput { return s.task() == .Some(.InputCheck) && s.detour() is .None }
     s.lesson_aim() is .Some(x) && x == msg
 }
 

@@ -32,8 +32,12 @@ test "the recording lesson runs from an empty track to a saved take" {
         press_on(mut s)
         assert s.step_done() && s.tape()
         act(mut s, [.NextStep])
-        assert s.task() == .Some(.InputCheck) && s.aims_at(.NextStep)
-        act(mut s, [.NextStep])
+        assert s.task() == .Some(.InputCheck) && s.aims_at(.NextStep) && s.aims_at(.NextInput)
+        // From another page, the way back is outlined first.
+        act(mut s, [.Show(.Arrange)])
+        assert s.aims_at(.Show(.Notes)) && !s.aims_at(.NextInput)
+        act(mut s, [.Show(.Notes), .NextStep])
+        assert !s.aims_at(.NextInput)
         // Nothing has opened the microphone yet.
         assert s.task() == .Some(.CutTake) && !s.taping && !s.hearing && s.aims_at(.Record)
         act(mut s, [.Record])
