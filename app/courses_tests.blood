@@ -155,3 +155,130 @@ test "every recording step is brief enough for the strip" {
         assert why.len() > 0 && why.len() < 260
     }
 }
+
+test "automation and mixing keep separate songs, steps and review states" {
+    provide { device.Sys, std.sys.MemFs } {
+        let auto = Course.Automation.destination("home")
+        let mix = Course.Mixing.destination("home")
+        let .Ok(a) = open_next(auto) else { assert false; return }
+        assert a.task() == .Some(.AutoIntro) && a.song.valid() && a.song.length() == 4
+        assert a.path == "home/Automation.marrow" && a.span == 4
+        act(mut a, [.NextStep])
+        assert a.aims_at(.Show(.Automate))
+        press_on(mut a)
+        assert a.step_done() && a.page == .Automate && a.track == 1
+        act(mut a, [.NextStep, .KnobDown(engine.param(1, 0, 1)), .Release])
+        assert a.task() == .Some(.FadeStart) && a.aims_at(.KnobDown(engine.param(1, 0, 0)))
+        act(mut a, [.KnobDown(engine.param(1, 0, 0)), .Release,
+            .LaneDown { at: engine.BAR / 2, v: 0.75, grab: 10, how: .Plain }, .Release])
+        assert a.step_done()
+        act(mut a, [.NextStep, .Save])
+        assert !a.dirty && a.task() == .Some(.FadeEnd) && !a.step_done()
+        assert lesson_label(.Automation, "home") == "Resume  ·  4 / 8"
+        assert lesson_label(.Mixing, "home") == "Start"
+        let .Ok(m) = open_next(mix) else { assert false; return }
+        assert m.path == "home/Mixing.marrow" && m.task() == .Some(.MixIntro)
+        assert m.song.lanes[engine.param(1, 0, 0)].is_empty()
+        act(mut m, [.NextStep])
+        assert m.aims_at(.Show(.Mixer))
+        press_on(mut m)
+        act(mut m, [.NextStep])
+        press_on(mut m)
+        assert m.playing && m.step_done()
+        act(mut m, [.NextStep])
+        let level = engine.param(1, 0, 0)
+        assert m.task() == .Some(.Balance) && m.aims_at(.KnobDown(level))
+        act(mut m, [.KnobDown(0), .DragTo(-32.0), .Release])
+        assert !m.step_done()
+        act(mut m, [.Undo, .KnobDown(level), .DragTo(-32.0), .Release])
+        assert m.step_done()
+        act(mut m, [.NextStep, .KnobDown(level + 1), .DragTo(32.0), .Release])
+        assert m.task() == .Some(.Spread) && m.step_done()
+        act(mut m, [.NextStep, .Save])
+        assert !m.dirty && lesson_label(.Mixing, "home") == "Resume  ·  6 / 9"
+        let .Ok(back) = open_next(auto) else { assert false; return }
+        assert back.song == a.song && back.page == .Automate && back.lane() == level && back.task() == .Some(.FadeEnd)
+        act(mut back, [.LaneDown { at: 5 * engine.BAR / 2, v: 0.1, grab: 10, how: .Plain }, .Release])
+        assert back.step_done()
+        act(mut back, [.Undo])
+        assert !back.step_done()
+        act(mut back, [.Redo, .NextStep])
+        assert back.task() == .Some(.PlayPractice)
+        press_on(mut back)
+        assert back.playing && back.step_done()
+        act(mut back, [.NextStep, .TogglePlay, .NextStep, .Save, .NextStep])
+        assert back.task() == .Some(.AutoFinish) && lesson_label(.Automation, "home") == "Review"
+        let .Ok(desk) = open_next(mix) else { assert false; return }
+        assert desk.song == m.song && desk.task() == .Some(.SendReverb) && desk.page == .Mixer
+        assert !desk.playing && desk.aims_at(.TogglePlay)
+        act(mut desk, [.TogglePlay])
+        assert desk.aims_at(.KnobDown(level + 2))
+        act(mut desk, [.KnobDown(level + 2), .DragTo(40.0), .Release])
+        assert desk.step_done()
+        act(mut desk, [.NextStep, .TogglePlay, .NextStep, .Save, .NextStep])
+        assert desk.task() == .Some(.MixFinish) && lesson_label(.Mixing, "home") == "Review"
+        act(mut desk, [.NextStep])
+        act(mut back, [.NextStep])
+        assert desk.lesson is .None && back.lesson is .None
+        let .Ok(review) = open_next(mix) else { assert false; return }
+        let .Ok(fade) = open_next(auto) else { assert false; return }
+        assert review.task() == .Some(.MixIntro) && review.song == desk.song
+        assert fade.task() == .Some(.AutoIntro) && fade.song == back.song
+        assert engine.value_at(fade.song.lanes[level], engine.BAR.to_f64()) > 0.5
+        assert engine.value_at(fade.song.lanes[level], (3 * engine.BAR).to_f64()) < 0.2
+        assert lesson_label(.First, "home") == "Start" && lesson_label(.Recording, "home") == "Start"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Learn keys and pointer gestures reach the practice controls" {
+    provide { device.Sys, std.sys.MemFs } {
+        let root = ui.key("root")
+        let choices: [(Course, u32); 2] = [(Course.Automation, '3'), (Course.Mixing, '4')]
+        for (course, key) in choices {
+            let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.marrow") }
+            menu.state.home = "home"
+            act(mut menu.state, [.BrowseLessons])
+            let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(menu.state, mut sh, ui.OutlineText {}, draw)
+            let id = if course == .Automation { "automation" } else { "mixing" }
+            let .Some(button) = w.rect_of(root.child("learn").child(id).child("open")) else { assert false; return }
+            assert button.y > 0.0 && button.bottom() < WIN_H
+            help_input(mut w, mut menu, .Key { key: .Char { ch: key } })
+            assert menu.state.next == .Some(course.destination("home"))
+            let .Some(to) = menu.state.next else { assert false; return }
+            let .Ok(s) = open_next(to) else { assert false; return }
+            let practice = HelpWindow { state: move s }
+            act(mut practice.state, [.NextStep])
+            press_on(mut practice.state)
+            act(mut practice.state, [.NextStep])
+            if course == .Mixing { act(mut practice.state, [.TogglePlay, .NextStep]) }
+            let scene = ui.Scene.open<Msg>(4096, WIN_W, window_h(practice.state))
+            scene.prefer(.Instant)
+            let _ = scene.step_with(practice.state, mut sh, ui.OutlineText {}, draw)
+            if course == .Automation {
+                let .Some(lane) = scene.rect_of(root.child("middle").child("editor").child("lane")) else { assert false; return }
+                for (x, y) in [(0.125f32, 0.25f32), (0.625, 0.9)] {
+                    let px = lane.x + x * lane.w
+                    let py = lane.y + y * lane.h
+                    help_input(mut scene, mut practice, .Down { x: px, y: py })
+                    help_input(mut scene, mut practice, .Up { x: px, y: py })
+                    assert practice.state.step_done()
+                    act(mut practice.state, [.NextStep])
+                }
+                assert practice.state.task() == .Some(.PlayPractice)
+            } else {
+                let .Some(fader) = scene.rect_of(root.child("mixer").child("channel1").child("fader")) else { assert false; return }
+                let x = fader.x + 16.0
+                let y = fader.y + 64.0
+                help_input(mut scene, mut practice, .Down { x, y })
+                help_input(mut scene, mut practice, .Move { x, y: y + 32.0 })
+                help_input(mut scene, mut practice, .Up { x, y: y + 32.0 })
+                assert practice.state.task() == .Some(.Balance) && practice.state.step_done()
+            }
+            while device.Sys.cmd_pop() != 0 {}
+        }
+    }
+}

@@ -159,44 +159,53 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### In-app help and lessons
 
-Keep **Make Your First Song** short. Built on 2026-12-25, `app.learn.main` goes from an empty window to a saved song in 20 steps. It shows moving pictures and checks the song as you work, so you can take another route, undo a step or come back later. Following the outlines works in testing. We still need to see what a new player learns.
+#### Done through 0.8.1
 
-#### P0 · Test the first song and add Quick Help
+**Home → Learn** has four independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Marrow checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
-- Watch someone new to DAWs try the tutorial without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Fix confusing steps before adding more.
-- **Shipped in 0.8.0** The collapsible **Quick Help** panel below the rack follows hover and keyboard focus across the transport, tracks, editors, mixer, Live grid, modulators, rack and tutorial. Use **Help ?** or `?` to toggle it without interrupting playback. Cover each control's purpose, when to use it, what to listen for, shortcuts and gestures. Offer a small experiment and a **Show me how** link where there's a lesson.
-- For example, on a compressor's **Attack** knob, explain how a slower attack lets more of the initial hit through. Invite the player to turn it up slowly over a drum loop.
-- Keep one source for control descriptions and shortcuts across tooltips, Quick Help, lessons, searchable help and the keyboard reference.
+| Key | Lesson | Steps | What players do | In Learn since |
+| --- | --- | ---: | --- | --- |
+| 1 | Make your first song | 20 | Write drums, bass and a tune, arrange them, add echo, mix and save | 0.8.0 |
+| 2 | Record audio | 8 | Choose an input, record over a drum beat and listen back | 0.8.0 |
+| 3 | Automation | 8 | Place two level points to fade the strings while the drums stay steady | 0.8.1 |
+| 4 | Mixing | 9 | Balance two tracks, pan the strings and send them to reverb | 0.8.1 |
 
-#### P1 · Open Learn and get unstuck
+Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
 
-- **Shipped in 0.8.0** **Learn** opens **Make your first song** and **Record audio** in separate practice songs and resumes each one. As lessons are added, keep letting players start any of them, skip ahead and resume without prerequisites. Aim for 3–8 minutes per follow-up lesson. Open a suitable practice song and leave the player with something musical they made.
-- **[Starter]** Write one lesson at a time, starting with automation and mixing. Use the README walkthroughs, `app/lesson.blood` and `app/courses.blood`. Keep the checks based on what changed in the song.
-- Quick Help now checks audio output, mute, solo and empty tracks or patterns on selection. Expand this into **Why can't I hear anything?** on demand. Check the current song and devices for soloed or muted tracks, disconnected inputs, an empty arrangement and recording setup problems. Explain the cause and offer to show the relevant control or apply a specific fix. For example, if the drums are soloed and the bass is silent, offer **Show me** and **Clear solo**.
+**Quick Help** shipped in 0.8.0. The collapsible panel follows pointer hover and keyboard focus across the workstation. **Help ?** or `?` toggles it during playback. It checks for missing audio output, mute, solo, missing clips and empty patterns.
 
-#### P2 · Hear the difference and try it in your song
+#### P0 · Check what players can do unaided
 
-- Let players switch between before and after in help while the same passage loops. Try dry and reverberant vocals, drums with and without compression, straight and swung rhythms, and different filter settings.
-- Start a guided task from help in the open song. Walk through a fade, punchier drums, a vocal take, movement in a sound or an export. Make edits undoable and offer a practice copy before experimenting.
+- **[Starter]** Watch someone new to DAWs make a first song without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Keep the first lesson short.
+- **[Starter]** Ask a player to switch between two unfinished lessons, reopen Marrow the next day and resume both. Check whether Save, Resume and Review behave as they expect.
+
+#### P1 · Connect help to lessons and troubleshoot playback
+
+- **[Starter]** Link relevant Quick Help entries to lessons with **Show me how**. Explain what to listen for and offer a short experiment, such as changing the Strings reverb send while the beat loops.
+- **[Core]** Share control descriptions and shortcuts across tooltips, Quick Help, lessons, searchable help and the keyboard reference.
+- **[Core]** Expand the current checks into **Why can't I hear anything?** on demand. Check disconnected inputs, recording setup and empty arrangements. Offer to show the relevant control or apply a specific fix, such as **Clear solo**.
+
+#### P2 · Hear the difference and work in an open song
+
+- **[Core]** Let players compare the same loop before and after a change. Try dry and reverberant vocals, drums with and without compression, straight and swung rhythms, and different filter settings.
+- **[Core]** Guide a task in the player's own song, such as a fade, vocal take or export. Keep changes undoable and offer a practice copy before experimenting.
 
 #### P3 · Practice independently and expand the tracks
 
-After a lesson, offer an optional challenge with a musical goal and no highlighted controls. For example, ask the player to fade out the last four bars on a different track. Check the result and let them ask for a hint.
+- **[Core]** Offer an optional challenge without highlighted controls. For example, ask the player to fade out the last four bars of a different track. Check the result and offer a hint on request.
+- **[Starter]** Add one lesson at a time using the README walkthroughs, `app/courses.blood` and `app/lesson.blood`. Aim for 3–8 minutes per follow-up lesson. Keep every lesson open without prerequisites. Test the actual edit, save, switching lessons, reopening and review in `app/courses_tests.blood`.
 
-Build out these tracks as the features arrive, starting with the P1 lessons. Keep advanced lessons open to anyone.
-
-| Track | What to try |
+| Track | Remaining lesson work |
 | --- | --- |
-| Your First Song | Make a beat, bass line and tune, arrange them, add echo, mix and save |
-| Beats & Rhythm | Vary velocity, add swing and write a fill |
+| Beats & Rhythm | Vary velocity, add swing and write a drum fill |
 | Melody & Harmony | Build bass lines and chords from scales and layer parts |
-| Recording | Set up a microphone, record and edit takes |
-| Sound Design | Shape oscillators with envelopes, filters and modulators |
-| Arrangement | Build sections, transitions and automation |
-| Mixing | Set gain, use EQ and compression, place sounds with spatial effects |
-| Live Performance | Launch clips and move between scenes |
-| Finishing & Sharing | Check final levels, export and share a song |
-| Power User | Use shortcuts, routing, splits and presets to speed up repeated work |
+| Recording | Trim, split, fade and balance recorded takes |
+| Sound Design | Shape a sound with oscillators, envelopes, filters and modulators |
+| Arrangement & Automation | Build sections and transitions, record knob moves and edit several points |
+| Mixing | Set gain, shape a part with EQ and compression, and route tracks through buses |
+| Live Performance | Launch clips, change scenes and capture a performance |
+| Finishing & Sharing | Check final levels, export a mix and share stems |
+| Power User | Use shortcuts, routing, parallel effects and presets |
 
 **Done when** a beginner can finish and share a song without leaving Marrow for instructions, and an experienced player can hide all teaching aids and work uninterrupted.
 

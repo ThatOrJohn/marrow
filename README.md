@@ -52,10 +52,12 @@ Click empty space to clear focus and select a track with **Cmd-Up** or **Cmd-Dow
 
 ## Learn
 
-**Learn** on the Home screen lists the lessons. Start with either one, and press **1** or **2** to open it from the keyboard.
+**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **4** to open a lesson from the keyboard.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
+- **Automation** takes 8 steps. Place two points on the Strings level lane to fade the chords over a steady drum beat. Listen back in Song mode.
+- **Mixing** takes 9 steps. Balance the strings against the drums, pan them to the right and send some of their sound to reverb. Use headphones or stereo speakers to hear the placement.
 
 Each lesson has its own practice song in `Music/Marrow`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 
@@ -97,7 +99,7 @@ blood run --release app.bounce.main -- --lufs -14 my.marrow out.wav
 
 Why? A song that is quieter or louder than others is awkward in a playlist, and services that stream music ask for a certain loudness: often -14, or -16. European broadcast uses -23. A number nearer 0 is louder, and it can be from -36 to -6. To fit under -1 dBTP, a little below the loudest a file can hold, the loudest moments may be turned down. Marrow says so when it does that, and when a song can't get as loud as you asked. Listen to the file, because a lot of turning down takes the punch out of drums. In the app the target applies after the master Audio Unit. It only affects this export. Stems always keep their relative levels.
 
-## Working in 0.8.0
+## Working in 0.8.1
 
 **Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
 
