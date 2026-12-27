@@ -996,7 +996,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             if s.notice.len() > 0 { v.text("why", s.notice, dim) }
             way(mut v, s, "new", "New song", true, "Start an empty session.    Cmd N", .NewSong)
             way(mut v, s, "open", "Open song", false, "Choose a saved project.    Cmd O", .OpenSong)
-            way(mut v, s, "learn", "Tutorial", false, "Build a beat, write a melody and mix your first song.", .Go(.Learn("${s.home}/First song.marrow")))
+            way(mut v, s, "learn", "Learn", false, "Make your first song or record audio. Pick up where you left off.", .BrowseLessons)
             if s.welcome {
                 way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Cancel)
             } else {
@@ -1010,6 +1010,43 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
                     chip(mut v, s, "cancel", if s.quick_help { "Back  ·  Esc" } else { "Back to song" }, 112.0, .None, .Cancel)
                 }
             }
+        }
+    }
+}
+
+priv fn course_row(mut v: ui.View<Msg>, s: State, course: Course, label: str) {
+    let first = course == .First
+    let color = if first { MASTER_INK } else { 0x53DEB8 }
+    let title = v.style(words(17.0, ui.FACE_SEMIBOLD, TEXT))
+    let small = v.style(words(12.5, ui.FACE_REGULAR, DIM))
+    let index = v.style(words(13.0, ui.FACE_SEMIBOLD, color))
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(20.0) })
+    v.row(if first { "first" } else { "recording" }, ui.Box { style: st, gap: 18.0, align: .Center }) { mut v =>
+        v.text("number", if first { "01" } else { "02" }, index)
+        v.col("description", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
+            v.text("title", if first { "Make your first song" } else { "Record audio" }, title)
+            v.text("goal", if first { "Write a beat and melody, arrange the parts and mix your song." } else { "Record a voice or instrument over a four-bar drum beat." }, small)
+            v.text("needs", if first { "${course.count()} steps   ·   No instrument needed" } else { "${course.count()} steps   ·   Microphone and headphones" }, index)
+        }
+        chip(mut v, s, "open", label, 136.0, .Some(color), .Go(course.destination(s.home)))
+    }
+}
+
+priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let title = v.style(words(30.0, ui.FACE_SEMIBOLD, TEXT))
+    let dim = v.style(words(13.0, ui.FACE_REGULAR, DIM))
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("learn", ui.Box { w: .Fixed(690.0), gap: 16.0 }) { mut v =>
+            v.row("head", ui.Box { align: .Center }) { mut v =>
+                v.text("title", "Learn", title)
+                v.space()
+                chip(mut v, s, "back", "Home  ·  Esc", 108.0, .None, .BackHome)
+            }
+            v.text("intro", "Start anywhere. Each lesson has its own practice song. Save before leaving to keep your work.", dim)
+            course_row(mut v, s, .First, s.first_label)
+            course_row(mut v, s, .Recording, s.recording_label)
+            v.text("keys", "Press 1 or 2 to open a lesson. Follow the yellow outlines at your own pace.", dim)
         }
     }
 }
@@ -1080,6 +1117,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Escape, NONE, .StopNaming)
         v.key(.Enter, NONE, .SavePreset)
         ask_for_name(mut v, s, name)
+        return
+    }
+    if s.songs && s.learning {
+        v.key(.Escape, NONE, .BackHome)
+        v.key(.Char { ch: '1' }, NONE, .Go(Course.First.destination(s.home)))
+        v.key(.Char { ch: '2' }, NONE, .Go(Course.Recording.destination(s.home)))
+        learn_screen(mut v, s)
         return
     }
     if s.songs {

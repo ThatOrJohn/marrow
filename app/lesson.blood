@@ -7,6 +7,13 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    MicIntro
+    AddAudio
+    InputCheck
+    CutTake
+    HearTake
+    StopTake
+    AudioFinish
     Welcome
     AddDrums
     OpenNotes
@@ -37,7 +44,8 @@ pub const TASKS: [Task; 20] = [
 /// Where the player is in it.
 @derive(Copy, Eq)
 pub struct Lesson {
-    /// An index into `TASKS`.
+    pub course: Course = .First
+    /// An index into this course.
     pub step: u64 = 0
     /// The step has been seen unfinished, so finishing it moves on. One that was finished already waits for Next.
     pub open: bool = false
@@ -59,12 +67,47 @@ const SONG_BARS: u64 = 16
 
 pub fn State.task(s: State) -> Option<Task> {
     let .Some(l) = s.lesson else { return .None }
-    .Some(TASKS[l.step])
+    .Some(l.current())
 }
 
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .MicIntro => (
+            "Record your first take",
+            "Put on headphones and press Next. You’ll record a short sound over four bars of drums.",
+            "Try saying a few words or clapping along. Headphones keep the beat out of your recording."
+        )
+        .AddAudio => (
+            "Give the microphone a track",
+            "Press Add track, then choose Audio at the bottom.",
+            "The drums play notes. An Audio track holds the sound you record as a clip."
+        )
+        .InputCheck => (
+            "Choose an input",
+            "Find Input 1 at the top of the Audio panel, to the right of Import WAV. If your microphone uses another channel, click to change it. Then press Next.",
+            "For a built-in, headset or USB microphone, keep Input 1. On an audio interface, match the socket. Leave Hear input off unless you’re wearing headphones."
+        )
+        .CutTake => (
+            "Catch a phrase",
+            "Press Record or R. Allow microphone access if asked. Wait for the count-in, then speak or clap along.",
+            "Press Space to stop after a few beats. The waveform shows where your sound begins and ends."
+        )
+        .HearTake => (
+            "Listen back",
+            "Press Play or Space to hear your take with the drums.",
+            "Listen for where your words or claps fall against the beat. Undo removes a take if you want to try again."
+        )
+        .StopTake => (
+            "Stop playback",
+            "Press Stop or Space when you have heard your phrase.",
+            "For another try, undo the recording and go Back to the recording step."
+        )
+        .AudioFinish => (
+            "Your audio project",
+            "Press Finish to keep editing. Try dragging the top corner of the clip to soften its start.",
+            "The song folder keeps the WAV with the project. Home lets you export a mix or choose another lesson."
+        )
         .Welcome => (
             "Make your first song",
             "You'll write a beat, a bass line and a tune, put them in order, and save the result. Whatever to press next has a yellow outline. Press Next.",
@@ -177,6 +220,7 @@ fn State.track_of(s: State, kind: u64) -> Option<u64> {
 /// The instrument that a step is about, or `0`.
 fn instrument_of(task: Task) -> u64 {
     match task {
+        .AddAudio | .InputCheck | .CutTake | .HearTake => engine.AUDIO
         .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums => engine.DRUMS
         .AddBass | .BassLine | .LayBass => BASS
         .AddBells | .Melody | .LayBells | .AddEcho | .Level | .Pan => BELLS
@@ -253,7 +297,11 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
-        .Welcome | .Finish => false
+        .MicIntro | .InputCheck | .AudioFinish | .Welcome | .Finish => false
+        .AddAudio => s.track_of(engine.AUDIO) is .Some(_)
+        .CutTake => !s.taking && !s.recording && s.has_take()
+        .HearTake => s.playing && s.follow && !s.recording && s.has_take()
+        .StopTake => !s.playing
         .AddDrums | .AddBass | .AddBells => s.track_of(instrument_of(task)) is .Some(_)
         .OpenNotes => s.page == .Notes && s.drums()
         .Kick | .ClapAndHat | .BassLine | .Melody | .LayDrums | .LayBass | .LayBells => {
@@ -287,7 +335,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     let .Some(task) = s.task() else { return .None }
     if s.step_done() { return .None }
     let kind = instrument_of(task)
-    let adds = task == .AddDrums || task == .AddBass || task == .AddBells
+    let adds = task == .AddAudio || task == .AddDrums || task == .AddBass || task == .AddBells
     if kind == 0 || adds { return .None }
     let name = engine.INSTRUMENT_NAMES[kind].clone()
     let .Some(t) = s.track_of(kind) else {
@@ -298,6 +346,10 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
         return if s.page != .Arrange { .Some((.Show(.Arrange), "This is done on the timeline. Press Arrange.")) } else { .None }
     }
     if s.track != t { return .Some((.Track(t), "Another track is selected. Press $name in the track list.")) }
+    if kind == engine.AUDIO {
+        if s.page != .Notes { return .Some((.Show(.Notes), "Press Audio to see the input and waveform.")) }
+        if task == .HearTake && !s.has_take() { return .Some((.LastStep, "There is no take yet. Press Back to record one.")) }
+    }
     if notes_of(task).is_empty() { return .None }
     if s.page != .Notes { return .Some((.Show(.Notes), "The notes are on another page. Press Notes.")) }
     if s.pattern[t] != 0 { return .Some((.Pattern(0), "This is pattern ${s.pattern[t] + 1}. Press 1, at the top, to go back to the one you started.")) }
@@ -308,7 +360,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
 pub fn State.lesson_warning(s: State) -> Option<str> {
     if s.detour() is .Some((_, why)) { return .Some(why.clone()) }
     let .Some(task) = s.task() else { return .None }
-    if (task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if (task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press Pattern.") }
@@ -333,7 +385,11 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
-        .AddDrums | .AddBass | .AddBells => .Some(if s.picking == .Some(.NewTrack) { .Choose(instrument_of(task)) } else { .Ask(.NewTrack) })
+        .MicIntro | .InputCheck | .AudioFinish => .Some(.NextStep)
+        .CutTake => if s.playing { .Some(.TogglePlay) } else if s.taking { .None } else { .Some(.Record) }
+        .HearTake => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }
+        .StopTake => .Some(.TogglePlay)
+        .AddAudio | .AddDrums | .AddBass | .AddBells => .Some(if s.picking == .Some(.NewTrack) { .Choose(instrument_of(task)) } else { .Ask(.NewTrack) })
         .OpenNotes => .Some(if !s.drums() { .Track(t) } else { .Show(.Notes) })
         .Loop => .Some(if s.follow { .Follow(false) } else { .TogglePlay })
         .OpenArrange => .Some(if s.playing { .TogglePlay } else { .Show(.Arrange) })
@@ -354,6 +410,8 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
 /// Whether what sends `msg` is what to press next.
 pub fn State.aims_at(s: State, msg: Msg) -> bool {
     if s.lesson is .None { return false }
+    // This step is about a button that may be fine as it is, so both it and Next are outlined.
+    if msg == .NextInput { return s.task() == .Some(.InputCheck) && s.detour() is .None }
     s.lesson_aim() is .Some(x) && x == msg
 }
 
@@ -368,19 +426,20 @@ pub fn begin_lesson(mut s: State) {
 }
 
 /// Goes `by` steps on or back. Going on from the last step ends the tutorial.
-priv fn turn_page(mut s: State, on: bool) {
+priv fn turn_page(mut s: State, on: bool) needs { std.sys.Fs } {
     let .Some(l) = s.lesson else { return }
-    if on && l.step + 1 == TASKS.len() {
+    if on && l.step + 1 == l.course.count() {
         s.lesson = .None
         return
     }
     if !on && l.step == 0 { return }
-    s.lesson = .Some(Lesson { step: if on { l.step + 1 } else { l.step - 1 } })
+    s.lesson = .Some(Lesson { course: l.course, step: if on { l.step + 1 } else { l.step - 1 } })
+    bookmark_lesson(mut s)
 }
 
 /// Looks at whether the step has been done, and moves on a moment after it has. True while there is
 /// something to wait for or to show, so that the window keeps ticking.
-fn mind_lesson(mut s: State, ticked: bool) -> bool {
+fn mind_lesson(mut s: State, ticked: bool) -> bool needs { std.sys.Fs } {
     let .Some(l) = s.lesson else { return false }
     let done = s.step_done()
     if !done {

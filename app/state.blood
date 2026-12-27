@@ -211,6 +211,8 @@ pub enum Msg {
     EndLesson
     /// Show the ways to another song, or go on with this one.
     AskSongs
+    BrowseLessons
+    BackHome
     NewSong
     OpenSong
     Go(Next)
@@ -303,6 +305,9 @@ pub struct State {
     /// Showing the ways to another song, and whether that is because Marrow has just started.
     pub songs: bool = false
     pub welcome: bool = false
+    pub learning: bool = false
+    pub first_label: str = "Start"
+    pub recording_label: str = "Start"
     /// Where the player's songs are kept, unless they choose another place.
     pub home: str = ""
     /// The WAV file being made. Nothing else can be done until it is finished or stopped.
@@ -568,7 +573,7 @@ pub fn State.song_name(s: State) -> str {
 
 priv fn save_song(mut s: State) -> bool needs { std.sys.Fs } {
     let ok = write_rest(mut s) && save(s.path, s.song)
-    if ok { s.dirty = false; clear_snapshot(mut s) }
+    if ok { s.dirty = false; clear_snapshot(mut s); bookmark_lesson(mut s) }
     // Only the name: a whole path is too long for the line it shares with the hint.
     s.status = if ok { "Saved ${s.song_name()}" } else { "Couldn't save ${s.path}" }
     ok
@@ -800,6 +805,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.next = .None
             s.songs = false
             s.welcome = false
+            s.learning = false
         }
         .FirstTrack(kind) => if s.song.first_track() == engine.MASTER && kind > 0 && kind < engine.kinds_for(1) {
             blank_track(mut s, 0, kind)
@@ -1049,7 +1055,14 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.notice = "Couldn't save ${s.path}"
         }
         .CloseAnyway => { clear_snapshot(mut s); close(mut s, mut cmds) }
-        .AskSongs => s.songs = !s.songs
+        .AskSongs => { s.songs = !s.songs; s.learning = false }
+        .BrowseLessons => {
+            s.learning = true
+            s.songs = true
+            s.first_label = lesson_label(.First, s.home)
+            s.recording_label = lesson_label(.Recording, s.home)
+        }
+        .BackHome => s.learning = false
         .NewSong => ask_for_new(mut s)
         .OpenSong => ask_for_song(mut s)
         .Go(to) => go(mut s, to.clone())

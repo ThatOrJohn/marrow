@@ -11,6 +11,7 @@ pub enum Next {
     Song(str)
     /// The tutorial, and its song.
     Learn(str)
+    Recording(str)
     /// The song that comes with Marrow, or the player's own version of it if they saved one.
     Demo(str)
 }
@@ -85,6 +86,7 @@ fn mind_finder(mut s: State) needs { device.Sys, std.sys.Fs } {
 pub fn open_next(to: Next) -> Result<State, str> needs { std.sys.Fs } {
     let (path, song) = match to {
         .Song(p) => (p.clone(), engine.Project.empty())
+        .Recording(p) => (p.clone(), recording_song())
         .Learn(p) => (p.clone(), engine.Project.empty())
         .Demo(p) => (p.clone(), engine.Project.demo())
     }
@@ -102,6 +104,7 @@ pub fn open_next(to: Next) -> Result<State, str> needs { std.sys.Fs } {
         s.notice = "Recovered unsaved edits. Save to keep them or close without saving to return to the saved song."
     }
     s.bring(load_sounds(place.folder, song))
-    if to is .Learn(_) { begin_lesson(mut s) }
+    if to is .Learn(_) { resume_course(mut s, .First) }
+    if to is .Recording(_) { resume_course(mut s, .Recording) }
     .Ok(move s)
 }

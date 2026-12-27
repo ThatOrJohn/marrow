@@ -164,14 +164,14 @@ Keep **Make Your First Song** short. Built on 2026-12-25, `app.learn.main` goes 
 #### P0 · Test the first song and add Quick Help
 
 - Watch someone new to DAWs try the tutorial without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Fix confusing steps before adding more.
-- The collapsible **Quick Help** panel below the rack follows hover and keyboard focus across the transport, tracks, editors, mixer, Live grid, modulators, rack and tutorial. Use **Help ?** or `?` to toggle it without interrupting playback. Cover each control's purpose, when to use it, what to listen for, shortcuts and gestures. Offer a small experiment and a **Show me how** link where there's a lesson.
+- **Shipped in 0.8.0** The collapsible **Quick Help** panel below the rack follows hover and keyboard focus across the transport, tracks, editors, mixer, Live grid, modulators, rack and tutorial. Use **Help ?** or `?` to toggle it without interrupting playback. Cover each control's purpose, when to use it, what to listen for, shortcuts and gestures. Offer a small experiment and a **Show me how** link where there's a lesson.
 - For example, on a compressor's **Attack** knob, explain how a slower attack lets more of the initial hit through. Invite the player to turn it up slowly over a drum loop.
 - Keep one source for control descriptions and shortcuts across tooltips, Quick Help, lessons, searchable help and the keyboard reference.
 
 #### P1 · Open Learn and get unstuck
 
-- Let players start any lesson from **Learn**, skip ahead and resume individual lessons without prerequisites. Aim for 3–8 minutes per follow-up lesson. Open a suitable practice song and leave the player with something musical they made.
-- **[Starter]** Write one lesson at a time, starting with recording, automation and mixing. Use the README walkthroughs and `app/lesson.blood`. Keep the checks based on what changed in the song.
+- **Shipped in 0.8.0** **Learn** opens **Make your first song** and **Record audio** in separate practice songs and resumes each one. As lessons are added, keep letting players start any of them, skip ahead and resume without prerequisites. Aim for 3–8 minutes per follow-up lesson. Open a suitable practice song and leave the player with something musical they made.
+- **[Starter]** Write one lesson at a time, starting with automation and mixing. Use the README walkthroughs, `app/lesson.blood` and `app/courses.blood`. Keep the checks based on what changed in the song.
 - Quick Help now checks audio output, mute, solo and empty tracks or patterns on selection. Expand this into **Why can't I hear anything?** on demand. Check the current song and devices for soloed or muted tracks, disconnected inputs, an empty arrangement and recording setup problems. Explain the cause and offer to show the relevant control or apply a specific fix. For example, if the drums are soloed and the bass is silent, offer **Show me** and **Clear solo**.
 
 #### P2 · Hear the difference and try it in your song
