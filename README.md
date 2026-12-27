@@ -46,7 +46,7 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 
 ## Quick Help
 
-Click **Help ?** in the footer or press **?** to toggle Quick Help. Point at a control in the top bar to see what it does. Move away and select a track to check for common playback problems, including mute, solo, missing clips and empty patterns. Help leaves the song and playback alone. Notices take priority over hints.
+Click **Help ?** in the footer or press **?** to toggle Quick Help. Point at controls in the top bar, track list, editors, Live grid, mixer and rack to see what they do. Try hovering over a knob to learn what to listen for. Move into empty space and select a track with **Cmd-Up** or **Cmd-Down** to check for common playback problems, including mute, solo, missing clips and empty patterns. Help leaves the song and playback alone. Notices take priority over hints.
 
 ## The tutorial
 

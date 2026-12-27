@@ -1,0 +1,79 @@
+namespace app
+
+priv struct HelpWindow {
+    state: State
+    messages: Vec<Msg> = []
+}
+
+/// Route through the real layout and key map, including hover-dependent redraws.
+priv fn help_input(mut w: ui.Scene<Msg>, mut window: HelpWindow, e: ui.Input) needs { device.Sys, std.sys.Fs } {
+    window.messages = []
+    w.input_with(mut window, e, { a, mut v => draw(a.state, mut v) }, { mut a, move m, move cmds =>
+        a.messages.push(move m)
+        move cmds
+    })
+    let cmds = ui.Cmds.new<Msg>()
+    for m in window.messages { update(mut window.state, m, mut cmds) }
+    // The queued edits landed outside the scene callback. Publish them before hit testing.
+    w.invalidate()
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
+}
+
+priv fn check_point(mut w: ui.Scene<Msg>, mut s: State, id: ui.Id, expected: str) -> bool {
+    let .Some(r) = w.rect_of(id) else { return false }
+    w.input_with(mut s, .Move { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 }, draw, { mut _state, move _m, move cmds => move cmds })
+    let sh = ui.FakeShell {}
+    assert w.hovered() == id
+    let checked = false
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { state, mut v =>
+        draw(state, mut v)
+        let h = v.hovered()
+        checked = h == id && editor_help(state, ui.key("root"), h, mut v).contains(expected)
+    })
+    checked
+}
+
+test "Quick Help keyboard and pointer hits across the workstation" {
+    provide { device.Sys, std.sys.MemFs } {
+        let window = HelpWindow { state: State.new(engine.Project.demo(), "help.marrow") }
+        for c in window.state.song.add_track(6, engine.AUDIO) { window.state.song.apply(c) }
+        let w = ui.Scene.open<Msg>(2048, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
+        let root = ui.key("root")
+        let mid = root.child("middle")
+        let cmd = ui.Mods { cmd: true }
+        help_input(mut w, mut window, .Key { key: .Char { ch: '/' }, mods: ui.Mods { shift: true } })
+        assert window.state.quick_help
+        assert check_point(mut w, mut window.state, root.child("transport").child("play"), "Space")
+        assert check_point(mut w, mut window.state, mid.child("tracks").child("t0").child("strip").child("mute"), "Mute")
+        assert check_point(mut w, mut window.state, root.child("mods").child("m0").child("arm"), "Assign")
+        assert check_point(mut w, mut window.state, root.child("rack").child("d0").child("knobs").child("k0"), "Level")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '2' }, mods: cmd })
+        assert check_point(mut w, mut window.state, mid.child("editor").child("tools").child("quantize"), "Quantize")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '3' }, mods: cmd })
+        assert check_point(mut w, mut window.state, mid.child("editor").child("tools").child("write"), "Write")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '4' }, mods: cmd })
+        assert check_point(mut w, mut window.state, root.child("mixer").child("channel0").child("fader"), "Level")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '5' }, mods: cmd })
+        assert check_point(mut w, mut window.state, mid.child("live").child("capture").child("take"), "Capture")
+        help_input(mut w, mut window, .Key { key: .Char { ch: '?' }, mods: ui.Mods { shift: true } })
+        assert !window.state.quick_help && !window.state.dirty
+        let .Some(button) = w.rect_of(root.child("foot").child("help")) else { assert false; return }
+        let x = button.x + button.w * 0.5
+        let y = button.y + button.h * 0.5
+        help_input(mut w, mut window, .Down { x, y })
+        help_input(mut w, mut window, .Up { x, y })
+        assert window.state.quick_help
+        help_input(mut w, mut window, .Key { key: .Char { ch: '2' }, mods: cmd })
+        for _ in 0..6u64 { help_input(mut w, mut window, .Key { key: .Down, mods: cmd }) }
+        assert window.state.tape()
+        assert check_point(mut w, mut window.state, mid.child("editor").child("tools").child("hear"), "Hear input")
+        assert check_point(mut w, mut window.state, root.child("path").child("add"), "Add effect")
+        help_input(mut w, mut window, .Key { key: .Char { ch: 't' }, mods: cmd })
+        assert check_point(mut w, mut window.state, root.child("pick").child("kinds").child("cancel"), "Close")
+        assert !window.state.dirty
+    }
+}

@@ -47,5 +47,201 @@ fn quick_hint(s: State, root: ui.Id, hover: ui.Id) -> str {
     if hover == pages.child("automate") { return "Automate  ·  Cmd-3 opens automation. Draw a gradual change in level to fade a part out." }
     if hover == pages.child("mixer") { return "Mixer  ·  Cmd-4 shows channel levels. Lower a loud part to hear the quieter instruments." }
     if hover == pages.child("live") { return "Live  ·  Cmd-5 opens the grid. Launch scenes with 1–8 and listen for the change on the next bar." }
-    sound_hint(s) ?? "Point at the top controls for help. Select a track to check for playback problems. Press ? to hide help."
+    sound_hint(s) ?? "Point at a control for help. Select a track to check for playback problems. Press ? to hide help."
+}
+
+/// Use the same control scopes as draw. Only inspect repeated rows inside the hovered panel.
+fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
+    let middle = root.child("middle")
+    let tracks = middle.child("tracks")
+    let mixer = root.child("mixer")
+    let desk = s.page == .Mixer
+    if v.hover_within(tracks) || v.hover_within(mixer) {
+        if h == tracks.child("head").child("add") { return "Add track  ·  Cmd-T opens the instrument picker. Choose Audio to record or import a WAV." }
+        if h == tracks.child("head").child("delete") { return DELETE_HELP }
+        for t in 0..engine.STRIPS {
+            let row = if desk { mixer.child("channel$t") } else { tracks.child("t$t").child("strip") }
+            if !v.hover_within(row) { continue }
+            let buttons = if desk { row.child("buttons") } else { row }
+            if h == buttons.child("mute") { return "Mute  ·  Silence this track without deleting its parts. Solo takes priority over mute." }
+            if h == buttons.child("solo") { return "Solo  ·  Listen to just the tracks with S lit. Turn off every S to hear the full mix again." }
+            if h == row.child("route") { return ROUTE_HELP }
+            if h == row.child("limit") { return LIMIT_HELP }
+            if h == row.child("fader") { return "Level  ·  Drag up or down to balance the channel. Watch the meter as the song plays." }
+            if desk {
+                for k in 1..6u64 {
+                    let p = engine.param(t, 0, k)
+                    if h == row.child("k$p") || h == row.child("sends").child("k$p") { return dial_help(s, t, 0, k) }
+                }
+            }
+            return if t >= engine.MASTER { "Select this channel to see its effects and mix controls in the rack." } else { "Select the track to edit its sound. Cmd-Up and Cmd-Down move between tracks." }
+        }
+    }
+    let live = middle.child("live")
+    if v.hover_within(live) {
+        let take = live.child("capture")
+        if h == take.child("take") { return if s.capturing { "Finish capture  ·  Space ends the take. Open Arrange to edit the performance." } else { "Capture  ·  Record launches into Arrange from bar 1. This replaces clips and automation. Cmd-Z restores them." } }
+        if h == take.child("span") { return "Scene length  ·  Stop playback, then choose how many bars each scene loops." }
+        if h == take.child("write") { return WRITE_HELP }
+        let scenes = live.child("scenes")
+        if h == scenes.child("stop") { return "Stop all  ·  Stop the loops on every track together." }
+        if v.hover_within(scenes) { return "Scene  ·  Launch the whole column with 1–8. Yellow means the change is waiting for the next bar." }
+        for t in 0..engine.TRACKS {
+            if h == live.child("row$t").child("stop") { return "Stop this track while the rest of the scene keeps looping." }
+        }
+        return "Pad  ·  Launch a single part without changing the other tracks. Yellow means it is queued."
+    }
+    let ed = middle.child("editor")
+    if v.hover_within(ed) { return tool_help(s, ed, h, mut v) }
+    let mods = root.child("mods")
+    if v.hover_within(mods) {
+        if h == mods.child("whose").child("back") { return "Return to the song modulators. Device assignments keep working." }
+        for i in 0..engine.MODS {
+            let m = mods.child("m$i")
+            if h == m.child("shape") { return "Shape  ·  Choose how the knob moves. Try Sine for a smooth rise and fall." }
+            if h == m.child("rate") { return "Rate  ·  Change how quickly the shape repeats. Longer cycles give slower changes." }
+        }
+        return "Assign  ·  Click, then drag a knob to set how far it moves. Click Done to return to normal editing."
+    }
+    let path = root.child("path")
+    if v.hover_within(path) { return if h == path.child("add") { "Add effect  ·  Choose a processor to put at the end of the chain." } else { "Select an effect to bring its controls into view. Arrows show signal order and + marks parallel paths." } }
+    let pick = root.child("pick")
+    if v.hover_within(pick) { return picker_help(pick, h) }
+    let rack = root.child("rack")
+    if v.hover_within(rack) { return rack_help(s, rack, h, mut v) }
+    let ways = root.child("lesson").child("ways")
+    if h == ways.child("next") { return "Continue to the next lesson step." }
+    if h == ways.child("less").child("back") { return "Review the previous step without undoing your edits." }
+    if h == ways.child("less").child("leave") { return "Leave the tutorial and keep working on this song." }
+    if h == root.child("foot").child("help") { return "Press ? or click here to return to the usual editor hints." }
+    quick_hint(s, root, h)
+}
+
+const DELETE_HELP: str = "Delete track  ·  Remove the selected track and its parts. Cmd-Z restores it."
+const ROUTE_HELP: str = "Output  ·  Cycle between Master and two buses. Route tracks to the same bus to share effects."
+const LIMIT_HELP: str = "Limiter  ·  Catch loud peaks on the master output. Listen for changes in the punch of the drums."
+const WRITE_HELP: str = "Write  ·  Press W to record knob movements during playback. Turn it off before making ordinary adjustments."
+
+priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
+    let tools = ed.child("tools")
+    let patterns = ed.child("patterns")
+    if h == patterns.child("all") { return "Choose the same pattern number on every track. Each track keeps its own notes." }
+    if v.hover_within(patterns) { return "Pattern  ·  Press 1–8 to choose which part to edit. Switch to Pattern playback to loop it." }
+    if v.hover_within(ed.child("start")) { return "Start a track with this sound. Choose Audio for recordings or Sampler to play a WAV at different pitches." }
+    if v.hover_within(ed.child("ruler")) { return "Click a bar number to choose where playback starts." }
+    if h == tools.child("grid") { return "Grid  ·  Cycle the spacing used for snapping. Choose a finer grid for smaller timing changes." }
+    if h == tools.child("span") || h == tools.child("zoom") { return "Zoom  ·  Show fewer bars for detailed edits or more bars to see the whole phrase." }
+    if h == tools.child("write") { return WRITE_HELP }
+    if h == tools.child("clear") { return "Clear lane  ·  Remove the automation points for this control. Cmd-Z restores them." }
+    if h == tools.child("length") { return "Length  ·  Change how many bars play before this pattern repeats." }
+    if h == tools.child("quantize") { return "Quantize  ·  Q moves notes toward the grid. Compare the timing with Cmd-Z." }
+    if h == tools.child("slide") { return "Slide  ·  Press B to toggle glides between pitches. Try it on a bass line." }
+    if h == tools.child("auto") { return "Snap incoming notes to the grid as you record. Turn this off to keep your original timing." }
+    if h == tools.child("import") { return "Import WAV  ·  Press I to bring a recording into the selected track." }
+    if h == tools.child("input") { return "Input  ·  Choose which microphone channels to record. Check the meter before pressing R." }
+    if h == tools.child("gain") { return "Clip gain  ·  Drag vertically to balance the selected clip against other takes on this track." }
+    if h == tools.child("hear") { return "Hear input  ·  Listen while recording. Use headphones to keep the microphone from picking up the speakers." }
+    let dynamics = ed.child("dynamics")
+    if h == dynamics.child("label").child("which") { return "Switch between editing each note’s strength and its left or right position." }
+    if v.hover_within(dynamics) { return if s.pans { "Pan  ·  Drag to place individual notes across the stereo field." } else { "Velocity  ·  Drag to change note strength. Accent the first beat to give the pattern a pulse." } }
+    if s.page == .Automate { return "Automation  ·  Click to add a point. Shift-drag a line, Cmd-drag to select or Control-drag to erase." }
+    if s.page == .Arrange || s.track >= engine.MASTER { return "Arrange  ·  Drag to place a pattern or drag over it again to clear it. Shift-click an audio clip to split it." }
+    if s.tape() { return "Audio  ·  Drag a clip to move it, its edges to trim it or its top corners to fade it. Option-drag copies." }
+    "Notes  ·  Draw notes with a drag. Shift-drag selects, Option-drag copies and Control-drag erases."
+}
+
+priv fn picker_help(pick: ui.Id, h: ui.Id) -> str {
+    let kinds = pick.child("kinds")
+    let shelf = pick.child("presets")
+    if h == kinds.child("none") { return "Dry  ·  Pass the original sound through this branch without an effect." }
+    if h == kinds.child("remove") { return "Remove this effect from the chain. Cmd-Z brings it back." }
+    if h == kinds.child("cancel") { return "Close the picker without choosing a device." }
+    if h == shelf.child("more") { return "Browse the next set of saved presets." }
+    if h == shelf.child("keep") { return "Save these settings as a named preset to use in other songs." }
+    if h == shelf.child("group") { return "Group adjacent effects to save and recall them together." }
+    if h == shelf.child("ungroup") { return "Separate the effects while keeping them in the chain." }
+    if h == shelf.child("drop") { return "Remove every effect in this group. Cmd-Z restores the group." }
+    "Choose a device to load its starting settings, or a saved preset to recall a sound. Cmd-Z undoes the change."
+}
+
+priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
+    let inserts = rack.child("inserts")
+    if v.hover_within(inserts) {
+        if h == inserts.child("head").child("browse") { return "Open the picker to browse saved effects and groups." }
+        return "Insert this effect at the end of the chain. Play a loop and adjust its controls to hear the change."
+    }
+    for slot in 0..engine.SLOTS {
+        let card = rack.child("d$slot")
+        if !v.hover_within(card) { continue }
+        let head = card.child("head")
+        if h == head.child("limit") { return LIMIT_HELP }
+        if h == head.child("route") { return if slot == 0 { ROUTE_HELP } else { "Split or join parallel paths. Use each branch’s Level to balance the sounds before they combine." } }
+        if h == head.child("back") { return "Move this effect one place earlier. Try comparing echo before and after distortion." }
+        if h == head.child("inside") { return "Mod  ·  Show modulators for this device. Assign one to a knob on the same card." }
+        if h == head.child("remove") { return DELETE_HELP }
+        if h == head.child("sound") { return "Import a WAV into the sampler. Use Start and End to choose the part each note plays." }
+        for k in 0..engine.KNOBS {
+            let p = engine.param(s.track, slot, k)
+            if h == card.child("knobs").child("k$p") { return dial_help(s, s.track, slot, k) }
+        }
+        return "Open this device’s picker to change the sound or save its settings as a preset."
+    }
+    ""
+}
+
+priv fn dial_help(s: State, t: u64, slot: u64, k: u64) -> str {
+    let name = s.song.knob_name(t, slot, k)
+    if s.armed is .Some(_) { return "$name  ·  Drag to set modulation depth. The colored arc shows how far the knob moves." }
+    let detail = dial_detail(name, s.song.device(t, slot))
+    "$name  ·  $detail Drag up or down to adjust."
+}
+
+priv fn dial_detail(name: str, kind: u64) -> str {
+    if name == "Level" { return "Adjust loudness relative to the rest of the mix." }
+    if name == "Pan" { return "Place the sound left or right." }
+    if name == "Reverb" { return "Send sound to the shared reverb for a sense of distance." }
+    if name == "Delay" { return "Send sound to the shared echo for rhythmic repeats." }
+    if name == "Swing" { return "Shift alternate steps to give the beat a lilt." }
+    if name == "Width" { return "Spread the stereo image or bring it toward the center." }
+    if name == "Pump" { return "Make the mix dip and recover in rhythm." }
+    if name == "Space" { return "Shape the room around sounds sent to reverb." }
+    if name == "Echo" { return "Shape the repeats from the shared delay." }
+    if name == "Glue" { return "Smooth level differences across the mix." }
+    if name == "Tune" { return "Change pitch. Listen against the bass for a good fit." }
+    if name == "Punch" { return "Emphasize the start of each drum hit." }
+    if name == "Tight" { return "Shorten the drum tails to leave room between hits." }
+    if name == "Bright" { return "Shape the high end of the sound." }
+    if name == "Cutoff" { return "Move the filter boundary to change which frequencies pass." }
+    if name == "Reso" { return "Emphasize frequencies near the filter cutoff." }
+    if name == "Env" { return "Change how far the filter sweeps with each note." }
+    if name == "Release" { return "Set how long a sound fades after you release a note." }
+    if name == "Attack" { return "Set how quickly a note reaches full strength." }
+    if name == "Detune" { return "Separate oscillator pitches for a thicker sound." }
+    if name == "Sub" { return "Blend in a lower voice for more bass." }
+    if name == "Drive" { return "Push the sound into distortion for extra grit." }
+    if name == "Tone" { return "Shape the color of each note." }
+    if name == "Ratio" { return "Change the relationship between oscillator frequencies." }
+    if name == "Decay" { return "Set how quickly the initial sound settles." }
+    if name == "Sustain" { return "Set the level held after the initial decay." }
+    if name == "Growl" { return "Add a rougher edge to the tone." }
+    if name == "Damp" { return "Control how quickly the ringing dies away." }
+    if name == "Pick" { return "Change where the string is plucked to alter its tone." }
+    if name == "Start" { return "Choose where playback begins in the sample." }
+    if name == "End" { return "Choose where playback stops in the sample." }
+    if name == "Shape" { return "Change the filter response to emphasize different frequencies." }
+    if name == "Warm" { return "Soften the bright edge of distortion." }
+    if name == "Mix" { return "Blend the processed sound with the original." }
+    if name == "Depth" { return "Set how far the chorus sweeps." }
+    if name == "Time" { return "Change the spacing between echoes." }
+    if name == "Repeat" { return "Control how much echo feeds back into the next repeat." }
+    if name == "Size" { return "Change the apparent size of the room." }
+    if name == "Bits" { return "Reduce resolution for a grainier sound." }
+    if name == "Key" { return "Choose the track that triggers ducking." }
+    if name == "Sense" { return "Change how readily the trigger makes this sound dip." }
+    if name == "Freq" { return "Choose the center frequency of the EQ band." }
+    if name == "Q" { return "Narrow or widen the affected range around the center frequency." }
+    if name == "Gain" { return if kind == 9 { "Boost or cut the selected frequency band." } else { "Balance the compressed level against the original." } }
+    if name == "Rate" { return if kind == 7 { "Change the sampling rate for a rougher digital texture." } else { "Set how quickly the chorus moves." } }
+    if name == "Amount" { return if kind == engine.DUCK { "Set how far this sound dips when the key track plays." } else { "Control how strongly loud peaks are compressed." } }
+    "Listen to the change while a phrase loops."
 }
