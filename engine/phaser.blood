@@ -1,0 +1,82 @@
+/// Four all-pass stages whose turning point drifts up and down. Added to the dry sound they cancel it at
+/// two frequencies, and those notches are what sweeps. There is no feedback, so it adds next to no gain.
+namespace engine
+
+const STAGES: u64 = 4
+/// Frames between two looks at the sweep. The stages glide in between.
+const SWEEP: u64 = 16
+/// Where the sweep is centred, in Hz, and how many octaves it reaches either way.
+const SWEEP_HZ: f32 = 800.0
+const SWEEP_OCTAVES: f32 = 2.0
+/// How far the right side runs ahead of the left, in turns.
+const SWEEP_APART: f32 = 0.25
+
+/// One side's stages.
+struct Stages {
+    /// Their coefficient, and what it changes by each frame.
+    a: f32 = 0.0
+    da: f32 = 0.0
+    z: [f32; 4] = [0.0; 4]
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Stages.step(mut s: Stages, x: f32) -> f32 {
+    s.a += s.da
+    let y = x
+    for i in 0..STAGES {
+        let out = s.a * y + s.z[i]
+        s.z[i] = y - s.a * out
+        y = out
+    }
+    y
+}
+
+pub struct Phaser {
+    priv l: Stages = Stages {}
+    priv r: Stages = Stages {}
+    /// Where the sweep is, `0..1`, and how far it goes each frame.
+    priv turn: f32 = 0.0
+    priv speed: f32 = 0.0
+    priv depth: f32 = 0.0
+    /// How much of the output is the stages'. The notches are deepest at a half.
+    priv wet: f32 = 0.0
+    priv left: u64 = 0
+}
+
+/// The coefficient that turns a stage by 90 degrees at the frequency the sweep has reached.
+@budget(max_heap_allocs: 0)
+priv fn sweep_at(turn: f32, depth: f32) -> f32 {
+    let hz = SWEEP_HZ * audio.fast_exp2(std.f32.sin(turn * 2.0 * std.f32.PI) * depth * SWEEP_OCTAVES)
+    let w = std.f32.PI * hz / SR
+    let (s, c) = (std.f32.sin(w), std.f32.cos(w))
+    (s - c) / (s + c)
+}
+
+pub fn Phaser.new() -> Phaser {
+    let p = Phaser {}
+    p.l.a = sweep_at(0.0, 0.0)
+    p.r.a = p.l.a
+    p
+}
+
+/// `hz` is sweeps a second. `depth` and `mix` go from 0 to 1.
+@budget(max_heap_allocs: 0)
+pub fn Phaser.set_params(mut p: Phaser, hz: f32, depth: f32, mix: f32) {
+    p.speed = hz / SR
+    p.depth = depth
+    p.wet = mix * 0.5
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Phaser.step(mut p: Phaser, l: f32, r: f32) -> (f32, f32) {
+    if p.left == 0 {
+        p.left = SWEEP
+        p.turn += p.speed * SWEEP.to_f32()
+        if p.turn >= 1.0 { p.turn -= 1.0 }
+        p.l.da = (sweep_at(p.turn, p.depth) - p.l.a) / SWEEP.to_f32()
+        p.r.da = (sweep_at(p.turn + SWEEP_APART, p.depth) - p.r.a) / SWEEP.to_f32()
+    }
+    p.left -= 1
+    let (a, b) = (p.l.step(l), p.r.step(r))
+    (l + (a - l) * p.wet, r + (b - r) * p.wet)
+}
