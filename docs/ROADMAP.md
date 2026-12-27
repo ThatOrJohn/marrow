@@ -142,10 +142,9 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### 8. Live performance
 
-- **[Core]** Launch clips and scenes from a grid, in time, and record the result to the timeline.
+- **Shipped in 0.6.0** Launch instrument patterns and scenes on bar lines and capture them to the timeline. Audio regions still play in Song mode.
 - **[Core]** Let controller messages through from `device_mac.c`, which drops all but the pedal now, and play them on the engine thread.
 - **[Starter]** Choosing which controller moves which knob, and saving that, once the messages arrive. Pattern: **Assign** for modulators.
-- **[Starter]** The grid's drawing and mouse handling, once launching works. Pattern: the timeline in `app/view.blood`.
 
 **Done when** you can perform a song from the grid, and the recording of it plays back the same.
 

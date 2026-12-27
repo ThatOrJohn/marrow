@@ -250,7 +250,7 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         chip(mut v, s, "play", if s.playing { "Stop" } else { "Play" }, 46.0, if s.playing { .Some(0x53DEB8) } else { .Some(0x98EBCD) }, .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
         chip(mut v, s, "record", if s.recording && left > 0 { "In $left" } else { "Record" }, 62.0, if s.recording { .Some(0xF25555) } else { .None }, .Record)
-        let bar = if s.playing && s.follow { s.tel[engine.TEL_BAR].to_u64() } else { s.cue }
+        let bar = if s.capturing && s.printed > 0 { s.printed - 1 } else if s.playing && (s.follow || s.page == .Live) { s.tel[engine.TEL_BAR].to_u64() } else { s.cue }
         let beat = if s.playing { s.tel[engine.TEL_STEP].to_u64() / 4 % 4 } else { 0 }
         let clock = v.style(words(16.0, ui.FACE_TABULAR_MONO, MASTER_INK))
         v.row("position", ui.Box { w: .Fixed(62.0), justify: .Center }) { mut v =>
@@ -273,13 +273,14 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         v.space()
         v.row("pages", ui.Box { w: .Hug, style: group }) { mut v =>
             segment(mut v, s, "arrange", "Arrange", 70.0, s.page == .Arrange, .Show(.Arrange))
-            segment(mut v, s, "notes", if s.tape() { "Audio" } else { "Notes" }, 70.0, s.page == .Notes, .Show(.Notes))
+            segment(mut v, s, "notes", if s.tape() { "Audio" } else { "Notes" }, 54.0, s.page == .Notes, .Show(.Notes))
             segment(mut v, s, "automate", "Automate", 70.0, s.page == .Automate, .Show(.Automate))
-            segment(mut v, s, "mixer", "Mixer", 70.0, s.page == .Mixer, .Show(.Mixer))
+            segment(mut v, s, "live", "Live", 48.0, s.page == .Live, .Show(.Live))
+            segment(mut v, s, "mixer", "Mixer", 54.0, s.page == .Mixer, .Show(.Mixer))
         }
         v.space()
         v.row("mode", ui.Box { w: .Hug, style: group }) { mut v =>
-            segment(mut v, s, "song", "Song", 58.0, s.follow, .Follow(true))
+            segment(mut v, s, "song", "Song", 48.0, s.follow, .Follow(true))
             segment(mut v, s, "loop", "Pattern", 58.0, !s.follow, .Follow(false))
         }
         chip(mut v, s, "click", "Click", 52.0, if s.metronome { .Some(0x53DEB8) } else { .None }, .ToggleMetronome)
@@ -481,6 +482,71 @@ fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
     }
 }
 
+/// The live pads and the track list share the same row heights.
+priv fn live_grid(mut v: ui.View<Msg>, s: State) {
+    let st = panel(mut v)
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    let w = 97.0
+    let h = s.row_height()
+    v.col("live", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        v.row("scenes", ui.Box { h: .Fixed(HEAD_H), gap: 6.0, align: .Center }) { mut v =>
+            for n in 0..engine.PATTERNS {
+                chip(mut v, s, "scene$n", "Scene ${n + 1}", w, .None, .Fire { t: engine.MASTER, v: n + 1 })
+            }
+            chip(mut v, s, "stop", "Stop all", 70.0, .None, .Fire { t: engine.MASTER, v: 0 })
+        }
+        for t in s.song.order {
+            if !s.song.used(t) { continue }
+            v.row("row$t", ui.Box { h: .Fixed(h), gap: 6.0, align: .Center }) { mut v =>
+                if s.song.device(t, 1) == engine.AUDIO {
+                    v.text("audio", "Audio regions play in Song mode", dim)
+                } else {
+                    let active = s.playing && !s.follow
+                    let now = s.tel[engine.TEL_CLIP + t].to_u64()
+                    let next = if s.stopped[t] { 0 } else { s.pattern[t] + 1 }
+                    for n in 0..engine.PATTERNS {
+                        let at = engine.clip_slot(t, n)
+                        let bars = s.song.bars[at]
+                        let empty = s.song.notes[at].is_empty()
+                        let heard = active && now == n + 1
+                        let queued = active && next == n + 1 && !heard
+                        let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
+                        let edge = if queued { AIM } else if heard || next == n + 1 { rgb } else { WELL }
+                        let pad = v.style(ui.Style {
+                            bg: .Some(ui.Color.mix_srgb(ink(BG), ink(rgb), if heard { 0.42 } else if empty { 0.02 } else { 0.15 }))
+                            border: .Some(ink(edge)), border_w: if heard || queued { 2.0 } else { 1.0 }
+                            hover_border: .Some(ink(TEXT)), radius: 5.0, clip_children: true
+                        })
+                        let title = v.style(words(11.0, ui.FACE_SEMIBOLD, if queued { AIM } else if heard { TEXT } else if empty { DIM } else { rgb }))
+                        let label = if queued { "Next" } else if heard { "Playing" } else if empty { "–" } else if bars == 1 { "1 bar" } else { "$bars bars" }
+                        v.col("pad$n", ui.Box { w: .Fixed(w), h: .Fixed(h - 4.0), style: pad, align: .Center, justify: .Center }) { mut v =>
+                            v.text("label", if empty && (queued || heard) { "$label rest" } else { label.clone() }, title)
+                            if !empty && h >= 40.0 { miniature(mut v, s.song, t, 0, bars, n + 1, (w - 8.0) / bars.to_f32(), h - 24.0, rgb) }
+                        }
+                        v.on_input { move ev => match ev.kind {
+                            .Down { button: .Left, .. } => .Send(.Fire { t, v: n + 1 })
+                            _ => .Pass
+                        } }
+                    }
+                    dot(mut v, s, "stop", if active && next == 0 && now != 0 { "Next" } else { "Stop" }, 70.0, if next == 0 { .Some(AIM) } else { .None }, .Fire { t, v: 0 })
+                }
+            }
+        }
+        if track_count(s.song) == 0 { v.text("empty", "Add an instrument and write a pattern in Notes to start.", dim) }
+        v.space()
+        v.row("capture", ui.Box { h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
+            chip(mut v, s, "take", if s.capturing { "End capture" } else { "Capture to song" }, 128.0, .Some(if s.capturing { 0xFA777A } else { MASTER_INK }), .Capture)
+            v.text("explain", if s.capturing { "Recording bar ${s.printed} of 64    ·    Space to finish" } else { "Restarts at bar 1 and replaces instrument clips as you play. Undo restores the old clips." }, dim)
+            v.space()
+            let step = s.tel[engine.TEL_STEP].to_u64() % 16
+            for beat in 0..4u64 {
+                let light = v.style(ui.Style { radius: 3.0, bg: .Some(ink(if s.playing && step / 4 == beat { MASTER_INK } else { WELL })) })
+                v.rect("beat$beat", ui.Box { w: .Fixed(24.0), h: .Fixed(8.0), style: light })
+            }
+        }
+    }
+}
+
 priv fn timeline(mut v: ui.View<Msg>, s: State) {
     let st = panel(mut v)
     let w = arrange_width(mut v, s)
@@ -555,7 +621,7 @@ priv fn patterns(mut v: ui.View<Msg>, s: State) {
         v.spacer("s", .Fixed(20.0), .Fixed(1.0))
         let heard = s.tel[engine.TEL_CLIP + s.track].to_u64()
         for n in 0..engine.PATTERNS {
-            let here = s.pattern[s.track] == n
+            let here = !s.stopped[s.track] && s.pattern[s.track] == n
             let waiting = s.playing && !s.follow && here && heard != n + 1
             let lit: Option<u32> = if here { .Some(MASTER_INK) } else if s.playing && heard == n + 1 { .Some(0x53DEB8) } else { .None }
             dot(mut v, s, "p$n", if waiting { "${n + 1} ..." } else { "${n + 1}" }, 36.0, lit, .Pattern(n))
@@ -927,7 +993,7 @@ priv fn show_export(mut v: ui.View<Msg>, s: State, x: Export) {
                 v.rect("made", ui.Box { w: .Fixed(380.0 * engine.clamp(x.made, 0.0, 1.0)), h: .Fill, style: fill })
             }
             v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                v.text("why", if x.made >= 1.0 { "Writing the file" } else { "${percent(x.made)}% of the timeline, and the echoes after it" }, dim)
+                v.text("why", if x.made >= 1.0 && x.lufs is .Some(_) { "Matching loudness and writing the file" } else if x.made >= 1.0 { "Writing the file" } else { "${percent(x.made)}% of the timeline, and the echoes after it" }, dim)
                 v.space()
                 chip(mut v, s, "cancel", "Cancel", 80.0, .None, .StopExport)
             }
@@ -991,6 +1057,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: '2' }, cmd, .Show(.Notes))
         v.key(.Char { ch: '3' }, cmd, .Show(.Automate))
         v.key(.Char { ch: '4' }, cmd, .Show(.Mixer))
+        v.key(.Char { ch: '5' }, cmd, .Show(.Live))
         if s.free_track() is .Some(_) { v.key(.Char { ch: 't' }, cmd, .Ask(.NewTrack)) }
         if s.track < engine.MASTER {
             v.key(.Char { ch: 'd' }, cmd, .Command(12))
@@ -1059,7 +1126,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'n' }, cmd, .NewSong)
         v.key(.Char { ch: 'o' }, cmd, .OpenSong)
         v.key(.Char { ch: 'e' }, cmd, .Export)
-        for n in 0..engine.PATTERNS { v.key(.Char { ch: '1' + n.to_u32() }, NONE, .Pattern(n)) }
+        for n in 0..engine.PATTERNS { v.key(.Char { ch: '1' + n.to_u32() }, NONE, if s.page == .Live { .Fire { t: engine.MASTER, v: n + 1 } } else { .Pattern(n) }) }
         let keys: [u8] = PLAY_KEYS
         for i in 0..keys.len() { v.key(.Char { ch: keys[i].to_u32() }, NONE, .Hit(i)) }
 
@@ -1068,7 +1135,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             let extra = if s.page == .Arrange && s.lesson is .None { std.num.max(0.0, v.height() - WIN_H) } else { 0.0 }
             v.row("middle", ui.Box { h: .Fixed(MIDDLE_H + extra), gap: 12.0 }) { mut v =>
                 tracks(mut v, s)
-                if s.page == .Automate {
+                if s.page == .Live {
+                    live_grid(mut v, s)
+                } else if s.page == .Automate {
                     lane_editor(mut v, s)
                 } else if s.page == .Arrange || s.track >= engine.MASTER {
                     timeline(mut v, s)
@@ -1089,8 +1158,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             "Drag a knob on the same card to set how far this modulator moves it. Fall and Per note follow the track's notes. Click Done when you're finished."
         } else if s.armed is .Some(_) {
             "Drag any knob to set how far this modulator moves it. Click Done when you're finished."
+        } else if s.page == .Live {
+            "1–8 launch scenes. Click a pad to change one track. Yellow waits for the next bar. Empty pads play rests."
         } else if s.page == .Mixer {
-            "Drag a fader to set level. Click a channel name to open its rack. The button above M and S sends a track to a bus, to share effects. Cmd 1–4 switches views."
+            "Drag a fader to set level. Click a channel name to open its rack. The button above M and S sends a track to a bus, to share effects. Cmd 1–5 switches views."
         } else if s.page == .Automate {
             "Draw, or click to add a point. Shift-drag draws a line, Cmd-drag selects, option-drag copies, Control-drag erases. W records knobs."
         } else if s.tape() && s.page == .Arrange {

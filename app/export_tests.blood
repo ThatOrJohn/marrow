@@ -33,7 +33,7 @@ test "a WAV made from the window is the song as it bounces, unsaved edits and so
         assert s.plain_song_name() == "Mine"
 
         // Nowhere to put it.
-        start_export(mut s, "out/Mine")
+        start_export(mut s, "out/Mine", .None)
         assert !s.playing && s.export is .Some(_)
         mind_export(mut s, x)
         work(x, lanes)
@@ -41,7 +41,7 @@ test "a WAV made from the window is the song as it bounces, unsaved edits and so
         assert s.export is .None && s.notice.starts_with("Couldn't write Mine.wav")
 
         std.sys.Fs.make_dir_all("out")?
-        start_export(mut s, "out/Mine")
+        start_export(mut s, "out/Mine", .None)
         mind_export(mut s, x)
         work(x, lanes)
         mind_export(mut s, x)
@@ -51,6 +51,15 @@ test "a WAV made from the window is the song as it bounces, unsaved edits and so
         let want = audio.encode_wav_i24(engine.bounce_with(s.song, [hum.clone()]))?
         assert std.sys.Fs.read("out/Mine.wav")? == want
         assert want != audio.encode_wav_i24(engine.bounce(s.song))?
+
+        start_export(mut s, "out/Quiet", .Some(-23.0))
+        mind_export(mut s, x)
+        mind_export(mut s, x)
+        work(x, lanes)
+        mind_export(mut s, x)
+        assert s.notice.starts_with("Made Quiet.wav. Reached")
+        let mastered = bounce.reach(engine.bounce_with(s.song, [hum.clone()]), -23.0)
+        assert std.sys.Fs.read("out/Quiet.wav")? == audio.encode_wav_i24(mastered.buf)?
         while device.Sys.cmd_pop() != 0 {}
     }
 }
@@ -64,12 +73,12 @@ test "stopping an export leaves the file that was there, and the next one works"
         let x = Exporter.new()
         defer x.close()
         // Before the other thread hears of it.
-        start_export(mut s, "a.wav")
+        start_export(mut s, "a.wav", .None)
         send_all(mut s, [.StopExport])
         mind_export(mut s, x)
         assert s.export is .None
         // And after.
-        start_export(mut s, "a.wav")
+        start_export(mut s, "a.wav", .None)
         mind_export(mut s, x)
         send_all(mut s, [.StopExport])
         mind_export(mut s, x)
@@ -79,7 +88,7 @@ test "stopping an export leaves the file that was there, and the next one works"
         assert s.export is .None && s.notice.starts_with("Stopped")
         assert std.sys.Fs.read_text("a.wav")? == "old"
 
-        start_export(mut s, "a.wav")
+        start_export(mut s, "a.wav", .None)
         mind_export(mut s, x)
         work(x, lanes)
         mind_export(mut s, x)
@@ -91,7 +100,7 @@ test "stopping an export leaves the file that was there, and the next one works"
 test "an empty timeline isn't exported, and says what to do" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(one_bass(), "a.marrow")
-        start_export(mut s, "a.wav")
+        start_export(mut s, "a.wav", .None)
         assert s.export is .None && s.notice.starts_with("The timeline is empty")
     }
 }

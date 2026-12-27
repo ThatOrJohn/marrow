@@ -9,6 +9,7 @@ const SLICE: u64 = 4800
 
 /// A WAV file being made, as the window sees it.
 pub struct Export {
+    pub lufs: Option<f32> = .None
     pub stems: bool = false
     pub path: str
     /// How much of it is rendered, from 0 to 1.
@@ -19,11 +20,12 @@ pub struct Export {
     pub stopping: bool = false
 }
 
-pub struct Order { pub stems: bool = false, pub path: str, pub song: engine.Project }
+pub struct Order { pub lufs: Option<f32> = .None, pub stems: bool = false, pub path: str, pub song: engine.Project }
 
 pub enum Outcome {
     /// How many seconds it lasts.
     Made(u64)
+    Mastered(str)
     Stopped
     Failed
 }
@@ -78,19 +80,19 @@ fn make_wav(x: Exporter, lanes: engine.Lanes, order: Order) -> Outcome needs { d
         for t in stems {
             let name = if t == engine.RETURNS { "Delay and Reverb" } else { plain_name(strip_name(song, t)) }
             let path = "${order.path}/${index + 1} - $name.wav"
-            match write_strip(x, lanes, song, path, t, index, count) {
+            match write_strip(x, lanes, song, path, t, index, count, .None) {
                 .Made(secs) => length = secs
-                .Failed => return .Failed
+                .Mastered(_) | .Failed => return .Failed
                 .Stopped => return .Stopped
             }
             index += 1
         }
         return .Made(length)
     }
-    write_strip(x, lanes, order.song, order.path, engine.MASTER, 0, 1)
+    write_strip(x, lanes, order.song, order.path, engine.MASTER, 0, 1, order.lufs)
 }
 
-priv fn write_strip(x: Exporter, lanes: engine.Lanes, song: engine.Project, path: str, t: u64, index: u64, count: u64) -> Outcome needs { device.Sys, std.sys.Fs, std.tasks.Tasks } {
+priv fn write_strip(x: Exporter, lanes: engine.Lanes, song: engine.Project, path: str, t: u64, index: u64, count: u64, lufs: Option<f32>) -> Outcome needs { device.Sys, std.sys.Fs, std.tasks.Tasks } {
     let sounds: Vec<Vec<f32>> = []
     for i in 0..song.sounds.len() { sounds.push(lanes.copy_sound(i)) }
     let got = engine.bounce_strip(song, t, move sounds, SLICE) { done, all =>
@@ -99,11 +101,21 @@ priv fn write_strip(x: Exporter, lanes: engine.Lanes, song: engine.Project, path
     }
     let .Some(buf) = got else { return .Stopped }
     if t == engine.MASTER && device.Sys.au_render(mut buf.samples, 1) != 0 { return .Failed }
+    let report = ""
+    if lufs is .Some(target) {
+        if x.stop.load(.Acquire) { return .Stopped }
+        let result = bounce.reach(move buf, target)
+        buf = move result.buf
+        if x.stop.load(.Acquire) { return .Stopped }
+        let loud = audio.measure_lufs(buf.samples, buf.sample_rate)
+        report = if (loud.integrated_lufs - target).abs() > 0.5 { "Missed $target LUFS." } else { "Reached $target LUFS." }
+        if result.held { report = "$report Peaks reduced to stay under -1 dBTP." }
+    }
     try {
         let bytes = audio.encode_wav_i24(buf)?
         if x.stop.load(.Acquire) { return .Stopped }
         std.sys.Fs.write(path, bytes)?
-        .Made(buf.frames() / buf.sample_rate.to_u64())
+        if report.len() > 0 { .Mastered(report) } else { .Made(buf.frames() / buf.sample_rate.to_u64()) }
     } catch { _ => .Failed }
 }
 
@@ -112,7 +124,11 @@ fn ask_for_wav(mut s: State) needs { device.Sys } {
     if s.export is .Some(_) || !can_export(mut s) { return }
     let home = std.bytes.of_str(s.home)
     let name = std.bytes.of_str(s.plain_song_name())
-    if path_from({ mut buf => device.Sys.name_wav(home, name, mut buf) }) is .Some(path) { start_export(mut s, path) }
+    let target: [u8; 1] = [0]
+    if path_from({ mut buf => device.Sys.name_wav(home, name, mut buf, mut target) }) is .Some(path) {
+        let n = target[0]
+        start_export(mut s, path, if n >= 6 && n <= 36 { .Some(-n.to_f32()) } else { .None })
+    }
 }
 
 /// Whether there is a finished song to export. If not, says why.
@@ -135,13 +151,13 @@ pub fn State.plain_song_name(s: State) -> str {
 }
 
 /// Begins a WAV file at `path`.
-pub fn start_export(mut s: State, path: str) needs { device.Sys } {
+pub fn start_export(mut s: State, path: str, lufs: Option<f32>) needs { device.Sys } {
     if !can_export(mut s) { return }
     halt(mut s)
     s.songs = false
     s.gesture = .None
     s.picking = .None
-    s.export = .Some(Export { path: if std.text.ascii_lower_str(path).ends_with(".wav") { path.clone() } else { "$path.wav" } })
+    s.export = .Some(Export { lufs, path: if std.text.ascii_lower_str(path).ends_with(".wav") { path.clone() } else { "$path.wav" } })
 }
 
 /// Passes on what the window wants to the other thread, and what that has to say to the window.
@@ -154,8 +170,8 @@ pub fn mind_export(mut s: State, x: Exporter) {
         }
         x.stop.store(false, .Release)
         x.made.store(0, .Relaxed)
-        let _ = x.orders.try_send(Order { stems: now.stems, path: now.path.clone(), song: s.song.clone() })
-        s.export = .Some(Export { stems: now.stems, path: now.path.clone(), sent: true })
+        let _ = x.orders.try_send(Order { lufs: now.lufs, stems: now.stems, path: now.path.clone(), song: s.song.clone() })
+        s.export = .Some(Export { lufs: now.lufs, stems: now.stems, path: now.path.clone(), sent: true })
         return
     }
     if now.stopping { x.stop.store(true, .Release) }
@@ -166,12 +182,13 @@ pub fn mind_export(mut s: State, x: Exporter) {
         .Ok(how) => {
             s.export = .None
             s.notice = match how {
+                .Mastered(report) => "Made $name. $report"
                 .Made(secs) => "Made $name, ${secs / 60} min ${secs % 60} s long. You can send it to anyone."
                 .Stopped => if stems { "Stopped. Completed stems remain in the folder." } else { "Stopped. No file was made." }
                 .Failed => "Couldn't write $name. Check that there is room on the disk, or choose another folder."
             }
         }
-        .Err(_) => s.export = .Some(Export { stems: now.stems, path: now.path.clone(), sent: true, stopping: now.stopping, made: x.made.load(.Relaxed).to_f32() / 1000.0 })
+        .Err(_) => s.export = .Some(Export { lufs: now.lufs, stems: now.stems, path: now.path.clone(), sent: true, stopping: now.stopping, made: x.made.load(.Relaxed).to_f32() / 1000.0 })
     }
 }
 

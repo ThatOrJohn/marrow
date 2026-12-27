@@ -50,6 +50,7 @@ pub enum Page {
     /// One knob's automation.
     Automate
     Mixer
+    Live
 }
 
 const FULL: str = "This pattern can't hold any more notes"
@@ -90,6 +91,9 @@ pub enum Msg {
     Edit(engine.Cmd)
     TogglePlay
     Show(Page)
+    /// Track or whole column (MASTER), with zero for stop.
+    Fire { t: u64, v: u64 }
+    Capture
     /// Play the timeline, or loop each track's current pattern.
     Follow(bool)
     ToggleMetronome
@@ -231,6 +235,9 @@ pub struct State {
     pub track: u64
     /// Per track, the pattern it edits and loops.
     pub pattern: [u64; 16] = [0; 16]
+    pub stopped: [bool; 16] = [false; 16]
+    pub capturing: bool = false
+    pub printed: u64 = 0
     pub page: Page = .Arrange
     pub follow: bool = true
     pub metronome: bool = false
@@ -438,6 +445,7 @@ priv fn start_recording(mut s: State) needs { device.Sys } {
         return
     }
     if s.tape() && !open_tape(mut s) { return }
+    if !s.tape() && s.stopped[s.track] { choose_pattern(mut s, s.track, s.pattern[s.track]) }
     s.recording = true
     s.taking = true
     s.page = .Notes
@@ -458,6 +466,16 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
             }
             .Point { p, at, v } => sweep_on(mut s, p, engine.Point { at, v })
             .Untouch => sweep_over(mut s)
+            .Clip { bar, .. } => if s.capturing {
+                s.printed = bar + 1
+                if make(mut s, c) is .Some(back) { s.take.push(back) }
+            }
+            .Capture(false) => if s.capturing {
+                s.capturing = false
+                s.taking = false
+                if !s.take.is_empty() { s.undo.push(std.mem.replace(mut s.take, [])) }
+                s.notice = "Captured ${s.printed} bars. Choose Song to hear the timeline."
+            }
             .Began(bar) => s.began = .Some(bar)
             _ => if s.taking {
                 s.taking = false
@@ -518,6 +536,7 @@ fn edit_all(mut s: State, cmds: Vec<engine.Cmd>) needs { device.Sys } {
 }
 
 priv fn choose_pattern(mut s: State, t: u64, n: u64) needs { device.Sys } {
+    s.stopped[t] = false
     s.pattern[t] = n
     send(mut s, .Launch { t, v: n + 1 })
 }
@@ -642,6 +661,50 @@ pub fn State.has_inside(s: State, slot: u64) -> bool {
     slot > 0 && (s.song.device(s.track, slot) > 0 || s.song.branch_of(s.track, slot) > 0)
 }
 
+/// Play from rest or join the next downbeat. A scene travels as one command.
+priv fn fire(mut s: State, t: u64, v: u64) needs { device.Sys } {
+    if t > engine.MASTER || v > engine.PATTERNS || (s.taking && !s.capturing) { return }
+    if s.follow {
+        s.follow = false
+        send(mut s, .Follow(false))
+    }
+    for row in 0..engine.TRACKS {
+        if t != engine.MASTER && t != row { continue }
+        s.stopped[row] = v == 0
+        if v > 0 { s.pattern[row] = v - 1 }
+    }
+    if t == engine.MASTER { send(mut s, .Scene(v)) } else { send(mut s, .Launch { t, v }) }
+    if !s.playing && v > 0 {
+        s.playing = true
+        send(mut s, .Play(true))
+    }
+}
+
+/// Start a new pass at bar one, so multi-bar clips replay in phase.
+priv fn capture(mut s: State) needs { device.Sys } {
+    if s.capturing { halt(mut s); return }
+    let instrument = false
+    for t in 0..engine.TRACKS {
+        if s.song.used(t) && s.song.device(t, 1) != engine.AUDIO { instrument = true }
+    }
+    if !instrument { s.notice = "Add an instrument to capture a performance."; return }
+    if s.unfinished() || s.tel[engine.TEL_LOAD] < 0.0 {
+        s.notice = "Finish recording and connect an audio output to capture a performance."
+        return
+    }
+    halt(mut s)
+    s.follow = false
+    s.cue = 0
+    send(mut s, .Seek(0))
+    s.printed = 0
+    s.capturing = true
+    s.taking = true
+    s.playing = true
+    send(mut s, .Follow(false))
+    send(mut s, .Capture(true))
+    send(mut s, .Play(true))
+}
+
 pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
     let is_track = s.track < engine.TRACKS && s.song.used(s.track)
     let shown = s.on_show()
@@ -650,6 +713,16 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
     // Dragging a knob that refused the press mustn't wipe away the reason.
     let refused = s.gesture == .None && (msg is .DragTo(_) || msg is .Release)
     if !(msg is .Tick || msg is .Look || refused) { s.notice = "" }
+    // Keep the track layout and undo step stable until the audio thread finishes the pass.
+    if s.capturing {
+        match msg {
+            .Fire { .. } => if !s.playing { return }
+            .Tick | .Look | .Capture | .ToggleMetronome => ()
+            .TogglePlay | .Record | .Escape => { halt(mut s); return }
+            .Close => halt(mut s)
+            _ => { s.notice = "Stop capture before editing the song."; return }
+        }
+    }
     if ends_recording(msg) { stop_recording(mut s) }
     // A key that changes the lane or the selection under a drag drops the drag, which was fitted to them.
     if s.in_lane() && (ends_recording(msg) || msg is .SelectAll || msg is .Escape || msg is .ClearLane) { s.gesture = .None }
@@ -663,6 +736,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             send(mut s, .Play(s.playing))
         }
         .Show(page) => s.page = page
+        .Fire { t, v } => fire(mut s, t, v)
+        .Capture => capture(mut s)
         .Follow(on) => {
             s.follow = on
             send(mut s, .Follow(on))
@@ -944,7 +1019,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .OpenSong => ask_for_song(mut s)
         .Go(to) => go(mut s, to.clone())
         .Export => ask_for_wav(mut s)
-        .StopExport => if s.export is .Some(x) { s.export = .Some(Export { stems: x.stems, path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }
+        .StopExport => if s.export is .Some(x) { s.export = .Some(Export { lufs: x.lufs, stems: x.stems, path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }
         .Tick => {
             mind_finder(mut s)
             flush(mut s)

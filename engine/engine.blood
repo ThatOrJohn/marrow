@@ -213,6 +213,7 @@ pub struct Engine {
     pub follow: bool = true
     /// Per track, the pattern playing and the one launched next, each plus one; zero is silence.
     pub clip: [u64; 16] = [0; 16]
+    capture_bar: u64 = BARS
     pub launched: [u64; 16] = [1; 16]
     /// What comes out: a strip, `RETURNS`, or `SUM`.
     priv stem: u64 = MASTER
@@ -370,6 +371,7 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
         .Play(on) => {
             if on && !e.playing { e.rewind(0) }
             if !on {
+                e.finish_capture()
                 e.end_take()
                 e.end_sweep()
                 e.silence()
@@ -377,6 +379,7 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             e.playing = on
         }
         .Follow(on) => {
+            if on { e.finish_capture() }
             if on != e.follow { e.end_sweep() }
             e.follow = on
             e.next_bar = e.cue
@@ -390,6 +393,10 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             e.cue = bar
             e.next_bar = bar
             if !e.playing { e.spot = e.next_spot() }
+        }
+        .Scene(v) => if v <= PATTERNS { for t in 0..TRACKS { e.launched[t] = v } }
+        .Capture(on) => {
+            if on { e.capture_bar = 0 } else { e.finish_capture() }
         }
         .Launch { t, v } => if t < TRACKS && v <= PATTERNS { e.launched[t] = v }
         .Preview { t, pitch } => if t < TRACKS && e.project.used(t) && pitch < 128 {
@@ -887,6 +894,9 @@ priv fn Engine.start_bar(mut e: Engine, at: u64) {
         let was = e.clip[t]
         let now = if e.follow { e.project.timeline[t * BARS + e.bar] } else { e.launched[t] }
         e.clip[t] = now
+        if e.capture_bar < BARS && e.project.used(t) && e.project.device(t, 1) != AUDIO {
+            e.hand_over(.Clip { t, bar: e.capture_bar, v: now })
+        }
         e.part[t] = if e.follow {
             e.project.part(t, e.bar)
         } else if now == 0 || now != was {
@@ -896,6 +906,17 @@ priv fn Engine.start_bar(mut e: Engine, at: u64) {
         }
         e.pass[t] = e.clock.to_i64() - (e.part[t] * BAR).to_i64()
     }
+    if e.capture_bar < BARS {
+        e.capture_bar += 1
+        if e.capture_bar == BARS { e.hand_over(.Capture(false)) }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.finish_capture(mut e: Engine) {
+    if e.capture_bar == BARS { return }
+    e.capture_bar = BARS
+    e.hand_over(.Capture(false))
 }
 
 /// Runs one sequencer tick at frame `at` of the block: ends due notes, then starts new ones.

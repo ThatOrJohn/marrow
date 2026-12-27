@@ -49,7 +49,7 @@ uint64_t daw_name_song(const uint8_t *home, size_t home_len, uint8_t *path, size
 
 // Main thread. Asks where to put a WAV file of the song, and suggests calling it `name`. macOS itself asks
 // before replacing a file.
-uint64_t daw_name_wav(const uint8_t *home, size_t home_len, const uint8_t *name, size_t name_len, uint8_t *path, size_t cap) {
+uint64_t daw_name_wav(const uint8_t *home, size_t home_len, const uint8_t *name, size_t name_len, uint8_t *path, size_t cap, uint8_t *target, size_t count) {
   @autoreleasepool {
     NSSavePanel *p = [NSSavePanel savePanel];
     p.directoryURL = folder_at(home, home_len);
@@ -58,7 +58,21 @@ uint64_t daw_name_wav(const uint8_t *home, size_t home_len, const uint8_t *name,
     p.nameFieldLabel = @"Name:";
     p.message = @"Export the song as a WAV file, which any music player can open";
     p.prompt = @"Export";
-    return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
+    NSPopUpButton *level = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 230, 28) pullsDown:NO];
+    [level addItemWithTitle:@"Keep mix level"];
+    for (NSInteger n = 6; n <= 36; n++) {
+      [level addItemWithTitle:[NSString stringWithFormat:@"−%ld LUFS", (long)n]];
+      level.lastItem.tag = n;
+    }
+    level.accessibilityLabel = @"Loudness";
+    level.toolTip = @"Targets keep true peaks below −1 dBTP. Keep mix level leaves the master unchanged.";
+    NSStackView *row = [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"Loudness"], level]];
+    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    row.frame = NSMakeRect(0, 0, 320, 36);
+    p.accessoryView = row;
+    if (!count || [p runModal] != NSModalResponseOK) return 0;
+    target[0] = (uint8_t)level.selectedTag;
+    return give(p.URL.path, path, cap);
   }
 }
 
