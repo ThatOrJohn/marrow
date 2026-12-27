@@ -1,0 +1,51 @@
+namespace app
+
+/// Follow the selected track even when the player changes it with Cmd-Up/Down.
+fn sound_hint(s: State) -> Option<str> {
+    if s.tel[engine.TEL_LOAD] < 0.0 { return .Some("No audio output. Check the output device in Sound settings.") }
+    let t = s.track
+    if t >= engine.TRACKS || !s.song.used(t) { return .None }
+    if !s.song.audible(t) {
+        for i in 0..engine.TRACKS {
+            if s.song.used(i) && s.song.solo[i] {
+                return .Some("Track ${t + 1} is outside the solo group. Press S on its row to hear it alongside track ${i + 1}.")
+            }
+        }
+        return .Some("Track ${t + 1} is muted. Click M on its row to bring it back into the mix.")
+    }
+    if s.launching || s.recording { return .None }
+    if s.tape() {
+        for r in s.song.regions { if r.len > 0 && r.track == t { return .None } }
+        return .Some("Track ${t + 1} has no audio clips. Press I to import audio or R to record a take.")
+    }
+    if s.follow {
+        for bar in 0..engine.BARS { if s.song.timeline[t * engine.BARS + bar] != 0 { return .None } }
+        return .Some("Track ${t + 1} has no bars in Song. In Arrange, drag across its row to place the selected pattern.")
+    }
+    let n = s.pattern[t]
+    if s.song.notes[engine.clip_slot(t, n)].len() == 0 {
+        return .Some("Pattern ${n + 1} on track ${t + 1} is empty. Open Notes to add a sound or press 1–8 to choose another pattern.")
+    }
+    .None
+}
+
+fn quick_hint(s: State, root: ui.Id, hover: ui.Id) -> str {
+    let bar = root.child("transport")
+    let pages = bar.child("pages")
+    if hover == bar.child("play") { return "Play / Stop  ·  Space starts or stops playback. In Arrange, click a bar number to choose where to start." }
+    if hover == bar.child("record") { return if s.tape() { "Record  ·  R records audio on the selected track. Check the input before starting." } else { "Record  ·  Press R and play notes on your keyboard. Turn on Click to keep time." } }
+    if hover == bar.child("click") { return "Click  ·  Press C to hear the beat as you play. Try matching each kick to a click." }
+    if hover == bar.child("tempo") { return "Tempo  ·  Drag BPM up to speed up the beat or down to slow it down." }
+    if hover == bar.child("key") || hover == bar.child("scale") { return "Key and scale  ·  Click to cycle through choices. Use the scale as a guide when writing a melody." }
+    if hover == bar.child("songs") { return "Home  ·  Open a song, start a new one or learn to make your first song in the tutorial." }
+    if hover == bar.child("save") { return "Save  ·  Cmd-S keeps your edits. The star means the song has unsaved changes." }
+    if hover == bar.child("undo") || hover == bar.child("redo") { return "Undo and Redo  ·  Try an edit, then compare with Cmd-Z and Shift-Cmd-Z." }
+    if hover == bar.child("mode").child("song") { return "Song  ·  Follow the bars in Arrange. A track with no clips on the timeline will be silent." }
+    if hover == bar.child("mode").child("loop") { return "Pattern  ·  Loop a part while you work on it. Press 1–8 to choose a pattern or launch a scene in Live." }
+    if hover == pages.child("arrange") { return "Arrange  ·  Cmd-1 opens the timeline. Bring tracks in at different bars to build up the song." }
+    if hover == pages.child("notes") { return if s.tape() { "Audio  ·  Cmd-2 opens the clip editor. Drag a top corner to soften the start or end of a clip." } else { "Notes  ·  Cmd-2 opens the pattern. Drag across the grid to write notes or drum hits." } }
+    if hover == pages.child("automate") { return "Automate  ·  Cmd-3 opens automation. Draw a gradual change in level to fade a part out." }
+    if hover == pages.child("mixer") { return "Mixer  ·  Cmd-4 shows channel levels. Lower a loud part to hear the quieter instruments." }
+    if hover == pages.child("live") { return "Live  ·  Cmd-5 opens the grid. Launch scenes with 1–8 and listen for the change on the next bar." }
+    sound_hint(s) ?? "Point at the top controls for help. Select a track to check for playback problems. Press ? to hide help."
+}

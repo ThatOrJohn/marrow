@@ -44,6 +44,10 @@ blood run --release app.probe.main            # silent check for MIDI input, rec
 blood run --release app.mic.main              # opens the microphone for ten seconds and reports how late you hear yourself
 ```
 
+## Quick Help
+
+Click **Help ?** in the footer or press **?** to toggle Quick Help. Point at a control in the top bar to see what it does. Move away and select a track to check for common playback problems, including mute, solo, missing clips and empty patterns. Help leaves the song and playback alone. Notices take priority over hints.
+
 ## The tutorial
 
 It explains each step in a strip across the window, and outlines what to press in yellow. It notices when you have done a step and moves on, and says so if you stray. You write a beat, a bass line and a tune, lay them along the timeline, add an echo, mix a little, and save. No keyboard or music knowledge is needed, but headphones help.
@@ -298,7 +302,7 @@ A copy takes the place of whatever was in the stretch it lands on. Lanes play in
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
-blood run app.shot.main -- DIR   # saves pictures of the window; add "app" or "lesson" for only the app or the tutorial
+blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson" or "help" for a subset
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.

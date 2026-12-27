@@ -164,7 +164,7 @@ Keep **Make Your First Song** short. Built on 2026-12-25, `app.learn.main` goes 
 #### P0 · Test the first song and add Quick Help
 
 - Watch someone new to DAWs try the tutorial without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Fix confusing steps before adding more.
-- Let `?` toggle a small, collapsible **Quick Help** panel. Follow pointer hover and keyboard focus without taking focus or interrupting playback. Cover each control's purpose, when to use it, what to listen for, shortcuts and gestures. Offer a small experiment and a **Show me how** link where there's a lesson.
+- The **Help ?** footer toggle and `?` shortcut now explain the top bar on hover. Expand this into a collapsible **Quick Help** panel. Follow pointer hover and keyboard focus without taking focus or interrupting playback. Cover each control's purpose, when to use it, what to listen for, shortcuts and gestures. Offer a small experiment and a **Show me how** link where there's a lesson.
 - For example, on a compressor's **Attack** knob, explain how a slower attack lets more of the initial hit through. Invite the player to turn it up slowly over a drum loop.
 - Keep one source for control descriptions and shortcuts across tooltips, Quick Help, lessons, searchable help and the keyboard reference.
 
@@ -172,7 +172,7 @@ Keep **Make Your First Song** short. Built on 2026-12-25, `app.learn.main` goes 
 
 - Let players start any lesson from **Learn**, skip ahead and resume individual lessons without prerequisites. Aim for 3–8 minutes per follow-up lesson. Open a suitable practice song and leave the player with something musical they made.
 - **[Starter]** Write one lesson at a time, starting with recording, automation and mixing. Use the README walkthroughs and `app/lesson.blood`. Keep the checks based on what changed in the song.
-- Add **Why can't I hear anything?** on demand. Check the current song and devices for soloed or muted tracks, disconnected inputs, an empty arrangement and recording setup problems. Explain the cause and offer to show the relevant control or apply a specific fix. For example, if the drums are soloed and the bass is silent, offer **Show me** and **Clear solo**.
+- Quick Help now checks audio output, mute, solo and empty tracks or patterns on selection. Expand this into **Why can't I hear anything?** on demand. Check the current song and devices for soloed or muted tracks, disconnected inputs, an empty arrangement and recording setup problems. Explain the cause and offer to show the relevant control or apply a specific fix. For example, if the drums are soloed and the bass is silent, offer **Show me** and **Clear solo**.
 
 #### P2 · Hear the difference and try it in your song
 

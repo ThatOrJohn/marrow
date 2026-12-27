@@ -1163,6 +1163,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         let keys: [u8] = PLAY_KEYS
         for i in 0..keys.len() { v.key(.Char { ch: keys[i].to_u32() }, NONE, .Hit(i)) }
 
+        v.key(.Char { ch: '?' }, NONE, .ToggleHelp)
+        v.key(.Char { ch: '?' }, ui.Mods { shift: true }, .ToggleHelp)
+        v.key(.Char { ch: '/' }, ui.Mods { shift: true }, .ToggleHelp)
         transport(mut v, s)
         if s.page == .Mixer { mixer(mut v, s) } else {
             let extra = if s.page == .Arrange && s.lesson is .None { std.num.max(0.0, v.height() - WIN_H) } else { 0.0 }
@@ -1185,8 +1188,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         path(mut v, s)
         rack(mut v, s)
         let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+        let help = if s.quick_help { quick_hint(s, v.scope_id(), v.hovered()) } else { "" }
         let hint = if s.notice.len() > 0 {
             s.notice.clone()
+        } else if !help.is_empty() {
+            help
         } else if s.armed is .Some(.Inner(_)) {
             "Drag a knob on the same card to set how far this modulator moves it. Fall and Per note follow the track's notes. Click Done when you're finished."
         } else if s.armed is .Some(_) {
@@ -1210,7 +1216,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 "Click or drag to write notes. Drag a note to move it, or its end to stretch it. Shift-drag selects, option-drag copies, Control-drag erases. R records, Q quantizes, B slides."
             }
         }
-        v.row("foot", ui.Box {}) { mut v =>
+        v.row("foot", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+            dot(mut v, s, "help", "Help ?", 48.0, if s.quick_help { .Some(0x53DEB8) } else { .None }, .ToggleHelp)
             v.text("hint", hint, dim)
             v.space()
             let load = s.tel[engine.TEL_LOAD]
