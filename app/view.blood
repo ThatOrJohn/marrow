@@ -491,52 +491,85 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
     v.col("live", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
         v.row("scenes", ui.Box { h: .Fixed(HEAD_H), gap: 6.0, align: .Center }) { mut v =>
             for n in 0..engine.PATTERNS {
-                chip(mut v, s, "scene$n", "Scene ${n + 1}", w, .None, .Fire { t: engine.MASTER, v: n + 1 })
+                let first = n * s.live_span + 1
+                let range = if s.live_span == 1 { "Bar $first" } else { "$first–${first + s.live_span - 1}" }
+                chip(mut v, s, "scene$n", "${n + 1}   ·   $range", w, .None, .Fire { t: engine.MASTER, v: n + 1 })
             }
             chip(mut v, s, "stop", "Stop all", 70.0, .None, .Fire { t: engine.MASTER, v: 0 })
         }
         for t in s.song.order {
             if !s.song.used(t) { continue }
             v.row("row$t", ui.Box { h: .Fixed(h), gap: 6.0, align: .Center }) { mut v =>
-                if s.song.device(t, 1) == engine.AUDIO {
-                    v.text("audio", "Audio regions play in Song mode", dim)
-                } else {
-                    let active = s.playing && !s.follow
-                    let now = s.tel[engine.TEL_CLIP + t].to_u64()
-                    let next = if s.stopped[t] { 0 } else { s.pattern[t] + 1 }
-                    for n in 0..engine.PATTERNS {
-                        let at = engine.clip_slot(t, n)
-                        let bars = s.song.bars[at]
-                        let empty = s.song.notes[at].is_empty()
-                        let heard = active && now == n + 1
-                        let queued = active && next == n + 1 && !heard
-                        let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
-                        let edge = if queued { AIM } else if heard || next == n + 1 { rgb } else { WELL }
-                        let pad = v.style(ui.Style {
-                            bg: .Some(ui.Color.mix_srgb(ink(BG), ink(rgb), if heard { 0.42 } else if empty { 0.02 } else { 0.15 }))
-                            border: .Some(ink(edge)), border_w: if heard || queued { 2.0 } else { 1.0 }
-                            hover_border: .Some(ink(TEXT)), radius: 5.0, clip_children: true
-                        })
-                        let title = v.style(words(11.0, ui.FACE_SEMIBOLD, if queued { AIM } else if heard { TEXT } else if empty { DIM } else { rgb }))
-                        let label = if queued { "Next" } else if heard { "Playing" } else if empty { "–" } else if bars == 1 { "1 bar" } else { "$bars bars" }
-                        v.col("pad$n", ui.Box { w: .Fixed(w), h: .Fixed(h - 4.0), style: pad, align: .Center, justify: .Center }) { mut v =>
-                            v.text("label", if empty && (queued || heard) { "$label rest" } else { label.clone() }, title)
-                            if !empty && h >= 40.0 { miniature(mut v, s.song, t, 0, bars, n + 1, (w - 8.0) / bars.to_f32(), h - 24.0, rgb) }
-                        }
-                        v.on_input { move ev => match ev.kind {
-                            .Down { button: .Left, .. } => .Send(.Fire { t, v: n + 1 })
-                            _ => .Pass
-                        } }
-                    }
-                    dot(mut v, s, "stop", if active && next == 0 && now != 0 { "Next" } else { "Stop" }, 70.0, if next == 0 { .Some(AIM) } else { .None }, .Fire { t, v: 0 })
+                let tape = s.song.device(t, 1) == engine.AUDIO
+                let lane = engine.PARAMS
+                let first = engine.param(t, 0, 0)
+                for p in first..first + engine.SLOTS * engine.KNOBS {
+                    if !s.song.lanes[p].is_empty() { lane = p; break }
                 }
+                let active = s.playing && !s.follow
+                let now = s.tel[engine.TEL_CLIP + t].to_u64()
+                let next = if s.stopped[t] { 0 } else { s.pattern[t] + 1 }
+                for n in 0..engine.PATTERNS {
+                    let at = engine.clip_slot(t, n)
+                    let bars = s.song.bars[at]
+                    let start = n * s.live_span * engine.BAR
+                    let span = s.live_span * engine.BAR
+                    let empty = if tape { true } else { s.song.notes[at].is_empty() }
+                    if tape {
+                        for r in s.song.regions {
+                            if r.track == t && r.len > 0 && r.at < start + span && s.song.region_end(r) > start.to_f64() { empty = false; break }
+                        }
+                    }
+                    let heard = active && now == n + 1
+                    let queued = active && next == n + 1 && !heard
+                    let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
+                    let edge = if queued { AIM } else if heard || next == n + 1 { rgb } else { WELL }
+                    let pad = v.style(ui.Style {
+                        bg: .Some(ui.Color.mix_srgb(ink(BG), ink(rgb), if heard { 0.42 } else if empty { 0.02 } else { 0.15 }))
+                        border: .Some(ink(edge)), border_w: if heard || queued { 2.0 } else { 1.0 }
+                        hover_border: .Some(ink(TEXT)), radius: 5.0, clip_children: true
+                    })
+                    let title = v.style(words(11.0, ui.FACE_SEMIBOLD, if queued { AIM } else if heard { TEXT } else if empty { DIM } else { rgb }))
+                    let label = if queued { "Next" } else if heard { "Playing" } else if empty { "–" } else if tape { "Audio" } else if bars == 1 { "1 bar" } else { "$bars bars" }
+                    v.col("pad$n", ui.Box { w: .Fixed(w), h: .Fixed(h - 4.0), style: pad, align: .Center, justify: .Center }) { mut v =>
+                        v.text("label", if empty && (queued || heard) { "$label rest" } else { label.clone() }, title)
+                        let curve = lane < engine.PARAMS && h >= 48.0
+                        let high = h - if curve { 34.0 } else { 24.0 }
+                        if !empty && h >= 40.0 {
+                            if tape {
+                                v.stack("wave", ui.Box { w: .Fixed(w - 8.0), h: .Fixed(high) }) { mut v =>
+                                    let shapes: Vec<ui.engine.TriInst> = []
+                                    paint_track(w - 8.0, s, t, start, span, high, false, mut shapes)
+                                    v.tris(shapes)
+                                }
+                            } else { miniature(mut v, s.song, t, 0, bars, n + 1, (w - 8.0) / bars.to_f32(), high, rgb) }
+                        }
+                        if curve {
+                            v.stack("motion", ui.Box { w: .Fixed(88.0), h: .Fixed(10.0) }) { mut v =>
+                                let shapes: Vec<ui.engine.TriInst> = []
+                                for i in 0..44u64 {
+                                    let x = engine.value_at(s.song.lanes[lane], (start + span * i / 44).to_f64())
+                                    slab_in(mut shapes, 88.0, i.to_f32() * 2.0, 8.0 - x * 7.0, 2.0, 1.5, ink(TEXT))
+                                }
+                                v.tris(shapes)
+                            }
+                        }
+                    }
+                    v.on_input { move ev => match ev.kind {
+                        .Down { button: .Left, .. } => .Send(.Fire { t, v: n + 1 })
+                        _ => .Pass
+                    } }
+                }
+                dot(mut v, s, "stop", if active && next == 0 && now != 0 { "Next" } else { "Stop" }, 70.0, if next == 0 { .Some(AIM) } else { .None }, .Fire { t, v: 0 })
             }
         }
-        if track_count(s.song) == 0 { v.text("empty", "Add an instrument and write a pattern in Notes to start.", dim) }
+        if track_count(s.song) == 0 { v.text("empty", "Add a track, then write a pattern or import audio to start.", dim) }
         v.space()
         v.row("capture", ui.Box { h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
             chip(mut v, s, "take", if s.capturing { "End capture" } else { "Capture to song" }, 128.0, .Some(if s.capturing { 0xFA777A } else { MASTER_INK }), .Capture)
-            v.text("explain", if s.capturing { "Recording bar ${s.printed} of 64    ·    Space to finish" } else { "Restarts at bar 1 and replaces instrument clips as you play. Undo restores the old clips." }, dim)
+            chip(mut v, s, "write", "Write", 54.0, if s.write { .Some(0xFA777A) } else { .None }, .ToggleWrite)
+            chip(mut v, s, "span", if s.live_span == 1 { "1 bar / scene" } else { "${s.live_span} bars / scene" }, 110.0, .None, .LiveSpan)
+            v.text("explain", if s.capturing { "Recording bar ${s.printed} of 64    ·    Space to finish" } else { "Replaces clips and automation from bar 1. Undo restores both." }, dim)
             v.space()
             let step = s.tel[engine.TEL_STEP].to_u64() % 16
             for beat in 0..4u64 {
@@ -1159,7 +1192,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.armed is .Some(_) {
             "Drag any knob to set how far this modulator moves it. Click Done when you're finished."
         } else if s.page == .Live {
-            "1–8 launch scenes. Click a pad to change one track. Yellow waits for the next bar. Empty pads play rests."
+            "1–8 launch scenes. Pads loop the bars above with their automation. Yellow waits for the next bar. W writes knobs."
         } else if s.page == .Mixer {
             "Drag a fader to set level. Click a channel name to open its rack. The button above M and S sends a track to a bus, to share effects. Cmd 1–5 switches views."
         } else if s.page == .Automate {

@@ -141,7 +141,7 @@ fn lane_editor(mut v: ui.View<Msg>, s: State) {
             if s.lane() == engine.TEMPO { tempo_scale(mut v) }
             v.canvas("curve", ui.Size { w: LANE_W, h: LANE_H }) { mut c, _ =>
                 paint_lane(s, points, mut c)
-                let spot = s.tel[engine.TEL_SPOT]
+                let spot = s.control_spot(s.lane())
                 let x = lane_x(s, spot)
                 if s.playing && spot >= 0.0 && x >= 0.0 && x <= LANE_W {
                     c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, LANE_H), ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) })

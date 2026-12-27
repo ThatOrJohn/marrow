@@ -148,7 +148,7 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
             paint_track(LANE_W, s, s.track, s.lane_left * engine.BAR, s.span * engine.BAR, TAPE_H, true, mut shapes)
             v.tris(shapes)
             v.canvas("head", ui.Size { w: LANE_W, h: TAPE_H }) { mut c, _ =>
-                let spot = s.tel[engine.TEL_SPOT]
+                let spot = s.control_spot(engine.param(s.track, 0, 0))
                 let x = lane_x(s, spot)
                 if s.playing && spot >= 0.0 && x >= 0.0 && x <= LANE_W {
                     c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, TAPE_H), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })

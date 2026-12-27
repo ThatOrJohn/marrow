@@ -43,7 +43,8 @@ pub const TEL_PART: u64 = 44
 pub const TEL_SPOT: u64 = 60
 /// The modulators inside the focused strip's devices, by slot: see `Engine.shown_inner`.
 pub const TEL_INNER: u64 = 61
-pub const TEL_COUNT: u64 = 103
+pub const TEL_TRACK_SPOT: u64 = 103
+pub const TEL_COUNT: u64 = 119
 
 /// A sounding note, and what keeps it going: `ticks` more sequencer ticks, `frames` more frames of
 /// a preview, a `key` held down, or the `pedal`. It ends once none of them do.
@@ -213,7 +214,14 @@ pub struct Engine {
     pub follow: bool = true
     /// Per track, the pattern playing and the one launched next, each plus one; zero is silence.
     pub clip: [u64; 16] = [0; 16]
-    capture_bar: u64 = BARS
+    capture_bar: u64
+    priv live_span: u64 = 0
+    priv scene: u64 = 1
+    priv restart: [bool; 17] = [false; 17]
+    // Each row has its own source clock. The last clock drives the master, buses and tempo.
+    priv source: [f64; 17] = [-1.0; 17]
+    priv previous: [f64; 17] = [-1.0; 17]
+    pub track_spot: [f64; 16] = [-1.0; 16]
     pub launched: [u64; 16] = [1; 16]
     /// What comes out: a strip, `RETURNS`, or `SUM`.
     priv stem: u64 = MASTER
@@ -306,6 +314,7 @@ pub fn Engine.new(project: Project) -> Engine {
     song.retime()
     let limiter = Limiter.new(song.settings[LIMIT] > 0)
     let e = Engine {
+        capture_bar: BARS + 1
         limiter: move limiter
         project: move song
         takes: Vec.with_capacity(TAKES)
@@ -333,22 +342,33 @@ pub fn Engine.new(project: Project) -> Engine {
     e
 }
 
-/// Where in the song the next bar is, or -1 while the patterns loop instead.
+/// Predict the next downbeat without advancing the clocks. The tempo and controls
+/// can ask for it before the sequencer reaches that frame.
 @budget(max_heap_allocs: 0)
-priv fn Engine.next_spot(e: Engine) -> f64 { if e.follow { (e.next_bar * BAR).to_f64() } else { -1.0 } }
-
-/// Where in the song playback was at `when` by `clock`, at most a bar ago, or -1 if it wasn't in it.
-@budget(max_heap_allocs: 0)
-priv fn Engine.spot_at(e: Engine, when: f64) -> f64 {
-    // The bar line may be next up without having been played.
-    let fresh = e.clock <= e.begin
-    if fresh || (e.clock % BAR == 0 && when >= e.clock.to_f64()) { return e.next_spot() }
-    let into = when - e.bar_clock.to_f64()
-    if into >= 0.0 { return if e.bar_spot < 0.0 { -1.0 } else { e.bar_spot + into } }
-    // Before the first bar there is nothing to go back to.
-    if e.bar_clock <= e.begin { return e.bar_spot }
-    if e.was_spot < 0.0 { -1.0 } else { e.was_spot + std.num.max(BAR.to_f64() + into, 0.0) }
+priv fn Engine.next_source(e: Engine, t: u64) -> f64 {
+    if e.follow { return (e.next_bar * BAR).to_f64() }
+    let v = if t == MASTER { e.scene } else { e.launched[t] }
+    if e.live_span == 0 || v == 0 { return -1.0 }
+    let first = (v - 1) * e.live_span
+    let next = if e.source[t] < 0.0 { BARS } else { e.source[t].to_u64() / BAR + 1 }
+    let bar = if !e.restart[t] && next > first && next < first + e.live_span { next } else { first }
+    (bar * BAR).to_f64()
 }
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.next_spot(e: Engine) -> f64 { e.next_source(MASTER) }
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.row_at(e: Engine, t: u64, when: f64) -> f64 {
+    if e.clock <= e.begin || (e.clock % BAR == 0 && when >= e.clock.to_f64()) { return e.next_source(t) }
+    let into = when - e.bar_clock.to_f64()
+    if into >= 0.0 { return if e.source[t] < 0.0 { -1.0 } else { e.source[t] + into } }
+    if e.bar_clock <= e.begin { return e.source[t] }
+    if e.previous[t] < 0.0 { -1.0 } else { e.previous[t] + std.num.max(BAR.to_f64() + into, 0.0) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.spot_at(e: Engine, when: f64) -> f64 { e.row_at(MASTER, when) }
 
 /// Goes back to the cue, to start after `count_in` ticks of clicks.
 @budget(max_heap_allocs: 0)
@@ -358,6 +378,8 @@ priv fn Engine.rewind(mut e: Engine, count_in: u64) {
     e.step_at = 0.0
     e.beats = 0.0
     e.next_bar = e.cue
+    e.source = [-1.0; 17]
+    e.previous = [-1.0; 17]
     e.bar_spot = -1.0
     e.was_spot = -1.0
     e.spot = e.next_spot()
@@ -381,6 +403,7 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
         .Follow(on) => {
             if on { e.finish_capture() }
             if on != e.follow { e.end_sweep() }
+            e.live_span = 0
             e.follow = on
             e.next_bar = e.cue
             if !e.playing { e.spot = e.next_spot() }
@@ -394,11 +417,19 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             e.next_bar = bar
             if !e.playing { e.spot = e.next_spot() }
         }
-        .Scene(v) => if v <= PATTERNS { for t in 0..TRACKS { e.launched[t] = v } }
+        .Live(span) => if span == 0 || span == 1 || span == 2 || span == 4 || span == 8 {
+            e.live_span = span
+            e.restart = [true; 17]
+        }
+        .Scene(v) => if v <= PATTERNS { e.scene = v; e.restart = [true; 17]; for t in 0..TRACKS { e.launched[t] = v } }
         .Capture(on) => {
             if on { e.capture_bar = 0 } else { e.finish_capture() }
         }
-        .Launch { t, v } => if t < TRACKS && v <= PATTERNS { e.launched[t] = v }
+        .Launch { t, v } => if t < TRACKS && v <= PATTERNS {
+            e.launched[t] = v
+            e.restart[t] = true
+            if e.scene == 0 { e.scene = v }
+        }
         .Preview { t, pitch } => if t < TRACKS && e.project.used(t) && pitch < 128 {
             e.start(0, t, Note { start: 0, len: 0, pitch, vel: 0 }, 0.9, PREVIEW)
             if e.rec == t && !e.on_tape() { e.catch_hit(pitch) }
@@ -414,6 +445,7 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
                     e.silence()
                     e.end_sweep()
                     e.follow = tape
+                    if tape { e.live_span = 0 }
                     e.rewind(BAR)
                     e.playing = true
                 }
@@ -493,11 +525,12 @@ priv fn Engine.cut_regions(mut e: Engine, frame: i64) {
 @budget(max_heap_allocs: 0)
 priv fn Engine.locate(mut e: Engine, i: u64) {
     e.begun[i] = NEVER
-    if !e.playing || e.bar_spot < 0.0 { return }
+    let source = e.source[e.project.regions[i].track]
+    if !e.playing || source < 0.0 { return }
     let at = e.project.regions[i].at.to_f64()
-    if at >= e.bar_spot + (e.clock - e.bar_clock).to_f64() { return }
+    if at >= source + (e.clock - e.bar_clock).to_f64() { return }
     let swing = e.eff[param(MASTER, 0, 1)]
-    let gap = e.project.frame_with(swing, e.bar_spot) - e.project.frame_with(swing, at)
+    let gap = e.project.frame_with(swing, source) - e.project.frame_with(swing, at)
     e.begun[i] = e.bar_frame - std.f64.floor(gap + 0.5).to_i64()
 }
 
@@ -657,7 +690,7 @@ priv fn Engine.keep(mut e: Engine, x: Point) { e.hand_over(.Point { p: e.touched
 @budget(max_heap_allocs: 0)
 priv fn Engine.watch(mut e: Engine) {
     if !e.writing { return }
-    let at = if e.playing { e.spot_at(e.tick_at(e.lag)) } else { -1.0 }
+    let at = if e.playing { e.row_at(std.num.min(MASTER, e.touched / (SLOTS * KNOBS)), e.tick_at(e.lag)) } else { -1.0 }
     if at < 0.0 {
         e.end_sweep()
         return
@@ -862,17 +895,28 @@ priv fn Engine.start_slides(mut e: Engine, at: u64, t: u64, slot: u64, want: u64
 @budget(max_heap_allocs: 0)
 priv fn Engine.start_bar(mut e: Engine, at: u64) {
     e.was_spot = e.bar_spot
-    e.bar_spot = e.next_spot()
+    e.previous = e.source
+    for t in 0..MASTER + 1 {
+        e.source[t] = e.next_source(t)
+        if e.capture_bar < BARS && e.live_span > 0 && (t == MASTER || e.project.used(t)) {
+            let from = if e.source[t] < 0.0 { BARS } else { e.source[t].to_u64() / BAR }
+            e.hand_over(.Source { t, bar: e.capture_bar, from })
+        }
+    }
+    e.restart = [false; 17]
+    e.bar_spot = e.source[MASTER]
     e.bar_clock = e.clock
     e.bar = e.next_bar
     e.bar_frame = e.now + at.to_i64()
     let jumped = e.bar_spot < 0.0 || e.bar_spot != e.was_spot + BAR.to_f64()
-    if jumped {
-        e.cut_regions(e.bar_frame)
-        for i in 0..REGIONS {
-            e.locate(i)
-            e.entered[i] = e.bar_frame
-        }
+    // A pad can jump while another row continues through a long region.
+    for i in 0..REGIONS {
+        if e.project.regions[i].len == 0 { e.begun[i] = NEVER; continue }
+        let t = e.project.regions[i].track
+        if e.source[t] >= 0.0 && e.source[t] == e.previous[t] + BAR.to_f64() { continue }
+        e.cut_region(i, e.bar_frame)
+        e.locate(i)
+        e.entered[i] = e.bar_frame
     }
     let tape = e.on_tape()
     if tape && e.taping && jumped {
@@ -906,16 +950,13 @@ priv fn Engine.start_bar(mut e: Engine, at: u64) {
         }
         e.pass[t] = e.clock.to_i64() - (e.part[t] * BAR).to_i64()
     }
-    if e.capture_bar < BARS {
-        e.capture_bar += 1
-        if e.capture_bar == BARS { e.hand_over(.Capture(false)) }
-    }
+    if e.capture_bar < BARS { e.capture_bar += 1 }
 }
 
 @budget(max_heap_allocs: 0)
 priv fn Engine.finish_capture(mut e: Engine) {
-    if e.capture_bar == BARS { return }
-    e.capture_bar = BARS
+    if e.capture_bar > BARS { return }
+    e.capture_bar = BARS + 1
     e.hand_over(.Capture(false))
 }
 
@@ -926,11 +967,15 @@ priv fn Engine.tick(mut e: Engine, at: u64) {
     let counting = e.clock < e.begin
     if (counting || e.metronome) && pos % BEAT == 0 && e.clicks.len() < 64 { e.clicks.push((at, pos == 0)) }
     if counting { return }
-    if pos == 0 { e.start_bar(at) }
+    if pos == 0 {
+        if e.capture_bar == BARS { e.finish_capture() }
+        e.start_bar(at)
+    }
     if e.bar_spot >= 0.0 {
-        let here = e.bar_spot.to_u64() + pos
         for i in 0..REGIONS {
-            if e.project.regions[i].at == here {
+            let r = e.project.regions[i]
+            let start = e.source[r.track]
+            if r.len > 0 && start >= 0.0 && r.at == start.to_u64() + pos {
                 e.begun[i] = e.now + at.to_i64()
                 e.entered[i] = e.begun[i]
                 // A clip is the nearest thing an audio track has to a note.
@@ -986,13 +1031,19 @@ pub fn mod_value(shape: u64, cycle_beats: f32, beats: f64, kick: f32, seed: u64)
 /// mixers' knobs are ready after this; a device's still have to go through `move_inners`.
 @budget(max_heap_allocs: 0)
 priv fn Engine.control(mut e: Engine, frames: u64) {
-    if e.playing { e.spot = e.spot_at(e.tick_at(0.0)) }
+    if e.playing {
+        let when = e.tick_at(0.0)
+        e.spot = e.spot_at(when)
+        for t in 0..TRACKS { e.track_spot[t] = e.row_at(t, when) }
+    }
     e.tempo = e.project.tempo_at(e.spot)
     if !e.playing || e.clock >= e.begin { e.beats += frames.to_f64() * e.tempo.to_f64() / (60.0 * SR.to_f64()) }
     e.kick_env *= 0.9905
     for p in 0..PARAMS {
-        let own = e.spot < 0.0 || p == e.touched || e.project.lanes[p].is_empty()
-        e.eff[p] = if own { e.project.params[p] } else { value_at(e.project.lanes[p], e.spot) }
+        let t = p / (SLOTS * KNOBS)
+        let spot = if (!e.playing && (e.follow || e.live_span == 0)) || t >= MASTER { e.spot } else { e.track_spot[t] }
+        let own = spot < 0.0 || p == e.touched || e.project.lanes[p].is_empty()
+        e.eff[p] = if own { e.project.params[p] } else { value_at(e.project.lanes[p], spot) }
     }
     for m in 0..MODS {
         let x = mod_value(e.project.shape[m], RATE_BEATS[e.project.rate[m]], e.beats, e.kick_env, m)

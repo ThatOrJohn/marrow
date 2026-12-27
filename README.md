@@ -54,11 +54,15 @@ The song is saved as `first-song.marrow` in the folder you ran it from. If you s
 
 Open the demo and press **Live** (Cmd-5). Press **2** for the opening groove, **3** to bring in the lead and bells, then **5** for a breakdown. Each numbered column plays the corresponding pattern on every instrument. A dash is a rest. A pad shows a preview of the notes you wrote on the Notes page.
 
-Click any pad to change just that track. **Stop** at the right pauses its pattern and **Stop all** clears the grid for a new build while the clock runs. A launch starts playback in Pattern mode. Once playing, changes wait for the next bar. Yellow marks the last choice you made before the downbeat. Space stops playback.
+**Add audio.** Import a WAV or record a take on an Audio track. Open Live and look for its waveform. Each column loops the bars shown at the top, including any part of a recording that crosses into those bars. While stopped, click **1 bar / scene** to cycle through 1, 2, 4 and 8 bars. At 2 bars per scene, the third column plays bars 5–6. At 8, the grid covers all 64 bars. This setting lasts until you change songs. Instrument patterns keep their own lengths.
 
-**Capture to song** restarts the current selection at bar 1 and **replaces instrument clips** on the timeline one bar at a time. Play scenes or individual pads, then press Space. A partial final bar counts as a whole bar. Capture ends after 64 bars at most. **Undo** restores the whole pass. Choose **Song** and press Play to hear it, or open Arrange to edit it. Save to keep it.
+**Play.** Click a pad to switch just that track. Click a heading or press **1–8** to launch a whole scene. Yellow means queued for the next bar. **Stop** silences one row and **Stop all** clears the grid while the clock keeps running. Space stops playback. Audio keeps its recorded speed even if you change tempo.
 
-Capture records pattern choices. It leaves subsequent bars, audio regions and automation alone. Audio regions and timeline automation play in Song mode, so they can change the sound when you switch back.
+**Automate.** A pad plays its track's mixer and rack automation from the bars above it. The white line previews the first lane when there's room. Bus, master and tempo lanes follow the scene. Try launching scene 1, then clicking the audio pad in column 3. The audio and its knobs will loop section 3 while the rest stays on section 1. Press **Write** or **W** and turn a knob to record directly into those source bars. Press W again to finish. You can also draw the curve in Automate. To loop only instrument patterns, choose **Pattern** outside Live.
+
+**Capture to song** restarts your selection and listens for up to 64 bars. Play scenes or pads, then press Space. A partial last bar counts as a whole bar. On stop, capture **replaces instrument clips, audio regions and automation from bar 1** through the end of the pass. That also changes what those bars play in Live. It keeps later bars and the original sound files. Edits such as Write are available before and after capture. If there isn't room for all the regions or points, the song stays unchanged.
+
+Choose **Song** and press Play to hear the result, or open Arrange and Automate to edit it. Cuts use the same trims and short fades as Arrange. Check long fades that cross a cut. **Undo** restores the entire pass in one step. Save to keep it.
 
 ## Sending a song to someone
 
@@ -78,7 +82,7 @@ blood run --release app.bounce.main -- --lufs -14 my.marrow out.wav
 
 Why? A song that is quieter or louder than others is awkward in a playlist, and services that stream music ask for a certain loudness: often -14, or -16. European broadcast uses -23. A number nearer 0 is louder, and it can be from -36 to -6. To fit under -1 dBTP, a little below the loudest a file can hold, the loudest moments may be turned down. Marrow says so when it does that, and when a song can't get as loud as you asked. Listen to the file, because a lot of turning down takes the punch out of drums. In the app the target applies after the master Audio Unit. It only affects this export. Stems always keep their relative levels.
 
-## Working in 0.6.0
+## Working in 0.7.0
 
 **Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
 
@@ -279,9 +283,9 @@ The tempo has a lane too: press the **BPM** number to see it, between 40 and 240
 - To speed up or slow down gradually, click a point where the change starts and another where it ends.
 - To change at once, click a point at bar 1 first, to hold the tempo the song has now. Then shift-drag a level line over the bars that should differ. The tempo jumps at both ends of it.
 
-Press a track's name to go back to its knobs. Audio clips move with the tempo but don't stretch, so a recording made at one tempo drifts from the beat at another. Patterns that loop keep the tempo you set by dragging the number.
+Press a track's name to go back to its knobs. Audio clips move with the tempo but don't stretch, so a recording made at one tempo drifts from the beat at another. Live scenes follow the tempo lane. Ordinary Pattern playback keeps the tempo you set by dragging the number.
 
-A copy takes the place of whatever was in the stretch it lands on. Lanes play with **Song**, not **Pattern**. Moving a knob without recording it overrides its lane until you let go.
+A copy takes the place of whatever was in the stretch it lands on. Lanes play in **Song** and on launched Live pads. Moving a knob without recording it overrides its lane until you let go.
 
 ## Docs
 

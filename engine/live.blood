@@ -1,0 +1,129 @@
+/// Turn a performance into ordinary timeline edits. Only the window does this work,
+/// after the last downbeat, so replaying a section always reads the original song.
+namespace engine
+
+/// Join consecutive source bars before cutting. A long recording or a ramp that
+/// runs through a downbeat must not restart there.
+priv fn runs(order: [u64], bars: u64) -> Vec<(u64, u64, u64)> {
+    let result: Vec<(u64, u64, u64)> = []
+    let i: u64 = 0
+    while i < bars {
+        let start = order[i]
+        let j = i + 1
+        while j < bars {
+            if start == BARS {
+                if order[j] != BARS { break }
+            } else if order[j] == BARS || order[j] != start + j - i { break }
+            j += 1
+        }
+        result.push((i * BAR, start * BAR, (j - i) * BAR))
+        i = j
+    }
+    result
+}
+
+/// Pin both sides of each join, including the return to the untouched timeline.
+priv fn copied_lane(lane: [Point], base: f32, order: [u64], bars: u64) -> Vec<Point> {
+    let out: Vec<Point> = []
+    for (dest, from, len) in runs(order, bars) {
+        let end = dest + len - 1
+        if from == SONG_TICKS {
+            out.push(Point.new(dest.to_f64(), base))
+            out.push(Point.new(end.to_f64(), base))
+        } else {
+            out.push(Point.new(dest.to_f64(), value_at(lane, from.to_f64())))
+            for x in lane {
+                if x.at > from && x.at < from + len - 1 { out.push(Point { at: dest + x.at - from, v: x.v }) }
+            }
+            out.push(Point.new(end.to_f64(), value_at(lane, (from + len - 1).to_f64())))
+        }
+        if out.len() > POINTS { return out }
+    }
+    let end = bars * BAR
+    if end < SONG_TICKS {
+        out.push(Point.new(end.to_f64(), value_at(lane, end.to_f64())))
+        for x in lane { if x.at > end { out.push(x) } }
+    }
+    out
+}
+
+/// Reuse the slots vacated by this pass, leaving other regions in place.
+priv fn print_audio(p: Project, clock: Project, order: [u64], changed: [bool], bars: u64, mut edits: Vec<Cmd>) -> bool {
+    let free: Vec<u64> = []
+    let pieces: Vec<Region> = []
+    let end = bars * BAR
+    for i in 0..REGIONS {
+        let r = p.regions[i]
+        if r.len == 0 { free.push(i); continue }
+        if !changed[r.track] || r.at >= end || p.device(r.track, 1) != AUDIO { continue }
+        if end < SONG_TICKS && p.region_end(r) > end.to_f64() {
+            let tail = p.cut(r, end).1
+            if tail.from > SOUND_FRAMES { return false }
+            edits.append_copy(p.reshape(i, tail))
+        } else { free.push(i) }
+    }
+    for t in 0..TRACKS {
+        if !changed[t] || p.device(t, 1) != AUDIO { continue }
+        for (dest, from, len) in runs(order[t * BARS..(t + 1) * BARS], bars) {
+            if from == SONG_TICKS { continue }
+            for r in p.regions {
+                if r.track != t || r.len == 0 || r.at >= from + len || p.region_end(r) <= from.to_f64() { continue }
+                let piece = if r.at < from { p.cut(r, from).1 } else { r }
+                // Enter at the original frame offset. The scene tempo decides how
+                // many frames fit before this row's next jump.
+                piece.at = dest + piece.at - from
+                if clock.region_end(piece) > (dest + len).to_f64() { piece = clock.cut(piece, dest + len).0 }
+                if piece.len == 0 { continue }
+                if pieces.len() == free.len() || piece.from > SOUND_FRAMES { return false }
+                pieces.push(piece)
+            }
+        }
+    }
+    for i in 0..free.len() {
+        let slot = free[i]
+        if i < pieces.len() { edits.append_copy(p.reshape(slot, pieces[i])) }
+        else if p.regions[slot].len > 0 { edits.push(.Region { r: slot, part: .Len, v: 0 }) }
+    }
+    true
+}
+
+/// Preflight the whole pass. A full lane or a shortage of region slots must
+/// leave every track as it was, including the instrument clips.
+pub fn Project.performance(p: Project, events: [Cmd], bars: u64) -> Option<Vec<Cmd>> {
+    if bars == 0 || bars > BARS { return .None }
+    let edits: Vec<Cmd> = []
+    let order: Vec<u64> = Vec.filled((MASTER + 1) * BARS, BARS + 1)
+    for c in events {
+        match c {
+            .Clip { .. } => edits.push(c)
+            .Source { t, bar, from } => if t <= MASTER && bar < bars && from <= BARS { order[t * BARS + bar] = from }
+            _ => ()
+        }
+    }
+    let changed: [bool; 17] = [false; 17]
+    for t in 0..MASTER + 1 {
+        if t != MASTER && !p.used(t) { continue }
+        for bar in 0..bars {
+            let from = order[t * BARS + bar]
+            if from > BARS { return .None }
+            if from != bar { changed[t] = true }
+        }
+    }
+    let clock = p.clone()
+    for k in 0..LANES {
+        if p.lanes[k].is_empty() { continue }
+        let t = std.num.min(k / (SLOTS * KNOBS), MASTER)
+        if !changed[t] { continue }
+        let base = if k == TEMPO { tempo_value(p.tempo) } else { p.params[k] }
+        let lane = copied_lane(p.lanes[k], base, order[t * BARS..(t + 1) * BARS], bars)
+        if lane.len() > POINTS { return .None }
+        edits.append_copy(p.relane(k, lane))
+        if k == TEMPO {
+            clock.lanes[TEMPO] = move lane
+            clock.retime()
+            for t in 0..TRACKS { if p.device(t, 1) == AUDIO { changed[t] = true } }
+        }
+    }
+    if !print_audio(p, clock, order, changed, bars, mut edits) { return .None }
+    .Some(edits)
+}

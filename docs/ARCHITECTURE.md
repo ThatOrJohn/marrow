@@ -37,6 +37,12 @@ audio input ──ring──> CoreAudio callback
 5. A pitched note sounds until nothing keeps it going: a pattern, a preview, a key or the pedal. Clear the one that ended and call `Engine.settle`; never send a note-off directly. If MIDI is lost or unplugged, the engine lets go of every key.
 6. Track numbers never move. Removing a track only takes away its instrument, which is how undo brings back the rest.
 
+## Live sections
+
+A Live launch selects both an instrument pattern and a section of the timeline. The temporary span divides 64 bars into eight columns of up to eight bars each. `Engine.next_source` predicts the same downbeat for tempo lookahead, controls and region playback. Each track has a separate clock. The master clock also drives bus and tempo automation. A discontinuous row cuts and locates its own regions, leaving continuous rows alone. Ordinary Pattern mode sets the span to zero.
+
+The audio thread reports the source bar for each row and the master alongside instrument clip choices. The window collects the pass without editing any source material until capture stops. `Project.performance` in `engine/live.blood` joins adjacent source bars, pins automation at jumps and checks the available lane and region capacity before returning edits. Audio enters at its source offset and ends according to the captured tempo. The window applies ordinary commands in one undo step. No separate performance file is needed.
+
 ## Time and recording
 
 Time in a song is counted in ticks, 240 to a sixteenth. The engine steps through them one at a time, placing each on its exact frame, so an edit to a pattern is heard as soon as playback reaches it. Swing changes how long sixteenths last, never where notes are stored.
