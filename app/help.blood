@@ -98,7 +98,7 @@ fn quick_hint(s: State, root: ui.Id, hover: ui.Id) -> str {
     if hover == pages.child("automate") { return "Automate  ·  Cmd-3 opens automation. Draw a gradual change in level to fade a part out." }
     if hover == pages.child("mixer") { return "Mixer  ·  Cmd-4 shows channel levels. Lower a loud part to hear the quieter instruments." }
     if hover == pages.child("live") { return "Live  ·  Cmd-5 opens the grid. Launch scenes with 1–8 and listen for the change on the next bar." }
-    sound_hint(s) ?? "Point at a control for help. Select a track to check for playback problems. Press ? to hide help."
+    sound_hint(s) ?? "Point at a control or use Tab and Shift-Tab to explore. Select a track to check for playback problems."
 }
 
 /// Use the same control scopes as draw. Only inspect repeated rows inside the hovered panel.
@@ -295,4 +295,15 @@ priv fn dial_detail(name: str, kind: u64) -> str {
     if name == "Rate" { return if kind == 7 { "Change the sampling rate for a rougher digital texture." } else { "Set how quickly the chorus moves." } }
     if name == "Amount" { return if kind == engine.DUCK { "Set how far this sound dips when the key track plays." } else { "Control how strongly loud peaks are compressed." } }
     "Listen to the change while a phrase loops."
+}
+
+/// Existing hints use a middle dot between the control name and the explanation.
+fn help_lines(hint: str, notice: bool) -> (str, str) {
+    if notice { return ("Notice", hint.clone()) }
+    let sep = "  ·  "
+    let i = hint.find(sep) ?? hint.len()
+    if i < hint.len() {
+        return ("Quick Help   /   ${hint[0..i]}", hint[i + sep.len()..hint.len()].clone())
+    }
+    ("Quick Help", hint.clone())
 }

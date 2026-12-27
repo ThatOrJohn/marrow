@@ -1091,7 +1091,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         return
     }
     let root = v.style(ui.Style { bg: .Some(ink(BG)), pad: ui.Insets.all(14.0) })
-    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
+    // Five gaps give the expanded footer 35 extra points without shrinking any editor.
+    v.col("root", ui.Box { h: .Fill, gap: if s.quick_help { 5.0 } else { 12.0 }, style: root }) { mut v =>
         let cmd = ui.Mods { cmd: true }
         v.key(.Char { ch: '1' }, cmd, .Show(.Arrange))
         v.key(.Char { ch: '2' }, cmd, .Show(.Notes))
@@ -1227,14 +1228,43 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 "Click or drag to write notes. Drag a note to move it, or its end to stretch it. Shift-drag selects, option-drag copies, Control-drag erases. R records, Q quantizes, B slides."
             }
         }
+        footer(mut v, s, hint, dim)
+    }
+}
+
+/// Keep the toggle at the same control ID in both layouts so opening help preserves Tab order.
+priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, dim: ui.StyleId) {
+    let load = s.tel[engine.TEL_LOAD]
+    let status = if load < 0.0 { "No audio output" } else if s.status.len() > 0 && !s.dirty { s.status.clone() } else { "Engine ${percent(load)}%" }
+    let midi = if s.keyboards == 0 { "No MIDI keyboard" } else if s.keyboards == 1 { "1 MIDI input" } else { "${s.keyboards} MIDI inputs" }
+    if !s.quick_help {
         v.row("foot", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-            dot(mut v, s, "help", "Help ?", 48.0, if s.quick_help { .Some(0x53DEB8) } else { .None }, .ToggleHelp)
+            dot(mut v, s, "help", "Help ?", 48.0, .None, .ToggleHelp)
             v.text("hint", hint, dim)
             v.space()
-            let load = s.tel[engine.TEL_LOAD]
-            v.text("note", if load < 0.0 { "No audio output" } else if s.status.len() > 0 && !s.dirty { s.status.clone() } else { "Engine ${percent(load)}%" }, dim)
+            v.text("note", status, dim)
             v.spacer("gap", .Fixed(16.0), .Fixed(1.0))
-            v.text("midi", if s.keyboards == 0 { "No MIDI keyboard" } else if s.keyboards == 1 { "1 MIDI input" } else { "${s.keyboards} MIDI inputs" }, dim)
+            v.text("midi", midi, dim)
+        }
+        return
+    }
+    let notice = !s.notice.is_empty()
+    let accent = if notice { MASTER_INK } else { 0x53DEB8 }
+    let box = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.xy(10.0, 6.0) })
+    let heading = v.style(words(12.0, ui.FACE_SEMIBOLD, accent))
+    let body = v.style(words(13.0, ui.FACE_REGULAR, TEXT))
+    let rule = v.style(ui.Style { bg: .Some(ink(LINE)) })
+    let (title, detail) = help_lines(hint, notice)
+    v.row("foot", ui.Box { h: .Fixed(54.0), gap: 12.0, align: .Center, style: box }) { mut v =>
+        chip(mut v, s, "help", "Hide help  ?", 86.0, .Some(0x53DEB8), .ToggleHelp)
+        v.col("panel", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+            v.text("title", title, heading)
+            v.text("detail", detail, body)
+        }
+        v.rect("rule", ui.Box { w: .Fixed(1.0), h: .Fixed(32.0), style: rule })
+        v.col("status", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
+            v.text("note", status, dim)
+            v.text("midi", midi, dim)
         }
     }
 }
