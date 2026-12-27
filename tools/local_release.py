@@ -47,7 +47,7 @@ def main():
             subprocess.run(command, check=True)
     if check_head() != sha:
         raise ValueError("main moved during checks")
-    path = Path(f"build/Marrow-{version}.zip")
+    path = Path(f"build/Osso-{version}.zip")
     print(path, release.verify(path, release.info(), sha))
     if args.publish:
         release.publish_checked(version, sha, "ThatOrJohn/marrow")

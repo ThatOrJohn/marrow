@@ -1,4 +1,4 @@
-// Draws Marrow's icon, a sound inside a bone, at every size macOS wants: swift tools/icon.swift OUT.iconset
+// Draws Osso's icon, a sound inside a bone, at every size macOS wants: swift tools/icon.swift OUT.iconset
 import AppKit
 
 func color(_ rgb: UInt32) -> CGColor {

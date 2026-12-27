@@ -1,4 +1,4 @@
-/// The sounds that come with Marrow: a few for each instrument, as presets made of its own knobs and effects.
+/// The sounds that come with Osso: a few for each instrument, as presets made of its own knobs and effects.
 /// They hold no recordings, and a song that uses one keeps a copy, so changing them here changes no song.
 namespace engine
 

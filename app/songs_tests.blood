@@ -2,78 +2,78 @@ namespace app
 
 test "a new song is saved at once, and never over anything" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(one_bass(), "s.marrow")
+        let s = State.new(one_bass(), "s.osso")
         start_song(mut s, "home/Mine")
-        assert s.leaving && s.next == .Some(.Song("home/Mine.marrow"))
-        assert load("home/Mine.marrow/song.json") == .Some(engine.Project.empty())
+        assert s.leaving && s.next == .Some(.Song("home/Mine.osso"))
+        assert load("home/Mine.osso/song.json") == .Some(engine.Project.empty())
 
-        assert save("home/Old.marrow", one_bass())
-        let t = State.new(one_bass(), "s.marrow")
-        for path in ["home/Old", "home/Old.marrow"] {
+        assert save("home/Old.osso", one_bass())
+        let t = State.new(one_bass(), "s.osso")
+        for path in ["home/Old", "home/Old.osso"] {
             start_song(mut t, path)
             assert !t.leaving && t.next is .None && t.notice.len() > 0
         }
-        assert load("home/Old.marrow/song.json") == .Some(one_bass())
+        assert load("home/Old.osso/song.json") == .Some(one_bass())
         while device.Sys.cmd_pop() != 0 {}
     }
 }
 
 test "another song opens only once this one is settled" {
     provide { device.Sys, std.sys.MemFs } {
-        assert save("b.marrow", engine.Project.demo())
+        assert save("b.osso", engine.Project.demo())
         // Nothing to lose, so it goes straight there.
-        let s = State.new(one_bass(), "a.marrow")
-        go_to_song(mut s, "b.marrow")
+        let s = State.new(one_bass(), "a.osso")
+        go_to_song(mut s, "b.osso")
         assert s.leaving && !s.asking && !s.closed
 
-        let edited = State.new(one_bass(), "a.marrow")
+        let edited = State.new(one_bass(), "a.osso")
         send_all(mut edited, [.Edit(.Mute { t: 0, on: true })])
-        go_to_song(mut edited, "b.marrow")
+        go_to_song(mut edited, "b.osso")
         assert edited.asking && !edited.leaving
         // Changing one's mind forgets where it was going, so closing later closes.
         send_all(mut edited, [.Cancel])
         assert !edited.asking && edited.next is .None && edited.dirty
-        send_all(mut edited, [.Go(.Song("b.marrow")), .Close])
+        send_all(mut edited, [.Go(.Song("b.osso")), .Close])
         assert edited.asking && edited.next is .None
-        send_all(mut edited, [.Go(.Song("b.marrow")), .SaveAndClose])
+        send_all(mut edited, [.Go(.Song("b.osso")), .SaveAndClose])
         assert edited.leaving && !edited.closed
-        let .Some(saved) = load("a.marrow/song.json") else { assert false; return }
+        let .Some(saved) = load("a.osso/song.json") else { assert false; return }
         assert saved.mute[0]
 
-        let dropped = State.new(one_bass(), "c.marrow")
-        send_all(mut dropped, [.Edit(.Mute { t: 0, on: true }), .Go(.Song("b.marrow")), .CloseAnyway])
-        assert dropped.leaving && !dropped.closed && load("c.marrow/song.json") == .None
+        let dropped = State.new(one_bass(), "c.osso")
+        send_all(mut dropped, [.Edit(.Mute { t: 0, on: true }), .Go(.Song("b.osso")), .CloseAnyway])
+        assert dropped.leaving && !dropped.closed && load("c.osso/song.json") == .None
         while device.Sys.cmd_pop() != 0 {}
     }
 }
 
 test "what isn't a song is refused, and this one stays open" {
     provide { device.Sys, std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("junk.marrow")?
-        std.sys.write_text("junk.marrow/song.json", "nope")?
+        std.sys.Fs.make_dir_all("junk.osso")?
+        std.sys.write_text("junk.osso/song.json", "nope")?
         std.sys.Fs.make_dir_all("holiday")?
-        let s = State.new(one_bass(), "a.marrow")
-        for path in ["junk.marrow", "holiday", "missing.marrow"] {
+        let s = State.new(one_bass(), "a.osso")
+        for path in ["junk.osso", "holiday", "missing.osso"] {
             s.notice = ""
             go_to_song(mut s, path)
             assert !s.leaving && s.next is .None && s.notice.len() > 0
         }
-        assert open_next(.Song("junk.marrow")) is .Err(_)
+        assert open_next(.Song("junk.osso")) is .Err(_)
         while device.Sys.cmd_pop() != 0 {}
     }
 }
 
 test "each way in opens the right song" {
     provide { device.Sys, std.sys.MemFs } {
-        let .Ok(demo) = open_next(.Demo("home/Demo.marrow")) else { assert false; return }
-        assert demo.song == engine.Project.demo() && demo.path == "home/Demo.marrow" && demo.lesson is .None && !demo.dirty
+        let .Ok(demo) = open_next(.Demo("home/Demo.osso")) else { assert false; return }
+        assert demo.song == engine.Project.demo() && demo.path == "home/Demo.osso" && demo.lesson is .None && !demo.dirty
         // Looking doesn't leave anything behind.
         assert !(std.sys.Fs.exists("home")?)
-        let .Ok(learn) = open_next(.Learn("home/First song.marrow")) else { assert false; return }
+        let .Ok(learn) = open_next(.Learn("home/First song.osso")) else { assert false; return }
         assert learn.lesson is .Some(_) && learn.song == engine.Project.empty()
         // A demo that the player changed and saved is the one that comes back.
-        assert save("home/Demo.marrow", one_bass())
-        let .Ok(again) = open_next(.Demo("home/Demo.marrow")) else { assert false; return }
+        assert save("home/Demo.osso", one_bass())
+        let .Ok(again) = open_next(.Demo("home/Demo.osso")) else { assert false; return }
         assert again.song == one_bass()
     }
 }
@@ -81,14 +81,14 @@ test "each way in opens the right song" {
 test "a starter song becomes a copy with a name of its own" {
     provide { device.Sys, std.sys.MemFs } {
         for i in 0..engine.SONG_STARTS.len() {
-            let s = State.new(one_bass(), "s.marrow")
+            let s = State.new(one_bass(), "s.osso")
             start_from(mut s, "home/Mine $i", engine.starter_song(i))
-            assert s.leaving && s.next == .Some(.Song("home/Mine $i.marrow"))
-            let .Ok(mine) = open_next(.Song("home/Mine $i.marrow")) else { assert false; return }
+            assert s.leaving && s.next == .Some(.Song("home/Mine $i.osso"))
+            let .Ok(mine) = open_next(.Song("home/Mine $i.osso")) else { assert false; return }
             assert mine.song == engine.starter_song(i) && !mine.dirty
         }
         // Never over a song that is there.
-        let t = State.new(one_bass(), "s.marrow")
+        let t = State.new(one_bass(), "s.osso")
         start_from(mut t, "home/Mine 0", engine.starter_song(1))
         assert !t.leaving && t.notice.len() > 0
         while device.Sys.cmd_pop() != 0 {}
@@ -99,7 +99,7 @@ test "Home leads to the starter songs and back, and all of both screens fit" {
     provide { device.Sys, std.sys.MemFs } {
         let root = ui.key("root")
         for welcome in [false, true] {
-            let s = State.new(one_bass(), "s.marrow")
+            let s = State.new(one_bass(), "s.osso")
             s.songs = true
             s.welcome = welcome
             let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)

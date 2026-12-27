@@ -21,14 +21,14 @@ static NSURL *folder_at(const uint8_t *home, size_t n) {
 }
 
 // Main thread. Asks which song to open, starting in the folder `home`. Songs are folders, but Finder shows
-// them as files where Marrow.app is installed, so both can be chosen.
+// them as files where Osso.app is installed, so both can be chosen.
 uint64_t daw_pick_song(const uint8_t *home, size_t home_len, uint8_t *path, size_t cap) {
   @autoreleasepool {
     NSOpenPanel *p = [NSOpenPanel openPanel];
     p.canChooseDirectories = YES;
     p.canChooseFiles = YES;
     p.directoryURL = folder_at(home, home_len);
-    p.message = @"Choose a song. Their names end in .marrow.";
+    p.message = @"Choose a song. Their names end in .osso or .marrow.";
     p.prompt = @"Open";
     return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
   }

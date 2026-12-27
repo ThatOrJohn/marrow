@@ -13,7 +13,7 @@ pub enum Next {
     Learn(str)
     Recording(str)
     Practice { course: Course, path: str }
-    /// The song that comes with Marrow, or the player's own version of it if they saved one.
+    /// The song that comes with Osso, or the player's own version of it if they saved one.
     Demo(str)
 }
 
@@ -73,7 +73,7 @@ pub fn start_song(mut s: State, path: str) needs { std.sys.Fs } { start_from(mut
 /// Makes a song at `path` that begins as `song`, and leaves for it. It is saved at once, so that it is where
 /// the player said even if they stop now.
 pub fn start_from(mut s: State, path: str, song: engine.Project) needs { std.sys.Fs } {
-    let folder = if path.ends_with(".marrow") { path.clone() } else { "$path.marrow" }
+    let folder = if path.ends_with(".osso") { path.clone() } else { "$path.osso" }
     // Never over anything: what is there could be a song.
     if std.sys.Fs.exists(folder) ?? true {
         s.notice = "There is already something called that. Choose another name, or open it."

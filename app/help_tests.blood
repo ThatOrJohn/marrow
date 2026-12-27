@@ -45,7 +45,7 @@ priv fn check_point(mut w: ui.Scene<Msg>, mut s: State, id: ui.Id, expected: str
 
 test "Quick Help keyboard and pointer hits across the workstation" {
     provide { device.Sys, std.sys.MemFs } {
-        let window = HelpWindow { state: State.new(engine.Project.demo(), "help.marrow") }
+        let window = HelpWindow { state: State.new(engine.Project.demo(), "help.osso") }
         for c in window.state.song.add_track(6, engine.AUDIO) { window.state.song.apply(c) }
         let w = ui.Scene.open<Msg>(2048, WIN_W, WIN_H)
         w.prefer(.Instant)
@@ -103,7 +103,7 @@ priv fn help_after(mut w: ui.Scene<Msg>, mut s: State, event: ui.Input) -> str {
 }
 
 test "Tab takes Quick Help from a parked pointer and hover can hand it back" {
-    let s = State.new(engine.Project.demo(), "focus.marrow")
+    let s = State.new(engine.Project.demo(), "focus.osso")
     s.quick_help = true
     let w = ui.Scene.open<Msg>(2048, WIN_W, WIN_H)
     w.prefer(.Instant)
@@ -135,7 +135,7 @@ test "Tab takes Quick Help from a parked pointer and hover can hand it back" {
 }
 
 test "Quick Help fits below the rack and gives notices priority even in a lesson" {
-    let s = State.new(engine.Project.demo(), "layout.marrow")
+    let s = State.new(engine.Project.demo(), "layout.osso")
     s.quick_help = true
     let root = ui.key("root")
     let foot = root.child("foot")
@@ -177,7 +177,7 @@ test "Show me how opens the lesson about what is pointed at" {
         ]
         let key = ui.Input.Key { key: .Char { ch: 'l' }, mods: ui.Mods { cmd: true } }
         for (id, page, course) in targets {
-            let window = HelpWindow { state: State.new(engine.Project.demo(), "mine.marrow") }
+            let window = HelpWindow { state: State.new(engine.Project.demo(), "mine.osso") }
             window.state.home = "home"
             window.state.quick_help = true
             window.state.track = 2
@@ -195,7 +195,7 @@ test "Show me how opens the lesson about what is pointed at" {
         }
         // With help closed, or in a lesson already, the key does nothing.
         for i in 0..2u64 {
-            let window = HelpWindow { state: State.new(engine.Project.demo(), "mine.marrow") }
+            let window = HelpWindow { state: State.new(engine.Project.demo(), "mine.osso") }
             window.state.quick_help = i == 1
             if i == 1 { window.state.lesson = .Some(Lesson {}) }
             let w = ui.Scene.open<Msg>(4096, WIN_W, window_h(window.state))
@@ -212,7 +212,7 @@ test "Show me how opens the lesson about what is pointed at" {
 }
 
 test "Quick Help notices a level at zero, unless a lane moves it" {
-    let s = State.new(engine.Project.demo(), "quiet.marrow")
+    let s = State.new(engine.Project.demo(), "quiet.osso")
     let level = engine.param(s.track, 0, 0)
     assert sound_hint(s) is .None
     s.song.apply(.Param { p: level, v: 0.0 })

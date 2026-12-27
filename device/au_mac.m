@@ -193,7 +193,7 @@ uint64_t daw_au_action(uint32_t action, uint8_t *out, size_t cap) {
             }
             NSAlert *alert = [NSAlert new];
             alert.messageText = @"Master Audio Unit";
-            alert.informativeText = @"Choose a trusted stereo AUv2 effect. It runs in Marrow on playback and WAV export for this session only.";
+            alert.informativeText = @"Choose a trusted stereo AUv2 effect. It runs in Osso on playback and WAV export for this session only.";
             alert.accessoryView = picker;
             [alert addButtonWithTitle:@"Configure"];
             [alert addButtonWithTitle:@"Cancel"];

@@ -1,25 +1,27 @@
-# Marrow
+# Osso
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), inspired by Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation. It isn't connected with any of them. macOS on Apple Silicon.
 
-[Download the app](https://github.com/ThatOrJohn/marrow/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Marrow from source, install [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), then run `blood pkg fetch` once in this folder.
+[Download the app](https://github.com/ThatOrJohn/marrow/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Osso from source, install [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), then run `blood pkg fetch` once in this folder.
 
 ## The app
 
 ```sh
-tools/make_app.sh    # makes build/Marrow.app, and a zip of it to share; needs Xcode's command line tools
-open build/Marrow.app
+tools/make_app.sh    # makes build/Osso.app, and a zip of it to share; needs Xcode's command line tools
+open build/Osso.app
 ```
 
-It opens on a choice of the tutorial, a new song, one of yours, or the demo. **Home**, at the top left, brings that back. Songs are kept in the Marrow folder inside Music unless you choose another place, and double-clicking one in Finder opens it.
+It opens on a choice of the tutorial, a new song, one of yours, or the demo. **Home**, at the top left, brings that back. Songs are kept in the Osso folder inside Music unless you choose another place, and double-clicking one in Finder opens it.
+
+**Upgrading from Marrow?** Osso uses your existing Marrow folders in Music and Application Support unless the corresponding Osso folder already exists. Existing songs and presets keep their names.
 
 ### Opening it the first time
 
-The first time, macOS says **"Marrow.app" Not Opened**, and that Apple could not verify it is free of malware. That is because this copy isn't notarized by Apple, which takes a paid membership. It doesn't mean that anything was found. If you got it from somewhere you trust, such as the [releases page](https://github.com/ThatOrJohn/marrow/releases/latest):
+The first time, macOS says **"Osso.app" Not Opened**, and that Apple could not verify it is free of malware. That is because this copy isn't notarized by Apple, which takes a paid membership. It doesn't mean that anything was found. If you got it from somewhere you trust, such as the [releases page](https://github.com/ThatOrJohn/marrow/releases/latest):
 
 1. Press **Done**, not **Move to Trash**.
 2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**.
-3. Beside the message about Marrow, press **Open Anyway**. If it isn't there, try to open Marrow again, press **Done**, and look again: it goes away after about an hour.
+3. Beside the message about Osso, press **Open Anyway**. If it isn't there, try to open Osso again, press **Done**, and look again: it goes away after about an hour.
 4. Press **Open Anyway** once more, and enter your password or use Touch ID.
 
 After that it opens normally. Each new version you download asks once more.
@@ -37,9 +39,9 @@ In the app, press **Learn** instead, then choose **Make your first song**.
 Otherwise:
 
 ```sh
-blood run --release app.main                  # opens song.marrow, or the demo if there isn't one
-blood run --release app.main -- my.marrow     # opens or creates my.marrow
-blood run --release app.bounce.main -- my.marrow out.wav    # renders a WAV without a window
+blood run --release app.main                  # opens song.osso, or the demo if there isn't one
+blood run --release app.main -- my.osso     # opens or creates my.osso
+blood run --release app.bounce.main -- my.osso out.wav    # renders a WAV without a window
 blood run --release app.probe.main            # silent check for MIDI input, recording, automation and audio dropouts (it never opens the microphone); add "-- full" for 16 busy tracks
 blood run --release app.mic.main              # opens the microphone for ten seconds and reports how late you hear yourself
 ```
@@ -50,13 +52,13 @@ Click **Help ?** to expand Quick Help below the rack. Click **Hide help** to res
 
 Click empty space to clear focus and select a track with **Cmd-Up** or **Cmd-Down** to check for common playback problems, including mute, solo, missing clips, empty patterns and a level at zero. Help leaves the song and playback alone. Notices take priority over hints.
 
-When a lesson covers what you are pointing at, Quick Help shows **Show me how**. Keep the pointer there, or reach the control with **Tab**, and press **Cmd-L** to open the lesson. It has its own practice song, and Marrow asks about unsaved changes first. To come back, press **Home**, then **Open song**.
+When a lesson covers what you are pointing at, Quick Help shows **Show me how**. Keep the pointer there, or reach the control with **Tab**, and press **Cmd-L** to open the lesson. It has its own practice song, and Osso asks about unsaved changes first. To come back, press **Home**, then **Open song**.
 
 ## Starter songs and sounds
 
 **Home → Starter songs** has four short songs to begin from: **Night Drive**, **Rainy Window**, **First Light** and **Warehouse**. Choose one and name your copy. It is a song like any other, so change the notes, the sounds, the tempo or the order. Choosing it again gives you a fresh copy.
 
-Marrow also comes with 24 sounds, four for each instrument from Drums to Pluck. To try them:
+Osso also comes with 24 sounds, four for each instrument from Drums to Pluck. To try them:
 
 1. Press **Add track**. To change the sound of a track that you have, press the instrument's name on its card instead.
 2. Press an instrument, such as **Strings**. This adds the track, and the row below shows its sounds.
@@ -78,13 +80,13 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 - **Sound Design** takes 9 steps. Turn bright strings into a soft pad with Cutoff, Attack, Release and a chorus.
 - **Arrangement** takes 10 steps. Copy a four-bar loop until it is sixteen bars long, then take parts away to make an intro, a breakdown and an ending.
 
-Each lesson has its own practice song in `Music/Marrow`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
+Each lesson has its own practice song in `Music/Osso`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 
 ### Make your first song
 
 It explains each step in a strip across the window, and outlines what to press in yellow. It notices when you have done a step and moves on, and says so if you stray. You write a beat, a bass line and a tune, lay them along the timeline, add an echo, mix a little, and save. No keyboard or music knowledge is needed, but headphones help.
 
-From source, the song is saved as `first-song.marrow` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.marrow`, to start again. To send the song to people, see [Sending a song to someone](#sending-a-song-to-someone).
+From source, the song is saved as `first-song.osso` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.osso`, to start again. To send the song to people, see [Sending a song to someone](#sending-a-song-to-someone).
 
 ## Playing a set in Live
 
@@ -102,23 +104,23 @@ Choose **Song** and press Play to hear the result, or open Arrange and Automate 
 
 ## Sending a song to someone
 
-A song's folder only opens in Marrow. A WAV file plays anywhere, so make one of those to send:
+A song's folder only opens in Osso. A WAV file plays anywhere, so make one of those to send:
 
 1. Press **Home**, then **Export WAV**. Cmd-E does the same.
 2. Choose a name and a place. Leave **Loudness** at **Keep mix level** or select a target from -36 to -6 LUFS, then press **Export**. The music stops while the file is made. That can take from seconds to a few minutes, depending on the song and the Mac, and **Cancel** gives up without leaving a file.
 3. Find the file in Finder and press Space to hear it.
 
-The file holds the timeline from bar 1 to the last bar with something in it, and two more seconds for echoes to fade. It has whatever you would hear with **Song**, so check that no track is muted or soloed by mistake. The metronome is left out. If Marrow says that the timeline is empty, your patterns aren't laid out along it yet: drag along a track on the **Arrange** page. Exporting doesn't save the song.
+The file holds the timeline from bar 1 to the last bar with something in it, and two more seconds for echoes to fade. It has whatever you would hear with **Song**, so check that no track is muted or soloed by mistake. The metronome is left out. If Osso says that the timeline is empty, your patterns aren't laid out along it yet: drag along a track on the **Arrange** page. Exporting doesn't save the song.
 
 From source, `app.bounce.main` makes the same file without a window. It can also bring the file to a loudness, measured in LUFS:
 
 ```sh
-blood run --release app.bounce.main -- --lufs -14 my.marrow out.wav
+blood run --release app.bounce.main -- --lufs -14 my.osso out.wav
 ```
 
-Why? A song that is quieter or louder than others is awkward in a playlist, and services that stream music ask for a certain loudness: often -14, or -16. European broadcast uses -23. A number nearer 0 is louder, and it can be from -36 to -6. To fit under -1 dBTP, a little below the loudest a file can hold, the loudest moments may be turned down. Marrow says so when it does that, and when a song can't get as loud as you asked. Listen to the file, because a lot of turning down takes the punch out of drums. In the app the target applies after the master Audio Unit. It only affects this export. Stems always keep their relative levels.
+Why? A song that is quieter or louder than others is awkward in a playlist, and services that stream music ask for a certain loudness: often -14, or -16. European broadcast uses -23. A number nearer 0 is louder, and it can be from -36 to -6. To fit under -1 dBTP, a little below the loudest a file can hold, the loudest moments may be turned down. Osso says so when it does that, and when a song can't get as loud as you asked. Listen to the file, because a lot of turning down takes the punch out of drums. In the app the target applies after the master Audio Unit. It only affects this export. Stems always keep their relative levels.
 
-## Working in 0.9.0
+## Working in 0.10.0
 
 **Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
 
@@ -132,7 +134,7 @@ Why? A song that is quieter or louder than others is awkward in a playlist, and 
 | **Delete bars** | Take it out and close the gap |
 | **Clear** (Esc) | Stop looping it, and choose nothing |
 
-Patterns, audio clips, automation, tempo changes and markers all move together, and one Undo takes it all back. Audio is cut at the edges of the section, and keeps playing from the same place in the recording. A pattern always starts from its beginning where its clip does, so cutting through a long one can change which part of it plays. Marrow says so when that happens. A song still holds 64 bars, and Marrow refuses an edit that would push music past the end. To hear it on the demo:
+Patterns, audio clips, automation, tempo changes and markers all move together, and one Undo takes it all back. Audio is cut at the edges of the section, and keeps playing from the same place in the recording. A pattern always starts from its beginning where its clip does, so cutting through a long one can change which part of it plays. Osso says so when that happens. A song still holds 64 bars, and Osso refuses an edit that would push music past the end. To hear it on the demo:
 
 1. Drag across the bar numbers from 5 to 8, and press Space. That part loops.
 2. Press **Duplicate**. Bars 9 to 12 are now a copy, and they are chosen.
@@ -179,7 +181,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Undo and redo for every edit, and songs from earlier versions still open.
 - Closing the window or quitting with unsaved work asks whether to save it first.
 - Export a song as a 24-bit WAV file.
-- A song is a folder, `NAME.marrow`, with its sounds inside, so copying the folder to another Mac copies everything. Opening an older `NAME.json` and saving makes `NAME.marrow` beside it, and leaves the old file alone. Songs called `NAME.daw`, from before the program was called Marrow, still open, and save where they are.
+- A song is a folder, `NAME.osso`, with its sounds inside, so copying the folder to another Mac copies everything. Opening an older `NAME.json` and saving makes `NAME.osso` beside it, and leaves the old file alone. Older `NAME.marrow` and `NAME.daw` songs still open, and save where they are.
 
 | Key | Does |
 |---|---|
@@ -270,7 +272,7 @@ Why use them? Building a good sound takes a while, and you will want it again. T
 
 After you press a preset the choice stays open, so you can press one after another while the music plays. If you see no preset, check that you pressed an effect and not an instrument, because each only offers its own kind.
 
-Presets are folders in `~/Library/Application Support/Marrow/Presets`. In Finder, press Shift-Cmd-G and paste that to rename or delete them, or to copy them to another Mac.
+Presets are folders in `~/Library/Application Support/Osso/Presets`. In Finder, press Shift-Cmd-G and paste that to rename or delete them, or to copy them to another Mac.
 
 **Duck** turns a track down while something else sounds, which makes room for it. It can follow every kick in the song, or any one track. To hear it, on the demo:
 
@@ -360,7 +362,7 @@ On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts o
 
 1. In `tools/Info.plist`, increase `CFBundleShortVersionString` (for example, `0.5.0`) and increment `CFBundleVersion` (the build number).
 2. Optionally add `docs/releases/0.5.0.md` with highlights for musicians. Use the new version as the filename. GitHub adds the merged pull requests since the last release automatically.
-3. Open a pull request. The **Checks** run builds a downloadable **marrow-zip** artifact for review. Merge when ready to publish.
+3. Open a pull request. The **Checks** run builds a downloadable **osso-zip** artifact for review. Merge when ready to publish.
 
 After checks pass on the push to `main`, the **release** job verifies the ZIP against the merged commit, tags it (for example, `v0.5.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
 
@@ -372,7 +374,7 @@ On a clean Apple Silicon Mac checkout of the exact version-bump commit on GitHub
 
 ## License
 
-Marrow is free software: you can use, change and share it under the [GNU General Public License](LICENSE), version 3 or, if you prefer, any later version. It comes with no warranty.
+Osso is free software: you can use, change and share it under the [GNU General Public License](LICENSE), version 3 or, if you prefer, any later version. It comes with no warranty.
 
 Copyright (C) 2026 John Walley
 

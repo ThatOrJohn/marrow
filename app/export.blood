@@ -143,10 +143,10 @@ priv fn can_export(mut s: State) -> bool {
     false
 }
 
-/// The song's name without `.marrow`, for the file to be called.
+/// The song's name without `.osso`, for the file to be called.
 pub fn State.plain_song_name(s: State) -> str {
     let name = s.song_name()
-    for end in [".marrow", ".daw"] { if name.ends_with(end) { return name[0..name.len() - end.len()].clone() } }
+    for end in [".osso", ".marrow", ".daw"] { if name.ends_with(end) { return name[0..name.len() - end.len()].clone() } }
     name
 }
 

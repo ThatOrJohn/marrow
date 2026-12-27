@@ -10,7 +10,7 @@ priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
     for _ in 0..4u64 {
         let _ = r.next(
             mut s,
-            { s, mut sh => sh.window(ui.app.MAIN, "Marrow", app.WIN_W, app.window_h(s)) },
+            { s, mut sh => sh.window(ui.app.MAIN, "Osso", app.WIN_W, app.window_h(s)) },
             { _, s, mut v => app.draw(s, mut v) },
             { mut _s, move _m, mut _c => () },
         )
@@ -84,7 +84,7 @@ priv fn group_again(from: app.State) -> app.State {
 
 /// The tutorial at step `task`, with everything before it done.
 priv fn learning(task: app.Task, page: app.Page) -> app.State needs { device.Sys, std.sys.Fs } {
-    let s = app.State.new(engine.Project.empty(), "first-song.marrow")
+    let s = app.State.new(engine.Project.empty(), "first-song.osso")
     s.tel[engine.TEL_LOAD] = 0.12
     let at: u64 = 0
     while app.TASKS[at] != task { at += 1 }
@@ -105,7 +105,7 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
         ("lay", .LayBass, .Arrange), ("echo", .AddEcho, .Arrange), ("pan", .Pan, .Arrange), ("finish", .Finish, .Arrange),
     ]
     for (name, task, page) in steps { if !shoot("$dir/lesson_$name.png", learning(task, page)) { ok = false } }
-    let menu = app.State.new(engine.Project.empty(), "song.marrow")
+    let menu = app.State.new(engine.Project.empty(), "song.osso")
     menu.songs = true
     menu.learning = true
     menu.first_label = "Resume  ·  7 / 20"
@@ -146,7 +146,7 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
         if !shoot("$dir/lesson_$name.png", move s) { ok = false }
     }
     for (name, step) in [("mic", 0u64), ("add_audio", 1), ("input", 2), ("take", 3)] {
-        let .Ok(s) = app.open_next(.Recording("Recording audio.marrow")) else { return false }
+        let .Ok(s) = app.open_next(.Recording("Recording audio.osso")) else { return false }
         s.tel[engine.TEL_LOAD] = 0.12
         if step > 1 {
             let cmds = ui.Cmds.new<app.Msg>()
@@ -191,7 +191,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             let home = mid_song(1, .Arrange)
             home.songs = true
             if !shoot("${args[0]}/songs.png", move home) { ok = false }
-            let song = app.State.new(engine.starter_song(0), "Night Drive.marrow")
+            let song = app.State.new(engine.starter_song(0), "Night Drive.osso")
             song.span = 32
             if !shoot("${args[0]}/night_drive.png", move song) { ok = false }
             provide { device.Sys, std.sys.MemFs } {
@@ -206,7 +206,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
                     s.notice = ""
                     if !shoot("${args[0]}/arranging_$stop.png", move s) { ok = false }
                 }
-                let menu = app.State.new(engine.Project.empty(), "song.marrow")
+                let menu = app.State.new(engine.Project.empty(), "song.osso")
                 menu.songs = true
                 menu.learning = true
                 if !shoot("${args[0]}/learn.png", move menu) { ok = false }
@@ -245,7 +245,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         home.songs = true
         home.welcome = true
         let hello = shoot("${args[0]}/welcome.png", move home)
-        let blank = shoot("${args[0]}/blank.png", app.State.new(engine.Project.empty(), "New.marrow"))
+        let blank = shoot("${args[0]}/blank.png", app.State.new(engine.Project.empty(), "New.osso"))
         let a = shoot("${args[0]}/arrange.png", mid_song(1, .Arrange))
         let live = with_audio(mid_song(1, .Live))
         live.taping = false
@@ -391,7 +391,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         ways.songs = true
         let songs = shoot("${args[0]}/songs.png", move ways)
         let making = mid_song(1, .Arrange)
-        making.export = .Some(app.Export { path: "Music/Marrow/First song.wav", made: 0.42, sent: true })
+        making.export = .Some(app.Export { path: "Music/Osso/First song.wav", made: 0.42, sent: true })
         let export = shoot("${args[0]}/export.png", move making)
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })

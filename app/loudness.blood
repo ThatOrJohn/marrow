@@ -15,7 +15,7 @@ pub struct Asked {
     pub lufs: Option<f32> = .None
 }
 
-/// `[--lufs N] [SONG.marrow] OUT.wav`, or nothing if it doesn't read as that.
+/// `[--lufs N] [SONG.osso] OUT.wav`, or nothing if it doesn't read as that.
 pub fn read_args(args: Vec<str>) -> Option<Asked> {
     let files: Vec<str> = []
     let lufs: Option<f32> = .None

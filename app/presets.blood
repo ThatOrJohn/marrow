@@ -1,9 +1,14 @@
-/// Presets on disk, and what the window does with them. Each is a folder, `NAME.marrowpreset`, holding
+/// Presets on disk, and what the window does with them. Each is a folder, `NAME.ossopreset`, holding
 /// `preset.json` and, for a sampler, its sound in `audio`. They are kept outside any song, so every song can
 /// use them, and copying the folder to another Mac copies all of a preset.
 namespace app
 
-const PRESET_END: str = ".marrowpreset"
+const PRESET_END: str = ".ossopreset"
+priv fn preset_path(folder: str, name: str) -> str needs { std.sys.Fs } {
+    let old = "$folder/$name.marrowpreset"
+    if std.sys.Fs.exists(old) ?? false { old } else { "$folder/$name$PRESET_END" }
+}
+
 /// How many are on show at once while choosing.
 pub const SHELF: u64 = 4
 
@@ -19,12 +24,18 @@ pub fn browse(folder: str) -> Vec<Shelved> needs { std.sys.Fs } {
     if folder.len() == 0 { return [] }
     let found: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(folder)? } catch { _ => [] }
     for x in found {
-        if x.name.ends_with(PRESET_END) && !x.name.starts_with(".") { names.push(x.name[0..x.name.len() - PRESET_END.len()].clone()) }
+        for end in [PRESET_END, ".marrowpreset"] {
+            if x.name.ends_with(end) && !x.name.starts_with(".") {
+                let name = x.name[0..x.name.len() - end.len()].clone()
+                if preset_path(folder, name) == "$folder/${x.name}" { names.push(name.clone()) }
+            }
+        }
     }
     names.sort_by { (a: str, b: str) -> Ordering => std.text.ascii_lower_str(a).cmp(std.text.ascii_lower_str(b)) }
     let out: Vec<Shelved> = []
     for name in names {
-        let got: Option<engine.Preset> = try { .Some(std.json.decode<engine.Preset>(std.sys.Fs.read_text("$folder/$name$PRESET_END/preset.json")?)?) } catch { _ => .None }
+        let path = preset_path(folder, name)
+        let got: Option<engine.Preset> = try { .Some(std.json.decode<engine.Preset>(std.sys.Fs.read_text("$path/preset.json")?)?) } catch { _ => .None }
         if got is .Some(old) {
             let what = old.clone()
             what.renew()
@@ -36,7 +47,7 @@ pub fn browse(folder: str) -> Vec<Shelved> needs { std.sys.Fs } {
 
 /// Saves a preset under `name`, in place of one that has it. `sound` is the file of the sound it plays.
 pub fn shelve(folder: str, name: str, x: engine.Preset, sound: Vec<u8>) -> bool needs { std.sys.Fs } {
-    let home = "$folder/$name$PRESET_END"
+    let home = preset_path(folder, name)
     try {
         std.sys.Fs.make_dir_all(home)?
         if x.sound.len() > 0 {
@@ -143,7 +154,8 @@ priv fn State.sound_file(s: State, name: str) -> Vec<u8> needs { std.sys.Fs } {
 priv fn bring_sound(mut s: State, i: u64) -> u64 needs { std.sys.Fs } {
     let file = s.shelf[i].what.sound.clone()
     if file.len() == 0 { return 0 }
-    let bytes: Vec<u8> = try { std.sys.Fs.read("${s.presets}/${s.shelf[i].name}$PRESET_END/audio/$file")? } catch { _ => [] }
+    let path = preset_path(s.presets, s.shelf[i].name)
+    let bytes: Vec<u8> = try { std.sys.Fs.read("$path/audio/$file")? } catch { _ => [] }
     let stem = if std.text.ascii_lower_str(file).ends_with(".wav") { file[0..file.len() - 4].clone() } else { file.clone() }
     let samples = decode_sound(bytes) ?? []
     if samples.is_empty() {
@@ -215,7 +227,7 @@ priv fn try_out(mut s: State, t: u64) needs { device.Sys } {
     send(mut s, .Preview { t, pitch: s.song.note(t, 0) })
 }
 
-/// Gives the track being chosen for one of the sounds that come with Marrow, and lets the player hear it.
+/// Gives the track being chosen for one of the sounds that come with Osso, and lets the player hear it.
 fn use_starter(mut s: State, i: u64) needs { device.Sys } {
     if i >= engine.STARTER_NAMES.len() { return }
     let what = engine.starter_sound(i)
