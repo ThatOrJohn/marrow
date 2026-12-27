@@ -135,6 +135,10 @@ A `Preset`, in `engine/preset.blood`, is a run of rack slots: for each, its devi
 
 `Preset.valid` must accept a file before anything else sees it. Presets have a version of their own, `Preset.renew` brings old ones up to date, and store kinds and knobs by number as songs do. When what a slot holds changes, raise it, and convert old ones as songs are.
 
+### Starter sounds and songs
+
+`engine/starters.blood` holds the sounds that come with Marrow, as `Preset`s built from tables of knobs. They use no files and no recordings. `engine/starter_songs.blood` builds the starter songs from them. A song copies what it uses, so changing either file changes no saved song. The tests hold each sound near the loudness of its plain instrument, and each song in its key and below clipping. Whether they sound good still takes someone to listen.
+
 ## Modulators inside a device
 
 Every slot but the mixer's has three modulators of its own, numbered by `inner(strip, slot, i)`, in `engine/inner.blood`. They reach only that slot's knobs, so `copy_slot` takes them along, and `install` and `vacate` reset them. Presets carry them for the same reason.

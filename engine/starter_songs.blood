@@ -1,0 +1,226 @@
+/// Short finished songs to start from, made of the sounds in `starters.blood`. Each goes through an intro, a
+/// main part, a breakdown and an ending, so that they also show how a loop becomes a song.
+namespace engine
+
+pub const SONG_STARTS: [str; 4] = ["Night Drive", "Rainy Window", "First Light", "Warehouse"]
+/// Bars in each letter of a `SongPart`'s plan.
+const BLOCK_BARS: u64 = 4
+
+/// One track: its sound, its place in the mix, and what it plays when.
+struct SongPart {
+    /// A number in `STARTER_NAMES`.
+    sound: u64
+    level: f32
+    pan: f32 = 0.5
+    reverb: f32 = 0.0
+    /// For each four bars, the pattern to play, or `.` for none.
+    plan: str
+}
+
+fn start_part(mut p: Project, t: u64, x: SongPart) {
+    let what = starter_sound(x.sound)
+    for c in p.add_track(t, what.devices[0].kind) { p.apply(c) }
+    for c in p.use_rack(t, what, 0) { p.apply(c) }
+    p.apply(.Param { p: param(t, 0, 0), v: x.level })
+    p.apply(.Param { p: param(t, 0, 1), v: x.pan })
+    p.apply(.Param { p: param(t, 0, 2), v: x.reverb })
+    let plan: [u8] = x.plan
+    for i in 0..plan.len() {
+        if plan[i] == '.' { continue }
+        for bar in i * BLOCK_BARS..(i + 1) * BLOCK_BARS { p.apply(.Clip { t, bar, v: (plan[i] - '0').to_u64() }) }
+    }
+}
+
+/// Writes notes as `(step, steps long, pitch, velocity)`, with steps counted from the start of the pattern.
+fn write_part(mut p: Project, t: u64, pattern: u64, bars: u64, notes: [(u64, u64, u64, u64)]) {
+    let at = clip_slot(t, pattern - 1)
+    p.apply(.Length { at, bars })
+    for (step, len, pitch, vel) in notes { p.apply(.Note { at, n: Note { start: step * STEP, len: len * STEP, pitch, vel } }) }
+}
+
+/// Writes one drum's hits: a digit is how hard, out of 9, and anything but a space is a step.
+fn write_hits(mut p: Project, t: u64, pattern: u64, pitch: u64, steps: str) {
+    let step: u64 = 0
+    let marks: [u8] = steps
+    for c in marks {
+        if c == ' ' { continue }
+        if c >= '1' && c <= '9' {
+            p.apply(.Note { at: clip_slot(t, pattern - 1), n: Note { start: step * STEP, len: STEP, pitch, vel: (c - '0').to_u64() * 14 } })
+        }
+        step += 1
+    }
+}
+
+/// The same chord shape for a whole bar each.
+fn write_chords(mut p: Project, t: u64, pattern: u64, chords: [[u64; 4]; 4], vel: u64) {
+    let notes: Vec<(u64, u64, u64, u64)> = []
+    for bar in 0..4u64 { for pitch in chords[bar] { notes.push((bar * 16, 16, pitch, vel)) } }
+    write_part(mut p, t, pattern, 4, notes)
+}
+
+/// Number `i` of `SONG_STARTS`.
+pub fn starter_song(i: u64) -> Project {
+    match i {
+        0 => night_drive()
+        1 => rainy_window()
+        2 => first_light()
+        _ => warehouse()
+    }
+}
+
+/// A minor at 104: a steady beat, running bass and a wide lead.
+fn night_drive() -> Project {
+    let p = Project.empty()
+    p.apply(.Setting { i: LIMIT, v: 1 })
+    p.tempo = 104.0
+    p.key = 9
+    start_part(mut p, 0, SongPart { sound: 0, level: 0.70, reverb: 0.06, plan: "211.12" })
+    start_part(mut p, 1, SongPart { sound: 5, level: 0.72, plan: ".11.1." })
+    start_part(mut p, 2, SongPart { sound: 8, level: 0.56, reverb: 0.25, plan: "111111" })
+    start_part(mut p, 3, SongPart { sound: 14, level: 0.68, pan: 0.54, reverb: 0.15, plan: "..1.1." })
+    start_part(mut p, 4, SongPart { sound: 23, level: 0.52, pan: 0.36, reverb: 0.15, plan: "1.111." })
+    write_hits(mut p, 0, 1, 36, "8... 8... 8... 8...")
+    write_hits(mut p, 0, 1, 39, ".... 7... .... 7...")
+    write_hits(mut p, 0, 1, 42, "4.6. 4.6. 4.6. 4.63")
+    write_hits(mut p, 0, 2, 36, "8... .... 8... ....")
+    write_hits(mut p, 0, 2, 42, "..5. ..5. ..5. ..5.")
+    let bass: Vec<(u64, u64, u64, u64)> = []
+    let arp: Vec<(u64, u64, u64, u64)> = []
+    let roots: [u64; 4] = [45, 41, 36, 43]
+    let shapes: [[u64; 4]; 4] = [[69, 72, 76, 72], [69, 72, 77, 72], [67, 72, 76, 72], [67, 71, 74, 71]]
+    for bar in 0..4u64 {
+        for n in 0..8u64 {
+            bass.push((bar * 16 + n * 2, 2, if n == 7 { roots[bar] + 12 } else { roots[bar] }, if n % 2 == 0 { 100 } else { 78 }))
+            arp.push((bar * 16 + n * 2, 2, shapes[bar][n % 4], if n % 4 == 0 { 92 } else { 72 }))
+        }
+    }
+    write_part(mut p, 1, 1, 4, bass)
+    write_chords(mut p, 2, 1, [[57, 60, 64, 69], [57, 60, 65, 69], [55, 60, 64, 67], [55, 59, 62, 67]], 78)
+    write_part(mut p, 3, 1, 4, [
+        (0, 6, 76, 100), (6, 2, 74, 84), (8, 8, 72, 92), (16, 6, 72, 92), (22, 10, 69, 86),
+        (32, 4, 67, 88), (36, 4, 72, 92), (40, 8, 76, 100), (48, 10, 74, 96), (58, 6, 71, 84),
+    ])
+    write_part(mut p, 4, 1, 4, arp)
+    p
+}
+
+/// C major at 78, with a lazy swing: soft keys over a dusty beat.
+fn rainy_window() -> Project {
+    let p = Project.empty()
+    p.apply(.Setting { i: LIMIT, v: 1 })
+    p.tempo = 78.0
+    p.scale = 1
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 0.45 })
+    start_part(mut p, 0, SongPart { sound: 2, level: 0.72, reverb: 0.05, plan: ".11.12" })
+    start_part(mut p, 1, SongPart { sound: 4, level: 0.73, plan: ".11.1." })
+    start_part(mut p, 2, SongPart { sound: 17, level: 0.77, pan: 0.46, reverb: 0.18, plan: "111111" })
+    start_part(mut p, 3, SongPart { sound: 18, level: 0.71, pan: 0.62, reverb: 0.28, plan: "..111." })
+    start_part(mut p, 4, SongPart { sound: 22, level: 0.59, pan: 0.34, reverb: 0.12, plan: ".1.11." })
+    write_hits(mut p, 0, 1, 36, "8... ...5 ..7. ....")
+    write_hits(mut p, 0, 1, 39, ".... 7... .... 7...")
+    write_hits(mut p, 0, 1, 42, "4.33 4.3. 4.33 4.3.")
+    write_hits(mut p, 0, 2, 36, "8... .... ..6. ....")
+    write_hits(mut p, 0, 2, 42, "4... 4... 4... 4...")
+    write_part(mut p, 1, 1, 4, [
+        (0, 6, 38, 96), (10, 4, 45, 84), (16, 6, 43, 96), (26, 4, 38, 82),
+        (32, 6, 36, 96), (42, 4, 43, 84), (48, 6, 45, 94), (58, 2, 43, 80), (60, 4, 40, 84),
+    ])
+    // Dm9, G13, Cmaj9 and Am7, each struck again softly.
+    let keys: Vec<(u64, u64, u64, u64)> = []
+    let chords: [[u64; 4]; 4] = [[53, 57, 60, 64], [53, 57, 59, 64], [52, 55, 59, 62], [52, 55, 60, 64]]
+    for bar in 0..4u64 { for pitch in chords[bar] {
+        keys.push((bar * 16, 9, pitch, 78))
+        keys.push((bar * 16 + 10, 5, pitch, 58))
+    } }
+    write_part(mut p, 2, 1, 4, keys)
+    write_part(mut p, 3, 1, 4, [
+        (2, 2, 76, 88), (4, 2, 74, 78), (6, 6, 72, 84), (20, 4, 71, 80), (24, 6, 74, 86),
+        (34, 2, 67, 78), (36, 2, 71, 82), (38, 8, 74, 90), (52, 4, 72, 84), (56, 7, 69, 78),
+    ])
+    write_part(mut p, 4, 1, 4, [
+        (6, 2, 65, 72), (14, 2, 69, 66), (22, 2, 65, 72), (30, 2, 67, 66),
+        (38, 2, 64, 72), (46, 2, 67, 66), (54, 2, 64, 72), (62, 2, 67, 66),
+    ])
+    p
+}
+
+/// C major at 72, with no drums: slow chords, bells and a picked line.
+fn first_light() -> Project {
+    let p = Project.empty()
+    p.tempo = 72.0
+    p.scale = 1
+    start_part(mut p, 0, SongPart { sound: 10, level: 0.66, reverb: 0.25, plan: "111111" })
+    start_part(mut p, 1, SongPart { sound: 7, level: 0.56, plan: ".11.1." })
+    start_part(mut p, 2, SongPart { sound: 16, level: 0.62, pan: 0.62, reverb: 0.35, plan: "11.111" })
+    start_part(mut p, 3, SongPart { sound: 20, level: 0.60, pan: 0.38, reverb: 0.25, plan: ".11.1." })
+    start_part(mut p, 4, SongPart { sound: 12, level: 0.62, reverb: 0.30, plan: "..111." })
+    write_chords(mut p, 0, 1, [[55, 59, 64, 67], [55, 60, 64, 67], [53, 57, 60, 64], [55, 60, 62, 67]], 82)
+    write_part(mut p, 1, 1, 4, [(0, 15, 36, 88), (16, 15, 45, 82), (32, 15, 41, 86), (48, 15, 43, 84)])
+    write_part(mut p, 2, 1, 4, [
+        (4, 8, 79, 78), (12, 8, 76, 66), (24, 8, 72, 72), (36, 8, 76, 78), (44, 6, 72, 64), (56, 8, 74, 72),
+    ])
+    let picks: Vec<(u64, u64, u64, u64)> = []
+    let shapes: [[u64; 4]; 4] = [[60, 67, 71, 67], [60, 64, 69, 64], [60, 65, 69, 65], [62, 67, 72, 67]]
+    for bar in 0..4u64 { for n in 0..8u64 { picks.push((bar * 16 + n * 2, 2, shapes[bar][n % 4], if n % 4 == 0 { 88 } else { 68 })) } }
+    write_part(mut p, 3, 1, 4, picks)
+    write_part(mut p, 4, 1, 4, [
+        (0, 12, 67, 78), (12, 4, 71, 72), (16, 14, 72, 82), (32, 8, 69, 78), (40, 8, 72, 80), (48, 14, 67, 74),
+    ])
+    p
+}
+
+/// G minor at 124: four on the floor, offbeat bass and short chords.
+fn warehouse() -> Project {
+    let p = Project.empty()
+    p.apply(.Setting { i: LIMIT, v: 1 })
+    p.tempo = 124.0
+    p.key = 7
+    start_part(mut p, 0, SongPart { sound: 3, level: 0.72, plan: "211.12" })
+    start_part(mut p, 1, SongPart { sound: 6, level: 0.69, plan: ".11.11" })
+    start_part(mut p, 2, SongPart { sound: 11, level: 0.63, pan: 0.45, reverb: 0.18, plan: "1.111." })
+    start_part(mut p, 3, SongPart { sound: 19, level: 0.57, pan: 0.64, reverb: 0.25, plan: "..111." })
+    start_part(mut p, 4, SongPart { sound: 15, level: 0.65, pan: 0.40, reverb: 0.12, plan: "..1.1." })
+    write_hits(mut p, 0, 1, 36, "9... 9... 9... 9...")
+    write_hits(mut p, 0, 1, 39, ".... 7... .... 7...")
+    write_hits(mut p, 0, 1, 42, "3.3. 3.3. 3.3. 3.33")
+    write_hits(mut p, 0, 1, 46, "..6. ..6. ..6. ..6.")
+    write_hits(mut p, 0, 2, 36, "9... 9... 9... 9...")
+    write_hits(mut p, 0, 2, 42, "..5. ..5. ..5. ..5.")
+    let bass: Vec<(u64, u64, u64, u64)> = []
+    let stabs: Vec<(u64, u64, u64, u64)> = []
+    let roots: [u64; 4] = [43, 43, 39, 41]
+    let chords: [[u64; 4]; 4] = [[55, 58, 62, 65], [55, 58, 62, 65], [55, 58, 62, 63], [53, 57, 60, 63]]
+    for bar in 0..4u64 {
+        for n in 0..4u64 { bass.push((bar * 16 + n * 4 + 2, 2, roots[bar], if n == 3 { 88 } else { 100 })) }
+        for (step, len, vel) in [(3u64, 2u64, 92u64), (6, 2, 78), (11, 3, 88)] {
+            for pitch in chords[bar] { stabs.push((bar * 16 + step, len, pitch, vel)) }
+        }
+    }
+    write_part(mut p, 1, 1, 4, bass)
+    write_part(mut p, 2, 1, 4, stabs)
+    write_part(mut p, 3, 1, 4, [(0, 6, 74, 80), (20, 6, 70, 70), (32, 6, 74, 78), (52, 6, 72, 70)])
+    write_part(mut p, 4, 1, 4, [
+        (0, 3, 67, 92), (3, 3, 70, 84), (6, 6, 74, 92), (16, 3, 72, 88), (19, 3, 70, 80), (22, 6, 67, 86),
+        (32, 3, 67, 92), (35, 3, 70, 84), (38, 6, 75, 94), (48, 3, 74, 88), (51, 3, 72, 82), (54, 8, 69, 86),
+    ])
+    p
+}
+
+/// Four bars of drums, bass, strings and bells that all play throughout, for the lesson on arranging. Each
+/// track plays its first pattern.
+pub fn loop_song() -> Project {
+    let from = night_drive()
+    let p = Project.empty()
+    p.tempo = from.tempo
+    p.key = from.key
+    start_part(mut p, 0, SongPart { sound: 0, level: 0.70, reverb: 0.06, plan: "1" })
+    start_part(mut p, 1, SongPart { sound: 5, level: 0.66, plan: "1" })
+    start_part(mut p, 2, SongPart { sound: 8, level: 0.52, reverb: 0.25, plan: "1" })
+    start_part(mut p, 3, SongPart { sound: 16, level: 0.60, pan: 0.58, reverb: 0.20, plan: "1" })
+    for t in 0..4u64 {
+        let at = clip_slot(t, 0)
+        p.apply(.Length { at, bars: from.bars[at] })
+        for n in from.notes[at] { p.apply(.Note { at, n }) }
+    }
+    p
+}

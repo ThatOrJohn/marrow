@@ -60,16 +60,26 @@ fn ask_for_new(mut s: State) needs { device.Sys, std.sys.Fs } {
     if path_from({ mut buf => device.Sys.name_song(home, mut buf) }) is .Some(path) { start_song(mut s, path) }
 }
 
-/// Makes an empty song at `path` and leaves for it. It is saved at once, so that it is where the player said
-/// even if they stop now.
-pub fn start_song(mut s: State, path: str) needs { std.sys.Fs } {
+/// Asks where to keep a copy of starter song `i`.
+fn ask_for_start(mut s: State, i: u64) needs { device.Sys, std.sys.Fs } {
+    if i >= engine.SONG_STARTS.len() { return }
+    let home = std.bytes.of_str(s.home)
+    if path_from({ mut buf => device.Sys.name_song(home, mut buf) }) is .Some(path) { start_from(mut s, path, engine.starter_song(i)) }
+}
+
+/// Makes an empty song at `path` and leaves for it.
+pub fn start_song(mut s: State, path: str) needs { std.sys.Fs } { start_from(mut s, path, engine.Project.empty()) }
+
+/// Makes a song at `path` that begins as `song`, and leaves for it. It is saved at once, so that it is where
+/// the player said even if they stop now.
+pub fn start_from(mut s: State, path: str, song: engine.Project) needs { std.sys.Fs } {
     let folder = if path.ends_with(".marrow") { path.clone() } else { "$path.marrow" }
     // Never over anything: what is there could be a song.
     if std.sys.Fs.exists(folder) ?? true {
         s.notice = "There is already something called that. Choose another name, or open it."
         return
     }
-    if !save(folder, engine.Project.empty()) {
+    if !save(folder, song) {
         s.notice = "Couldn't write to $folder"
         return
     }

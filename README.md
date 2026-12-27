@@ -52,9 +52,23 @@ Click empty space to clear focus and select a track with **Cmd-Up** or **Cmd-Dow
 
 When a lesson covers what you are pointing at, Quick Help shows **Show me how**. Keep the pointer there, or reach the control with **Tab**, and press **Cmd-L** to open the lesson. It has its own practice song, and Marrow asks about unsaved changes first. To come back, press **Home**, then **Open song**.
 
+## Starter songs and sounds
+
+**Home → Starter songs** has four short songs to begin from: **Night Drive**, **Rainy Window**, **First Light** and **Warehouse**. Choose one and name your copy. It is a song like any other, so change the notes, the sounds, the tempo or the order. Choosing it again gives you a fresh copy.
+
+Marrow also comes with 24 sounds, four for each instrument from Drums to Pluck. To try them:
+
+1. Press **Add track**. To change the sound of a track that you have, press the instrument's name on its card instead.
+2. Press an instrument, such as **Strings**. This adds the track, and the row below shows its sounds.
+3. Press a sound. You hear a note of it, or the change in the music if the song is playing.
+4. Press another to compare, or another instrument to swap it. The track keeps its notes. **Undo** goes back one choice at a time.
+5. Press **Close** to keep the last one.
+
+What you have now is lit. **Plain** is the instrument with its starting settings and no effects. If you have saved presets, **Saved presets** shows them.
+
 ## Learn
 
-**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **6** to open a lesson from the keyboard.
+**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **7** to open a lesson from the keyboard.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
@@ -62,6 +76,7 @@ When a lesson covers what you are pointing at, Quick Help shows **Show me how**.
 - **Mixing** takes 9 steps. Balance the strings against the drums, pan them to the right and send some of their sound to reverb. Use headphones or stereo speakers to hear the placement.
 - **Beats & Rhythm** takes 12 steps. Fill in the hats, soften them with velocity, add swing and write a drum fill for the fourth bar.
 - **Sound Design** takes 9 steps. Turn bright strings into a soft pad with Cutoff, Attack, Release and a chorus.
+- **Arrangement** takes 10 steps. Copy a four-bar loop until it is sixteen bars long, then take parts away to make an intro, a breakdown and an ending.
 
 Each lesson has its own practice song in `Music/Marrow`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 
@@ -243,7 +258,7 @@ A preset is a sound you keep, to use in any song. Press a device's name to save 
 | An effect | That effect | That effect |
 | An effect in a group | The whole group | The whole group |
 
-**Add track** and **Add effect** offer presets too. A preset holds every knob on its cards, what is behind **Mod**, and a sampler's sound. It leaves out the song's four modulators, automation and the **Mix** card, because those belong to the song.
+**Add track** and **Add effect** offer presets too. For a track with an instrument from Drums to Pluck, press **Saved presets** to see them. A preset holds every knob on its cards, what is behind **Mod**, and a sampler's sound. It leaves out the song's four modulators, automation and the **Mix** card, because those belong to the song.
 
 Why use them? Building a good sound takes a while, and you will want it again. To try it on the demo:
 
@@ -336,7 +351,7 @@ A copy takes the place of whatever was in the stretch it lands on. Lanes play in
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
-blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help" or "section" for a subset
+blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section" or "starters" for a subset
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.

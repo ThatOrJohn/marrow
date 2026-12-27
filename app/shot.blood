@@ -163,8 +163,8 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section") {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section]")
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
@@ -174,6 +174,44 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             s.quick_help = true
             s.song.mute[1] = true
             return if shoot("${args[0]}/help.png", move s) { 0 } else { 1 }
+        }
+        if part == "starters" {
+            let ok = true
+            let pick = mid_song(2, .Arrange)
+            pick.picking = .Some(.Slot { strip: 2, slot: 1 })
+            for c in pick.song.use_rack(2, engine.starter_sound(8), 0) { pick.song.apply(c) }
+            if !shoot("${args[0]}/sounds.png", move pick) { ok = false }
+            let new = mid_song(2, .Arrange)
+            new.picking = .Some(.NewTrack)
+            if !shoot("${args[0]}/new_track.png", move new) { ok = false }
+            let starts = mid_song(1, .Arrange)
+            starts.songs = true
+            starts.starting = true
+            if !shoot("${args[0]}/starts.png", move starts) { ok = false }
+            let home = mid_song(1, .Arrange)
+            home.songs = true
+            if !shoot("${args[0]}/songs.png", move home) { ok = false }
+            let song = app.State.new(engine.starter_song(0), "Night Drive.marrow")
+            song.span = 32
+            if !shoot("${args[0]}/night_drive.png", move song) { ok = false }
+            provide { device.Sys, std.sys.MemFs } {
+                for stop in [1u64, 3, 4, 7] {
+                    let .Ok(s) = app.open_next(app.Course.Arranging.destination("home")) else { return 1 }
+                    s.tel[engine.TEL_LOAD] = 0.12
+                    for step in 0..stop {
+                        s.lesson = .Some(app.Lesson { course: .Arranging, step })
+                        app.follow_step(mut s)
+                    }
+                    s.lesson = .Some(app.Lesson { course: .Arranging, step: stop, clock: 210 })
+                    s.notice = ""
+                    if !shoot("${args[0]}/arranging_$stop.png", move s) { ok = false }
+                }
+                let menu = app.State.new(engine.Project.empty(), "song.marrow")
+                menu.songs = true
+                menu.learning = true
+                if !shoot("${args[0]}/learn.png", move menu) { ok = false }
+            }
+            return if ok { 0 } else { 1 }
         }
         if part == "section" {
             let s = mid_song(1, .Arrange)

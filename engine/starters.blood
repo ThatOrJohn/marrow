@@ -1,0 +1,102 @@
+/// The sounds that come with Marrow: a few for each instrument, as presets made of its own knobs and effects.
+/// They hold no recordings, and a song that uses one keeps a copy, so changing them here changes no song.
+namespace engine
+
+/// The instruments that have some, from Drums to Pluck, are kinds `1..STARTER_KINDS + 1`.
+pub const STARTER_KINDS: u64 = 6
+/// How many each has.
+pub const STARTERS_EACH: u64 = 4
+pub const STARTER_NAMES: [str; 24] = [
+    "Club Kit", "Deep Kit", "Dusty Kit", "Big Room Kit",
+    "Round Bass", "Rubber Bass", "Gritty Bass", "Deep Sub",
+    "Warm Pad", "Wide Strings", "Slow Haze", "Short Stabs",
+    "Soft Lead", "Bright Lead", "Space Lead", "Buzzy Lead",
+    "Glass Bells", "Electric Keys", "Music Box", "Dark Chimes",
+    "Nylon Pluck", "Bright Harp", "Muted Pluck", "Echo Pluck",
+]
+/// Each one's instrument knobs, in the order of `INSTRUMENT_KNOBS`.
+const STARTER_KNOBS: [[f32; 8]; 24] = [
+    [0.50, 0.70, 0.45, 0.40, 0.0, 0.0, 0.0, 0.0],
+    [0.36, 0.45, 0.25, 0.20, 0.0, 0.0, 0.0, 0.0],
+    [0.44, 0.50, 0.55, 0.25, 0.0, 0.0, 0.0, 0.0],
+    [0.46, 0.75, 0.20, 0.50, 0.0, 0.0, 0.0, 0.0],
+    [0.36, 0.15, 0.25, 0.35, 0.10, 0.06, 0.60, 0.20],
+    [0.30, 0.62, 0.55, 0.28, 0.05, 0.10, 0.40, 0.35],
+    [0.42, 0.40, 0.38, 0.25, 0.05, 0.30, 0.40, 0.60],
+    [0.22, 0.05, 0.10, 0.40, 0.20, 0.00, 0.95, 0.10],
+    [0.42, 0.10, 0.20, 0.75, 0.60, 0.20, 0.35, 0.10],
+    [0.62, 0.12, 0.25, 0.65, 0.50, 0.32, 0.20, 0.10],
+    [0.34, 0.25, 0.30, 0.88, 0.76, 0.26, 0.30, 0.15],
+    [0.52, 0.25, 0.45, 0.32, 0.05, 0.22, 0.25, 0.25],
+    [0.44, 0.15, 0.30, 0.45, 0.35, 0.10, 0.15, 0.15],
+    [0.68, 0.25, 0.45, 0.35, 0.08, 0.20, 0.10, 0.40],
+    [0.52, 0.30, 0.45, 0.60, 0.25, 0.16, 0.10, 0.25],
+    [0.58, 0.50, 0.48, 0.28, 0.05, 0.45, 0.20, 0.65],
+    [0.30, 0.55, 0.65, 0.65, 0.00, 0.00, 0.0, 0.0],
+    [0.22, 0.05, 0.60, 0.40, 0.12, 0.10, 0.0, 0.0],
+    [0.16, 0.70, 0.42, 0.45, 0.00, 0.00, 0.0, 0.0],
+    [0.45, 0.60, 0.78, 0.75, 0.00, 0.25, 0.0, 0.0],
+    [0.45, 0.45, 0.35, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [0.22, 0.32, 0.75, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [0.80, 0.35, 0.35, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [0.35, 0.30, 0.60, 0.0, 0.0, 0.0, 0.0, 0.0],
+]
+
+/// Each one's effects: a kind from `EFFECT_NAMES`, and its first three knobs.
+priv fn starter_effects(i: u64) -> Vec<(u64, [f32; 3])> {
+    match i {
+        0 => [(6, [0.35, 0.15, 0.6])]
+        1 => [(2, [0.25, 0.7, 0.4])]
+        2 => [(7, [0.45, 0.25, 0.45]), (1, [0.82, 0.1, 0.0])]
+        3 => [(5, [0.40, 0.5, 0.28])]
+        5 => [(3, [0.2, 0.3, 0.2])]
+        6 => [(2, [0.45, 0.6, 0.25])]
+        8 => [(3, [0.2, 0.5, 0.45])]
+        9 => [(3, [0.3, 0.6, 0.5]), (5, [0.5, 0.4, 0.25])]
+        10 => [(3, [0.12, 0.7, 0.5]), (5, [0.75, 0.5, 0.45])]
+        11 => [(4, [0.45, 0.3, 0.2])]
+        12 => [(5, [0.4, 0.5, 0.2])]
+        13 => [(3, [0.3, 0.4, 0.3]), (4, [0.4, 0.3, 0.2])]
+        14 => [(4, [0.45, 0.5, 0.35]), (5, [0.65, 0.4, 0.35])]
+        15 => [(2, [0.3, 0.5, 0.2])]
+        16 => [(5, [0.6, 0.3, 0.3])]
+        17 => [(3, [0.35, 0.4, 0.4])]
+        18 => [(4, [0.2, 0.25, 0.15]), (5, [0.3, 0.3, 0.2])]
+        19 => [(5, [0.75, 0.5, 0.4])]
+        21 => [(5, [0.55, 0.3, 0.3])]
+        22 => [(6, [0.3, 0.27, 1.0])]
+        23 => [(4, [0.45, 0.55, 0.45]), (5, [0.4, 0.4, 0.2])]
+        _ => []
+    }
+}
+
+priv fn starter_device(kind: u64) -> PresetDevice {
+    let d = PresetDevice { kind, knobs: Vec.filled(KNOBS, 0.0), shape: [], rate: [], depth: Vec.filled(INNER * KNOBS, 0.0) }
+    for n in 0..INNER {
+        d.shape.push(INNER_SHAPE[n])
+        d.rate.push(INNER_RATE[n])
+    }
+    d
+}
+
+/// Number `i` of `STARTER_NAMES`.
+pub fn starter_sound(i: u64) -> Preset {
+    let first = starter_device(i / STARTERS_EACH + 1)
+    for k in 0..KNOBS { first.knobs[k] = STARTER_KNOBS[i][k] }
+    let out = Preset { instrument: true, devices: [move first] }
+    for (kind, knobs) in starter_effects(i) {
+        let d = starter_device(kind)
+        for k in 0..3u64 { d.knobs[k] = knobs[k] }
+        // Slots outside a branch keep it here, as `reroute` leaves it.
+        d.knobs[LEVEL] = 0.5
+        out.devices.push(move d)
+    }
+    out
+}
+
+/// An instrument as it is when first added, with no effects.
+pub fn plain_sound(kind: u64) -> Preset {
+    let d = starter_device(kind)
+    for k in 0..KNOBS { d.knobs[k] = knob_start(0, 1, kind, k) }
+    Preset { instrument: true, devices: [move d] }
+}

@@ -94,7 +94,7 @@ test "a sampler's preset carries its sound, once per song" {
         for i in 0..4800u64 { tone.push(std.f32.sin(i.to_f32() * 0.05) * 0.5) }
         std.sys.Fs.write("Snare.wav", audio.encode_wav_mono_i16(tone, 48000)?)?
         let s = open(engine.Project.empty(), "a.marrow")
-        send_all(mut s, [.Ask(.NewTrack), .Choose(engine.SAMPLER)])
+        send_all(mut s, [.Ask(.NewTrack), .Choose(engine.SAMPLER), .Cancel])
         import(mut s, "Snare.wav")
         send_all(mut s, [.Ask(.Slot { strip: 0, slot: 1 }), .NamePreset, .Typed("Hit"), .SavePreset])
         assert s.shelf.len() == 1 && s.shelf[0].what.sound == "Snare.wav"
@@ -202,5 +202,90 @@ test "presets keep on a real disk, in a folder that isn't there yet" {
         assert shelve(folder, "Växel, två", x, []) && shelve(folder, "a", x, []) && shelve(folder, "a", x, [])
         let got = browse(folder)
         assert got.len() == 2 && got[0].name == "a" && got[1].name == "Växel, två" && got[1].what == x
+    }
+}
+
+test "starter sounds replace each other on one new track, and can be heard" {
+    provide { device.Sys, std.sys.MemFs } {
+        let start = one_bass()
+        let s = open(start, "a.marrow")
+        send_all(mut s, [.Ask(.NewTrack)])
+        let _ = engine_copy_with_devices(mut s, start.clone())
+        send_all(mut s, [.UseStarter(16)])
+        assert s.track == 1 && s.song.device(1, 1) == 5 && s.song.preset_of(1, 1) == .Some(engine.starter_sound(16))
+        assert s.picking == .Some(.Slot { strip: 1, slot: 1 }) && s.notice.contains("Glass Bells")
+        // Another takes its place, on the same track.
+        send_all(mut s, [.UseStarter(8)])
+        assert s.song.preset_of(1, 1) == .Some(engine.starter_sound(8)) && !s.song.used(2)
+        send_all(mut s, [.Undo])
+        assert s.song.device(1, 1) == 5
+        send_all(mut s, [.Undo])
+        assert s.song == start && s.picking == .Some(.NewTrack)
+        send_all(mut s, [.Cancel])
+        // A track that is there keeps its notes, and shows sounds like the one it has.
+        send_all(mut s, [.Track(0), .Ask(.Slot { strip: 0, slot: 1 })])
+        send_all(mut s, [.UseStarter(4)])
+        assert s.song.notes == start.notes && s.song.timeline == start.timeline && s.notice.contains("Round Bass")
+        // Effects have only saved presets.
+        send_all(mut s, [.Cancel, .Ask(.Slot { strip: 0, slot: 2 }), .UseStarter(5)])
+        assert s.song.preset_of(0, 1) == .Some(engine.starter_sound(4))
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "an instrument that is pressed stays open to be swapped, and undo goes back through the choices" {
+    provide { device.Sys, std.sys.MemFs } {
+        let start = one_bass()
+        let s = open(start, "a.marrow")
+        let here: Option<Pick> = .Some(.Slot { strip: 1, slot: 1 })
+        send_all(mut s, [.Ask(.NewTrack), .Choose(5)])
+        assert s.picking == here && s.song.device(1, 1) == 5 && s.song.preset_of(1, 1) == .Some(engine.plain_sound(5))
+        // Swapping leaves one new track, and takes the last sound's effects with it.
+        send_all(mut s, [.UseStarter(19), .Choose(3)])
+        assert s.picking == here && !s.song.used(2) && s.song.preset_of(1, 1) == .Some(engine.plain_sound(3))
+        send_all(mut s, [.Undo])
+        assert s.picking == here && s.song.preset_of(1, 1) == .Some(engine.starter_sound(19))
+        send_all(mut s, [.Undo, .Undo])
+        assert s.picking == .Some(.NewTrack) && s.song == start
+        send_all(mut s, [.Redo])
+        assert s.picking == here && s.track == 1 && s.song.device(1, 1) == 5
+        // The player's own effects stay when the instrument changes. Plain takes them off.
+        send_all(mut s, [.Cancel, .InsertEffect(4), .Ask(.Slot { strip: 1, slot: 1 }), .Choose(6)])
+        assert s.song.device(1, 1) == 6 && s.song.device(1, 2) == 4
+        send_all(mut s, [.Choose(6)])
+        assert s.song.preset_of(1, 1) == .Some(engine.plain_sound(6))
+        send_all(mut s, [.Cancel])
+        assert s.picking is .None && s.song.device(1, 1) == 6
+        let _ = engine_copy_with_devices(mut s, start)
+    }
+}
+
+test "every starter sound can be pressed, and the row fits in the window" {
+    provide { device.Sys, std.sys.MemFs } {
+        let pick = ui.key("root").child("pick")
+        let x = one_bass().preset_of(0, 1) ?? engine.plain_sound(2)
+        for n in 0..5u64 { assert shelve("presets", "A preset with a long name $n", x, []) }
+        for kind in 1..engine.STARTER_KINDS + 1 {
+            for saved in [false, true] {
+                let s = open(one_bass(), "a.marrow")
+                send_all(mut s, [.Ask(.Slot { strip: 0, slot: 1 })])
+                if kind != 2 { send_all(mut s, [.Choose(kind)]) }
+                send_all(mut s, [.ShowSaved(saved)])
+                let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+                w.prefer(.Instant)
+                let sh = ui.FakeShell {}
+                let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+                let row = pick.child("presets")
+                let .Some(other) = w.rect_of(row.child("saved")) else { assert false; return }
+                let .Some(keep) = w.rect_of(row.child("keep")) else { assert false; return }
+                assert other.right() < keep.x && keep.right() <= WIN_W - 14.0
+                if saved { assert w.rect_of(row.child("s0")) is .None; continue }
+                let .Some(b) = w.rect_of(row.child("s3")) else { assert false; return }
+                w.input_with(mut s, ui.Input.Down { x: b.x + 9.0, y: b.y + 9.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+                w.input_with(mut s, ui.Input.Up { x: b.x + 9.0, y: b.y + 9.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+                assert s.song.preset_of(0, 1) == .Some(engine.starter_sound(kind * 4 - 1))
+            }
+        }
+        while device.Sys.cmd_pop() != 0 {}
     }
 }

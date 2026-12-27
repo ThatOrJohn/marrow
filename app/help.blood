@@ -220,7 +220,10 @@ priv fn picker_help(pick: ui.Id, h: ui.Id) -> str {
     let shelf = pick.child("presets")
     if h == kinds.child("none") { return "Dry  ·  Pass the original sound through this branch without an effect." }
     if h == kinds.child("remove") { return "Remove this effect from the chain. Cmd-Z brings it back." }
-    if h == kinds.child("cancel") { return "Close the picker without choosing a device." }
+    if h == kinds.child("cancel") { return "Close the picker and keep what is there now." }
+    for i in 0..engine.STARTERS_EACH { if h == shelf.child("s$i") { return "Press to try this sound, and press another to compare. The track keeps its notes. Close when you like what you hear." } }
+    if h == shelf.child("plain") { return "Plain  ·  The instrument with its starting settings and no effects." }
+    if h == shelf.child("saved") { return "Switch between the ready-made sounds and the presets that you have saved." }
     if h == shelf.child("more") { return "Browse the next set of saved presets." }
     if h == shelf.child("keep") { return "Save these settings as a named preset to use in other songs." }
     if h == shelf.child("group") { return "Group adjacent effects to save and recall them together." }
@@ -320,6 +323,7 @@ fn lesson_about(s: State, hint: str) -> Option<Course> {
     let name = hint[0..end]
     for x in ["Swing", "Velocity", "Pattern"] { if name == x { return .Some(.Beats) } }
     for x in ["Cutoff", "Attack", "Release", "Add effect"] { if name == x { return .Some(.Sound) } }
+    for x in ["Ruler", "Duplicate"] { if name == x { return .Some(.Arranging) } }
     for x in ["Mixer", "Level", "Pan", "Reverb"] { if name == x { return .Some(.Mixing) } }
     for x in ["Automate", "Automation"] { if name == x { return .Some(.Automation) } }
     for x in ["Audio", "Import WAV", "Input", "Hear input"] { if name == x { return .Some(.Recording) } }

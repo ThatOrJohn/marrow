@@ -448,6 +448,7 @@ fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
                 let major = (left + i) % 4 == 0
                 c.line(ui.canvas.Pt.new(x, if major { 15.0 } else { 20.0 }), ui.canvas.Pt.new(x, 26.0), ui.canvas.StrokeStyle { width: 1.0, ink: ink(if major { DIM } else { LINE }) })
             }
+            if left == 0 && s.ruler_aim() is .Some((from, to)) { outline(mut c, bar_w * from.to_f32(), 0.0, bar_w * (to - from).to_f32(), HEAD_H) }
             if s.cue >= left && s.cue < left + span {
                 let x = bar_w * (s.cue - left).to_f32()
                 c.line(ui.canvas.Pt.new(x, 24.0), ui.canvas.Pt.new(x + bar_w, 24.0), ui.canvas.StrokeStyle { width: 4.0, ink: ink(0x53DEB8) })
@@ -672,7 +673,7 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
             v.space()
         }
         // A lesson may be pointing at the patterns.
-        if s.section() is .Some((from, to)) && rows > 0 && s.lesson is .None {
+        if s.section() is .Some((from, to)) && rows > 0 && (s.lesson is .None || s.arranging()) {
             section_tools(mut v, s, from, to)
         } else if s.track < engine.MASTER && !s.tape() && rows > 0 { patterns(mut v, s) }
     }
@@ -822,7 +823,21 @@ priv fn shelf(mut v: ui.View<Msg>, s: State, slot: u64, new: bool) {
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
     let all = s.on_shelf()
     v.row("presets", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        v.text("label", if all.is_empty() { "No presets saved for this yet" } else { "Presets" }, dim)
+        let kind = if s.voicing() is .Some(t) { s.song.device(t, 1) } else { 0 }
+        let sounds = kind > 0 && kind <= engine.STARTER_KINDS
+        let saved = !all.is_empty()
+        let now: Option<engine.Preset> = if slot == 1 { s.song.preset_of(s.track, 1) } else { .None }
+        let ready = sounds && !s.saved
+        v.text("label", if ready { "${engine.INSTRUMENT_NAMES[kind]} sounds" } else if saved { "Saved presets" } else if new { "Press one to add it. You can swap it, or choose its sound, before you close this." } else { "No presets saved for this yet" }, dim)
+        if ready {
+            let lit: Option<u32> = .Some(strip_ink(s.track))
+            chip(mut v, s, "plain", "Plain", 64.0, if now == .Some(engine.plain_sound(kind)) { lit } else { .None }, .Choose(kind))
+            for n in 0..engine.STARTERS_EACH {
+                let i = (kind - 1) * engine.STARTERS_EACH + n
+                chip(mut v, s, "s$n", engine.STARTER_NAMES[i], 112.0, if now == .Some(engine.starter_sound(i)) { lit } else { .None }, .UseStarter(i))
+            }
+            all.clear()
+        }
         let from = s.shelf_page * SHELF
         for n in from..std.num.min(from + SHELF, all.len()) {
             let name = s.shelf[all[n]].name.clone()
@@ -830,6 +845,7 @@ priv fn shelf(mut v: ui.View<Msg>, s: State, slot: u64, new: bool) {
             chip(mut v, s, "p$n", name, 120.0, .None, .UsePreset(all[n]))
         }
         if all.len() > SHELF { chip(mut v, s, "more", "More", 56.0, .None, .MorePresets) }
+        if sounds && (saved || s.saved) { chip(mut v, s, "saved", if s.saved { "Back to sounds" } else { "Saved presets" }, 104.0, .None, .ShowSaved(!s.saved)) }
         v.space()
         if new { return }
         let grouped = s.song.group_of(s.track, slot)
@@ -881,10 +897,11 @@ priv fn rack(mut v: ui.View<Msg>, s: State) {
         let title = v.style(words(13.0, ui.FACE_SEMIBOLD, TEXT))
         v.col("pick", ui.Box { h: .Fixed(RACK_H), gap: 10.0, style: st }) { mut v =>
             let slot: u64 = match what { .NewTrack => 1, .Slot { slot, .. } => slot }
-            v.text("title", if what == .NewTrack { "Choose an instrument for the new track" } else if slot == 1 { "Choose an instrument, or a preset with effects of its own" } else if s.song.group_of(s.track, slot) > 0 { "Choose an effect to put here, or a preset to take the whole group's place" } else { "Choose an effect" }, title)
+            let there = if s.voicing() is .Some(t) { s.song.device(t, 1) } else { 0 }
+            v.text("title", if what == .NewTrack { "Choose an instrument for the new track" } else if slot == 1 { "Choose this track's instrument and its sound, then press Close" } else if s.song.group_of(s.track, slot) > 0 { "Choose an effect to put here, or a preset to take the whole group's place" } else { "Choose an effect" }, title)
             v.row("kinds", ui.Box { gap: 8.0 }) { mut v =>
                 for kind in 1..engine.kinds_for(slot) {
-                    chip(mut v, s, "k$kind", if slot == 1 { engine.INSTRUMENT_NAMES[kind] } else { engine.EFFECT_NAMES[kind] }, 78.0, .None, .Choose(kind))
+                    chip(mut v, s, "k$kind", if slot == 1 { engine.INSTRUMENT_NAMES[kind] } else { engine.EFFECT_NAMES[kind] }, 78.0, if kind == there { .Some(strip_ink(s.track)) } else { .None }, if kind == there { .ShowSaved(false) } else { .Choose(kind) })
                 }
                 v.space()
                 if what is .Slot { strip, slot } {
@@ -1043,8 +1060,9 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             v.rect("divider", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
             if s.notice.len() > 0 { v.text("why", s.notice, dim) }
             way(mut v, s, "new", "New song", true, "Start an empty session.    Cmd N", .NewSong)
+            way(mut v, s, "starts", "Starter songs", false, "Begin with a short finished song and make it yours.", .BrowseStarts)
             way(mut v, s, "open", "Open song", false, "Choose a saved project.    Cmd O", .OpenSong)
-            way(mut v, s, "learn", "Learn", false, "Six short lessons: songs, recording, beats, sound, fades and mixing.", .BrowseLessons)
+            way(mut v, s, "learn", "Learn", false, "Seven short lessons, from a first beat to a finished arrangement.", .BrowseLessons)
             if s.welcome {
                 way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Cancel)
             } else {
@@ -1070,6 +1088,7 @@ priv fn course_row(mut v: ui.View<Msg>, s: State, course: Course, label: str) {
         .Mixing => ("mixing", "04", "Balance the strings and drums with level, pan and reverb.", "Headphones or stereo speakers", 0xB09AFFu32)
         .Beats => ("beats", "05", "Turn a plain beat into a groove with hats, swing and a fill.", "Drums ready to play", 0xFF8A70u32)
         .Sound => ("sound", "06", "Shape bright strings into a soft, wide pad.", "Two tracks ready to play", 0xF2A6D8u32)
+        .Arranging => ("arranging", "07", "Turn a four-bar loop into a song with a start, a middle and an end.", "Four tracks ready to play", 0x9AD36Au32)
     }
     let title = v.style(words(17.0, ui.FACE_SEMIBOLD, TEXT))
     let small = v.style(words(12.5, ui.FACE_REGULAR, DIM))
@@ -1104,7 +1123,47 @@ priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
             course_row(mut v, s, .Mixing, s.mixing_label)
             course_row(mut v, s, .Beats, s.beats_label)
             course_row(mut v, s, .Sound, s.sound_label)
-            v.text("keys", "Press 1–6 to open a lesson. Follow the yellow outlines at your own pace.", dim)
+            course_row(mut v, s, .Arranging, s.arrange_label)
+            v.text("keys", "Press 1–7 to open a lesson. Follow the yellow outlines at your own pace.", dim)
+        }
+    }
+}
+
+/// The songs to start from. Each opens as a copy, so there is always a fresh one.
+priv fn starts_screen(mut v: ui.View<Msg>, s: State) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let title = v.style(words(30.0, ui.FACE_SEMIBOLD, TEXT))
+    let dim = v.style(words(13.0, ui.FACE_REGULAR, DIM))
+    let small = v.style(words(12.5, ui.FACE_REGULAR, DIM))
+    let name = v.style(words(17.0, ui.FACE_SEMIBOLD, TEXT))
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(20.0, 15.0) })
+    let about: [(str, str, u32); 4] = [
+        ("A steady beat, running bass and a wide lead.", "104 BPM   ·   A minor", 0xB09AFF)
+        ("Soft keys over a dusty, swinging beat.", "78 BPM   ·   C major", 0x74B4FF)
+        ("Slow chords, bells and a picked line, without drums.", "72 BPM   ·   C major", 0xF2A6D8)
+        ("Four on the floor, offbeat bass and short chords.", "124 BPM   ·   G minor", 0xFF8A70)
+    ]
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("starts", ui.Box { w: .Fixed(690.0), gap: 11.0 }) { mut v =>
+            v.row("head", ui.Box { align: .Center }) { mut v =>
+                v.text("title", "Starter songs", title)
+                v.space()
+                chip(mut v, s, "back", "Home  ·  Esc", 108.0, .None, .BackHome)
+            }
+            v.text("intro", if s.notice.len() > 0 { s.notice.clone() } else { "Choose one, name your copy, then change whatever you like: the notes, the sounds or the order." }, dim)
+            for i in 0..engine.SONG_STARTS.len() {
+                let (what, facts, color) = about[i]
+                let fact = v.style(words(13.0, ui.FACE_SEMIBOLD, color))
+                v.row("s$i", ui.Box { style: st, gap: 18.0, align: .Center }) { mut v =>
+                    v.col("description", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+                        v.text("title", engine.SONG_STARTS[i], name)
+                        v.text("what", what, small)
+                        v.text("facts", "$facts   ·   24 bars   ·   5 tracks", fact)
+                    }
+                    chip(mut v, s, "open", "Start from this", 136.0, .Some(color), .StartFrom(i))
+                }
+            }
+            v.text("keys", "Press 1–4 to choose. Your copy is a song like any other.", dim)
         }
     }
 }
@@ -1185,7 +1244,17 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: '4' }, NONE, .Go(Course.Mixing.destination(s.home)))
         v.key(.Char { ch: '5' }, NONE, .Go(Course.Beats.destination(s.home)))
         v.key(.Char { ch: '6' }, NONE, .Go(Course.Sound.destination(s.home)))
+        v.key(.Char { ch: '7' }, NONE, .Go(Course.Arranging.destination(s.home)))
         learn_screen(mut v, s)
+        return
+    }
+    if s.songs && s.starting {
+        v.key(.Escape, NONE, .BackHome)
+        v.key(.Char { ch: '1' }, NONE, .StartFrom(0))
+        v.key(.Char { ch: '2' }, NONE, .StartFrom(1))
+        v.key(.Char { ch: '3' }, NONE, .StartFrom(2))
+        v.key(.Char { ch: '4' }, NONE, .StartFrom(3))
+        starts_screen(mut v, s)
         return
     }
     if s.songs {

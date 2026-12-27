@@ -7,6 +7,15 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    ArrangeIntro
+    ChooseLoop
+    CopyLoop
+    CopyAgain
+    ThinIntro
+    Breakdown
+    WindDown
+    HearArrangement
+    ArrangeFinish
     BeatIntro
     OpenBeat
     LoopBeat
@@ -103,6 +112,51 @@ pub fn State.task(s: State) -> Option<Task> {
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .ArrangeIntro => (
+            "Turn a loop into a song",
+            "Press Next to grow four bars into sixteen, with an intro, a main part, a breakdown and an ending.",
+            "All four tracks play from start to finish here. That makes a good loop but a dull song. You’ll copy it, then take parts away."
+        )
+        .ChooseLoop => (
+            "Choose the loop",
+            "On the bar numbers above the tracks, press 1 and drag across to 4.",
+            "The shaded bars are a section: the same stretch of every track at once. It also loops, so you can press Play to hear it."
+        )
+        .CopyLoop => (
+            "Double it",
+            "Press Duplicate, below the tracks.",
+            "Duplicate puts a copy of every track straight after the section. One Undo takes the whole copy back."
+        )
+        .CopyAgain => (
+            "Double it again",
+            "Drag across the bar numbers from 1 to 8, then press Duplicate.",
+            "Now you have sixteen bars, enough for four parts of four bars. They’re all the same so far."
+        )
+        .ThinIntro => (
+            "Start with less",
+            "In the Strings row, drag across bars 1 to 4 to clear them. Do the same in the Bells row.",
+            "The song now opens with drums and bass. When the strings and bells arrive at bar 5, that change is what makes it the main part."
+        )
+        .Breakdown => (
+            "Take the beat away",
+            "In the Drums row, drag across bars 9 to 12 to clear them.",
+            "This is a breakdown. The rest feels as if it floats, and the listener waits for the drums. Their return at bar 13 lands harder than if they had never left."
+        )
+        .WindDown => (
+            "Let it end",
+            "Clear bars 15 and 16 in the Drums row, then in the Bass row.",
+            "A loop just stops. An ending lets go of things in turn, so the last sounds you hear are the strings and bells."
+        )
+        .HearArrangement => (
+            "Hear the whole song",
+            "Press Play, or Space, and listen from bar 1 past bar 9.",
+            "Listen for each change: the main part at 5, the breakdown at 9, the drums back at 13. Same loop, but now it goes somewhere."
+        )
+        .ArrangeFinish => (
+            "From loop to song",
+            "Press Finish. Try choosing bars 5 to 8 and duplicating them for a longer main part.",
+            "This works on any loop: copy it, then take parts away. Home → Starter songs has four more arrangements to open up and look at."
+        )
         .BeatIntro => (
             "Bring a beat to life",
             "Press Next to turn a plain kick and clap into a groove with hats, swing and a fill.",
@@ -472,6 +526,15 @@ pub fn State.lesson_count(s: State) -> (u64, u64) {
     if notes > 0 { return (notes - s.notes_left().len(), notes) }
     let (from, to) = bars_of(task)
     let got: u64 = 0
+    let clears = clears_of(task)
+    if !clears.is_empty() {
+        let all: u64 = 0
+        for (kind, a, b) in clears {
+            all += b - a
+            got += b - a - s.busy_bars(kind, a, b)
+        }
+        return (got, all)
+    }
     if s.track_of(instrument_of(task)) is .Some(t) {
         for bar in from..to {
             let v = s.song.timeline[t * engine.BARS + bar]
@@ -493,7 +556,12 @@ pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
         .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => false
-        .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish => false
+        .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish | .ArrangeIntro | .ArrangeFinish => false
+        .ChooseLoop => s.gesture == .None && s.section() == .Some((0, LOOP_BARS))
+        .CopyLoop => s.song.length() >= 2 * LOOP_BARS
+        .CopyAgain => s.song.length() >= ARRANGED_BARS
+        .ThinIntro | .Breakdown | .WindDown => s.thinned(task)
+        .HearArrangement => s.playing && s.follow && s.section() is .None && s.tel[engine.TEL_BAR] >= BREAK_BAR.to_f32()
         .OpenBeat => s.page == .Notes && s.drums()
         .LoopBeat => s.playing && !s.follow
         .SoftHats => {
@@ -550,6 +618,17 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
         return if !s.playing { .Some((.TogglePlay, "Press Play to hear the swing as you add it.")) } else { .None }
     }
+    if s.arranging() {
+        if s.page != .Arrange { return .Some((.Show(.Arrange), "This is done on the timeline. Press Arrange.")) }
+        if task == .CopyAgain && s.song.length() < 2 * LOOP_BARS { return .Some((.LastStep, "The first copy is missing. Press Back to make it.")) }
+        if task == .HearArrangement {
+            if s.section() is .Some((from, to)) { return .Some((.Command(22), "${bars_name(from, to)} would loop. Press Clear, below the tracks, to hear the whole song.")) }
+            if !s.follow { return .Some((.Follow(true), "Press Song to hear the timeline.")) }
+        } else if !clears_of(task).is_empty() && s.song.length() < ARRANGED_BARS {
+            return .Some((.LastStep, "The song is shorter than sixteen bars. Press Back to copy the loop again."))
+        }
+        return .None
+    }
     let kind = instrument_of(task)
     let adds = task == .AddAudio || task == .AddDrums || task == .AddBass || task == .AddBells
     if kind == 0 || adds { return .None }
@@ -605,7 +684,12 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
 pub fn State.lesson_warning(s: State) -> Option<str> {
     if s.detour() is .Some((_, why)) { return .Some(why.clone()) }
     let .Some(task) = s.task() else { return .None }
-    if (task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if s.ruler_aim() == .Some((0, 1)) { return .Some("Playback would start at bar ${s.cue + 1}. Click bar number 1 first.") }
+    for (kind, from, to) in clears_of(task) {
+        let .Some(t) = s.track_of(kind) else { return .Some("The ${engine.INSTRUMENT_NAMES[kind]} track isn't there. Press Undo to bring it back.") }
+        if s.pattern[t] != 0 { return .Some("Pattern ${s.pattern[t] + 1} is chosen for ${engine.INSTRUMENT_NAMES[kind]}, so a drag writes it instead of clearing. Choose pattern 1.") }
+    }
+    if (task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press Pattern.") }
@@ -637,7 +721,9 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
         .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => .Some(.NextStep)
-        .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish => .Some(.NextStep)
+        .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish | .ArrangeIntro | .ArrangeFinish => .Some(.NextStep)
+        .CopyLoop | .CopyAgain => if s.ruler_aim() is .None { .Some(.Command(40)) } else { .None }
+        .HearArrangement => if s.ruler_aim() is .None && !s.playing { .Some(.TogglePlay) } else { .None }
         .OpenBeat => .Some(.Show(.Notes))
         .Swing => .Some(.KnobDown(SWING_KNOB))
         .Darken => .Some(.KnobDown(engine.param(t, 1, 0)))
@@ -724,6 +810,16 @@ fn mind_lesson(mut s: State, ticked: bool) -> bool needs { std.sys.Fs } {
 pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
     let cmds = ui.Cmds.new<Msg>()
     let .Some(task) = s.task() else { return }
+    if s.ruler_aim() is .Some((from, to)) {
+        update(mut s, .RulerDown(from), mut cmds)
+        update(mut s, .RulerMove(to - 1), mut cmds)
+        update(mut s, .Release, mut cmds)
+    }
+    for (kind, from, to) in clears_of(task) {
+        let .Some(t) = s.track_of(kind) else { continue }
+        for bar in from..to { update(mut s, if bar == from { .ClipDown { t, bar } } else { .ClipMove { t, bar } }, mut cmds) }
+        update(mut s, .Release, mut cmds)
+    }
     // Presses whatever is outlined, as a player would, until that isn't a button.
     for _ in 0..6u64 {
         if s.step_done() { return }
