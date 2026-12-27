@@ -46,7 +46,9 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 
 ## Quick Help
 
-Click **Help ?** in the footer or press **?** to toggle Quick Help. Point at controls in the top bar, track list, editors, Live grid, mixer and rack to see what they do. Try hovering over a knob to learn what to listen for. Move into empty space and select a track with **Cmd-Up** or **Cmd-Down** to check for common playback problems, including mute, solo, missing clips and empty patterns. Help leaves the song and playback alone. Notices take priority over hints.
+Click **Help ?** in the footer or press **?** to toggle Quick Help. Point at controls in the top bar, track list, editors, Live grid, mixer and rack to see what they do. Try hovering over a knob to learn what to listen for. Use **Tab** and **Shift-Tab** to read about the next or previous focusable control without activating it. Point at another control to see its hint, then move into empty space to return to the keyboard hint.
+
+Click empty space to clear focus and select a track with **Cmd-Up** or **Cmd-Down** to check for common playback problems, including mute, solo, missing clips and empty patterns. Help leaves the song and playback alone. Notices take priority over hints.
 
 ## The tutorial
 

@@ -229,6 +229,7 @@ pub struct Unwritten { pub name: str, pub bytes: Vec<u8> }
 
 pub struct State {
     pub quick_help: bool = false
+    help_target: HelpTarget = HelpTarget {}
     pub pending_snapshot: bool = false
     pub snapshot_due: u64 = 0
     pub song: engine.Project

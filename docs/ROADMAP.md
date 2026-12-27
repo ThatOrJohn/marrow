@@ -164,7 +164,7 @@ Keep **Make Your First Song** short. Built on 2026-12-25, `app.learn.main` goes 
 #### P0 · Test the first song and add Quick Help
 
 - Watch someone new to DAWs try the tutorial without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Fix confusing steps before adding more.
-- The **Help ?** footer toggle and `?` shortcut now explain controls on hover across the transport, tracks, editors, mixer, Live grid, modulators, rack and tutorial. Expand this into a collapsible **Quick Help** panel. Follow pointer hover and keyboard focus without taking focus or interrupting playback. Cover each control's purpose, when to use it, what to listen for, shortcuts and gestures. Offer a small experiment and a **Show me how** link where there's a lesson.
+- The **Help ?** footer toggle and `?` shortcut now explain controls on hover and keyboard focus across the transport, tracks, editors, mixer, Live grid, modulators, rack and tutorial. Expand this into a collapsible **Quick Help** panel. Keep the panel from taking focus or interrupting playback. Cover each control's purpose, when to use it, what to listen for, shortcuts and gestures. Offer a small experiment and a **Show me how** link where there's a lesson.
 - For example, on a compressor's **Attack** knob, explain how a slower attack lets more of the initial hit through. Invite the player to turn it up slowly over a drum loop.
 - Keep one source for control descriptions and shortcuts across tooltips, Quick Help, lessons, searchable help and the keyboard reference.
 

@@ -1,5 +1,56 @@
 namespace app
 
+/// When Tab moves focus, ignore the parked pointer until it reaches another target.
+struct HelpTarget {
+    focus: ui.Id = ui.Id.none()
+    parked: ui.Id = ui.Id.none()
+    parents: Vec<ui.Id> = []
+}
+
+/// Read the published scene after dispatch. Focus alone normally repaints just the focus ring.
+fn sync_help(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
+    if !s.quick_help && s.help_target.focus.is_none() { return }
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
+    let .Some(slot) = r.take_slot(ix) else { return }
+    let changed = track_help(mut s, slot.session.scene)
+    r.restore_slot(ix, move slot)
+    if changed { r.invalidate(ui.app.MAIN) }
+}
+
+fn track_help(mut s: State, scene: ui.Scene<Msg>) -> bool {
+    let focus = if s.quick_help && scene.focus_visible() { scene.focused() } else { ui.Id.none() }
+    let hover = scene.hovered()
+    if focus == s.help_target.focus {
+        if hover != s.help_target.parked { s.help_target.parked = ui.Id.none() }
+        return false
+    }
+    s.help_target.focus = focus
+    s.help_target.parked = if focus.is_none() { ui.Id.none() } else { hover }
+    s.help_target.parents.clear()
+    if !focus.is_none() {
+        if scene.slab.v.decl.find(focus) is .Some(node) {
+            let i = node.to_u64()
+            while i > 0 {
+                let parent = scene.slab.v.decl.parent[i].to_u64()
+                if parent >= i { break }
+                s.help_target.parents.push(scene.slab.v.decl.id[parent])
+                i = parent
+            }
+        }
+    }
+    true
+}
+
+fn help_id(s: State, mut v: ui.View<Msg>) -> ui.Id {
+    let h = v.hovered()
+    if h.is_none() || h == s.help_target.parked { s.help_target.focus } else { h }
+}
+
+priv fn within(s: State, h: ui.Id, group: ui.Id, mut v: ui.View<Msg>) -> bool {
+    if !h.is_none() && h == s.help_target.focus { h == group || s.help_target.parents.contains(group) }
+    else { v.hover_within(group) }
+}
+
 /// Follow the selected track even when the player changes it with Cmd-Up/Down.
 fn sound_hint(s: State) -> Option<str> {
     if s.tel[engine.TEL_LOAD] < 0.0 { return .Some("No audio output. Check the output device in Sound settings.") }
@@ -56,12 +107,12 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     let tracks = middle.child("tracks")
     let mixer = root.child("mixer")
     let desk = s.page == .Mixer
-    if v.hover_within(tracks) || v.hover_within(mixer) {
+    if within(s, h, tracks, mut v) || within(s, h, mixer, mut v) {
         if h == tracks.child("head").child("add") { return "Add track  ·  Cmd-T opens the instrument picker. Choose Audio to record or import a WAV." }
         if h == tracks.child("head").child("delete") { return DELETE_HELP }
         for t in 0..engine.STRIPS {
             let row = if desk { mixer.child("channel$t") } else { tracks.child("t$t").child("strip") }
-            if !v.hover_within(row) { continue }
+            if !within(s, h, row, mut v) { continue }
             let buttons = if desk { row.child("buttons") } else { row }
             if h == buttons.child("mute") { return "Mute  ·  Silence this track without deleting its parts. Solo takes priority over mute." }
             if h == buttons.child("solo") { return "Solo  ·  Listen to just the tracks with S lit. Turn off every S to hear the full mix again." }
@@ -78,23 +129,23 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         }
     }
     let live = middle.child("live")
-    if v.hover_within(live) {
+    if within(s, h, live, mut v) {
         let take = live.child("capture")
         if h == take.child("take") { return if s.capturing { "Finish capture  ·  Space ends the take. Open Arrange to edit the performance." } else { "Capture  ·  Record launches into Arrange from bar 1. This replaces clips and automation. Cmd-Z restores them." } }
         if h == take.child("span") { return "Scene length  ·  Stop playback, then choose how many bars each scene loops." }
         if h == take.child("write") { return WRITE_HELP }
         let scenes = live.child("scenes")
         if h == scenes.child("stop") { return "Stop all  ·  Stop the loops on every track together." }
-        if v.hover_within(scenes) { return "Scene  ·  Launch the whole column with 1–8. Yellow means the change is waiting for the next bar." }
+        if within(s, h, scenes, mut v) { return "Scene  ·  Launch the whole column with 1–8. Yellow means the change is waiting for the next bar." }
         for t in 0..engine.TRACKS {
             if h == live.child("row$t").child("stop") { return "Stop this track while the rest of the scene keeps looping." }
         }
         return "Pad  ·  Launch a single part without changing the other tracks. Yellow means it is queued."
     }
     let ed = middle.child("editor")
-    if v.hover_within(ed) { return tool_help(s, ed, h, mut v) }
+    if within(s, h, ed, mut v) { return tool_help(s, ed, h, mut v) }
     let mods = root.child("mods")
-    if v.hover_within(mods) {
+    if within(s, h, mods, mut v) {
         if h == mods.child("whose").child("back") { return "Return to the song modulators. Device assignments keep working." }
         for i in 0..engine.MODS {
             let m = mods.child("m$i")
@@ -104,11 +155,11 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         return "Assign  ·  Click, then drag a knob to set how far it moves. Click Done to return to normal editing."
     }
     let path = root.child("path")
-    if v.hover_within(path) { return if h == path.child("add") { "Add effect  ·  Choose a processor to put at the end of the chain." } else { "Select an effect to bring its controls into view. Arrows show signal order and + marks parallel paths." } }
+    if within(s, h, path, mut v) { return if h == path.child("add") { "Add effect  ·  Choose a processor to put at the end of the chain." } else { "Select an effect to bring its controls into view. Arrows show signal order and + marks parallel paths." } }
     let pick = root.child("pick")
-    if v.hover_within(pick) { return picker_help(pick, h) }
+    if within(s, h, pick, mut v) { return picker_help(pick, h) }
     let rack = root.child("rack")
-    if v.hover_within(rack) { return rack_help(s, rack, h, mut v) }
+    if within(s, h, rack, mut v) { return rack_help(s, rack, h, mut v) }
     let ways = root.child("lesson").child("ways")
     if h == ways.child("next") { return "Continue to the next lesson step." }
     if h == ways.child("less").child("back") { return "Review the previous step without undoing your edits." }
@@ -126,9 +177,9 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     let tools = ed.child("tools")
     let patterns = ed.child("patterns")
     if h == patterns.child("all") { return "Choose the same pattern number on every track. Each track keeps its own notes." }
-    if v.hover_within(patterns) { return "Pattern  ·  Press 1–8 to choose which part to edit. Switch to Pattern playback to loop it." }
-    if v.hover_within(ed.child("start")) { return "Start a track with this sound. Choose Audio for recordings or Sampler to play a WAV at different pitches." }
-    if v.hover_within(ed.child("ruler")) { return "Click a bar number to choose where playback starts." }
+    if within(s, h, patterns, mut v) { return "Pattern  ·  Press 1–8 to choose which part to edit. Switch to Pattern playback to loop it." }
+    if within(s, h, ed.child("start"), mut v) { return "Start a track with this sound. Choose Audio for recordings or Sampler to play a WAV at different pitches." }
+    if within(s, h, ed.child("ruler"), mut v) { return "Click a bar number to choose where playback starts." }
     if h == tools.child("grid") { return "Grid  ·  Cycle the spacing used for snapping. Choose a finer grid for smaller timing changes." }
     if h == tools.child("span") || h == tools.child("zoom") { return "Zoom  ·  Show fewer bars for detailed edits or more bars to see the whole phrase." }
     if h == tools.child("write") { return WRITE_HELP }
@@ -143,7 +194,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("hear") { return "Hear input  ·  Listen while recording. Use headphones to keep the microphone from picking up the speakers." }
     let dynamics = ed.child("dynamics")
     if h == dynamics.child("label").child("which") { return "Switch between editing each note’s strength and its left or right position." }
-    if v.hover_within(dynamics) { return if s.pans { "Pan  ·  Drag to place individual notes across the stereo field." } else { "Velocity  ·  Drag to change note strength. Accent the first beat to give the pattern a pulse." } }
+    if within(s, h, dynamics, mut v) { return if s.pans { "Pan  ·  Drag to place individual notes across the stereo field." } else { "Velocity  ·  Drag to change note strength. Accent the first beat to give the pattern a pulse." } }
     if s.page == .Automate { return "Automation  ·  Click to add a point. Shift-drag a line, Cmd-drag to select or Control-drag to erase." }
     if s.page == .Arrange || s.track >= engine.MASTER { return "Arrange  ·  Drag to place a pattern or drag over it again to clear it. Shift-click an audio clip to split it." }
     if s.tape() { return "Audio  ·  Drag a clip to move it, its edges to trim it or its top corners to fade it. Option-drag copies." }
@@ -166,13 +217,13 @@ priv fn picker_help(pick: ui.Id, h: ui.Id) -> str {
 
 priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     let inserts = rack.child("inserts")
-    if v.hover_within(inserts) {
+    if within(s, h, inserts, mut v) {
         if h == inserts.child("head").child("browse") { return "Open the picker to browse saved effects and groups." }
         return "Insert this effect at the end of the chain. Play a loop and adjust its controls to hear the change."
     }
     for slot in 0..engine.SLOTS {
         let card = rack.child("d$slot")
-        if !v.hover_within(card) { continue }
+        if !within(s, h, card, mut v) { continue }
         let head = card.child("head")
         if h == head.child("limit") { return LIMIT_HELP }
         if h == head.child("route") { return if slot == 0 { ROUTE_HELP } else { "Split or join parallel paths. Use each branch’s Level to balance the sounds before they combine." } }

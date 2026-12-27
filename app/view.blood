@@ -937,7 +937,7 @@ priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
             v.text("why", if s.notice.len() > 0 { s.notice.clone() } else { "If you don't save, they will be lost." }, dim)
             if s.quick_help {
                 let answers = v.scope_id().child("answers")
-                let h = v.hovered()
+                let h = help_id(s, mut v)
                 v.text("help", if h == answers.child("discard") { "Continue without keeping the latest edits." } else if h == answers.child("cancel") { "Escape returns to the song with all edits intact." } else { "Enter saves the song before continuing." }, dim)
             }
             v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
@@ -955,7 +955,7 @@ priv fn way(mut v: ui.View<Msg>, s: State, key: str, label: str, lit: bool, what
     let text = v.style(words(12.5, ui.FACE_REGULAR, TEXT))
     v.row(key, ui.Box { gap: 14.0, align: .Center }) { mut v =>
         chip(mut v, s, "go", label, 130.0, if lit { .Some(MASTER_INK) } else { .None }, move msg)
-        let over = s.quick_help && v.is_hovered(v.scope_id().child("go"))
+        let over = s.quick_help && help_id(s, mut v) == v.scope_id().child("go")
         v.text("what", what, if over { v.style(words(12.5, ui.FACE_SEMIBOLD, MASTER_INK)) } else { text })
     }
 }
@@ -1197,7 +1197,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
         let help = if s.quick_help {
             let root_id = v.scope_id()
-            let h = v.hovered()
+            let h = help_id(s, mut v)
             editor_help(s, root_id, h, mut v)
         } else { "" }
         let hint = if s.notice.len() > 0 {
