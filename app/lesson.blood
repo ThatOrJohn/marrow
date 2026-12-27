@@ -7,6 +7,18 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    OpenLive
+    LiveBeat
+    LiveLead
+    LiveBand
+    LiveBreak
+    LiveReturn
+    LiveStart
+    LiveChange
+    LiveEnd
+    LiveReplay
+    LiveStop
+    LiveFinish
     ArrangeIntro
     ChooseLoop
     CopyLoop
@@ -112,6 +124,62 @@ pub fn State.task(s: State) -> Option<Task> {
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .OpenLive => (
+            "Find the grid",
+            "Open Live (Cmd-5). You’ll turn a scene change into a song.",
+            "Each row is a track. Each numbered column is a scene. A dash is a rest."
+        )
+        .LiveBeat => (
+            "Start the beat",
+            "Click the 2 · Bar 2 heading. Count four steady thumps of the kick.",
+            "Hear the bass bouncing between them? The whole column loops together."
+        )
+        .LiveLead => (
+            "Add one part",
+            "Click the pink Lead pad in column 3. Listen for a high tune over the same beat.",
+            "Next means the pad is waiting for the next bar. Only the Lead row changes."
+        )
+        .LiveBand => (
+            "Change the whole scene",
+            "Click the 3 · Bar 3 heading. Listen for a bright bell, then two sharp claps per bar.",
+            "The lead keeps playing as the other tracks switch together."
+        )
+        .LiveBreak => (
+            "Hear the breakdown",
+            "Click the 5 · Bar 5 heading. The kick and bass drop out.",
+            "Follow the quick plucked notes between the slower bell strikes."
+        )
+        .LiveReturn => (
+            "Bring back the beat",
+            "Click the 2 · Bar 2 heading. Wait for the kick to return.",
+            "The bells drop out. This is how your take will start."
+        )
+        .LiveStart => (
+            "Start a take",
+            "Click Capture to song below the grid to restart scene 2.",
+            "This replaces the bars you play in your practice song, starting at bar 1."
+        )
+        .LiveChange => (
+            "Bring in the bells",
+            "Click the 3 · Bar 3 heading. Listen for the bell at the start of the next bar.",
+            "Let the beat run until you hear the claps."
+        )
+        .LiveEnd => (
+            "Stop the take",
+            "Count two claps, then press Space.",
+            "Even if you stop partway through a bar, Osso keeps the whole bar."
+        )
+        .LiveReplay => (
+            "Hear your take",
+            "Choose Song and press Play. Listen for the bell and claps without touching the grid.",
+            "The timeline now plays your scene change. Later bars of the demo still play."
+        )
+        .LiveStop => ("Stop playback", "Press Stop or Space when you hear the change.", "Only the bars you captured changed. The rest of the demo is still there.")
+        .LiveFinish => (
+            "You captured a performance",
+            "Press Finish, then open Arrange to see where the clips change from 2 to 3.",
+            "Try another take with a breakdown. Cmd-Z undoes a whole take."
+        )
         .ArrangeIntro => (
             "Turn a loop into a song",
             "Press Next to grow four bars into sixteen, with an intro, a main part, a breakdown and an ending.",
@@ -555,6 +623,16 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
+        .OpenLive => s.page == .Live
+        .LiveBeat | .LiveReturn => s.live_scene(2, false)
+        .LiveLead => s.live_scene(2, true)
+        .LiveBand => s.live_scene(3, false)
+        .LiveBreak => s.live_scene(5, false)
+        .LiveStart => s.capturing && s.live_scene(2, false)
+        .LiveChange => s.capturing && s.live_scene(3, false)
+        .LiveEnd => !s.capturing && s.live_transition() is .Some(_)
+        .LiveReplay => s.playing && s.follow && s.live_transition() is .Some(bar) && s.tel[engine.TEL_BAR] >= bar.to_f32()
+        .LiveFinish => false
         .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => false
         .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish | .ArrangeIntro | .ArrangeFinish => false
         .ChooseLoop => s.gesture == .None && s.section() == .Some((0, LOOP_BARS))
@@ -574,7 +652,7 @@ pub fn State.step_done(s: State) -> bool {
         .OpenLane => s.page == .Automate && s.track_of(STRINGS) == .Some(s.track) && s.lane() == engine.param(s.track, 0, 0)
         .OpenMixer => s.page == .Mixer
         .PlayPractice => s.playing && s.follow
-        .StopPractice => !s.playing
+        .LiveStop | .StopPractice => !s.playing
         .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => s.practice_done(task)
         .MicIntro | .InputCheck | .AudioFinish | .Welcome | .Finish => false
         .AddAudio => s.track_of(engine.AUDIO) is .Some(_)
@@ -613,6 +691,7 @@ priv fn leaves_a_trace(task: Task) -> bool {
 fn State.detour(s: State) -> Option<(Msg, str)> {
     let .Some(task) = s.task() else { return .None }
     if s.step_done() { return .None }
+    if s.lesson is .Some(l) && l.course == .Performance { return s.live_detour(task) }
     if task == .Swing {
         if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see Swing.")) }
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
@@ -689,7 +768,7 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
         let .Some(t) = s.track_of(kind) else { return .Some("The ${engine.INSTRUMENT_NAMES[kind]} track isn't there. Press Undo to bring it back.") }
         if s.pattern[t] != 0 { return .Some("Pattern ${s.pattern[t] + 1} is chosen for ${engine.INSTRUMENT_NAMES[kind]}, so a drag writes it instead of clearing. Choose pattern 1.") }
     }
-    if (task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if (task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press Pattern.") }
@@ -716,10 +795,19 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
 /// What to press next, which gets an outline.
 pub fn State.lesson_aim(s: State) -> Option<Msg> {
     let .Some(task) = s.task() else { return .None }
+    if s.capturing && s.step_done() { return .None }
     if s.step_done() || task == .Welcome || task == .Finish { return .Some(.NextStep) }
     if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
+        .OpenLive => .Some(.Show(.Live))
+        .LiveBeat | .LiveReturn => .Some(.Fire { t: engine.MASTER, v: 2 })
+        .LiveLead => .Some(.Fire { t: 3, v: 3 })
+        .LiveBand | .LiveChange => .Some(.Fire { t: engine.MASTER, v: 3 })
+        .LiveBreak => .Some(.Fire { t: engine.MASTER, v: 5 })
+        .LiveStart | .LiveEnd => .Some(.Capture)
+        .LiveReplay => if s.playing { .None } else { .Some(.TogglePlay) }
+        .LiveFinish => .Some(.NextStep)
         .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => .Some(.NextStep)
         .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish | .ArrangeIntro | .ArrangeFinish => .Some(.NextStep)
         .CopyLoop | .CopyAgain => if s.ruler_aim() is .None { .Some(.Command(40)) } else { .None }
@@ -734,7 +822,7 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
         .Spread => .Some(.KnobDown(engine.param(t, 0, 1)))
         .SendReverb => .Some(.KnobDown(engine.param(t, 0, 2)))
         .PlayPractice => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }
-        .StopPractice => .Some(.TogglePlay)
+        .LiveStop | .StopPractice => .Some(.TogglePlay)
         .MicIntro | .InputCheck | .AudioFinish => .Some(.NextStep)
         .CutTake => if s.playing { .Some(.TogglePlay) } else if s.taking { .None } else { .Some(.Record) }
         .HearTake => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }

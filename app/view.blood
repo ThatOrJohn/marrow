@@ -552,10 +552,11 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
                     let heard = active && now == n + 1
                     let queued = active && next == n + 1 && !heard
                     let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
-                    let edge = if queued { AIM } else if heard || next == n + 1 { rgb } else { WELL }
+                    let aim = s.aims_at(.Fire { t, v: n + 1 })
+                    let edge = if queued || aim { AIM } else if heard || next == n + 1 { rgb } else { WELL }
                     let pad = v.style(ui.Style {
                         bg: .Some(ui.Color.mix_srgb(ink(BG), ink(rgb), if heard { 0.42 } else if empty { 0.02 } else { 0.15 }))
-                        border: .Some(ink(edge)), border_w: if heard || queued { 2.0 } else { 1.0 }
+                        border: .Some(ink(edge)), border_w: if aim || heard || queued { 2.0 } else { 1.0 }
                         hover_border: .Some(ink(TEXT)), radius: 5.0, clip_children: true
                     })
                     let title = v.style(words(11.0, ui.FACE_SEMIBOLD, if queued { AIM } else if heard { TEXT } else if empty { DIM } else { rgb }))
@@ -1060,7 +1061,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             way(mut v, s, "new", "New song", true, "Start an empty session.    Cmd N", .NewSong)
             way(mut v, s, "starts", "Starter songs", false, "Begin with a short finished song and make it yours.", .BrowseStarts)
             way(mut v, s, "open", "Open song", false, "Choose a saved project.    Cmd O", .OpenSong)
-            way(mut v, s, "learn", "Learn", false, "Seven short lessons, from a first beat to a finished arrangement.", .BrowseLessons)
+            way(mut v, s, "learn", "Learn", false, "Eight short lessons, from a first beat to a live performance.", .BrowseLessons)
             if s.welcome {
                 way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Cancel)
             } else {
@@ -1086,12 +1087,13 @@ priv fn course_row(mut v: ui.View<Msg>, s: State, course: Course, label: str) {
         .Mixing => ("mixing", "04", "Balance the strings and drums with level, pan and reverb.", "Headphones or stereo speakers", 0xB09AFFu32)
         .Beats => ("beats", "05", "Turn a plain beat into a groove with hats, swing and a fill.", "Drums ready to play", 0xFF8A70u32)
         .Sound => ("sound", "06", "Shape bright strings into a soft, wide pad.", "Two tracks ready to play", 0xF2A6D8u32)
+        .Performance => ("performance", "08", "Launch scenes and capture a live take, then play it back.", "Six-track demo", 0xE597C9u32)
         .Arranging => ("arranging", "07", "Turn a four-bar loop into a song with a start, a middle and an end.", "Four tracks ready to play", 0x9AD36Au32)
     }
     let title = v.style(words(17.0, ui.FACE_SEMIBOLD, TEXT))
     let small = v.style(words(12.5, ui.FACE_REGULAR, DIM))
     let index = v.style(words(13.0, ui.FACE_SEMIBOLD, color))
-    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(20.0, 13.0) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(20.0, 8.0) })
     v.row(key, ui.Box { style: st, gap: 18.0, align: .Center }) { mut v =>
         v.text("number", number, index)
         v.col("description", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
@@ -1108,7 +1110,7 @@ priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
     let title = v.style(words(30.0, ui.FACE_SEMIBOLD, TEXT))
     let dim = v.style(words(13.0, ui.FACE_REGULAR, DIM))
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
-        v.col("learn", ui.Box { w: .Fixed(690.0), gap: 11.0 }) { mut v =>
+        v.col("learn", ui.Box { w: .Fixed(690.0), gap: 8.0 }) { mut v =>
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Learn", title)
                 v.space()
@@ -1122,7 +1124,8 @@ priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
             course_row(mut v, s, .Beats, s.beats_label)
             course_row(mut v, s, .Sound, s.sound_label)
             course_row(mut v, s, .Arranging, s.arrange_label)
-            v.text("keys", "Press 1–7 to open a lesson. Follow the yellow outlines at your own pace.", dim)
+            course_row(mut v, s, .Performance, s.performance_label)
+            v.text("keys", "Press 1–8 to open a lesson. Follow the yellow outlines at your own pace.", dim)
         }
     }
 }
@@ -1242,6 +1245,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: '4' }, NONE, .Go(Course.Mixing.destination(s.home)))
         v.key(.Char { ch: '5' }, NONE, .Go(Course.Beats.destination(s.home)))
         v.key(.Char { ch: '6' }, NONE, .Go(Course.Sound.destination(s.home)))
+        v.key(.Char { ch: '8' }, NONE, .Go(Course.Performance.destination(s.home)))
         v.key(.Char { ch: '7' }, NONE, .Go(Course.Arranging.destination(s.home)))
         learn_screen(mut v, s)
         return

@@ -74,7 +74,7 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 
 ## Learn
 
-**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **7** to open a lesson from the keyboard.
+**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **8** to open a lesson from the keyboard.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
@@ -83,6 +83,7 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 - **Beats & Rhythm** takes 12 steps. Fill in the hats, soften them with velocity, add swing and write a drum fill for the fourth bar.
 - **Sound Design** takes 9 steps. Turn bright strings into a soft pad with Cutoff, Attack, Release and a chorus.
 - **Arrangement** takes 10 steps. Copy a four-bar loop until it is sixteen bars long, then take parts away to make an intro, a breakdown and an ending.
+- **Live Performance** takes 13 steps. Launch one pad, switch whole scenes and capture the change from scene 2 to scene 3. Play it back in Song mode and save your take.
 
 Each lesson has its own practice song in `Music/Osso`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 

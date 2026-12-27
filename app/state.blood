@@ -339,6 +339,7 @@ pub struct State {
     pub automation_label: str = "Start"
     pub mixing_label: str = "Start"
     pub beats_label: str = "Start"
+    pub performance_label: str = "Start"
     pub arrange_label: str = "Start"
     pub sound_label: str = "Start"
     /// Where the player's songs are kept, unless they choose another place.
@@ -527,12 +528,14 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
                 s.taking = false
                 if s.printed == 0 {
                     s.notice = "Stopped before the first bar."
+                    finish_live_lesson_take(mut s)
                 } else if s.song.performance(s.performance, s.printed) is .Some(edits) {
                     for change in edits { if make(mut s, change) is .Some(back) { s.take.push(back) } }
                     if !s.take.is_empty() { s.undo.push(std.mem.replace(mut s.take, [])) }
                     s.clip = .None
                     s.psel.clear()
                     s.notice = "Captured ${s.printed} bars. Choose Song to hear the timeline."
+                    finish_live_lesson_take(mut s)
                 } else {
                     s.notice = "Capture didn't fit. Try fewer bars or simplify the clips and lanes. The song is unchanged."
                 }
@@ -838,7 +841,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             }
         }
         .Fire { t, v } => fire(mut s, t, v)
-        .Capture => capture(mut s)
+        .Capture => {
+            capture(mut s)
+            // The next launch can arrive before the usual Done pause ends.
+            if s.capturing && s.task() == .Some(.LiveReturn) && s.step_done() { turn_page(mut s, true) }
+            if s.task() == .Some(.LiveStart) && s.step_done() { turn_page(mut s, true) }
+        }
         .Follow(on) => {
             s.follow = on
             send(mut s, .Follow(on))
@@ -1163,6 +1171,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.mixing_label = lesson_label(.Mixing, s.home)
             s.beats_label = lesson_label(.Beats, s.home)
             s.sound_label = lesson_label(.Sound, s.home)
+            s.performance_label = lesson_label(.Performance, s.home)
             s.arrange_label = lesson_label(.Arranging, s.home)
         }
         .BackHome => { s.learning = false; s.starting = false }

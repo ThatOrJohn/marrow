@@ -170,10 +170,36 @@ priv fn picture_pan(mut c: ui.canvas.Ctx, clock: u64) {
     c.arc(at, 4.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 8.0, ink: ink(INKS[2]) })
 }
 
+/// Five scene columns in demo order. Show the difference between launching
+/// a whole scene and changing just the Lead pad on the fourth row.
+priv fn picture_live(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
+    let pad = task == .LiveLead
+    let target: u64 = match task {
+        .LiveBreak => 4
+        .LiveLead | .LiveBand | .LiveChange | .LiveEnd => 2
+        _ => 1
+    }
+    for col in 0..5u64 {
+        let x = 4.0 + col.to_f32() * 33.0
+        box_in(mut c, x, 3.0, 27.0, 7.0, ink(if col == target && !pad { AIM } else { LINE }))
+        for row in 0..6u64 {
+            let y = 14.0 + row.to_f32() * 11.0
+            let rest = (col == 1 && row >= 3) || (col == 2 && row == 5) || (col == 3 && row == 4) || (col == 4 && (row < 2 || row == 3))
+            box_in(mut c, x, y, 27.0, 8.0, ink(WELL))
+            if !rest { box_in(mut c, x + 3.0, y + 3.0, 21.0, 2.0, ink(INKS[row])) }
+            if col == target && (!pad || row == 3) {
+                if clock % 120 < 60 { outline(mut c, x, y, 27.0, 8.0) }
+                else if !rest { box_in(mut c, x, y, 27.0, 8.0, ink(INKS[row])) }
+            }
+        }
+    }
+}
+
 /// The picture for a step. It rests after a while, so it doesn't pull at the eye.
 priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
     let now = std.num.min(clock, PICTURE_TICKS - 1)
     match task {
+        .OpenLive | .LiveBeat | .LiveLead | .LiveBand | .LiveBreak | .LiveReturn | .LiveStart | .LiveChange | .LiveEnd => picture_live(mut c, task, now)
         .BeatIntro | .OpenBeat | .LoopBeat | .Hats | .SoftHats | .Swing | .Fill | .HearFill | .BeatFinish => picture_beat(mut c, now)
         .SoundIntro | .Darken => picture_filter(mut c, now)
         .Swell | .Ring | .SoundFinish => picture_envelope(mut c, now)
@@ -229,13 +255,15 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
             v.text("what", what, ask)
             v.text("why", if done && s.preview_side is .None { why } else { warning ?? why }, because)
         }
-        v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
-            let last = l.step + 1 == l.course.count()
-            let read = task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
-            chip(mut v, s, "next", if last { "Finish" } else if read { "Next" } else { "Skip this step" }, 132.0, .None, .NextStep)
-            v.row("less", ui.Box { gap: 6.0 }) { mut v =>
-                if l.step > 0 { chip(mut v, s, "back", "Back", 50.0, .None, .LastStep) }
-                if !last { chip(mut v, s, "leave", "Leave", 60.0, .None, .EndLesson) }
+        if !s.capturing {
+            v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
+                let last = l.step + 1 == l.course.count()
+                let read = task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+                chip(mut v, s, "next", if last { "Finish" } else if read { "Next" } else { "Skip this step" }, 132.0, .None, .NextStep)
+                v.row("less", ui.Box { gap: 6.0 }) { mut v =>
+                    if l.step > 0 { chip(mut v, s, "back", "Back", 50.0, .None, .LastStep) }
+                    if !last { chip(mut v, s, "leave", "Leave", 60.0, .None, .EndLesson) }
+                }
             }
         }
     }
