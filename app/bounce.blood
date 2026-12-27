@@ -1,12 +1,12 @@
 /// Renders a song to a WAV file without opening a window:
-/// `blood run --release app.bounce.main -- [--lufs N] [SONG.marrow] OUT.wav`
+/// `blood run --release app.bounce.main -- [--lufs N] [SONG.osso] OUT.wav`
 namespace app.bounce
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } { provide { std.tasks.PoolTasks } { bounce()? } }
 
 priv fn bounce() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let .Some(asked) = read_args(std.os.args()) else {
-        std.sys.Stdio.eprintln("usage: app.bounce.main [--lufs N] [SONG.marrow] OUT.wav, with N from -36 to -6")
+        std.sys.Stdio.eprintln("usage: app.bounce.main [--lufs N] [SONG.osso] OUT.wav, with N from -36 to -6")
         return 2
     }
     let song = engine.Project.demo()

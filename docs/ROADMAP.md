@@ -41,12 +41,12 @@ Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a minimum wind
 
 The people the tutorial is for need something to double-click.
 
-- `tools/make_app.sh` builds `Marrow.app`, and the window can start, open and switch songs, and the tutorial. Built on 2026-12-25. Tested by pressing through the built app, and opening songs as Finder does. A real microphone was recorded from the app on 2026-12-25. Still to do: choose a song in the **Open a song** dialog by hand.
+- `tools/make_app.sh` builds `Osso.app`, and the window can start, open and switch songs, and the tutorial. Built on 2026-12-25. Tested by pressing through the built app, and opening songs as Finder does. A real microphone was recorded from the app on 2026-12-25. Still to do: choose a song in the **Open a song** dialog by hand.
 - It is on GitHub Releases, since 2026-12-25. macOS warns about apps that Apple hasn't notarized, and notarizing needs a paid membership: see "Paying for it". The steps for opening such a copy are in the README, and a downloaded copy of 0.2.0 was opened on 2026-12-25.
 - **Export WAV**, on Home, makes a sound file of the song. Built on 2026-12-25. Tested by comparing the file with a bounce, byte for byte, and by exporting, replacing and stopping in the built app. Still to do: listen to the file.
 - Exporting shares out the tracks between four threads, as playing does. Built on 2026-12-25. Tested by comparing it with one thread, sample for sample. On an M1, a song with 16 busy tracks takes 2.5 s instead of 6.9 s, but the demo only 8 s instead of 10 s, because Strings is most of its work and a track can't be split.
 
-**Done when** someone who has never used a terminal can download Marrow, finish the tutorial, and open their song again the next day.
+**Done when** someone who has never used a terminal can download Osso, finish the tutorial, and open their song again the next day.
 
 
 ### 1. Play it live
@@ -161,7 +161,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 #### Done through 0.9.0
 
-**Home → Learn** has seven independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Marrow checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has seven independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
@@ -182,7 +182,7 @@ Each lesson has a separate practice song and bookmark. **Save** keeps the edits 
 #### P0 · Check what players can do unaided
 
 - **[Starter]** Watch someone new to DAWs make a first song without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Keep the first lesson short.
-- **[Starter]** Ask a player to switch between two unfinished lessons, reopen Marrow the next day and resume both. Check whether Save, Resume and Review behave as they expect.
+- **[Starter]** Ask a player to switch between two unfinished lessons, reopen Osso the next day and resume both. Check whether Save, Resume and Review behave as they expect.
 
 #### P1 · Connect help to lessons and troubleshoot playback
 
@@ -212,11 +212,11 @@ Each lesson has a separate practice song and bookmark. **Save** keeps the edits 
 | Finishing & Sharing | Check final levels, export a mix and share stems |
 | Power User | Use shortcuts, routing, parallel effects and presets |
 
-**Done when** a beginner can finish and share a song without leaving Marrow for instructions, and an experienced player can hide all teaching aids and work uninterrupted.
+**Done when** a beginner can finish and share a song without leaving Osso for instructions, and an experienced player can hide all teaching aids and work uninterrupted.
 
 ## Paying for it
 
-Marrow has no budget. It uses what is free for open source projects, and pays for anything else only out of what it brings in. So there is no domain, and no promise that every release will be notarized by Apple.
+Osso has no budget. It uses what is free for open source projects, and pays for anything else only out of what it brings in. So there is no domain, and no promise that every release will be notarized by Apple.
 
 The source stays free. Apple's yearly membership, which notarizing needs, is something we are considering, not something promised. Donations help with the project's costs in general: giving doesn't buy the membership, a notarized release or any feature.
 
@@ -235,5 +235,5 @@ Made on 2026-12-24, unless they say otherwise:
 
 1. **Patching works like Bitwig's.** Devices sit in a chain that can hold parallel branches, not free cables everywhere. Milestone 5 and plugin hosting build on this.
 2. **macOS first.** Other platforms would be nice but aren't a goal. Keep platform code inside `device/` so the option stays open, and don't delay features for it.
-3. **The name is Marrow.** Chosen on 2026-12-25, in place of "Blood DAW". Marrow is where blood is made. No trademark search has been done, and one is needed before selling anything under it.
+3. **The name is Osso.** Chosen on 2026-12-25, in place of "Blood DAW". Osso is where blood is made. No trademark search has been done, and one is needed before selling anything under it.
 4. **The license is GPLv3 or later.** Chosen on 2026-12-25, so that nobody can sell a closed version. Blood is MIT, and its third-party notices list only licenses that fit with this. A downloadable app has to come with those notices, and with a way to get the source. Before accepting code from anyone else, decide whether to ask for the right to relicense it.

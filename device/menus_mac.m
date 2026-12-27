@@ -4,15 +4,15 @@
 static NSMutableArray<NSNumber *> *pending;
 static NSMenu *tracks;
 static NSArray<NSMenu *> *menus;
-@interface MarrowActions : NSObject
+@interface OssoActions : NSObject
 @end
-@implementation MarrowActions
+@implementation OssoActions
 - (void)choose:(NSMenuItem *)item {
     if (NSApp.currentEvent.type != NSEventTypeKeyDown || !NSApp.currentEvent.isARepeat)
         [pending addObject:@(item.tag)];
 }
 @end
-static MarrowActions *actions;
+static OssoActions *actions;
 
 static NSMenu *makeMenu(NSString *title, NSInteger position, NSArray *items) {
     NSMenu *m = [[NSMenu alloc] initWithTitle:title];
@@ -31,7 +31,7 @@ static NSMenu *makeMenu(NSString *title, NSInteger position, NSArray *items) {
 uint32_t daw_menu_next(uint32_t flags) {
     if (!NSApp.mainMenu) return 0;
     if (!actions) {
-        actions = [MarrowActions new];
+        actions = [OssoActions new];
         pending = [NSMutableArray new];
         NSMenu *file = makeMenu(@"File", 1, @[
             @[@1,@"New Song…",@"n"], @[@2,@"Open…",@"o"], @[@3,@"Save",@"s"], @[],

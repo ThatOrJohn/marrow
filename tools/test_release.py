@@ -40,10 +40,10 @@ class ReleaseTests(unittest.TestCase):
     def test_zip_must_match_source(self):
         expected = bundle("0.4.0", 4)
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "Marrow-0.4.0.zip"
+            path = Path(directory) / "Osso-0.4.0.zip"
             with zipfile.ZipFile(path, "w") as archive:
-                archive.writestr("Marrow.app/Contents/Info.plist", plistlib.dumps(expected))
-                archive.writestr("Marrow.app/Contents/Resources/Licenses/Source.txt", "built at abc\n")
+                archive.writestr("Osso.app/Contents/Info.plist", plistlib.dumps(expected))
+                archive.writestr("Osso.app/Contents/Resources/Licenses/Source.txt", "built at abc\n")
             self.assertEqual(len(release.verify(path, expected, "abc")), 64)
             with self.assertRaises(ValueError):
                 release.verify(path, expected, "def")
@@ -51,7 +51,7 @@ class ReleaseTests(unittest.TestCase):
                 release.verify(path, bundle("0.4.0", 5), "abc")
 
     @patch.dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main",
-                GITHUB_SHA="abc", GITHUB_REPOSITORY="example/marrow", VERSION="0.4.0")
+                GITHUB_SHA="abc", GITHUB_REPOSITORY="example/osso", VERSION="0.4.0")
     @patch("release.info", return_value=bundle("0.4.0", 4))
     @patch("release.verify", return_value="checksum")
     @patch("release.subprocess.check_output")
@@ -73,7 +73,7 @@ class ReleaseTests(unittest.TestCase):
         release.publish()
         run.assert_called_once()
         args = run.call_args.args[0]
-        self.assertEqual(args[:5], ["gh", "release", "create", "v0.4.0", "build/Marrow-0.4.0.zip"])
+        self.assertEqual(args[:5], ["gh", "release", "create", "v0.4.0", "build/Osso-0.4.0.zip"])
         self.assertEqual(args[args.index("--target") + 1], "abc")
         self.assertIn("--generate-notes", args)
         self.assertIn("checksum", args[args.index("--notes") + 1])

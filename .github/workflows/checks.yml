@@ -100,8 +100,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: needs.plan.outputs.version
         with:
-          name: marrow-zip
-          path: build/Marrow-${{ needs.plan.outputs.version }}.zip
+          name: osso-zip
+          path: build/Osso-${{ needs.plan.outputs.version }}.zip
           if-no-files-found: error
           overwrite: true
 
@@ -113,7 +113,7 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: publish-marrow
+      group: publish-osso
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
@@ -121,7 +121,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: marrow-zip
+          name: osso-zip
           path: build
       - name: Publish the checked ZIP and release notes
         env:

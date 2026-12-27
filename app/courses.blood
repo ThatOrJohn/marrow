@@ -62,13 +62,13 @@ fn Lesson.current(l: Lesson) -> Task {
 
 fn Course.folder(c: Course, home: str) -> str {
     match c {
-        .First => "$home/First song.marrow"
-        .Recording => "$home/Recording audio.marrow"
-        .Automation => "$home/Automation.marrow"
-        .Mixing => "$home/Mixing.marrow"
-        .Beats => "$home/Beats and rhythm.marrow"
-        .Sound => "$home/Sound design.marrow"
-        .Arranging => "$home/Arrangement.marrow"
+        .First => "$home/First song.osso"
+        .Recording => "$home/Recording audio.osso"
+        .Automation => "$home/Automation.osso"
+        .Mixing => "$home/Mixing.osso"
+        .Beats => "$home/Beats and rhythm.osso"
+        .Sound => "$home/Sound design.osso"
+        .Arranging => "$home/Arrangement.osso"
     }
 }
 
@@ -93,7 +93,7 @@ fn Course.destination(c: Course, home: str) -> Next {
     }
 }
 
-/// Use Marrow’s own demo chords against the recording lesson’s beat.
+/// Use Osso’s own demo chords against the recording lesson’s beat.
 fn practice_song() -> engine.Project {
     let p = recording_song()
     for cmd in p.add_track(1, STRINGS) { p.apply(cmd) }

@@ -17,7 +17,7 @@ priv fn open(song: engine.Project, path: str) -> State {
 
 test "a group with branches is saved from one song and loads into another" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = open(wired(), "a.marrow")
+        let s = open(wired(), "a.osso")
         send_all(mut s, [.GroupBack { slot: 5 }, .Ask(.Slot { strip: 0, slot: 4 }), .NamePreset])
         assert s.naming == .Some("") && s.usual_name() == "Drive, Echo"
         send_all(mut s, [.Typed("Dirt / echo"), .SavePreset])
@@ -27,7 +27,7 @@ test "a group with branches is saved from one song and loads into another" {
         assert engine_copy_with_devices(mut s, wired()) == s.song
 
         let start = engine.Project.demo()
-        let t = open(start, "b.marrow")
+        let t = open(start, "b.osso")
         send_all(mut t, [.Track(2), .Ask(.Slot { strip: 2, slot: 2 })])
         assert t.on_shelf() == [0]
         send_all(mut t, [.UsePreset(0)])
@@ -44,7 +44,7 @@ test "a group with branches is saved from one song and loads into another" {
         send_all(mut t, [.Ask(.Slot { strip: 2, slot: 1 })])
         assert t.on_shelf().is_empty()
         send_all(mut t, [.UsePreset(0), .Cancel, .Save])
-        assert t.song == one && load("b.marrow/song.json") == .Some(one.clone())
+        assert t.song == one && load("b.osso/song.json") == .Some(one.clone())
         assert engine_copy_with_devices(mut t, start.clone()) == t.song
         send_all(mut t, [.Undo])
         assert t.song == start
@@ -54,7 +54,7 @@ test "a group with branches is saved from one song and loads into another" {
 
 test "a track's preset makes a new track, and undoes in one step" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = open(wired(), "a.marrow")
+        let s = open(wired(), "a.osso")
         send_all(mut s, [.Ask(.Slot { strip: 0, slot: 1 }), .NamePreset])
         send_all(mut s, [.SavePreset, .Cancel, .Ask(.NewTrack)])
         assert s.on_shelf() == [0] && s.shelf[0].name == "Bass"
@@ -68,18 +68,21 @@ test "a track's preset makes a new track, and undoes in one step" {
 
 test "saving under a name that is taken replaces it, and what isn't a preset is left out" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = open(wired(), "a.marrow")
+        let s = open(wired(), "a.osso")
         send_all(mut s, [.Ask(.Slot { strip: 0, slot: 2 }), .NamePreset, .Typed("Mine"), .SavePreset, .Edit(.Param { p: engine.param(0, 2, 0), v: 0.11 }), .NamePreset, .Typed("mine")])
         assert s.name_taken()
         send_all(mut s, [.SavePreset])
         assert s.shelf.len() == 1 && s.shelf[0].name == "Mine" && s.shelf[0].what.devices[0].knobs[0] == 0.11
         send_all(mut s, [.NamePreset, .Typed("Another"), .StopNaming])
         assert s.shelf.len() == 1 && s.naming is .None
-        std.sys.Fs.make_dir_all("presets/Broken.marrowpreset")?
-        std.sys.write_text("presets/Broken.marrowpreset/preset.json", "nope")?
-        std.sys.Fs.make_dir_all("presets/Empty.marrowpreset")?
+        std.sys.Fs.make_dir_all("presets/Broken.ossopreset")?
+        std.sys.write_text("presets/Broken.ossopreset/preset.json", "nope")?
+        std.sys.Fs.make_dir_all("presets/Empty.ossopreset")?
         std.sys.write_text("presets/notes.txt", "x")?
         assert browse("presets").len() == 1 && browse("nowhere").is_empty() && browse("").is_empty()
+        std.sys.Fs.make_dir_all("presets/Legacy.marrowpreset")?
+        std.sys.Fs.write("presets/Legacy.marrowpreset/preset.json", std.sys.Fs.read("presets/Mine.ossopreset/preset.json")?)?
+        assert browse("presets").len() == 2
         // Without anywhere to put it, the name stays on show to try again.
         s.presets = "presets/notes.txt"
         send_all(mut s, [.NamePreset, .Typed("Lost"), .SavePreset])
@@ -93,24 +96,24 @@ test "a sampler's preset carries its sound, once per song" {
         let tone: Vec<f32> = []
         for i in 0..4800u64 { tone.push(std.f32.sin(i.to_f32() * 0.05) * 0.5) }
         std.sys.Fs.write("Snare.wav", audio.encode_wav_mono_i16(tone, 48000)?)?
-        let s = open(engine.Project.empty(), "a.marrow")
+        let s = open(engine.Project.empty(), "a.osso")
         send_all(mut s, [.Ask(.NewTrack), .Choose(engine.SAMPLER), .Cancel])
         import(mut s, "Snare.wav")
         send_all(mut s, [.Ask(.Slot { strip: 0, slot: 1 }), .NamePreset, .Typed("Hit"), .SavePreset])
         assert s.shelf.len() == 1 && s.shelf[0].what.sound == "Snare.wav"
 
-        let t = open(one_bass(), "b.marrow")
+        let t = open(one_bass(), "b.osso")
         // Another sound has the name already.
         t.song.sounds.push("Snare.wav")
         send_all(mut t, [.Ask(.Slot { strip: 0, slot: 1 }), .UsePreset(0)])
         assert t.song.samples[0] == 2 && t.song.sounds[1] == "Snare 2.wav" && t.song.valid()
-        assert std.sys.Fs.read("b.marrow/audio/Snare 2.wav")? == std.sys.Fs.read("Snare.wav")?
+        assert std.sys.Fs.read("b.osso/audio/Snare 2.wav")? == std.sys.Fs.read("Snare.wav")?
         assert t.arrivals.len() == 1 && t.arrivals[0].slot == 1 && t.arrivals[0].samples.len() == 9600
         send_all(mut t, [.UsePreset(0), .Ask(.NewTrack), .UsePreset(0)])
         assert t.song.sounds.len() == 2 && t.song.samples[1] == 2
 
         // Without its file, the rest still loads, and says so.
-        std.sys.Fs.remove("presets/Hit.marrowpreset/audio/Snare.wav")?
+        std.sys.Fs.remove("presets/Hit.ossopreset/audio/Snare.wav")?
         send_all(mut t, [.Ask(.NewTrack), .UsePreset(0)])
         assert t.song.device(2, 1) == engine.SAMPLER && t.song.samples[2] == 0 && t.notice.contains("missing")
         let _ = engine_copy_with_devices(mut s, engine.Project.empty())
@@ -120,7 +123,7 @@ test "a sampler's preset carries its sound, once per song" {
 
 test "a preset that doesn't fit says why and changes nothing" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = open(wired(), "a.marrow")
+        let s = open(wired(), "a.osso")
         send_all(mut s, [.GroupBack { slot: 4 }, .Ask(.Slot { strip: 0, slot: 3 }), .NamePreset, .Typed("Split"), .SavePreset, .Ungroup { slot: 3 }])
         let was = s.song.clone()
         send_all(mut s, [.Ask(.Slot { strip: 0, slot: 4 }), .UsePreset(0)])
@@ -137,7 +140,7 @@ test "what is inside a device stays on show when its group moves" {
     provide { device.Sys, std.sys.MemFs } {
         let p = one_bass()
         for i in 0..4u64 { for c in p.install(0, 2 + i, 1 + i) { p.apply(c) } }
-        let s = open(p, "a.marrow")
+        let s = open(p, "a.osso")
         send_all(mut s, [.GroupBack { slot: 5 }, .LookInside { slot: 5 }, .MoveBack { slot: 4 }])
         assert s.inside == .Some(4) && s.song.device(0, 4) == 4
         send_all(mut s, [.LookInside { slot: 4 }, .LookInside { slot: 5 }, .MoveBack { slot: 5 }])
@@ -150,7 +153,7 @@ test "what is inside a device stays on show when its group moves" {
 
 test "a preset is named by typing, without setting off shortcuts, and chosen by pressing it" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = open(wired(), "a.marrow")
+        let s = open(wired(), "a.osso")
         send_all(mut s, [.GroupBack { slot: 5 }, .Ask(.Slot { strip: 0, slot: 4 })])
         let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
         w.prefer(.Instant)
@@ -194,7 +197,7 @@ test "a preset is named by typing, without setting off shortcuts, and chosen by 
 
 test "presets keep on a real disk, in a folder that isn't there yet" {
     provide { std.sys.Host } {
-        let t = std.r#test.TempDir.with_prefix("marrow")?
+        let t = std.r#test.TempDir.with_prefix("osso")?
         defer t.close_quiet()
         let folder = t.join("Application Support/Presets")?
         assert browse(folder).is_empty()
@@ -208,7 +211,7 @@ test "presets keep on a real disk, in a folder that isn't there yet" {
 test "starter sounds replace each other on one new track, and can be heard" {
     provide { device.Sys, std.sys.MemFs } {
         let start = one_bass()
-        let s = open(start, "a.marrow")
+        let s = open(start, "a.osso")
         send_all(mut s, [.Ask(.NewTrack)])
         let _ = engine_copy_with_devices(mut s, start.clone())
         send_all(mut s, [.UseStarter(16)])
@@ -236,7 +239,7 @@ test "starter sounds replace each other on one new track, and can be heard" {
 test "an instrument that is pressed stays open to be swapped, and undo goes back through the choices" {
     provide { device.Sys, std.sys.MemFs } {
         let start = one_bass()
-        let s = open(start, "a.marrow")
+        let s = open(start, "a.osso")
         let here: Option<Pick> = .Some(.Slot { strip: 1, slot: 1 })
         send_all(mut s, [.Ask(.NewTrack), .Choose(5)])
         assert s.picking == here && s.song.device(1, 1) == 5 && s.song.preset_of(1, 1) == .Some(engine.plain_sound(5))
@@ -267,7 +270,7 @@ test "every starter sound can be pressed, and the row fits in the window" {
         for n in 0..5u64 { assert shelve("presets", "A preset with a long name $n", x, []) }
         for kind in 1..engine.STARTER_KINDS + 1 {
             for saved in [false, true] {
-                let s = open(one_bass(), "a.marrow")
+                let s = open(one_bass(), "a.osso")
                 send_all(mut s, [.Ask(.Slot { strip: 0, slot: 1 })])
                 if kind != 2 { send_all(mut s, [.Choose(kind)]) }
                 send_all(mut s, [.ShowSaved(saved)])

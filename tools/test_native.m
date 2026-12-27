@@ -7,7 +7,7 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSApp.mainMenu = [NSMenu new];
-        for (NSString *title in @[@"Marrow", @"Edit", @"View", @"Window"])
+        for (NSString *title in @[@"Osso", @"Edit", @"View", @"Window"])
             [NSApp.mainMenu addItemWithTitle:title action:nil keyEquivalent:@""];
         assert(daw_menu_next(7) == 0);
         assert([NSApp.mainMenu itemWithTitle:@"Arrange"].submenu != nil);

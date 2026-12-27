@@ -129,7 +129,7 @@ pub enum Msg {
     /// Put a preset, by its place in `State.shelf`, where the player is choosing.
     UsePreset(u64)
     MorePresets
-    /// A sound that comes with Marrow, by its number in `engine.STARTER_NAMES`.
+    /// A sound that comes with Osso, by its number in `engine.STARTER_NAMES`.
     UseStarter(u64)
     /// While choosing an instrument's sound: the presets that the player saved, or the ready-made ones.
     ShowSaved(bool)
@@ -320,7 +320,7 @@ pub struct State {
     pub dirty: bool = false
     /// Asking whether to save before closing. Nothing else can be done until that is answered.
     pub asking: bool = false
-    /// Showing the ways to another song, and whether that is because Marrow has just started.
+    /// Showing the ways to another song, and whether that is because Osso has just started.
     pub songs: bool = false
     pub welcome: bool = false
     pub learning: bool = false

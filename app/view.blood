@@ -1031,7 +1031,7 @@ priv fn signature(mut v: ui.View<Msg>) {
     let caption = v.style(words(11.0, ui.FACE_TABULAR_MONO, MASTER_INK))
     v.row("brand", ui.Box { align: .Center }) { mut v =>
         v.col("type", ui.Box { w: .Fixed(202.0), gap: 4.0 }) { mut v =>
-            v.text("title", "Marrow", title)
+            v.text("title", "Osso", title)
             v.text("caption", "AUDIO WORKSTATION", caption)
         }
         v.canvas("ribbon", ui.Size { w: 326.0, h: 128.0 }) { mut c, _ =>
@@ -1066,7 +1066,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             if s.welcome {
                 way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Cancel)
             } else {
-                way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Go(.Demo("${s.home}/Demo.marrow")))
+                way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Go(.Demo("${s.home}/Demo.osso")))
                 way(mut v, s, "stems", "Export stems", false, "Make one aligned WAV per track before Master effects.", .Stems)
                 way(mut v, s, "export", "Export WAV", false, "Render the current song to an audio file.    Cmd E", .Export)
                 v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>

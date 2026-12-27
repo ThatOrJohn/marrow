@@ -1,4 +1,4 @@
-"""Detect Marrow version bumps and publish the exact ZIP from the checks job."""
+"""Detect Osso version bumps and publish the exact ZIP from the checks job."""
 import hashlib
 import json
 import os
@@ -42,8 +42,8 @@ def check():
 
 def verify(path, expected, sha):
     with zipfile.ZipFile(path) as archive:
-        bundled = plistlib.loads(archive.read("Marrow.app/Contents/Info.plist"))
-        source = archive.read("Marrow.app/Contents/Resources/Licenses/Source.txt")
+        bundled = plistlib.loads(archive.read("Osso.app/Contents/Info.plist"))
+        source = archive.read("Osso.app/Contents/Resources/Licenses/Source.txt")
         if bundled != expected or not source.rstrip().endswith(b" at " + sha.encode()):
             raise ValueError("The ZIP does not match the checked version and commit")
         if archive.testzip() is not None:
@@ -56,10 +56,10 @@ def notes(version, digest):
     intro = custom.read_text().strip() + "\n\n" if custom.exists() else ""
     return intro + f"""For Apple Silicon Macs running macOS 15 or later.
 
-Download **Marrow-{version}.zip** below and unzip it. This build isn't notarized by Apple.
+Download **Osso-{version}.zip** below and unzip it. This build isn't notarized by Apple.
 If macOS blocks it, follow the [first-launch instructions](https://github.com/ThatOrJohn/marrow/blob/v{version}/README.md#opening-it-the-first-time).
 
-Marrow is free software under the GPL, version 3 or later.
+Osso is free software under the GPL, version 3 or later.
 
 SHA-256 of the ZIP: `{digest}`
 
@@ -90,11 +90,11 @@ def publish_checked(version, sha, repo):
     refs = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/git/matching-refs/tags/{tag}"]))
     if any(ref["ref"] == f"refs/tags/{tag}" for ref in refs):
         raise ValueError(f"{tag} already exists. Inspect it before retrying.")
-    path = Path(f"build/Marrow-{version}.zip")
+    path = Path(f"build/Osso-{version}.zip")
     digest = verify(path, expected, sha)
     subprocess.run([
         "gh", "release", "create", tag, str(path), "--repo", repo, "--target", sha,
-        "--title", f"Marrow {version}", "--latest", "--generate-notes",
+        "--title", f"Osso {version}", "--latest", "--generate-notes",
         "--notes-start-tag", previous, "--notes", notes(version, digest),
     ], check=True)
 

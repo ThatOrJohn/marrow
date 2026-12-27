@@ -1,6 +1,6 @@
 namespace app
 
-const RECORDING: str = "home/Recording audio.marrow"
+const RECORDING: str = "home/Recording audio.osso"
 
 priv fn recording() -> State needs { std.sys.Fs } {
     let .Ok(s) = open_next(.Recording(RECORDING)) else { return State.new(engine.Project.empty(), RECORDING) }
@@ -133,7 +133,7 @@ test "a lesson saved while stopping playback comes back to the listening step" {
 
 test "Learn opens from Home and goes back to it" {
     provide { device.Sys, std.sys.MemFs } {
-        let s = State.new(engine.Project.demo(), "s.marrow")
+        let s = State.new(engine.Project.demo(), "s.osso")
         s.home = "home"
         act(mut s, [.AskSongs, .BrowseLessons])
         assert s.songs && s.learning && s.first_label == "Start" && s.recording_label == "Start"
@@ -163,7 +163,7 @@ test "automation and mixing keep separate songs, steps and review states" {
         let mix = Course.Mixing.destination("home")
         let .Ok(a) = open_next(auto) else { assert false; return }
         assert a.task() == .Some(.AutoIntro) && a.song.valid() && a.song.length() == 4
-        assert a.path == "home/Automation.marrow" && a.span == 4
+        assert a.path == "home/Automation.osso" && a.span == 4
         act(mut a, [.NextStep])
         assert a.aims_at(.Show(.Automate))
         press_on(mut a)
@@ -178,7 +178,7 @@ test "automation and mixing keep separate songs, steps and review states" {
         assert lesson_label(.Automation, "home") == "Resume  ·  4 / 8"
         assert lesson_label(.Mixing, "home") == "Start"
         let .Ok(m) = open_next(mix) else { assert false; return }
-        assert m.path == "home/Mixing.marrow" && m.task() == .Some(.MixIntro)
+        assert m.path == "home/Mixing.osso" && m.task() == .Some(.MixIntro)
         assert m.song.lanes[engine.param(1, 0, 0)].is_empty()
         act(mut m, [.NextStep])
         assert m.aims_at(.Show(.Mixer))
@@ -237,7 +237,7 @@ test "Learn keys and pointer gestures reach the practice controls" {
         let root = ui.key("root")
         let choices: [(Course, u32); 2] = [(Course.Automation, '3'), (Course.Mixing, '4')]
         for (course, key) in choices {
-            let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.marrow") }
+            let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.osso") }
             menu.state.home = "home"
             act(mut menu.state, [.BrowseLessons])
             let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
@@ -358,7 +358,7 @@ test "the beat lesson goes from a plain beat to a fill, and undo reopens its ste
         assert b.task() == .Some(.BeatFinish) && lesson_label(.Beats, "home") == "Review"
         assert reopened(.Beats).task() == .Some(.BeatIntro) && reopened(.Beats).song == b.song
         // Without its bookmark, the song says how far the player got.
-        std.sys.write_text("home/Beats and rhythm.marrow/.beats-step", "nope")?
+        std.sys.write_text("home/Beats and rhythm.osso/.beats-step", "nope")?
         assert reopened(.Beats).task() == .Some(.HearFill)
         assert lesson_label(.Sound, "home") == "Start"
         while device.Sys.cmd_pop() != 0 {}
@@ -423,7 +423,7 @@ test "all seven lessons fit on the Learn screen and answer to their keys" {
         ]
         let last: f32 = 0.0
         for (course, id, key) in rows {
-            let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.marrow") }
+            let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.osso") }
             menu.state.home = "home"
             act(mut menu.state, [.BrowseLessons])
             let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
@@ -491,7 +491,7 @@ test "the arranging lesson turns the loop into a song, and undo reopens its step
         s.tel[engine.TEL_BAR] = 8.0
         assert s.step_done()
         // Without its bookmark, the song says how far the player got.
-        std.sys.write_text("home/Arrangement.marrow/.arrangement-step", "nope")?
+        std.sys.write_text("home/Arrangement.osso/.arrangement-step", "nope")?
         assert reopened(.Arranging).task() == .Some(.HearArrangement)
         // Taking parts away left the notes alone.
         assert s.song.notes == start.notes
