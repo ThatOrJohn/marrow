@@ -148,7 +148,7 @@ test "Learn opens from Home and goes back to it" {
 }
 
 test "every follow-up step is brief enough for the strip" {
-    for course in [Course.Recording, .Automation, .Mixing, .Beats, .Sound] { for step in 0..course.count() {
+    for course in [Course.Recording, .Automation, .Mixing, .Beats, .Sound, .Arranging] { for step in 0..course.count() {
         let task = Lesson { course, step }.current()
         let (name, what, why) = words_of(task)
         assert name.len() > 0 && name.len() < 40
@@ -413,12 +413,13 @@ test "the new lessons change what is heard" {
     }
 }
 
-test "all six lessons fit on the Learn screen and answer to their keys" {
+test "all seven lessons fit on the Learn screen and answer to their keys" {
     provide { device.Sys, std.sys.MemFs } {
         let root = ui.key("root").child("learn")
-        let rows: [(Course, str, u32); 6] = [
+        let rows: [(Course, str, u32); 7] = [
             (.First, "first", '1'), (.Recording, "recording", '2'), (.Automation, "automation", '3')
-            (.Mixing, "mixing", '4'), (.Beats, "beats", '5'), (.Sound, "sound", '6'),
+            (.Mixing, "mixing", '4'), (.Beats, "beats", '5'), (.Sound, "sound", '6')
+            (.Arranging, "arranging", '7'),
         ]
         let last: f32 = 0.0
         for (course, id, key) in rows {
@@ -438,5 +439,62 @@ test "all six lessons fit on the Learn screen and answer to their keys" {
             help_input(mut w, mut menu, .Key { key: .Char { ch: key } })
             assert menu.state.next == .Some(course.destination("home"))
         }
+    }
+}
+
+test "the arranging lesson turns the loop into a song, and undo reopens its steps" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Arranging)
+        let start = s.song.clone()
+        assert s.task() == .Some(.ArrangeIntro) && s.page == .Arrange && s.song.length() == 4
+        act(mut s, [.NextStep])
+        assert s.ruler_aim() == .Some((0, 4)) && !s.step_done()
+        // Part of the loop isn't enough.
+        act(mut s, [.RulerDown(0), .RulerMove(2), .Release])
+        assert !s.step_done()
+        act(mut s, [.RulerDown(3), .RulerMove(0), .Release])
+        assert s.step_done()
+        act(mut s, [.NextStep])
+        assert s.aims_at(.Command(40))
+        act(mut s, [.Command(40)])
+        assert s.step_done() && s.song.length() == 8
+        act(mut s, [.Undo])
+        assert !s.step_done() && s.song == start
+        act(mut s, [.Redo, .NextStep])
+        assert s.ruler_aim() == .Some((0, 8)) && !s.aims_at(.Command(40))
+        follow_step(mut s)
+        assert s.step_done() && s.song.length() == 16
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.ThinIntro) && s.lesson_count() == (0, 8)
+        act(mut s, [.Show(.Notes)])
+        assert s.aims_at(.Show(.Arrange))
+        act(mut s, [.Show(.Arrange)])
+        for task in [Task.ThinIntro, .Breakdown, .WindDown] {
+            assert s.task() == .Some(task) && !s.step_done()
+            follow_step(mut s)
+            let (got, all) = s.lesson_count()
+            assert s.step_done() && got == all
+            act(mut s, [.Undo])
+            assert !s.step_done()
+            act(mut s, [.Redo, .NextStep, .Save])
+        }
+        assert s.song.length() == 16 && s.song.valid()
+        assert lesson_label(.Arranging, "home") == "Resume  ·  8 / 10"
+        // The copied section would loop, and playback would start in the middle.
+        assert s.task() == .Some(.HearArrangement) && s.aims_at(.Command(22))
+        act(mut s, [.Command(22), .RulerDown(8), .Release])
+        assert s.ruler_aim() == .Some((0, 1)) && s.lesson_warning() is .Some(_)
+        act(mut s, [.RulerDown(0), .Release])
+        assert s.aims_at(.TogglePlay)
+        act(mut s, [.TogglePlay])
+        assert !s.step_done()
+        s.tel[engine.TEL_BAR] = 8.0
+        assert s.step_done()
+        // Without its bookmark, the song says how far the player got.
+        std.sys.write_text("home/Arrangement.marrow/.arrangement-step", "nope")?
+        assert reopened(.Arranging).task() == .Some(.HearArrangement)
+        // Taking parts away left the notes alone.
+        assert s.song.notes == start.notes
+        while device.Sys.cmd_pop() != 0 {}
     }
 }

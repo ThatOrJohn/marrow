@@ -1,0 +1,89 @@
+namespace engine
+
+/// Two bars of something its instrument might play.
+priv fn tryout(kind: u64) -> Project {
+    let p = Project.empty()
+    for c in p.add_track(0, kind) { p.apply(c) }
+    let notes: Vec<(u64, u64, u64)> = match kind {
+        1 => [(0, 1, 36), (4, 1, 39), (4, 1, 36), (8, 1, 36), (12, 1, 39), (2, 1, 42), (6, 1, 42), (10, 1, 46), (14, 1, 42)]
+        2 => [(0, 3, 36), (4, 2, 36), (7, 3, 43), (10, 2, 41), (13, 3, 39)]
+        3 => [(0, 16, 48), (0, 16, 55), (0, 16, 60), (0, 16, 63)]
+        4 => [(0, 3, 60), (4, 4, 63), (8, 2, 67), (11, 5, 65)]
+        _ => [(0, 2, 60), (3, 2, 67), (6, 2, 72), (8, 4, 63), (12, 3, 70)]
+    }
+    for (step, len, pitch) in notes { p.apply(.Note { at: 0, n: Note { start: step * STEP, len: len * STEP, pitch, vel: 96 } }) }
+    for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    p
+}
+
+/// The biggest difference in loudness between a starter sound and its plain instrument, in LU.
+const APART: f32 = 5.5
+
+priv fn check_family(kind: u64) {
+    let plain = bounce(tryout(kind))
+    let usual = audio.measure_lufs(plain.samples, plain.sample_rate).integrated_lufs
+    for n in 0..STARTERS_EACH {
+        let x = starter_sound((kind - 1) * STARTERS_EACH + n)
+        assert x.valid() && x.instrument && x.devices[0].kind == kind && x.sound == ""
+        let p = tryout(kind)
+        let notes = p.notes.clone()
+        for c in p.use_rack(0, x, 0) { p.apply(c) }
+        assert p.valid() && p.notes == notes
+        // What the song has is what the preset says, so saving it again gives the same sound.
+        let .Some(kept) = p.preset_of(0, 1) else { assert false; return }
+        assert kept == x
+        let buf = bounce(p)
+        assert buf.samples != plain.samples && top_of(buf.samples) < 0.95
+        assert (audio.measure_lufs(buf.samples, buf.sample_rate).integrated_lufs - usual).abs() < APART
+    }
+}
+
+test "starter drums and basses are about as loud as the plain ones" { for kind in 1..3u64 { check_family(kind) } }
+
+test "starter strings and leads are about as loud as the plain ones" { for kind in 3..5u64 { check_family(kind) } }
+
+test "starter bells and plucks are about as loud as the plain ones" { for kind in 5..7u64 { check_family(kind) } }
+
+test "starter names are all different" {
+    assert STARTER_NAMES.len() == STARTER_KINDS * STARTERS_EACH
+    for i in 0..STARTER_NAMES.len() { for j in 0..i { assert STARTER_NAMES[i] != STARTER_NAMES[j] } }
+}
+
+/// Whole, in key, and with room left before it clips where it is fullest.
+priv fn check_song(i: u64) {
+    let p = starter_song(i)
+    assert p.valid() && p.length() == 24
+    for t in 0..5u64 {
+        assert p.used(t)
+        for pattern in 0..PATTERNS { for n in p.notes[clip_slot(t, pattern)] {
+            assert n.start + n.len <= p.bars[clip_slot(t, pattern)] * BAR
+            if p.device(t, 1) != DRUMS { assert p.in_scale(n.pitch) }
+        } }
+        // Every clip plays something.
+        for bar in 0..24u64 { let v = p.timeline[t * BARS + bar]; if v > 0 { assert !p.notes[clip_slot(t, v - 1)].is_empty() } }
+    }
+    // Bars 9 to 12 have the most going on. The whole song would take too long to render here.
+    for t in 0..TRACKS { for bar in 0..BARS {
+        let v: u64 = if bar < 4 { p.timeline[t * BARS + bar + 8] } else { 0 }
+        p.apply(.Clip { t, bar, v })
+    } }
+    let buf = bounce(p)
+    let heard = audio.measure_lufs(buf.samples, buf.sample_rate)
+    assert top_of(buf.samples) < 0.98
+    assert heard.integrated_lufs > -20.0 && heard.integrated_lufs < -10.0
+}
+
+test "the starter song Night Drive is whole, in key and doesn't clip" { check_song(0) }
+
+test "the starter song Rainy Window is whole, in key and doesn't clip" { check_song(1) }
+
+test "the starter song First Light is whole, in key and doesn't clip" { check_song(2) }
+
+test "the starter song Warehouse is whole, in key and doesn't clip" { check_song(3) }
+
+test "the arranging lesson's loop has four full tracks on their first patterns" {
+    let p = loop_song()
+    assert p.valid() && p.length() == 4
+    for t in 0..4u64 { for bar in 0..4u64 { assert p.timeline[t * BARS + bar] == 1 } }
+    assert [p.device(0, 1), p.device(1, 1), p.device(2, 1), p.device(3, 1)] == [1, 2, 3, 5]
+}

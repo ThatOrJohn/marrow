@@ -23,7 +23,7 @@ priv fn hear(mut e: Engine, lanes: Lanes, frames: u64) -> Vec<f32> {
     out
 }
 
-priv fn top_of(xs: [f32]) -> f32 {
+fn top_of(xs: [f32]) -> f32 {
     let top: f32 = 0.0
     for x in xs { top = std.num.max(top, x.abs()) }
     top

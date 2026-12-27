@@ -49,6 +49,13 @@ fn aim_notes(mut c: ui.canvas.Ctx, s: State) {
 /// Outlines the bars that the step asks to be filled.
 fn aim_bars(mut c: ui.canvas.Ctx, s: State) {
     let .Some(task) = s.task() else { return }
+    for (kind, a, b) in clears_of(task) {
+        let .Some(t) = s.track_of(kind) else { continue }
+        if s.busy_bars(kind, a, b) == 0 || s.detour() is .Some(_) { continue }
+        let down: u64 = 0
+        for i in s.song.order { if i == t { break }; if s.song.used(i) { down += 1 } }
+        outline(mut c, s.bar_w() * a.to_f32(), s.row_height() * down.to_f32(), s.bar_w() * (b - a).to_f32(), s.row_height())
+    }
     let (from, to) = bars_of(task)
     let .Some(t) = s.track_of(instrument_of(task)) else { return }
     if to == from || s.step_done() { return }
@@ -214,7 +221,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         }
         v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
             let last = l.step + 1 == l.course.count()
-            let read = task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+            let read = task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
             chip(mut v, s, "next", if last { "Finish" } else if read { "Next" } else { "Skip this step" }, 132.0, .None, .NextStep)
             v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                 if l.step > 0 { chip(mut v, s, "back", "Back", 50.0, .None, .LastStep) }

@@ -110,7 +110,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 - Up to twelve effects per track, in a chain that can split into parallel branches, as in Bitwig. Built on 2026-12-25. Tested by adding up branches rendered alone, by rewiring a steady tone, and by comparing two version 7 songs from before and after, which bounce to the same bytes. Still to do: follow the steps for splitting in the README, and listen. A branch can't be split again yet.
 - Three modulators inside every device, which can follow its notes. Built on 2026-12-25. Tested by following them block by block, and by comparing two songs from before and after, which bounce to the same bytes. Still to do: follow the steps for **Mod** in the README, and listen. They act on a whole track, not on each voice.
-- Groups of effects, and presets of an effect, a group or a track's whole rack. Built on 2026-12-25. Tested by loading a preset into another song and comparing the sound, sample for sample, by editing a rack at random and checking its groups after each edit, and by comparing the demo from before and after, which bounces to the same bytes. Still to do: follow the steps for presets in the README, and listen. No presets come with the app yet: someone has to make some that sound good. A group has no name or knobs of its own.
+- Groups of effects, and presets of an effect, a group or a track's whole rack. Built on 2026-12-25. Tested by loading a preset into another song and comparing the sound, sample for sample, by editing a rack at random and checking its groups after each edit, and by comparing the demo from before and after, which bounces to the same bytes. Still to do: follow the steps for presets in the README, and listen. 24 starter sounds come with the app since 0.9.0. Still to do: listen to each and adjust the ones that don't earn their place. A group has no name or knobs of its own.
 - **[Core]** Knobs on a group that each turn several of its devices' knobs, as in Reason's Combinator. They need slots in `params`, so the song and preset formats both change.
 - **[Starter]** More devices, one at a time. "Adding a device" in the architecture notes is the recipe, and the engine tests loop over every device. Someone still has to listen to each.
 
@@ -159,9 +159,9 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### In-app help and lessons
 
-#### Done through 0.8.2
+#### Done through 0.9.0
 
-**Home → Learn** has six independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Marrow checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has seven independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Marrow checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
@@ -171,6 +171,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 | 4 | Mixing | 9 | Balance two tracks, pan the strings and send them to reverb | 0.8.1 |
 | 5 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
 | 6 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
+| 7 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
 
 Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
 

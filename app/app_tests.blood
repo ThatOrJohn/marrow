@@ -344,7 +344,7 @@ test "tracks can be added, filled, removed and brought back" {
         let s = State.new(engine.Project.empty(), "s.json")
         assert s.track == engine.MASTER
         send_all(mut s, [.Ask(.NewTrack), .Choose(1), .RollDown { tick: 5, row: 1, grab: 0, how: .Plain }, .Release])
-        assert s.track == 0 && s.picking is .None
+        assert s.track == 0 && s.picking == .Some(.Slot { strip: 0, slot: 1 })
         assert s.song.notes[0] == [note(0, 1, 39)]
         send_all(mut s, [.Ask(.NewTrack), .Choose(5), .Ask(.Slot { strip: 1, slot: 2 }), .Choose(4), .MoveBack { slot: 3 }])
         assert s.track == 1

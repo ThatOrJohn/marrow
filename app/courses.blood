@@ -2,7 +2,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging }
 
 const RECORD_STEPS: [Task; 8] = [
     .MicIntro, .AddAudio, .InputCheck, .CutTake, .HearTake, .StopTake, .SaveIt, .AudioFinish,
@@ -20,6 +20,14 @@ const BEAT_STEPS: [Task; 12] = [
 const SOUND_STEPS: [Task; 9] = [
     .SoundIntro, .PlayPractice, .Darken, .Swell, .Ring, .AddChorus, .StopPractice, .SaveIt, .SoundFinish,
 ]
+const ARRANGE_STEPS: [Task; 10] = [
+    .ArrangeIntro, .ChooseLoop, .CopyLoop, .CopyAgain, .ThinIntro, .Breakdown, .WindDown, .HearArrangement, .SaveIt, .ArrangeFinish,
+]
+/// The loop that the lesson starts from, and the song it ends with, in bars.
+const LOOP_BARS: u64 = 4
+const ARRANGED_BARS: u64 = 16
+/// The bar where the breakdown starts, counted from 0.
+const BREAK_BAR: u64 = 8
 const STRINGS: u64 = 3
 /// The master's knob that delays every other sixteenth.
 const SWING_KNOB: u64 = engine.param(engine.MASTER, 0, 1)
@@ -36,6 +44,7 @@ fn Course.count(c: Course) -> u64 {
         .Mixing => MIX_STEPS.len()
         .Beats => BEAT_STEPS.len()
         .Sound => SOUND_STEPS.len()
+        .Arranging => ARRANGE_STEPS.len()
     }
 }
 
@@ -47,6 +56,7 @@ fn Lesson.current(l: Lesson) -> Task {
         .Mixing => MIX_STEPS[l.step]
         .Beats => BEAT_STEPS[l.step]
         .Sound => SOUND_STEPS[l.step]
+        .Arranging => ARRANGE_STEPS[l.step]
     }
 }
 
@@ -58,6 +68,7 @@ fn Course.folder(c: Course, home: str) -> str {
         .Mixing => "$home/Mixing.marrow"
         .Beats => "$home/Beats and rhythm.marrow"
         .Sound => "$home/Sound design.marrow"
+        .Arranging => "$home/Arrangement.marrow"
     }
 }
 
@@ -70,6 +81,7 @@ fn Course.title(c: Course) -> str {
         .Mixing => "Mixing"
         .Beats => "Beats & Rhythm"
         .Sound => "Sound Design"
+        .Arranging => "Arrangement"
     }
 }
 
@@ -77,7 +89,7 @@ fn Course.destination(c: Course, home: str) -> Next {
     match c {
         .First => .Learn(c.folder(home))
         .Recording => .Recording(c.folder(home))
-        .Automation | .Mixing | .Beats | .Sound => .Practice { course: c, path: c.folder(home) }
+        .Automation | .Mixing | .Beats | .Sound | .Arranging => .Practice { course: c, path: c.folder(home) }
     }
 }
 
@@ -92,7 +104,7 @@ fn practice_song() -> engine.Project {
 }
 
 /// The song that a course starts from.
-fn Course.song(c: Course) -> engine.Project { if c == .Beats { beat_song() } else { practice_song() } }
+fn Course.song(c: Course) -> engine.Project { if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else { practice_song() } }
 
 /// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
 fn beat_song() -> engine.Project {
@@ -130,6 +142,7 @@ priv fn Course.marker(c: Course, folder: str) -> str {
         .Mixing => "$folder/.mixing-step"
         .Beats => "$folder/.beats-step"
         .Sound => "$folder/.sound-step"
+        .Arranging => "$folder/.arrangement-step"
     }
 }
 
@@ -178,6 +191,10 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         if s.task() == .Some(.StopTake) { s.lesson = .Some(Lesson { course, step: step - 1 }) }
     }
     if s.lesson is .Some(l) && l.step >= 2 && course == .Beats { s.page = .Notes }
+    if course == .Arranging {
+        s.page = .Arrange
+        s.span = ARRANGED_BARS
+    }
     if s.lesson is .Some(l) && l.step >= 2 && (course == .Automation || course == .Mixing || course == .Sound) {
         s.page = if course == .Automation { .Automate } else if course == .Mixing { .Mixer } else { s.page }
         if s.track_of(STRINGS) is .Some(t) {
@@ -202,6 +219,7 @@ priv fn practice_trace(task: Task) -> bool {
         .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => true
         .Hats | .SoftHats | .Swing | .Fill | .PlaceFill => true
         .Darken | .Swell | .Ring | .AddChorus => true
+        .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
     }
 }
@@ -254,5 +272,57 @@ fn State.practice_done(s: State, task: Task) -> bool {
         .Swell => s.song.params[engine.param(t, 1, 4)] >= 0.58
         .Ring => s.song.params[engine.param(t, 1, 3)] >= 0.72
         _ => false
+    }
+}
+
+/// Whether the step works on sections, so that their buttons have to be on show.
+fn State.arranging(s: State) -> bool {
+    match s.task() {
+        .Some(.ChooseLoop) | .Some(.CopyLoop) | .Some(.CopyAgain) | .Some(.ThinIntro) | .Some(.Breakdown) | .Some(.WindDown) | .Some(.HearArrangement) => true
+        _ => false
+    }
+}
+
+/// The bars that a step asks to be emptied: an instrument, the first bar and the one after the last.
+fn clears_of(task: Task) -> Vec<(u64, u64, u64)> {
+    match task {
+        .ThinIntro => [(STRINGS, 0, 4), (BELLS, 0, 4)]
+        .Breakdown => [(engine.DRUMS, BREAK_BAR, 12)]
+        .WindDown => [(engine.DRUMS, 14, ARRANGED_BARS), (BASS, 14, ARRANGED_BARS)]
+        _ => []
+    }
+}
+
+/// How many bars from `from` to `to` the track with `kind` plays in.
+fn State.busy_bars(s: State, kind: u64, from: u64, to: u64) -> u64 {
+    let .Some(t) = s.track_of(kind) else { return 0 }
+    let n: u64 = 0
+    for bar in from..to { if s.song.timeline[t * engine.BARS + bar] > 0 { n += 1 } }
+    n
+}
+
+/// Whether the bars that the step empties are empty, in a song that is long enough and still plays there.
+fn State.thinned(s: State, task: Task) -> bool {
+    if s.song.length() < ARRANGED_BARS { return false }
+    for (kind, from, to) in clears_of(task) {
+        if s.track_of(kind) is .None || s.busy_bars(kind, from, to) > 0 { return false }
+    }
+    match task {
+        .ThinIntro => s.busy_bars(engine.DRUMS, 0, 4) == 4
+        .Breakdown => s.busy_bars(STRINGS, BREAK_BAR, 12) == 4
+        _ => s.busy_bars(STRINGS, 14, ARRANGED_BARS) == 2
+    }
+}
+
+/// Where on the ruler the step asks for a press or a drag.
+fn State.ruler_aim(s: State) -> Option<(u64, u64)> {
+    let .Some(task) = s.task() else { return .None }
+    if s.page != .Arrange || s.step_done() { return .None }
+    match task {
+        .ChooseLoop => .Some((0, LOOP_BARS))
+        .CopyLoop => if s.section() != .Some((0, LOOP_BARS)) { .Some((0, LOOP_BARS)) } else { .None }
+        .CopyAgain => if s.section() != .Some((0, 2 * LOOP_BARS)) { .Some((0, 2 * LOOP_BARS)) } else { .None }
+        .HearArrangement => if s.section() is .None && !s.playing && s.cue != 0 { .Some((0, 1)) } else { .None }
+        _ => .None
     }
 }

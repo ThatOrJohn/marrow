@@ -77,3 +77,48 @@ test "each way in opens the right song" {
         assert again.song == one_bass()
     }
 }
+
+test "a starter song becomes a copy with a name of its own" {
+    provide { device.Sys, std.sys.MemFs } {
+        for i in 0..engine.SONG_STARTS.len() {
+            let s = State.new(one_bass(), "s.marrow")
+            start_from(mut s, "home/Mine $i", engine.starter_song(i))
+            assert s.leaving && s.next == .Some(.Song("home/Mine $i.marrow"))
+            let .Ok(mine) = open_next(.Song("home/Mine $i.marrow")) else { assert false; return }
+            assert mine.song == engine.starter_song(i) && !mine.dirty
+        }
+        // Never over a song that is there.
+        let t = State.new(one_bass(), "s.marrow")
+        start_from(mut t, "home/Mine 0", engine.starter_song(1))
+        assert !t.leaving && t.notice.len() > 0
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Home leads to the starter songs and back, and all of both screens fit" {
+    provide { device.Sys, std.sys.MemFs } {
+        let root = ui.key("root")
+        for welcome in [false, true] {
+            let s = State.new(one_bass(), "s.marrow")
+            s.songs = true
+            s.welcome = welcome
+            let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            let .Some(home) = w.rect_of(root.child("songs")) else { assert false; return }
+            assert home.y >= 0.0 && home.bottom() <= WIN_H
+            let .Some(b) = w.rect_of(root.child("songs").child("starts").child("go")) else { assert false; return }
+            w.input_with(mut s, ui.Input.Down { x: b.x + 9.0, y: b.y + 9.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            w.input_with(mut s, ui.Input.Up { x: b.x + 9.0, y: b.y + 9.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            assert s.songs && s.starting
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            let .Some(head) = w.rect_of(root.child("starts").child("head")) else { assert false; return }
+            let .Some(keys) = w.rect_of(root.child("starts").child("keys")) else { assert false; return }
+            assert head.y >= 0.0 && keys.bottom() <= WIN_H && w.rect_of(root.child("starts").child("s3").child("open")) is .Some(_)
+            w.input_with(mut s, ui.Input.Key { key: .Escape }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            assert s.songs && !s.starting && s.welcome == welcome
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

@@ -129,6 +129,10 @@ pub enum Msg {
     /// Put a preset, by its place in `State.shelf`, where the player is choosing.
     UsePreset(u64)
     MorePresets
+    /// A sound that comes with Marrow, by its number in `engine.STARTER_NAMES`.
+    UseStarter(u64)
+    /// While choosing an instrument's sound: the presets that the player saved, or the ready-made ones.
+    ShowSaved(bool)
     /// Ask what to call a preset of what is there, take in what is typed, then save it or don't.
     NamePreset
     Typed(str)
@@ -221,6 +225,9 @@ pub enum Msg {
     /// Show the ways to another song, or go on with this one.
     AskSongs
     BrowseLessons
+    /// Show the songs to start from, or start from one, by its number in `engine.SONG_STARTS`.
+    BrowseStarts
+    StartFrom(u64)
     BackHome
     NewSong
     OpenSong
@@ -277,6 +284,8 @@ pub struct State {
     /// The presets there were when the player last began to choose something, and which of them are on show.
     pub shelf: Vec<Shelved> = []
     pub shelf_page: u64 = 0
+    /// Whether saved presets are on show in place of an instrument's ready-made sounds.
+    pub saved: bool = false
     /// What the preset being saved would be called. Nothing else can be done until that is settled.
     pub naming: Option<str> = .None
     /// The first effect slot on show in the rack.
@@ -315,11 +324,14 @@ pub struct State {
     pub songs: bool = false
     pub welcome: bool = false
     pub learning: bool = false
+    /// Choosing a song to start from.
+    pub starting: bool = false
     pub first_label: str = "Start"
     pub recording_label: str = "Start"
     pub automation_label: str = "Start"
     pub mixing_label: str = "Start"
     pub beats_label: str = "Start"
+    pub arrange_label: str = "Start"
     pub sound_label: str = "Start"
     /// Where the player's songs are kept, unless they choose another place.
     pub home: str = ""
@@ -535,9 +547,9 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
 /// Whether `msg` would get in a recording's way, so that it has to end first.
 priv fn ends_recording(msg: Msg) -> bool {
     match msg {
-        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .RemoveTrack | .Command(_) | .Stems | .Context(_) => true
+        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .OpenSong | .Go(_) | .Export => true
+        .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
         _ => false
     }
@@ -546,6 +558,7 @@ priv fn ends_recording(msg: Msg) -> bool {
 /// Plays back the newest step of one history and records its opposite in the other.
 priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
     let step: Vec<engine.Cmd> = []
+    let free = s.free_track()
     // A press that changed nothing leaves an empty step: skip it.
     while step.is_empty() {
         let popped = if undo { (try s.undo.pop()).ok() } else { (try s.redo.pop()).ok() }
@@ -566,7 +579,18 @@ priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
     s.pending_snapshot = true
     // The step may have taken the selected track away.
     if s.track < engine.MASTER && !s.song.used(s.track) { s.track = s.song.first_track() }
-    s.picking = .None
+    // Whoever is trying instruments and sounds goes back through them, as far as the choice for a new track.
+    s.picking = if s.lesson is .Some(_) { .None } else {
+        match s.picking {
+            .Some(.Slot { strip, slot: 1 }) => .Some(if s.song.used(strip) { .Slot { strip, slot: 1 } } else { .NewTrack })
+            .Some(.NewTrack) => match free {
+                .Some(t) => .Some(if s.song.used(t) { .Slot { strip: t, slot: 1 } } else { .NewTrack })
+                .None => .Some(.NewTrack)
+            }
+            _ => .None
+        }
+    }
+    if s.voicing() is .Some(t) { s.track = t }
 }
 
 /// One undo step made of several edits.
@@ -653,7 +677,7 @@ fn start_track(mut s: State, t: u64, kind: u64) needs { device.Sys } {
     if kind == engine.AUDIO { s.page = .Notes }
 }
 
-priv fn blank_track(mut s: State, t: u64, kind: u64) needs { device.Sys } {
+fn blank_track(mut s: State, t: u64, kind: u64) needs { device.Sys } {
     start_track(mut s, t, kind)
     if kind == engine.SAMPLER { s.notice = "Press I to choose a WAV file for the sampler to play" }
 }
@@ -826,7 +850,10 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .Ask(what) => {
             s.picking = if s.picking == .Some(what) { .None } else { .Some(what) }
-            if s.picking is .Some(_) { look_on_shelf(mut s) }
+            if s.picking is .Some(_) {
+                look_on_shelf(mut s)
+                s.saved = false
+            }
         }
         .Cancel => {
             s.picking = .None
@@ -835,6 +862,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.songs = false
             s.welcome = false
             s.learning = false
+            s.starting = false
         }
         .FirstTrack(kind) => if s.song.first_track() == engine.MASTER && kind > 0 && kind < engine.kinds_for(1) {
             blank_track(mut s, 0, kind)
@@ -850,16 +878,14 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .Choose(kind) => {
             match s.picking {
-                .Some(.NewTrack) => if s.free_track() is .Some(t) {
-                    blank_track(mut s, t, kind)
-                }
+                .Some(.NewTrack) | .Some(.Slot { slot: 1, .. }) => use_instrument(mut s, kind)
                 .Some(.Slot { strip, slot }) => {
                     edit_all(mut s, s.song.install(strip, slot, kind))
                     show_slot(mut s, slot)
+                    s.picking = .None
                 }
                 .None => ()
             }
-            s.picking = .None
         }
         .MoveBack { slot } => move_back(mut s, slot)
         .GroupBack { slot } => edit_all(mut s, s.song.group_back(s.track, slot))
@@ -870,6 +896,11 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.picking = .None
         }
         .UsePreset(i) => use_preset(mut s, i)
+        .UseStarter(i) => use_starter(mut s, i)
+        .ShowSaved(on) => {
+            s.saved = on
+            s.shelf_page = 0
+        }
         .MorePresets => s.shelf_page = if (s.shelf_page + 1) * SHELF < s.on_shelf().len() { s.shelf_page + 1 } else { 0 }
         .NamePreset => name_preset(mut s, mut cmds)
         .Typed(name) => if s.naming is .Some(_) { s.naming = .Some(name.clone()) }
@@ -1091,9 +1122,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.notice = "Couldn't save ${s.path}"
         }
         .CloseAnyway => { clear_snapshot(mut s); close(mut s, mut cmds) }
-        .AskSongs => { s.songs = !s.songs; s.learning = false }
+        .AskSongs => { s.songs = !s.songs; s.learning = false; s.starting = false }
+        .BrowseStarts => { s.songs = true; s.learning = false; s.starting = true; s.notice = "" }
+        .StartFrom(i) => ask_for_start(mut s, i)
         .BrowseLessons => {
             s.learning = true
+            s.starting = false
             s.songs = true
             s.first_label = lesson_label(.First, s.home)
             s.recording_label = lesson_label(.Recording, s.home)
@@ -1101,8 +1135,9 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.mixing_label = lesson_label(.Mixing, s.home)
             s.beats_label = lesson_label(.Beats, s.home)
             s.sound_label = lesson_label(.Sound, s.home)
+            s.arrange_label = lesson_label(.Arranging, s.home)
         }
-        .BackHome => s.learning = false
+        .BackHome => { s.learning = false; s.starting = false }
         .NewSong => ask_for_new(mut s)
         .OpenSong => ask_for_song(mut s)
         .Go(to) => go(mut s, to.clone())
