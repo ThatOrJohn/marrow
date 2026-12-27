@@ -50,6 +50,10 @@ blood run --release app.mic.main              # opens the microphone for ten sec
 
 Click **Help ?** to expand Quick Help below the rack. Click **Hide help** to restore the usual editor hints. **?** toggles the panel from the keyboard. Point at controls in the top bar, track list, editors, Live grid, mixer and rack to see what they do. Try hovering over a knob to learn what to listen for. Use **Tab** and **Shift-Tab** to read about the next or previous focusable control without activating it. Point at another control to see its hint, then move into empty space to return to the keyboard hint.
 
+If you can't hear anything, open **Help ? → No sound?**. Select a track to check its playback. The panel stays open as you change tracks or fix a problem. **Clear solo** turns off all active solos in one undoable step. **Unmute** affects only the selected track. For a level at zero, open **Show Mixer** and raise the indicated fader slowly.
+
+Choose **Check input** to check the Mac’s default input and microphone permission without starting the microphone. After changing devices or permissions, choose **Recheck**. Use **Playback** to return to track checks or **Done** to return to Quick Help.
+
 Click empty space to clear focus and select a track with **Cmd-Up** or **Cmd-Down** to check for common playback problems, including mute, solo, missing clips, empty patterns and a level at zero. Help leaves the song and playback alone. Notices take priority over hints.
 
 When a lesson covers what you are pointing at, Quick Help shows **Show me how**. Keep the pointer there, or reach the control with **Tab**, and press **Cmd-L** to open the lesson. It has its own practice song, and Osso asks about unsaved changes first. To come back, press **Home**, then **Open song**.
@@ -81,6 +85,16 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 - **Arrangement** takes 10 steps. Copy a four-bar loop until it is sixteen bars long, then take parts away to make an intro, a breakdown and an ending.
 
 Each lesson has its own practice song in `Music/Osso`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
+
+### Compare two sounds
+
+Click **A** or **B** in the lesson strip to start a listening example. Switch back and forth without restarting the loop. The highlighted button shows what you hear. Both settings are examples. **My mix** restores your own setting while playback continues. Stopping, editing or leaving the step also restores it.
+
+- In **Record audio** after a take, or in **Mixing** on Strings, compare dry sound with reverb.
+- In **Beats & Rhythm**, compare light and heavy master compression. From the Swing step onward, compare straight and swung sixteenths.
+- In **Sound Design**, compare bright and dark filter settings on Strings.
+
+Automatic step changes pause during the comparison. The buttons stay hidden during recording and when an automation lane controls the setting.
 
 ### Make your first song
 

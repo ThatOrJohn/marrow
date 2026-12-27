@@ -791,6 +791,7 @@ priv fn turn_page(mut s: State, on: bool) needs { std.sys.Fs } {
 /// something to wait for or to show, so that the window keeps ticking.
 fn mind_lesson(mut s: State, ticked: bool) -> bool needs { std.sys.Fs } {
     let .Some(l) = s.lesson else { return false }
+    if s.preview_side is .Some(_) { return true }
     let done = s.step_done()
     if !done {
         l.open = true

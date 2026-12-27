@@ -179,20 +179,25 @@ Each lesson has a separate practice song and bookmark. **Save** keeps the edits 
 
 **Show me how** arrived in 0.8.2. When a lesson covers the control being explained, Quick Help names it and Cmd-L opens it. `lesson_about` in `app/help.blood` holds the links. Quick Help also notices a track or master level at zero.
 
+Quick Help now includes listening experiments for Level, Pan, Reverb, Delay, Swing, Cutoff, Attack, Release, Tight and Mix.
+
+**Help ? → No sound?** checks the selected track, master level and playback mode. It offers undoable solo and mute fixes, editor shortcuts and an on-demand check for a default recording input and microphone permission.
+
+Learn’s **A/B** buttons compare dry and reverberant takes or strings, light and heavy drum-loop compression, straight and swung timing, and bright and dark filters. **My mix** restores the player’s setting.
+
 #### P0 · Check what players can do unaided
+
+Use the [playtest guide](learn-playtest.md) for both sessions.
 
 - **[Starter]** Watch someone new to DAWs make a first song without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Keep the first lesson short.
 - **[Starter]** Ask a player to switch between two unfinished lessons, reopen Osso the next day and resume both. Check whether Save, Resume and Review behave as they expect.
 
 #### P1 · Connect help to lessons and troubleshoot playback
 
-- **[Starter]** Add an experiment to Quick Help entries. Explain what to listen for and offer a short experiment, such as changing the Strings reverb send while the beat loops.
 - **[Core]** Share control descriptions and shortcuts across tooltips, Quick Help, lessons, searchable help and the keyboard reference.
-- **[Core]** Expand the current checks into **Why can't I hear anything?** on demand. Check disconnected inputs, recording setup and empty arrangements. Offer to show the relevant control or apply a specific fix, such as **Clear solo**.
 
 #### P2 · Hear the difference and work in an open song
 
-- **[Core]** Let players compare the same loop before and after a change. Try dry and reverberant vocals, drums with and without compression, straight and swung rhythms, and different filter settings.
 - **[Core]** Guide a task in the player's own song, such as a fade, vocal take or export. Keep changes undoable and offer a practice copy before experimenting.
 
 #### P3 · Practice independently and expand the tracks
