@@ -152,11 +152,53 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 ## Alongside every milestone
 
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good.
-- **A tutorial.** Someone who has never used a DAW should be able to make a song by following it. It should explain what each thing is for, not only which button to press, and checks we ask of a player should be written the same way. Built on 2026-12-25: `app.learn.main` goes from an empty window to a short saved song in 20 steps, with moving pictures for what is easier to see than to read. Tested by pressing whatever it outlines until the song is finished. Still to do: have someone new to DAWs follow it, and listen to the song it makes.
-- **[Starter]** More lessons, one at a time: modulators, automation, splits, presets, and recording audio. The steps in the README are the starting point. Pattern: `app/lesson.blood`.
+- **Teach each feature.** Update [in-app help and lessons](#in-app-help-and-lessons) as controls change. Explain what each action is for in the checks we ask players to try, too.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
 - **Window basics.** 0.4.0 adds recovery snapshots, keyboard track navigation, screen reader announcements and wider Arrange and Mixer layouts. **[Core]** Expand the remaining editors and support smaller windows. **[Starter]** More keyboard and VoiceOver coverage for knobs and grids.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Core]**, always.
+
+### In-app help and lessons
+
+Keep **Make Your First Song** short. Built on 2026-12-25, `app.learn.main` goes from an empty window to a saved song in 20 steps. It shows moving pictures and checks the song as you work, so you can take another route, undo a step or come back later. Following the outlines works in testing. We still need to see what a new player learns.
+
+#### P0 · Test the first song and add Quick Help
+
+- Watch someone new to DAWs try the tutorial without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Fix confusing steps before adding more.
+- Let `?` toggle a small, collapsible **Quick Help** panel. Follow pointer hover and keyboard focus without taking focus or interrupting playback. Cover each control's purpose, when to use it, what to listen for, shortcuts and gestures. Offer a small experiment and a **Show me how** link where there's a lesson.
+- For example, on a compressor's **Attack** knob, explain how a slower attack lets more of the initial hit through. Invite the player to turn it up slowly over a drum loop.
+- Keep one source for control descriptions and shortcuts across tooltips, Quick Help, lessons, searchable help and the keyboard reference.
+
+#### P1 · Open Learn and get unstuck
+
+- Let players start any lesson from **Learn**, skip ahead and resume individual lessons without prerequisites. Aim for 3–8 minutes per follow-up lesson. Open a suitable practice song and leave the player with something musical they made.
+- **[Starter]** Write one lesson at a time, starting with recording, automation and mixing. Use the README walkthroughs and `app/lesson.blood`. Keep the checks based on what changed in the song.
+- Add **Why can't I hear anything?** on demand. Check the current song and devices for soloed or muted tracks, disconnected inputs, an empty arrangement and recording setup problems. Explain the cause and offer to show the relevant control or apply a specific fix. For example, if the drums are soloed and the bass is silent, offer **Show me** and **Clear solo**.
+
+#### P2 · Hear the difference and try it in your song
+
+- Let players switch between before and after in help while the same passage loops. Try dry and reverberant vocals, drums with and without compression, straight and swung rhythms, and different filter settings.
+- Start a guided task from help in the open song. Walk through a fade, punchier drums, a vocal take, movement in a sound or an export. Make edits undoable and offer a practice copy before experimenting.
+
+#### P3 · Practice independently and expand the tracks
+
+After a lesson, offer an optional challenge with a musical goal and no highlighted controls. For example, ask the player to fade out the last four bars on a different track. Check the result and let them ask for a hint.
+
+Build out these tracks as the features arrive, starting with the P1 lessons. Keep advanced lessons open to anyone.
+
+| Track | What to try |
+| --- | --- |
+| Your First Song | Make a beat, bass line and tune, arrange them, add echo, mix and save |
+| Beats & Rhythm | Vary velocity, add swing and write a fill |
+| Melody & Harmony | Build bass lines and chords from scales and layer parts |
+| Recording | Set up a microphone, record and edit takes |
+| Sound Design | Shape oscillators with envelopes, filters and modulators |
+| Arrangement | Build sections, transitions and automation |
+| Mixing | Set gain, use EQ and compression, place sounds with spatial effects |
+| Live Performance | Launch clips and move between scenes |
+| Finishing & Sharing | Check final levels, export and share a song |
+| Power User | Use shortcuts, routing, splits and presets to speed up repeated work |
+
+**Done when** a beginner can finish and share a song without leaving Marrow for instructions, and an experienced player can hide all teaching aids and work uninterrupted.
 
 ## Paying for it
 
