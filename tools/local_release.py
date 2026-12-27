@@ -17,7 +17,7 @@ def check_head():
     if git("status", "--porcelain"):
         raise ValueError("Commit or stash local changes before building a release")
     sha = git("rev-parse", "HEAD")
-    remote = git("ls-remote", "https://github.com/ThatOrJohn/marrow.git", "refs/heads/main")
+    remote = git("ls-remote", "https://github.com/ThatOrJohn/osso.git", "refs/heads/main")
     if not remote or remote.split()[0] != sha:
         raise ValueError("Only the current GitHub main commit can be released")
     return sha
@@ -50,7 +50,7 @@ def main():
     path = Path(f"build/Osso-{version}.zip")
     print(path, release.verify(path, release.info(), sha))
     if args.publish:
-        release.publish_checked(version, sha, "ThatOrJohn/marrow")
+        release.publish_checked(version, sha, "ThatOrJohn/osso")
 
 
 if __name__ == "__main__":

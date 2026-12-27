@@ -36,7 +36,7 @@ done
 cp LICENSE "$app/Contents/Resources/Licenses/Osso.txt"
 cp "$home/LICENSE" "$app/Contents/Resources/Licenses/Blood.txt"
 cp "$home/THIRD-PARTY-NOTICES.md" "$home/UNICODE-LICENSE.txt" "$app/Contents/Resources/Licenses/"
-echo "Osso $version, built from https://github.com/ThatOrJohn/marrow at $(git rev-parse HEAD)$suffix" >"$app/Contents/Resources/Licenses/Source.txt"
+echo "Osso $version, built from https://github.com/ThatOrJohn/osso at $(git rev-parse HEAD)$suffix" >"$app/Contents/Resources/Licenses/Source.txt"
 
 if [ -n "${SIGN:-}" ]; then stamp=--timestamp; else stamp=--timestamp=none; fi
 codesign --force --options runtime $stamp --entitlements tools/entitlements.plist --sign "${SIGN:--}" "$app"
