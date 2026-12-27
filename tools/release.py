@@ -57,7 +57,7 @@ def notes(version, digest):
     return intro + f"""For Apple Silicon Macs running macOS 15 or later.
 
 Download **Osso-{version}.zip** below and unzip it. This build isn't notarized by Apple.
-If macOS blocks it, follow the [first-launch instructions](https://github.com/ThatOrJohn/marrow/blob/v{version}/README.md#opening-it-the-first-time).
+If macOS blocks it, follow the [first-launch instructions](https://github.com/ThatOrJohn/osso/blob/v{version}/README.md#opening-it-the-first-time).
 
 Osso is free software under the GPL, version 3 or later.
 

@@ -2,7 +2,7 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), inspired by Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation. It isn't connected with any of them. macOS on Apple Silicon.
 
-[Download the app](https://github.com/ThatOrJohn/marrow/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Osso from source, install [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), then run `blood pkg fetch` once in this folder.
+[Download the app](https://github.com/ThatOrJohn/osso/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Osso from source, install [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), then run `blood pkg fetch` once in this folder.
 
 ## The app
 
@@ -17,7 +17,7 @@ It opens on a choice of the tutorial, a new song, one of yours, or the demo. **H
 
 ### Opening it the first time
 
-The first time, macOS says **"Osso.app" Not Opened**, and that Apple could not verify it is free of malware. That is because this copy isn't notarized by Apple, which takes a paid membership. It doesn't mean that anything was found. If you got it from somewhere you trust, such as the [releases page](https://github.com/ThatOrJohn/marrow/releases/latest):
+The first time, macOS says **"Osso.app" Not Opened**, and that Apple could not verify it is free of malware. That is because this copy isn't notarized by Apple, which takes a paid membership. It doesn't mean that anything was found. If you got it from somewhere you trust, such as the [releases page](https://github.com/ThatOrJohn/osso/releases/latest):
 
 1. Press **Done**, not **Move to Trash**.
 2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**.
