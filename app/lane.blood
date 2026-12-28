@@ -48,6 +48,7 @@ fn State.control_spot(s: State, p: u64) -> f32 {
 
 /// What knob `p` is set to now: its lane's value where the song is, unless a hand is on it.
 pub fn State.reads(s: State, p: u64) -> f32 {
+    if s.preview_side is .Some(_) && p == s.preview_knob { return s.preview_value }
     let spot = s.control_spot(p)
     if s.song.lanes[p].is_empty() || spot < 0.0 { return s.song.params[p] }
     if s.gesture is .Knob { p: held, .. } { if held == p && s.touching { return s.song.params[p] } }
