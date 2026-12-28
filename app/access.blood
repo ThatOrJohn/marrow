@@ -29,9 +29,6 @@ fn knob_description(s: State, p: u64) -> str {
 
 /// Only the setting, for a player who is already turning the knob.
 fn knob_value(s: State, p: u64) -> str {
-    let t = p / engine.KNOBS / engine.SLOTS
-    let slot = p / engine.KNOBS % engine.SLOTS
-    let k = p % engine.KNOBS
     if s.armed is .Some(x) {
         let d = reach(s.song, x, p)
         let n = percent(d.abs())
@@ -39,7 +36,14 @@ fn knob_value(s: State, p: u64) -> str {
     }
     // The number would change all the time, and be read out each time.
     if s.playing && !s.song.lanes[p].is_empty() && s.control_spot(p) >= 0.0 && !(s.touching && s.turning == .Some(p)) { return "following its lane" }
-    let value = s.reads(p)
+    value_words(s, p, s.reads(p))
+}
+
+/// How a screen reader says value `value` of knob `p`.
+fn value_words(s: State, p: u64, value: f32) -> str {
+    let t = p / engine.KNOBS / engine.SLOTS
+    let slot = p / engine.KNOBS % engine.SLOTS
+    let k = p % engine.KNOBS
     if slot >= 2 && k == 1 && s.song.device(t, slot) == engine.DUCK {
         let key = engine.key_of(value)
         if key == 0 { return "Kicks" }
@@ -62,7 +66,13 @@ fn grid_speech(s: State) -> str { if s.steering { s.spoken.clone() } else { "Not
 /// The same for the timeline.
 fn bars_speech(s: State) -> str { if s.steering { s.spoken.clone() } else { "Timeline. ${s.bar_text()}" } }
 
-/// Says what a key did to the notes or clips: as the grid's value, or as an announcement if the focus is elsewhere.
+/// The same for an automation lane.
+fn lane_speech(s: State) -> str { if s.steering { s.spoken.clone() } else { "Automation lane, ${s.lane_title(s.lane())}. ${s.lane_text()}" } }
+
+/// The controls that say by themselves what a key did in them.
+fn speaks(id: ui.Id) -> bool { id == roll_grid() || id == clips_grid() || id == lane_grid_id() }
+
+/// Says what a key did to the notes, clips or points: as the grid's value, or as an announcement if the focus is elsewhere.
 fn say(mut s: State, text: str) {
     s.spoken = text.clone()
     s.said += 1
@@ -76,7 +86,7 @@ fn track_focus(mut s: State, focus: ui.Id) {
     if focus == s.focused { return }
     s.focused = focus
     // The first arrow key in the notes moves the focus there itself.
-    s.left_control = !(s.steering && (focus == roll_grid() || focus == clips_grid()))
+    s.left_control = !(s.steering && speaks(focus))
 }
 
 /// After each event, because moving the focus sends no message.

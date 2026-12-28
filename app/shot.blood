@@ -341,6 +341,14 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         close.span = 4
         close.lane_left = 12
         let h = shoot("${args[0]}/lane.png", move close)
+        let keys_lane = mid_song(2, .Automate)
+        for (bar, v) in shape { keys_lane.song.apply(.Point { p: engine.param(2, 0, 0), at: bar * engine.BAR, v: (v * 65535.0).to_u64() }) }
+        keys_lane.knob = engine.param(2, 0, 0)
+        keys_lane.span = 16
+        keys_lane.lane_on = true
+        keys_lane.lane_at = 6 * engine.BAR
+        keys_lane.lane_v = .Some(45000)
+        let cursor = shoot("${args[0]}/lane_cursor.png", move keys_lane)
         // An audio track: a split vocal with fades, one clip selected, and a take coming in.
         let i = shoot("${args[0]}/audio.png", with_audio(mid_song(6, .Notes)))
         let j = shoot("${args[0]}/arrange_audio.png", with_audio(mid_song(6, .Arrange)))
@@ -424,6 +432,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && blank && grid && console && packed && b && c && d && e && f && g && h && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs && export && buses && ducks { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && blank && grid && console && packed && b && c && d && e && f && g && h && cursor && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs && export && buses && ducks { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

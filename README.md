@@ -74,6 +74,12 @@ On the **Arrange** page, press an arrow key to show a cursor, a white outline ar
 
 Try it: build a drum part by pressing **Enter**, then **Right**, four times. On an audio track the cursor only reads out where there is audio. To move or delete a clip, click it first.
 
+**Automate from the keyboard**
+
+On the **Automate** page, press an arrow key with no points selected to show a cursor, a white square on the curve. **Left** and **Right** follow the curve by one grid line. **Up** and **Down** set a height for a new point, one percent or one BPM at a time, or ten with **Shift**. **Enter** puts a point there. On a point, **Enter** moves it to the height you set, or erases it if you set none. **Delete** erases it too. **Option-Left** and **Option-Right** jump from point to point, which also finds recorded points between grid lines. To move a point along the song, press **Shift-Enter** to select it and use the arrows, then **Escape** to go back to the cursor. A second **Escape** hides it. VoiceOver reads the bar, beat and value, then only what changed.
+
+Try it: fade out the end of the demo. Press **Master** at the bottom of the track list, then **Automate**. The top left of the page says **Master, Level**. If the arrows turn a knob, press **Escape** first. Press **Right** until you reach bar 13, then **Enter**. Go on to bar 17, hold **Down** until the value is 0, and press **Enter**. Play from bar 13 in **Song** to hear the music fade.
+
 ### VoiceOver in the rack and mixer
 
 Use Tab or VoiceOver navigation to find a control. Osso exposes knobs, faders and sends as buttons. Press **VO-Space** to focus one and hear its current setting and adjustment keys. Use the arrow keys to change it, holding Option for finer steps. If Quick Nav is using the arrows, turn it off first. **Cmd-Z** undoes the last step.
@@ -375,8 +381,10 @@ On the Automate page, press a knob to see its lane. A mark under a knob means it
 | Drag a point | Move it, with the rest of the selection |
 | Cmd-drag, Cmd-click, Cmd-A, Escape | Select a box, one more point, everything, nothing |
 | Option-drag, or Cmd-C and Cmd-V | Copy. Pasting into the same lane carries on after the original |
-| Arrow keys, Shift-Up, Shift-Down | Move the selection by a grid line, 1% or 10% |
-| Delete | Erase the selection |
+| Arrow keys, Shift-Up, Shift-Down | Move the selection by a grid line, 1% or 10%. With nothing selected, move the cursor |
+| Enter, Shift-Enter | Add, move or erase a point at the cursor, or select it |
+| Option-Left, Option-Right | Jump to the point before or after |
+| Delete | Erase the selection, or the point at the cursor |
 | Shift-drag | Draw a straight line |
 | Control-drag | Erase points |
 | Scroll | See other bars, when zoomed in |
