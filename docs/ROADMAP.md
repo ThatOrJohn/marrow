@@ -110,7 +110,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 - Up to twelve effects per track, in a chain that can split into parallel branches, as in Bitwig. Built on 2026-12-25. Tested by adding up branches rendered alone, by rewiring a steady tone, and by comparing two version 7 songs from before and after, which bounce to the same bytes. Still to do: follow the steps for splitting in the README, and listen. A branch can't be split again yet.
 - Three modulators inside every device, which can follow its notes. Built on 2026-12-25. Tested by following them block by block, and by comparing two songs from before and after, which bounce to the same bytes. Still to do: follow the steps for **Mod** in the README, and listen. They act on a whole track, not on each voice.
-- Groups of effects, and presets of an effect, a group or a track's whole rack. Built on 2026-12-25. Tested by loading a preset into another song and comparing the sound, sample for sample, by editing a rack at random and checking its groups after each edit, and by comparing the demo from before and after, which bounces to the same bytes. Still to do: follow the steps for presets in the README, and listen. 24 starter sounds come with the app since 0.9.0. Still to do: listen to each and adjust the ones that don't earn their place. A group has no name or knobs of its own.
+- Groups of effects, and presets of an effect, a group or a track's whole rack. Built on 2026-12-25. Tested by loading a preset into another song and comparing the sound, sample for sample, by editing a rack at random and checking its groups after each edit, and by comparing the demo from before and after, which bounces to the same bytes. Still to do: follow the steps for presets in the README, and listen. 24 starter sounds come with the app since 0.9.0. Still to do: follow the [listening checklist](listening-checklist.md) and adjust the ones that don't earn their place. A group has no name or knobs of its own.
 - **[Core]** Knobs on a group that each turn several of its devices' knobs, as in Reason's Combinator. They need slots in `params`, so the song and preset formats both change.
 - **[Starter]** More devices, one at a time. "Adding a device" in the architecture notes is the recipe, and the engine tests loop over every device. Someone still has to listen to each.
 
@@ -135,7 +135,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - 0.4.0 adds a stackable parametric Bell EQ.
 - Stems for tracks, buses with effects, and the shared returns. Built on 2026-12-26. A test adds them up and compares the sum with what goes into the master.
 - `app.bounce.main --lufs N` brings a bounce to a loudness target, with true peaks kept under -1 dBTP. Built on 2026-12-26. Tested with tones, and by bouncing the demo at several targets. Still to do: listen to the demo at -14 and at -9.
-- **[Starter]** Choosing a loudness target for **Export WAV** in the window. Pattern: `app/bounce.blood`.
+- **Shipped in 0.6.0** **Export WAV** in the window can aim for a loudness, from -36 to -6 LUFS.
 - The mixer page shows channels, buses, levels and meters. **[Starter]** Show send controls when there are too many channels for them to fit side by side.
 
 **Done when** a song can be mixed through buses, and its stems add up to the mix before the master.
@@ -151,7 +151,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ## Alongside every milestone
 
-- **Listen to it.** Tests show that sound comes out and stays in range, not that it is good.
+- **Listen to it.** Tests show that sound comes out and stays in range, not that it is good. The [listening checklist](listening-checklist.md) covers Phaser and the starter sounds.
 - **Teach each feature.** Update [in-app help and lessons](#in-app-help-and-lessons) as controls change. Explain what each action is for in the checks we ask players to try, too.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
 - **Window basics.** 0.4.0 adds recovery snapshots, keyboard track navigation, screen reader announcements and wider Arrange and Mixer layouts. **[Core]** Expand the remaining editors and support smaller windows. **[Starter]** More keyboard and VoiceOver coverage for knobs and grids.
