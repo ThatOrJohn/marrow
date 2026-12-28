@@ -1810,6 +1810,14 @@ test "Live arrows follow the visible rows and Enter launches only the focused pa
         w.invalidate()
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         assert w.a11y.speak(pad).contains("playing")
+        for key in [ui.KeyIn.Backspace, .Delete] {
+            w.input_with(mut s, .Key { key }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert w.focused() == pad && s.stopped[1] && !s.stopped[0] && s.capturing
+            w.input_with(mut s, .Key { key: .Enter }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert !s.stopped[1] && s.pattern[1] == 2 && s.pattern[0] == 1
+        }
         for key in [ui.KeyIn.Right, .Right, .Right, .Right, .Right, .Right, .Right, .Enter] {
             w.input_with(mut s, .Key { key }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
             let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)

@@ -554,6 +554,10 @@ priv fn live_target(s: State, t: u64, col: u64, dy: i64) -> ui.Id {
 priv fn live_keys(mut v: ui.View<Msg>, t: u64, col: u64, description: str) {
     v.describe(0, description)
     v.on_key(.Space, NONE, .TogglePlay)
+    if t != engine.MASTER {
+        v.on_key(.Backspace, NONE, .Fire { t, v: 0 })
+        v.on_key(.Delete, NONE, .Fire { t, v: 0 })
+    }
     v.on_key(.Up, NONE, .FocusLive { t, col, dy: -1 })
     v.on_key(.Down, NONE, .FocusLive { t, col, dy: 1 })
     v.on_key(.Left, NONE, .FocusLive { t, col: if col == 0 { 0 } else { col - 1 }, dy: 0 })

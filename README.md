@@ -123,7 +123,7 @@ From source, the song is saved as `first-song.osso` in the folder you ran it fro
 
 Open the demo and press **Live** (Cmd-5). Press **2** for the opening groove, **3** to bring in the lead and bells, then **5** for a breakdown. Each numbered column plays the corresponding pattern on every instrument. A dash is a rest. A pad shows a preview of the notes you wrote on the Notes page.
 
-**Play from the keyboard.** Press an arrow key to focus the first scene. Move down to a track and across to a pad, then press **Enter** to launch it. Move right past scene 8 to reach **Stop** for that track or **Stop all** in the header. VoiceOver reads the track, scene, pad contents and playback state. You can keep using the arrows and Enter during capture.
+**Play from the keyboard.** Press an arrow key to focus the first scene. Move down to a track and across to a pad, then press **Enter** to launch it. Press **Delete** or **Backspace** to stop just that track. Focus stays on the pad so **Enter** can launch it again. Move right past scene 8 to reach **Stop** for that track or **Stop all** in the header. VoiceOver reads the track, scene, pad contents and playback state. You can keep using the arrows and Enter during capture.
 
 **Add audio.** Import a WAV or record a take on an Audio track. Open Live and look for its waveform. Each column loops the bars shown at the top, including any part of a recording that crosses into those bars. While stopped, click **1 bar / scene** to cycle through 1, 2, 4 and 8 bars. At 2 bars per scene, the third column plays bars 5–6. At 8, the grid covers all 64 bars. This setting lasts until you change songs. Instrument patterns keep their own lengths.
 
