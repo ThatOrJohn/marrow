@@ -10,6 +10,30 @@ static void pressKey(OssoParameterSlider *slider, unichar key, NSEventModifierFl
         characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:0]];
 }
 
+// The element VoiceOver reaches, which is not the slider view itself.
+static id spoken(OssoParameterSlider *slider) {
+    return NSAccessibilityUnignoredDescendant(slider);
+}
+
+static void click(NSView *view) {
+    NSPoint at = [view convertPoint:NSMakePoint(NSMidX(view.bounds), NSMidY(view.bounds)) toView:nil];
+    NSEvent *(^mouse)(NSEventType) = ^(NSEventType type) {
+        return [NSEvent mouseEventWithType:type location:at modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:view.window.windowNumber
+            context:nil eventNumber:0 clickCount:1 pressure:1];
+    };
+    // Slider tracking blocks until it sees the release.
+    [NSApp postEvent:mouse(NSEventTypeLeftMouseUp) atStart:NO];
+    [view.window sendEvent:mouse(NSEventTypeLeftMouseDown)];
+}
+
+static void pressTab(NSWindow *window, BOOL back) {
+    NSString *text = back ? @"\x19" : @"\t";
+    [window sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:back ? NSEventModifierFlagShift : 0 timestamp:0 windowNumber:window.windowNumber
+        context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:48]];
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -23,10 +47,10 @@ int main(void) {
         assert(choice.doubleValue == 1);
         choice.parameterUnit = kAudioUnitParameterUnit_Boolean;
         choice.maxValue = 1;
-        assert([choice accessibilityPerformDecrement]);
-        assert([choice.accessibilityValueDescription isEqual:@"Off"]);
+        assert([spoken(choice) accessibilityPerformDecrement]);
+        assert([[spoken(choice) accessibilityValueDescription] isEqual:@"Off"]);
         pressKey(choice, NSUpArrowFunctionKey, 0);
-        assert([choice.accessibilityValueDescription isEqual:@"On"]);
+        assert([[spoken(choice) accessibilityValueDescription] isEqual:@"On"]);
 
         NSApp.mainMenu = [NSMenu new];
         for (NSString *title in @[@"Osso", @"Edit", @"View", @"Window"])
@@ -102,23 +126,32 @@ int main(void) {
                 OssoParameterSlider *slider = (OssoParameterSlider *)view;
                 if (slider.tag != kLowPassParam_CutoffFrequency) continue;
                 assert([slider.readout.stringValue hasSuffix:@" Hz"]);
-                assert([sheet makeFirstResponder:slider] && sheet.firstResponder == slider);
+                assert([[spoken(slider) accessibilityLabel] length]);
+                [sheet makeFirstResponder:nil];
+                for (int i = 0; i < 8 && sheet.firstResponder != slider; ++i) [sheet selectNextKeyView:nil];
+                assert(sheet.firstResponder == slider);
+                [sheet makeFirstResponder:nil];
+                click(slider);
+                assert(sheet.firstResponder == slider);
                 slider.floatValue = 1234;
                 assert([slider sendAction:slider.action to:slider.target]);
                 assert([slider.readout.stringValue isEqual:@"1234 Hz"]);
-                assert([slider.accessibilityValueDescription isEqual:@"1234 Hz"]);
-                assert([slider.accessibilityHelp containsString:@"Option"]);
+                assert([[spoken(slider) accessibilityValueDescription] isEqual:@"1234 Hz"]);
+                assert([[spoken(slider) accessibilityHelp] containsString:@"Option"]);
                 double step = (slider.maxValue - slider.minValue) / 100;
                 pressKey(slider, NSRightArrowFunctionKey, 0);
                 assert(fabs(slider.doubleValue - 1234 - step) < 0.001);
                 pressKey(slider, NSDownArrowFunctionKey, NSEventModifierFlagOption);
                 assert(fabs(slider.doubleValue - 1234 - 0.9 * step) < 0.001);
-                assert([slider.accessibilityValueDescription isEqual:slider.readout.stringValue]);
+                assert([[spoken(slider) accessibilityValueDescription] isEqual:slider.readout.stringValue]);
                 pressKey(slider, '0', 0);
                 assert(slider.floatValue == slider.factoryValue);
                 slider.doubleValue = slider.maxValue;
-                assert([slider accessibilityPerformIncrement] && slider.doubleValue == slider.maxValue);
-                assert([slider accessibilityPerformDecrement] && slider.doubleValue < slider.maxValue);
+                assert([spoken(slider) accessibilityPerformIncrement] && slider.doubleValue == slider.maxValue);
+                slider.floatValue = 1234;
+                assert([spoken(slider) accessibilityPerformIncrement]);
+                assert(fabs(slider.doubleValue - 1234 - step) < 0.001);
+                assert([spoken(slider) accessibilityPerformDecrement] && slider.doubleValue < slider.maxValue);
                 checked = YES;
             }
             [NSApp stopModalWithCode:NSAlertSecondButtonReturn];
@@ -127,6 +160,46 @@ int main(void) {
         AudioUnitParameterValue after;
         assert(!AudioUnitGetParameter(live->unit, kLowPassParam_CutoffFrequency, 0, 0, &after));
         assert(after == cutoff);
+        // Tab reaches every slider in a list too long to show at once, and scrolls to it.
+        d.componentSubType = kAudioUnitSubType_GraphicEQ;
+        Insert *eq = createInsert(AudioComponentFindNext(NULL, &d));
+        assert(eq);
+        checked = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSWindow *sheet = NSApp.modalWindow;
+            NSMutableSet *all = [NSMutableSet set], *reached = [NSMutableSet set];
+            NSMutableArray *pending = [NSMutableArray arrayWithObject:sheet.contentView];
+            while (pending.count) {
+                NSView *view = pending.lastObject;
+                [pending removeLastObject];
+                [pending addObjectsFromArray:view.subviews];
+                if ([view isKindOfClass:OssoParameterSlider.class]) [all addObject:view];
+            }
+            assert(all.count > 10);
+            // Two extra stops for the buttons, which join in when Keyboard navigation is on.
+            for (NSUInteger i = 0; i < all.count + 2; ++i) {
+                NSView *view = (NSView *)sheet.firstResponder;
+                if ([all containsObject:view]) {
+                    [reached addObject:view];
+                    assert(NSContainsRect(view.superview.visibleRect, view.frame));
+                }
+                pressTab(sheet, NO);
+            }
+            assert([reached isEqual:all]);
+            [reached removeAllObjects];
+            NSView *bottom = all.anyObject;
+            for (NSView *view in all) if (view.frame.origin.y < bottom.frame.origin.y) bottom = view;
+            [sheet makeFirstResponder:bottom];
+            for (NSUInteger i = 0; i < all.count; ++i) {
+                if ([all containsObject:sheet.firstResponder]) [reached addObject:sheet.firstResponder];
+                pressTab(sheet, YES);
+            }
+            assert([reached isEqual:all]);
+            checked = YES;
+            [NSApp stopModalWithCode:NSAlertSecondButtonReturn];
+        });
+        assert(!configure(eq, eq, @"Graphic EQ Test") && checked);
+        dispose(eq);
         float x[128] = {1,1}, y[128] = {1,1};
         assert(daw_au_render(x, 128, 0) == 0 && daw_au_render(y, 128, 1) == 0);
         assert(x[0] != 1 && x[0] != 0);
