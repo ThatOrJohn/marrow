@@ -200,7 +200,7 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         for t in 0..engine.TRACKS {
             if h == live.child("row$t").child("stop") { return "Stop this track while the rest of the scene keeps looping." }
         }
-        return "Pad  ·  Launch a single part without changing the other tracks. Yellow means it is queued."
+        return "Pad  ·  Use the arrows to choose a pad and Enter to launch just that track. Yellow means queued."
     }
     let ed = middle.child("editor")
     if within(s, h, ed, mut v) { return tool_help(s, ed, h, mut v) }

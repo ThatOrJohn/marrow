@@ -97,6 +97,8 @@ pub enum Msg {
     Show(Page)
     /// Track or whole column (MASTER), with zero for stop.
     Fire { t: u64, v: u64 }
+    /// The header is MASTER. The column after the last scene stops a row.
+    FocusLive { t: u64, col: u64, dy: i64 }
     Capture
     LiveSpan
     /// Play the timeline, or loop each track's current pattern.
@@ -910,7 +912,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
     if s.capturing {
         match msg {
             .Fire { .. } => if !s.playing { return }
-            .Tick | .Look | .Capture | .ToggleHelp | .ToggleSoundCheck | .CheckInput | .CheckPlayback | .ToggleMetronome => ()
+            .FocusLive { .. } | .Tick | .Look | .Capture | .ToggleHelp | .ToggleSoundCheck | .CheckInput | .CheckPlayback | .ToggleMetronome => ()
             .TogglePlay | .Record | .Escape | .LeaveKnob => { halt(mut s); return }
             .Close => halt(mut s)
             _ => { s.notice = "Stop capture before editing the song."; return }
@@ -939,6 +941,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
                 if s.launching { begin_live(mut s) }
             }
         }
+        .FocusLive { t, col, dy } => cmds.focus(live_target(s, t, col, dy))
         .Fire { t, v } => fire(mut s, t, v)
         .Capture => {
             capture(mut s)
