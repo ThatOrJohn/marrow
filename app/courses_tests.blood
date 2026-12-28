@@ -433,13 +433,13 @@ test "the new lessons change what is heard" {
     }
 }
 
-test "all eight lessons fit on the Learn screen and answer to their keys" {
+test "all nine lessons fit on the Learn screen and answer to their keys" {
     provide { device.Sys, std.sys.MemFs } {
         let root = ui.key("root").child("learn")
-        let rows: [(Course, str, u32); 8] = [
+        let rows: [(Course, str, u32); 9] = [
             (.First, "first", '1'), (.Recording, "recording", '2'), (.Automation, "automation", '3')
             (.Mixing, "mixing", '4'), (.Beats, "beats", '5'), (.Sound, "sound", '6')
-            (.Arranging, "arranging", '7'), (.Performance, "performance", '8'),
+            (.Arranging, "arranging", '7'), (.Performance, "performance", '8'), (.Shaping, "shaping", '9'),
         ]
         let last: f32 = 0.0
         for (course, id, key) in rows {
@@ -703,6 +703,150 @@ test "Live Performance retries when stopped before the first bar or while scene 
             assert s.task() == .Some(.LiveReturn) && !s.step_done()
             assert s.notice.starts_with("Try again")
         }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+priv fn drag_knob(mut s: State, p: u64, v: f32) needs { device.Sys, std.sys.Fs } {
+    assert s.aims_at(.KnobDown(p))
+    act(mut s, [.KnobDown(p), .DragTo((v - s.song.params[p]) * 160.0), .Release])
+}
+
+test "the EQ and buses lesson shapes two tracks and moves them on one fader" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Shaping)
+        let was = s.song.clone()
+        assert s.task() == .Some(.ShapeIntro) && s.song.valid() && s.song.length() == 4
+        // The strings and the drums start without effects, so nothing is done already.
+        for t in 0..4u64 { assert s.song.last_effect(t) == 1 && s.song.settings[engine.ROUTE + t] == 0 }
+        act(mut s, [.NextStep])
+        press_on(mut s)
+        assert s.playing && s.step_done()
+        act(mut s, [.NextStep, .Track(3)])
+        assert s.task() == .Some(.AddEq) && s.aims_at(.Track(2)) && comparison(s) is .None
+        act(mut s, [.Track(2)])
+        assert s.aims_at(.InsertEffect(BELL_EQ))
+        // An EQ on another track doesn't count.
+        act(mut s, [.Track(1), .InsertEffect(BELL_EQ)])
+        assert !s.step_done()
+        act(mut s, [.Undo, .Track(2), .InsertEffect(BELL_EQ)])
+        assert s.step_done() && comparison(s) is .Some(_)
+        act(mut s, [.NextStep])
+        let eq = engine.param(2, 2, 0)
+        drag_knob(mut s, eq, 0.35)
+        assert s.step_done()
+        act(mut s, [.NextStep, .TogglePlay])
+        assert s.aims_at(.TogglePlay)
+        act(mut s, [.TogglePlay])
+        drag_knob(mut s, eq + 1, 0.25)
+        assert s.step_done()
+        act(mut s, [.Undo])
+        assert !s.step_done()
+        act(mut s, [.Redo, .NextStep])
+        assert s.task() == .Some(.AddSqueeze) && s.aims_at(.Track(0))
+        press_on(mut s)
+        assert s.step_done() && s.song.device(0, 2) == SQUEEZE
+        act(mut s, [.NextStep, .Undo])
+        // Without its compressor, the step sends the player back.
+        assert s.aims_at(.LastStep)
+        act(mut s, [.Redo])
+        drag_knob(mut s, engine.param(0, 2, 0), 0.75)
+        assert s.step_done()
+        act(mut s, [.NextStep, .Save])
+        assert lesson_label(.Shaping, "home") == "Resume  ·  8 / 13"
+        let b = reopened(.Shaping)
+        assert b.task() == .Some(.GroupStrings) && b.page == .Mixer && b.song == s.song
+        act(mut b, [.Show(.Arrange)])
+        assert b.aims_at(.Show(.Mixer))
+        press_on(mut b)
+        assert b.step_done() && b.song.settings[engine.ROUTE + 2] == 1
+        act(mut b, [.NextStep])
+        // One press too many goes to Bus B, and the button leads round again.
+        act(mut b, [.Edit(.Setting { i: engine.ROUTE + 3, v: 2 })])
+        assert !b.step_done()
+        press_on(mut b)
+        assert b.step_done() && b.song.settings[engine.ROUTE + 3] == 1
+        act(mut b, [.NextStep])
+        // The lesson asks for about 65. A bus reads 100 where its gain is 1.
+        drag_knob(mut b, engine.param(engine.BUS, 0, 0), 0.65 / 1.5)
+        assert readout(b, engine.param(engine.BUS, 0, 0)) == "65"
+        assert b.step_done()
+        act(mut b, [.Edit(.Setting { i: engine.ROUTE + 2, v: 0 })])
+        assert !b.step_done() && b.aims_at(.LastStep)
+        act(mut b, [.Undo, .NextStep, .TogglePlay, .NextStep, .Save, .NextStep])
+        assert b.task() == .Some(.ShapeFinish) && lesson_label(.Shaping, "home") == "Review"
+        assert b.song.notes == was.notes && b.song.timeline == was.timeline
+        // Without its bookmark, the song says how far the player got.
+        std.sys.write_text("home/EQ and buses.osso/.eq-step", "nope")?
+        assert reopened(.Shaping).task() == .Some(.StopPractice)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+/// The lesson's first bar, which has every part in it and is quicker to render than all four.
+priv fn first_bar(p: engine.Project) -> Vec<f32> {
+    let short = p.clone()
+    for t in 0..4u64 { for bar in 1..LOOP_BARS { short.apply(.Clip { t, bar, v: 0 }) } }
+    engine.bounce(short).samples.clone()
+}
+
+/// How far apart two renders are, next to the first one's own loudness.
+priv fn apart(x: Vec<f32>, y: Vec<f32>) -> f64 {
+    let all: f64 = 0.0
+    let gap: f64 = 0.0
+    for i in 0..x.len() {
+        let (p, q) = (x[i].to_f64(), y[i].to_f64())
+        all += p * p
+        gap += (q - p) * (q - p)
+    }
+    gap / all
+}
+
+test "the EQ and compressor in the lesson can be heard" {
+    let p = shape_song()
+    let plain = first_bar(p)
+    for c in p.install(2, 2, BELL_EQ) { p.apply(c) }
+    p.apply(.Param { p: engine.param(2, 2, 0), v: 0.35 })
+    p.apply(.Param { p: engine.param(2, 2, 1), v: 0.5 })
+    // Flat is flat.
+    assert apart(plain, first_bar(p)) < 0.000001
+    p.apply(.Param { p: engine.param(2, 2, 1), v: 0.25 })
+    assert apart(plain, first_bar(p)) > 0.001
+    for c in p.install(0, 2, SQUEEZE) { p.apply(c) }
+    let light = first_bar(p)
+    p.apply(.Param { p: engine.param(0, 2, 0), v: 0.75 })
+    assert apart(light, first_bar(p)) > 0.001
+}
+
+test "the bus in the lesson changes nothing until its fader moves" {
+    let p = shape_song()
+    let plain = first_bar(p)
+    for t in [2u64, 3] { p.apply(.Setting { i: engine.ROUTE + t, v: 1 }) }
+    assert apart(plain, first_bar(p)) < 0.000001
+    p.apply(.Param { p: engine.param(engine.BUS, 0, 0), v: 0.45 })
+    assert apart(plain, first_bar(p)) > 0.001
+}
+
+test "the EQ and buses comparisons play their two sides and change nothing in the song" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(shape_song(), "compare.osso")
+        for c in s.song.install(2, 2, BELL_EQ) { s.song.apply(c) }
+        for c in s.song.install(0, 2, SQUEEZE) { s.song.apply(c) }
+        let was = s.song.clone()
+        for (step, knob) in [(4u64, engine.param(2, 2, 1)), (6, engine.param(0, 2, 0))] {
+            s.lesson = .Some(Lesson { course: .Shaping, step })
+            let .Some(pair) = comparison(s) else { assert false; return }
+            assert pair.knob == knob
+            let sides = s.song.clone()
+            sides.apply(.Param { p: knob, v: pair.before })
+            let b = s.song.clone()
+            b.apply(.Param { p: knob, v: pair.after })
+            assert apart(first_bar(sides), first_bar(b)) > 0.002
+            act(mut s, [.CompareLoop(true), .MyMix])
+            assert s.song == was && !s.dirty && s.preview_side is .None
+        }
+        s.lesson = .Some(Lesson { course: .Shaping, step: 9 })
+        assert comparison(s) is .None
         while device.Sys.cmd_pop() != 0 {}
     }
 }

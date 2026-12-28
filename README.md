@@ -74,7 +74,7 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 
 ## Learn
 
-**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **8** to open a lesson from the keyboard.
+**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **9** to open a lesson from the keyboard.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
@@ -84,6 +84,7 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 - **Sound Design** takes 9 steps. Turn bright strings into a soft pad with Cutoff, Attack, Release and a chorus.
 - **Arrangement** takes 10 steps. Copy a four-bar loop until it is sixteen bars long, then take parts away to make an intro, a breakdown and an ending.
 - **Live Performance** takes 13 steps. Launch one pad, switch whole scenes and capture the change from scene 2 to scene 3. Play it back in Song mode and save your take.
+- **EQ, Compression & Buses** takes 13 steps. Cut the crowded part of the strings with Bell EQ, even out the drums with Squeeze, then send the strings and bells to Bus A and move them on one fader.
 
 Each lesson has its own practice song in `Music/Osso`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 
@@ -93,6 +94,7 @@ Click **A** or **B** in the lesson strip to start a listening example. Switch ba
 
 - In **Record audio** after a take, or in **Mixing** on Strings, compare dry sound with reverb.
 - In **Beats & Rhythm**, compare light and heavy master compression. From the Swing step onward, compare straight and swung sixteenths.
+- In **EQ, Compression & Buses**, compare flat strings with an EQ cut, then light and heavy compression on the drums.
 - In **Sound Design**, compare bright and dark filter settings on Strings.
 
 Automatic step changes pause during the comparison. The buttons stay hidden during recording and when an automation lane controls the setting.

@@ -145,6 +145,19 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
         s.lesson = .Some(app.Lesson { course, step, clock: 110 })
         if !shoot("$dir/lesson_$name.png", move s) { ok = false }
     }
+    for stop in [2u64, 4, 6, 7, 9] {
+        let .Ok(s) = app.open_next(app.Course.Shaping.destination("home")) else { return false }
+        s.tel[engine.TEL_LOAD] = 0.12
+        for step in 0..stop {
+            s.lesson = .Some(app.Lesson { course: .Shaping, step })
+            app.follow_step(mut s)
+        }
+        s.playing = true
+        s.lesson = .Some(app.Lesson { course: .Shaping, step: stop, clock: 110 })
+        app.follow_detour(mut s)
+        s.notice = ""
+        if !shoot("$dir/lesson_eq_$stop.png", move s) { ok = false }
+    }
     for (name, step) in [("lead", 2u64), ("break", 4)] {
         for (phase, clock) in [("outline", 30u64), ("fill", 90)] {
             let .Ok(s) = app.open_next(app.Course.Performance.destination("home")) else { return false }

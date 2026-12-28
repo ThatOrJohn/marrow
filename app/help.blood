@@ -288,7 +288,12 @@ priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     let inserts = rack.child("inserts")
     if within(s, h, inserts, mut v) {
         if h == inserts.child("head").child("browse") { return "Open the picker to browse saved effects and groups." }
-        return "Insert this effect at the end of the chain. Play a loop and adjust its controls to hear the change."
+        for kind in 1..engine.EFFECT_NAMES.len() {
+            for row in 0..engine.EFFECT_NAMES.len() {
+                if h == inserts.child("bank$row").child("fx$kind") { return effect_help(kind) }
+            }
+        }
+        return "Insert an effect at the end of the chain. Play a loop and adjust its controls to hear the change."
     }
     for slot in 0..engine.SLOTS {
         let card = rack.child("d$slot")
@@ -307,6 +312,24 @@ priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         return "Open this device’s picker to change the sound or save its settings as a preset."
     }
     ""
+}
+
+/// What an effect is for, before it is added.
+fn effect_help(kind: u64) -> str {
+    let what = match kind {
+        1 => "Hold back high or low frequencies. Sweep Cutoff to open and close the sound."
+        2 => "Add warmth, then grit. Try a little on bass to help it carry on small speakers."
+        3 => "Mix in slightly detuned copies for width. Try it on strings or pads."
+        4 => "Repeat the sound as it fades. Set Time so the repeats fall between the notes."
+        5 => "Put this track in a room of its own. The mixer’s Reverb send shares one room between tracks."
+        6 => "Turn down the loudest moments to even out a part. Try it on drums or a voice."
+        7 => "Lower the digital quality for a rough, grainy sound. Start with Mix low."
+        8 => "Dip this track whenever another one plays. Try it on bass, so the kick comes through."
+        9 => "Turn one range of frequencies up or down. Cut where two parts crowd each other."
+        10 => "Sweep two gaps through the sound for a slow swirl. Try it on strings."
+        _ => "Play a loop and adjust the controls to hear the change."
+    }
+    "${engine.EFFECT_NAMES[kind]}  ·  $what"
 }
 
 priv fn dial_help(s: State, t: u64, slot: u64, k: u64) -> str {
@@ -349,6 +372,7 @@ priv fn dial_detail(name: str, kind: u64, strip: u64, slot: u64) -> str {
     if name == "Decay" { return "Set how quickly the initial sound settles." }
     if name == "Sustain" { return "Set the level held after the initial decay." }
     if name == "Growl" { return "Add a rougher edge to the tone." }
+    if name == "Damp" && (slot == 0 || kind == 5) { return "Darken the reverb as it fades. Raise it for a softer room, or lower it for a brighter one." }
     if name == "Damp" { return "Control how quickly the ringing dies away." }
     if name == "Pick" { return "Change where the string is plucked to alter its tone." }
     if name == "Start" { return "Choose where playback begins in the sample." }
@@ -383,8 +407,9 @@ fn lesson_about(s: State, hint: str) -> Option<Course> {
     if end == 0 { return .None }
     let name = hint[0..end]
     for x in ["Live", "Scene", "Pad", "Capture"] { if name == x { return .Some(.Performance) } }
+    for x in ["Bell EQ", "Squeeze", "Freq", "Q", "Gain", "Output"] { if name == x { return .Some(.Shaping) } }
     for x in ["Swing", "Velocity", "Pattern"] { if name == x { return .Some(.Beats) } }
-    for x in ["Cutoff", "Attack", "Release", "Add effect"] { if name == x { return .Some(.Sound) } }
+    for x in ["Cutoff", "Attack", "Release", "Add effect", "Filter", "Chorus"] { if name == x { return .Some(.Sound) } }
     for x in ["Ruler", "Duplicate"] { if name == x { return .Some(.Arranging) } }
     for x in ["Mixer", "Level", "Pan", "Reverb"] { if name == x { return .Some(.Mixing) } }
     for x in ["Automate", "Automation"] { if name == x { return .Some(.Automation) } }
