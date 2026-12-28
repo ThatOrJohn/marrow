@@ -1589,6 +1589,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.key(.Down, NONE, .Nudge { dt: 0, dr: -1 })
             v.key(.Up, ui.Mods { shift: true }, .Nudge { dt: 0, dr: 10 })
             v.key(.Down, ui.Mods { shift: true }, .Nudge { dt: 0, dr: -10 })
+            let opt = ui.Mods { opt: true }
+            v.key(.Left, opt, .JumpPoint { ahead: false })
+            v.key(.Right, opt, .JumpPoint { ahead: true })
         }
         v.key(.Char { ch: 'z' }, cmd, .Undo)
         v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
@@ -1646,7 +1649,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.page == .Mixer {
             "Drag a fader to set level. Click a channel name to open its rack. The button above M and S sends a track to a bus, to share effects. Cmd 1–5 switches views."
         } else if s.page == .Automate {
-            "Draw, or click to add a point. Shift-drag draws a line, Cmd-drag selects, option-drag copies, Control-drag erases. W records knobs."
+            "Draw, or click to add a point. Shift-drag draws a line, Cmd-drag selects, option-drag copies, Control-drag erases. W records knobs. Arrows show a cursor."
         } else if s.tape() && s.page == .Arrange {
             "Drag a clip to move it by bars, shift-click splits it, option-drag copies, Control-click erases. The Audio page has trims and fades. R records."
         } else if s.tape() {

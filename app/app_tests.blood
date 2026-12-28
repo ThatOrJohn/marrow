@@ -853,6 +853,129 @@ priv fn box_two() -> Vec<Msg> {
     [.LaneDown { at: 3 * engine.BAR, v: 1.0, grab: 100, how: .Select }, .LaneMove { at: 9 * engine.BAR, v: 0.0, grab: 100 }, .Release]
 }
 
+test "the keyboard adds, moves and erases lane points" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = lane_page()
+        for x in s.song.lanes[1].clone() { s.song.apply(.Point { p: 0, at: x.at, v: x.v }) }
+        s.knob = 0
+        let was = s.song.clone()
+        s.span = 16
+        s.grid = engine.BEAT
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        // The first arrow only shows the cursor, on the curve.
+        w.input_with(mut s, .Key { key: .Right }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.focused() == lane_grid_id() && s.lane_cursor() == .Some(point(0, 1000)) && s.spoken == "bar 1, beat 1, 2 percent, point"
+        for key in [ui.KeyIn.Right, .Up, .Up] {
+            w.input_with(mut s, .Key { key }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        }
+        // Beat 2 is a sixteenth of the way from 1000 to 20000, which is 3 percent.
+        assert s.lane_at == engine.BEAT && s.spoken == "5 percent" && s.song == was
+        assert w.a11y.speak(lane_grid_id()).contains("5 percent") && !w.a11y.speak(lane_grid_id()).contains("bar")
+        w.input_with(mut s, .Key { key: .Enter }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.song.lanes[0].len() == 6 && s.song.lanes[0][1] == engine.Point { at: engine.BEAT, v: 3277 } && s.spoken == "Point, 5 percent"
+        // At another height Enter moves the point, and at the same one it erases it.
+        w.input_with(mut s, .Key { key: .Up }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.spoken == "6 percent, point at 5 percent"
+        w.input_with(mut s, .Key { key: .Enter }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.song.lanes[0].len() == 6 && s.song.lanes[0][1].v == 3932
+        w.input_with(mut s, .Key { key: .Enter }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.song == was && s.spoken == "Point erased, 3 percent"
+        for _ in 0..3u64 { send_all(mut s, [.Undo]) }
+        assert s.song == was && !s.can_undo()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the lane cursor jumps between points, picks them up and stays in the song" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = lane_page()
+        s.span = 4
+        // One between grid lines, as recording leaves them.
+        send_all(mut s, [.Edit(.Point { p: 1, at: 5 * engine.BAR + 77, v: 40000 })])
+        let was = s.song.clone()
+        // The first jump lands on the point where the cursor appears, and the view follows.
+        send_all(mut s, [.JumpPoint { ahead: true }])
+        assert s.lane_at == 0
+        send_all(mut s, [.JumpPoint { ahead: true }, .JumpPoint { ahead: true }])
+        assert s.lane_cursor() == .Some(engine.Point { at: 5 * engine.BAR + 77, v: 40000 }) && s.lane_left == 2
+        // From there the arrows go to the lines on either side.
+        send_all(mut s, [.Nudge { dt: -1, dr: 0 }])
+        assert s.lane_at == 5 * engine.BAR
+        send_all(mut s, [.JumpPoint { ahead: true }, .Nudge { dt: 1, dr: 0 }])
+        assert s.lane_at == 5 * engine.BAR + s.lane_grid()
+        send_all(mut s, [.EraseSelected])
+        assert s.song == was && s.spoken == "No point here"
+        // Picked up, the arrows move the point itself, and Escape goes back to the cursor.
+        send_all(mut s, [.JumpPoint { ahead: false }, .PickPoint, .Nudge { dt: 0, dr: 10 }])
+        assert s.picked_points().len() == 1 && s.spoken.contains("bar 6, beat 1.08, 42 percent right")
+        send_all(mut s, [.Nudge { dt: 1, dr: 0 }, .Escape])
+        assert s.lane_cursor() == .Some(s.song.lanes[1][2]) && s.lane_at == 5 * engine.BAR + 77 + s.lane_grid()
+        send_all(mut s, [.EraseSelected])
+        assert s.song.lanes[1] == with_points().lanes[1]
+        send_all(mut s, [.Undo, .Undo, .Undo])
+        assert s.song == was
+        // It stops at both ends of the song and of the knob.
+        send_all(mut s, [.Nudge { dt: 100000, dr: 0 }, .Nudge { dt: 0, dr: 500 }, .PutPoint])
+        assert s.song.lanes[1][6] == engine.Point { at: engine.SONG_TICKS - 1, v: engine.FULL }
+        send_all(mut s, [.JumpPoint { ahead: true }])
+        assert s.spoken == "No more points"
+        send_all(mut s, [.Undo, .Nudge { dt: -100000, dr: 0 }, .Escape])
+        assert s.lane_at == 0 && s.lane_cursor() is .None
+        send_all(mut s, [.PutPoint, .EraseSelected, .PickPoint])
+        assert s.song == was
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the README's fade of the demo works from the keyboard" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "demo.osso")
+        send_all(mut s, [.Track(engine.MASTER), .Show(.Automate)])
+        let p = s.lane()
+        assert s.lane_title(p) == "Master, Level"
+        let was = s.song.params[p]
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        // The first press shows the cursor on bar 1.
+        for (key, times) in [(ui.KeyIn.Right, 13u64), (.Enter, 1), (.Right, 4), (.Down, 100), (.Enter, 1)] {
+            for _ in 0..times {
+                w.input_with(mut s, .Key { key }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+                let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            }
+        }
+        assert s.song.lanes[p] == [engine.Point.new((12 * engine.BAR).to_f64(), was), engine.Point { at: 16 * engine.BAR, v: 0 }]
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the lane cursor sets whole tempos, and names pans" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "s.json")
+        s.page = .Automate
+        s.knob = engine.TEMPO
+        let bpm = s.song.tempo
+        send_all(mut s, [.Nudge { dt: 0, dr: 1 }, .Nudge { dt: 0, dr: 7 }, .PutPoint])
+        let lane = s.song.lanes[engine.TEMPO].clone()
+        assert lane.len() == 1 && engine.tempo_of(lane[0].value()) == bpm + 7.0 && s.spoken == "Point, ${(bpm + 7.0).to_u32()} BPM"
+        // Another knob's lane starts from its own value.
+        s.knob = 1
+        send_all(mut s, [.Nudge { dt: 0, dr: -10 }])
+        assert s.spoken == "20 percent left"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
 test "several lane points can be selected, moved together and erased" {
     provide { device.Sys, std.sys.MemFs } {
         let s = lane_page()

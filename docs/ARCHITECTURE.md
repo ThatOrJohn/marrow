@@ -3,9 +3,9 @@
 | Package | Holds |
 |---|---|
 | `engine/` | The song, sequencer, modulation, racks and mixer. No I/O, so tests and bounces run the same code as the speakers. |
-| `device/` | Audio output and input, CoreMIDI input, the open panel, and the lock-free queues between threads. |
+| `device/` | Audio output and input, CoreMIDI input, the menus and file dialogs, the master Audio Unit, and the lock-free queues between threads. |
 | `app/` | The window, song files, and the command-line tools. |
-| `tools/` | Building `Osso.app`. |
+| `tools/` | Building `Osso.app`, and checking and publishing releases. |
 
 ## Threads
 
@@ -174,6 +174,8 @@ Recording a knob takes the same path as recording a key:
 4. The window replaces that stretch of the lane with `redrawn`, which keeps the values on either side. The points and the knob's own movement are one undo step.
 
 A point's value is a whole number out of 65535, so that it fits in a command and undo is exact.
+
+The keyboard cursor is in `app/lane_keys.blood`. `State.lane_v` is the height that Up and Down gave it, or `.None` while it follows the curve, so it needs no updating when the lane changes under it.
 
 ## Changing songs
 

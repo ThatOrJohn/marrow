@@ -222,12 +222,18 @@ pub enum Msg {
     EraseSelected
     Copy
     Paste
-    /// Move the selection by grid lines and rows, or the note cursor if no notes are selected.
+    /// Move the selection by grid lines and rows, or the cursor if nothing is selected.
     Nudge { dt: i64, dr: i64 }
     /// Write a note at the note cursor, or erase the one there.
     PutNote
     /// Select the note at the note cursor, so that the arrow keys move it.
     PickNote
+    /// Put a point at the lane cursor, or erase the one there.
+    PutPoint
+    /// Select the point at the lane cursor, so that the arrow keys move it.
+    PickPoint
+    /// Move the lane cursor to the next point, or the one before.
+    JumpPoint { ahead: bool }
     /// Lengthen the selected notes, or the one at the note cursor, by grid lines.
     Stretch(i64)
     /// Raise their velocity, or their pan while pans are on show.
@@ -433,6 +439,11 @@ pub struct State {
     pub span: u64 = 64
     pub lane_left: u64 = 0
     priv lane_scrolled: f32 = 0.0
+    /// The lane cursor, for editing automation with the keyboard: see `State.lane_cursor`.
+    pub lane_on: bool = false
+    pub lane_at: u64 = 0
+    /// The height that Up and Down gave it, or `.None` while it follows the curve.
+    pub lane_v: Option<u64> = .None
     pub auto_quantize: bool = false
     /// The roll's grid in ticks, or `0` for none.
     pub grid: u64 = 240
@@ -609,7 +620,7 @@ priv fn ends_recording(msg: Msg) -> bool {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
-        .PutNote | .Stretch(_) | .Accent(_) | .PutClip | .ClearClip => true
+        .PutNote | .Stretch(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
@@ -944,6 +955,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .Show(page) => {
             s.page = page
             s.bar_on = false
+            s.lane_on = false
             if page == .Live && !s.follow && !s.launching { begin_live(mut s) }
         }
         .LiveSpan => {
@@ -1179,7 +1191,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .ToggleSlide => if is_track { toggle_slide(mut s) }
         .Scroll { dx, dy } => if is_track { scroll(mut s, dx, dy) }
-        .LaneDown { at, v, grab, how } => lane_down(mut s, at, v, grab, how)
+        .LaneDown { at, v, grab, how } => {
+            // The mouse has taken over. The cursor comes back where it was pressed.
+            s.lane_on = false
+            s.lane_at = s.lane_snap(at)
+            lane_down(mut s, at, v, grab, how)
+        }
         .LaneMove { at, v, grab } => lane_move(mut s, at, v, grab)
         .ClearLane => edit_all(mut s, s.song.relane(s.lane(), []))
         .ToggleWrite => {
@@ -1189,7 +1206,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .NextSpan => {
             // Keep what is being heard, or would be, on show.
             s.span = if s.span == 64 { 16 } else if s.span == 16 { 4 } else { 64 }
-            let bar = if s.playing && s.follow { s.tel[engine.TEL_BAR].to_u64() } else { s.cue }
+            let bar = if s.playing && s.follow { s.tel[engine.TEL_BAR].to_u64() } else if s.lane_cursor() is .Some(x) { x.at / engine.BAR } else { s.cue }
             s.lane_left = std.num.min(bar / s.span * s.span, engine.BARS - s.span)
         }
         .ScrollLane(dx) => {
@@ -1234,12 +1251,16 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             // The first press goes back to the note cursor, and the second puts it away.
             if s.sel.is_empty() { s.cursor_on = false }
             s.bar_on = false
+            // The same goes for the lane.
+            if s.picked_points().is_empty() { s.lane_on = false }
+            s.lane_v = .None
             s.sel.clear()
             s.psel.clear()
             s.picking = .None
+            if s.lane_cursor() is .Some(_) { say(mut s, s.lane_text()) }
             if s.page == .Notes && s.cursor() is .Some(_) { say(mut s, s.cursor_text()) }
         }
-        .EraseSelected => if s.page == .Automate { erase_points(mut s) } else if s.tape() {
+        .EraseSelected => if s.page == .Automate { if s.picked_points().is_empty() { erase_here(mut s) } else { erase_points(mut s) } } else if s.tape() {
             if s.picked_region() is .Some(r) { edit_all(mut s, [.Region { r, part: .Len, v: 0 }]) }
         } else if is_track { swap_notes(mut s, s.picked(), []) }
         .Copy => if s.page == .Automate {
@@ -1249,7 +1270,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.copied_from = s.slot()
         }
         .Paste => if s.page == .Automate { paste_points(mut s) } else if is_track { paste(mut s) }
-        .Nudge { dt, dr } => if s.page == .Automate { nudge_points(mut s, dt, dr) } else if s.tape() { tape_nudge(mut s, dt) } else if is_track {
+        .Nudge { dt, dr } => if s.page == .Automate {
+            if s.picked_points().is_empty() {
+                move_lane_cursor(mut s, dt, dr)
+                cmds.focus(lane_grid_id())
+            } else { nudge_points(mut s, dt, dr) }
+        } else if s.tape() { tape_nudge(mut s, dt) } else if is_track {
             if s.picked().is_empty() {
                 move_cursor(mut s, dt, dr)
                 // Enter belongs to whatever has the focus, so a button pressed earlier must give it up.
@@ -1258,6 +1284,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .PutNote => if is_track && !s.tape() { put_note(mut s) }
         .PickNote => if is_track && !s.tape() { pick_note(mut s) }
+        .PutPoint => put_point(mut s)
+        .PickPoint => pick_point(mut s)
+        .JumpPoint { ahead } => if s.page == .Automate {
+            jump_point(mut s, ahead)
+            cmds.focus(lane_grid_id())
+        }
         .Stretch(by) => if is_track && !s.tape() { stretch(mut s, by) }
         .Accent(by) => if is_track && !s.tape() { accent(mut s, by) }
         // A recording that is still coming in is the newest step, so wait for the end of it.
@@ -1343,7 +1375,10 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         s.cursor_on = false
         show_notes(mut s)
     }
-    if s.lane() != lane_shown { s.psel.clear() }
+    if s.lane() != lane_shown {
+        s.psel.clear()
+        s.lane_v = .None
+    }
     mind_inside(mut s, was_on, msg)
     // However the drag ended, the engine has to hear that the hand is gone.
     if s.touching && !(s.gesture is .Knob { .. }) {

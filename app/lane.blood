@@ -68,7 +68,7 @@ pub fn State.rests(s: State, p: u64) -> f32 { if p == engine.TEMPO { engine.temp
 pub fn lane_reads(p: u64, v: f32) -> str { if p == engine.TEMPO { "${(engine.tempo_of(v) + 0.5).to_u32()} BPM" } else { percent(v) } }
 
 /// The value a press at `v` means: a hand can only choose whole tempos.
-priv fn State.lane_value(s: State, v: f32) -> f32 {
+fn State.lane_value(s: State, v: f32) -> f32 {
     if s.lane() == engine.TEMPO { engine.tempo_value(std.f32.floor(engine.tempo_of(v) + 0.5)) } else { v }
 }
 
@@ -288,8 +288,10 @@ priv fn erase_points(mut s: State) needs { device.Sys } {
     if s.sweeping { return }
     let p = s.lane()
     open_step(mut s)
-    for x in s.picked_points() { edit(mut s, .Unpoint { p, at: x.at }) }
+    let held = s.picked_points()
+    for x in held { edit(mut s, .Unpoint { p, at: x.at }) }
     s.psel.clear()
+    say(mut s, if held.len() == 1 { "1 point erased" } else { "${held.len()} points erased" })
 }
 
 /// Moves the selected points by grid lines and hundredths of the knob, or single BPM, if all of them can go that far.
@@ -298,11 +300,13 @@ priv fn nudge_points(mut s: State, dt: i64, dv: i64) needs { device.Sys } {
     if s.sweeping || held.is_empty() { return }
     let by = dt * (if s.grid == 0 { 10 } else { s.lane_grid().to_i64() })
     let rise = if s.lane() == engine.TEMPO { dv * engine.BPM.to_i64() } else { dv * engine.FULL.to_i64() / 100 }
-    if s.fit_points(held, by, rise, false) != (by, rise) { return }
+    if s.fit_points(held, by, rise, false) != (by, rise) { say_nudged(mut s, held); return }
     let from = held[0]
     let to = engine.Point { at: (from.at.to_i64() + by).to_u64(), v: (from.v.to_i64() + rise).to_u64() }
     let _ = replace_lane(mut s, hauled(s.song.lanes[s.lane()], held, from, to, false))
-    s.psel = shifted(held, from, to).map { x => x.at }
+    let now = shifted(held, from, to)
+    s.psel = now.map { x => x.at }
+    say_nudged(mut s, now)
 }
 
 /// Ticks between the lines that points snap to, or 1 for none. Lines too close to tell apart don't count.
