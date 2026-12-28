@@ -172,7 +172,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 | 5 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
 | 6 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
 | 7 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
-| 8 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | Unreleased |
+| 8 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | 0.11.0 |
 
 Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
 
