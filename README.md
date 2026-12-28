@@ -192,7 +192,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
 - A metronome (**Click**), which bounces leave out.
 - Arrange shows the notes inside each pattern when the rows are tall enough. Choose a pattern below the timeline, then drag across bars to place it.
-- Mixer puts every channel and the master side by side. Drag a fader to set its level or click a channel name to see its rack. Click an effect in Insert FX to append it, or use Add effect to browse presets.
+- Mixer puts every channel and the master side by side. On narrow channels, drag up or down on the stacked Reverb and Delay values to adjust sends. Space and Damp work the same way on the master. Drag a fader to set its level or click a channel name to see its rack. Click an effect in Insert FX to append it, or use Add effect to browse presets.
 - Two buses that tracks can share effects and a fader on, a limiter on the master, and stems that add up to the mix.
 - Mute, solo, shared reverb and delay, kick-driven pumping, glue compression, stereo width.
 - Undo and redo for every edit, and songs from earlier versions still open.
