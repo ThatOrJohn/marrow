@@ -2,7 +2,7 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), inspired by Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation. It isn't connected with any of them. macOS on Apple Silicon.
 
-[Download the app](https://github.com/ThatOrJohn/osso/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Osso from source, install [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), then run `blood pkg fetch` once in this folder.
+[Download the app](https://github.com/ThatOrJohn/osso/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Osso from source, install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), then run `blood pkg fetch` once in this folder.
 
 ## The app
 
@@ -11,7 +11,9 @@ tools/make_app.sh    # makes build/Osso.app, and a zip of it to share; needs Xco
 open build/Osso.app
 ```
 
-It opens on a choice of the tutorial, a new song, one of yours, or the demo. **Home**, at the top left, brings that back. Songs are kept in the Osso folder inside Music unless you choose another place, and double-clicking one in Finder opens it.
+It opens on a choice of a new song, a starter song, one of yours, the lessons, or the demo. **Home**, the house at the top left, brings that back. Songs are kept in the Osso folder inside Music unless you choose another place, and double-clicking one in Finder opens it.
+
+Some buttons along the top are symbols: a house for **Home**, a triangle for **Play** (a square while it plays), a red circle for **Record**, a metronome for **Click**, and arrows curving left and right for **Undo** and **Redo**. These instructions use their names. To see a button's name in the app, press **?** to open Quick Help and point at the button.
 
 **Upgrading from Marrow?** Osso uses your existing Marrow folders in Music and Application Support unless the corresponding Osso folder already exists. Existing songs and presets keep their names.
 
@@ -159,7 +161,7 @@ blood run --release app.bounce.main -- --lufs -14 my.osso out.wav
 
 Why? A song that is quieter or louder than others is awkward in a playlist, and services that stream music ask for a certain loudness: often -14, or -16. European broadcast uses -23. A number nearer 0 is louder, and it can be from -36 to -6. To fit under -1 dBTP, a little below the loudest a file can hold, the loudest moments may be turned down. Osso says so when it does that, and when a song can't get as loud as you asked. Listen to the file, because a lot of turning down takes the punch out of drums. In the app the target applies after the master Audio Unit. It only affects this export. Stems always keep their relative levels.
 
-## Working in 0.13.0
+## Working on a song
 
 **Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
 
@@ -214,7 +216,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Audio tracks: import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. None of that changes the recording itself.
 - A sampler that plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
-- A metronome (**Click**), which bounces leave out.
+- A metronome (**Click**), which exports leave out.
 - Arrange shows the notes inside each pattern when the rows are tall enough. Choose a pattern below the timeline, then drag across bars to place it.
 - Mixer puts every channel and the master side by side. On narrow channels, drag up or down on the stacked Reverb and Delay values to adjust sends. Space and Damp work the same way on the master. Drag a fader to set its level or click a channel name to see its rack. Click an effect in Insert FX to append it, or use Add effect to browse presets.
 - Two buses that tracks can share effects and a fader on, a limiter on the master, and stems that add up to the mix.
@@ -363,7 +365,7 @@ On an audio track, the Notes page becomes the Audio page. Recording and importin
 | Control-click, or Delete | Erase it |
 | Drag the gain, top right | Make the selected clip louder or quieter |
 
-**Hear input** plays the microphone through your headphones while an audio track is selected, whether you are recording or not. Beside it is how late you hear yourself, in milliseconds: about 10 feels immediate, 20 starts to feel off, and Bluetooth headphones add far too much to sing with. It is dry, without the track's effects, and doesn't change what is recorded. If your microphone or interface has direct monitoring of its own, use one or the other, or you hear yourself twice. Wear headphones, or the microphone picks up the beat. The app won't play the input through the Mac's own speakers, a screen or AirPlay, because it would howl, but it can't tell when other outputs are speakers. The first time, macOS asks to let the app you started this from (such as Terminal) use the microphone.
+**Hear input** plays the microphone through your headphones while an audio track is selected, whether you are recording or not. Beside it is how late you hear yourself, in milliseconds: about 10 feels immediate, 20 starts to feel off, and Bluetooth headphones add far too much to sing with. It is dry, without the track's effects, and doesn't change what is recorded. If your microphone or interface has direct monitoring of its own, use one or the other, or you hear yourself twice. Wear headphones, or the microphone picks up the beat. The app won't play the input through the Mac's own speakers, a screen or AirPlay, because it would howl, but it can't tell when other outputs are speakers. The first time, macOS asks to let Osso use the microphone. If you run Osso from source, it asks for the app you started it from, such as Terminal.
 
 On the Automate page, press a knob to see its lane. A mark under a knob means it has one.
 

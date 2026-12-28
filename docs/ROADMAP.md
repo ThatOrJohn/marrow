@@ -31,7 +31,7 @@ To begin a starter task, read the item below, the [architecture notes](ARCHITECT
 | Reason | One instrument and twelve effects per track, in a chain that can split into four branches | Splits inside splits, and knobs that turn several others |
 | Logic | 64-bar timeline, mute, solo, sends, buses with racks, sidechain, limiter, master strip, metronome, MIDI keyboards, automation, audio tracks | Comping takes, more than two buses |
 | FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Sliced audio |
-| Bitwig | Four song-wide modulators that can move any knob, and three inside each device | Modulation per voice, clip launching |
+| Bitwig | Four song-wide modulators that can move any knob, three inside each device, and a Live grid that launches patterns, audio and scenes | Modulation per voice, knobs on a MIDI controller |
 
 Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a minimum window size, and macOS on Apple Silicon only.
 
@@ -170,7 +170,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 
 ### In-app help and lessons
 
-#### Done through 0.12.0
+#### Done so far
 
 **Home → Learn** has nine independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
@@ -252,5 +252,5 @@ Made on 2026-12-24, unless they say otherwise:
 
 1. **Patching works like Bitwig's.** Devices sit in a chain that can hold parallel branches, not free cables everywhere. Milestone 5 and plugin hosting build on this.
 2. **macOS first.** Other platforms would be nice but aren't a goal. Keep platform code inside `device/` so the option stays open, and don't delay features for it.
-3. **The name is Osso.** Chosen on 2026-12-25, in place of "Blood DAW". Osso is where blood is made. No trademark search has been done, and one is needed before selling anything under it.
+3. **The name is Osso.** Chosen on 2026-12-25, in place of "Blood DAW". *Osso* is Italian for bone, and bone marrow is where blood is made. No trademark search has been done, and one is needed before selling anything under it.
 4. **The license is GPLv3 or later.** Chosen on 2026-12-25, so that nobody can sell a closed version. Blood is MIT, and its third-party notices list only licenses that fit with this. A downloadable app has to come with those notices, and with a way to get the source. Before accepting code from anyone else, decide whether to ask for the right to relicense it.

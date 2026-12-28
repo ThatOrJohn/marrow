@@ -3,9 +3,9 @@
 | Package | Holds |
 |---|---|
 | `engine/` | The song, sequencer, modulation, racks and mixer. No I/O, so tests and bounces run the same code as the speakers. |
-| `device/` | Audio output and input, CoreMIDI input, the open panel, and the lock-free queues between threads. |
+| `device/` | Audio output and input, CoreMIDI input, the menus and file dialogs, the master Audio Unit, and the lock-free queues between threads. |
 | `app/` | The window, song files, and the command-line tools. |
-| `tools/` | Building `Osso.app`. |
+| `tools/` | Building `Osso.app`, and checking and publishing releases. |
 
 ## Threads
 

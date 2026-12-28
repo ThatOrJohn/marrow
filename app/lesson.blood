@@ -482,7 +482,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .Kick => (
             "Write the kick drum",
-            "Click the four outlined boxes in the Kick row. Clicking a hit again clears it, and Undo, at the top right, takes back anything.",
+            "Click the four outlined boxes in the Kick row. Clicking a hit again clears it, and Undo, the left-curving arrow at the top right, takes back anything.",
             "The kick is the deep thump. One on every beat is what makes people nod along."
         )
         .Loop => (
@@ -563,7 +563,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         .Finish => (
             "You've made a song",
             "Press Finish to have the whole window to yourself. Try this next: press Drums, then Notes, then pattern 2, write a busier beat, and lay it over the last bars.",
-            "Finish also brings back the four modulators, which move knobs for you. To send your song to someone, press Home, then Export WAV. README.md explains the rest."
+            "Finish also brings back the four modulators, which move knobs for you. To send your song to someone, press Home, the house at the top left, then Export WAV. README.md explains the rest."
         )
     }
 }
