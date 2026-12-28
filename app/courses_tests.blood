@@ -154,7 +154,7 @@ test "Learn opens from Home and goes back to it" {
 }
 
 test "every follow-up step is brief enough for the strip" {
-    for course in [Course.Recording, .Automation, .Mixing, .Beats, .Sound, .Arranging] { for step in 0..course.count() {
+    for course in [Course.Recording, .Automation, .Mixing, .Beats, .Sound, .Arranging, .Performance] { for step in 0..course.count() {
         let task = Lesson { course, step }.current()
         let (name, what, why) = words_of(task)
         assert name.len() > 0 && name.len() < 40
@@ -433,13 +433,13 @@ test "the new lessons change what is heard" {
     }
 }
 
-test "all seven lessons fit on the Learn screen and answer to their keys" {
+test "all eight lessons fit on the Learn screen and answer to their keys" {
     provide { device.Sys, std.sys.MemFs } {
         let root = ui.key("root").child("learn")
-        let rows: [(Course, str, u32); 7] = [
+        let rows: [(Course, str, u32); 8] = [
             (.First, "first", '1'), (.Recording, "recording", '2'), (.Automation, "automation", '3')
             (.Mixing, "mixing", '4'), (.Beats, "beats", '5'), (.Sound, "sound", '6')
-            (.Arranging, "arranging", '7'),
+            (.Arranging, "arranging", '7'), (.Performance, "performance", '8'),
         ]
         let last: f32 = 0.0
         for (course, id, key) in rows {
@@ -618,4 +618,91 @@ test "Comparisons check the lesson instrument even when another track is selecte
     s.lesson = .Some(Lesson { course: .Beats, step: 2 })
     s.song.mute[0] = true
     assert comparison(s) is .None
+}
+
+test "Live Performance waits for sounding pads, captures a change and reopens the take" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Performance)
+        assert s.song == engine.Project.demo() && s.aims_at(.Show(.Live))
+        act(mut s, [.Show(.Live), .NextStep])
+        for (scene, lead) in [(2u64, false), (3, true), (3, false), (5, false), (2, false)] {
+            let launch = Msg.Fire { t: if lead { 3 } else { engine.MASTER }, v: scene }
+            assert s.aims_at(launch)
+            act(mut s, [launch])
+            assert !s.step_done()
+            for t in 0..6u64 { if !lead || t == 3 { s.tel[engine.TEL_CLIP + t] = scene.to_f32() } }
+            assert s.step_done()
+            act(mut s, [.NextStep])
+        }
+        assert s.aims_at(.Capture)
+        act(mut s, [.Capture])
+        assert s.capturing && s.task() == .Some(.LiveChange)
+        // Queue the change immediately, before the first lesson tick.
+        act(mut s, [.Fire { t: engine.MASTER, v: 3 }])
+        for t in 0..6u64 { device.Sys.tel_set((engine.TEL_CLIP + t).to_u32(), 2.0) }
+        for _ in 0..80u64 { act(mut s, [.Tick]) }
+        assert s.task() == .Some(.LiveChange) && !s.step_done()
+        for t in 0..6u64 { device.Sys.tel_set((engine.TEL_CLIP + t).to_u32(), 3.0) }
+        for _ in 0..80u64 { act(mut s, [.Tick]) }
+        assert s.task() == .Some(.LiveEnd) && s.aims_at(.Capture)
+        stop_live_take(mut s, 3)
+        assert s.task() == .Some(.LiveReplay) && s.live_transition() == .Some(2)
+        act(mut s, [.Undo])
+        assert s.live_transition() is .None && s.aims_at(.LastStep)
+        act(mut s, [.Redo, .Save])
+        assert reopened(.Arranging).song != s.song
+        let back = reopened(.Performance)
+        assert back.page == .Live && back.task() == .Some(.LiveReplay) && back.song == s.song
+        act(mut back, [.Follow(true), .TogglePlay])
+        back.tel[engine.TEL_BAR] = 1.0
+        assert !back.step_done()
+        back.tel[engine.TEL_BAR] = 2.0
+        assert back.step_done()
+        act(mut back, [.NextStep, .TogglePlay, .NextStep, .Save, .NextStep])
+        assert lesson_label(.Performance, "home") == "Review"
+        let review = reopened(.Performance)
+        assert review.task() == .Some(.OpenLive) && review.song == back.song
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+// The first two bars play scene 2. Scene 3 starts on the third downbeat.
+priv fn stop_live_take(mut s: State, bars: u64) needs { device.Sys, std.sys.Fs } {
+    for bar in 0..bars {
+        for t in [0u64, 1, 2, 3, 4, 5, engine.MASTER] {
+            let _ = device.Sys.take_push(engine.Cmd.Source { t, bar, from: if bar < 2 { 1 } else { 2 } }.encode())
+        }
+        for t in 0..6u64 {
+            let _ = device.Sys.take_push(engine.Cmd.Clip { t, bar, v: if bar < 2 { 2 } else { 3 } }.encode())
+        }
+    }
+    act(mut s, [.TogglePlay])
+    let _ = device.Sys.take_push(engine.Cmd.Capture(false).encode())
+    act(mut s, [.Tick])
+}
+
+test "Live Performance retries when stopped before the first bar or while scene 3 is queued" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Performance)
+        act(mut s, [.Show(.Live)])
+        s.lesson = .Some(Lesson { course: .Performance, step: LIVE_RETURN_STEP, open: true })
+        for bars in [0u64, 2] {
+            assert s.aims_at(.Fire { t: engine.MASTER, v: 2 })
+            act(mut s, [.Fire { t: engine.MASTER, v: 2 }])
+            for t in 0..6u64 { device.Sys.tel_set((engine.TEL_CLIP + t).to_u32(), 2.0) }
+            // Start the retry as soon as scene 2 sounds, even during Done.
+            act(mut s, [.Tick, .Capture])
+            assert s.capturing && s.task() == .Some(.LiveChange)
+            if bars > 0 {
+                for _ in 0..80u64 { act(mut s, [.Tick]) }
+                act(mut s, [.Fire { t: engine.MASTER, v: 3 }])
+                assert s.task() == .Some(.LiveChange) && !s.step_done()
+            }
+            stop_live_take(mut s, bars)
+            assert !s.playing && !s.capturing && s.printed == bars
+            assert s.task() == .Some(.LiveReturn) && !s.step_done()
+            assert s.notice.starts_with("Try again")
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
 }

@@ -382,6 +382,7 @@ fn lesson_about(s: State, hint: str) -> Option<Course> {
     let end = hint.find("  ·  ") ?? 0
     if end == 0 { return .None }
     let name = hint[0..end]
+    for x in ["Live", "Scene", "Pad", "Capture"] { if name == x { return .Some(.Performance) } }
     for x in ["Swing", "Velocity", "Pattern"] { if name == x { return .Some(.Beats) } }
     for x in ["Cutoff", "Attack", "Release", "Add effect"] { if name == x { return .Some(.Sound) } }
     for x in ["Ruler", "Duplicate"] { if name == x { return .Some(.Arranging) } }

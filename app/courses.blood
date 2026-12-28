@@ -2,7 +2,14 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance }
+
+const LIVE_RETURN_STEP: u64 = 5
+const LIVE_REPLAY_STEP: u64 = 9
+const LIVE_STEPS: [Task; 13] = [
+    .OpenLive, .LiveBeat, .LiveLead, .LiveBand, .LiveBreak, .LiveReturn,
+    .LiveStart, .LiveChange, .LiveEnd, .LiveReplay, .LiveStop, .SaveIt, .LiveFinish,
+]
 
 const RECORD_STEPS: [Task; 8] = [
     .MicIntro, .AddAudio, .InputCheck, .CutTake, .HearTake, .StopTake, .SaveIt, .AudioFinish,
@@ -45,6 +52,7 @@ fn Course.count(c: Course) -> u64 {
         .Beats => BEAT_STEPS.len()
         .Sound => SOUND_STEPS.len()
         .Arranging => ARRANGE_STEPS.len()
+        .Performance => LIVE_STEPS.len()
     }
 }
 
@@ -57,6 +65,7 @@ fn Lesson.current(l: Lesson) -> Task {
         .Beats => BEAT_STEPS[l.step]
         .Sound => SOUND_STEPS[l.step]
         .Arranging => ARRANGE_STEPS[l.step]
+        .Performance => LIVE_STEPS[l.step]
     }
 }
 
@@ -69,6 +78,7 @@ fn Course.folder(c: Course, home: str) -> str {
         .Beats => "$home/Beats and rhythm.osso"
         .Sound => "$home/Sound design.osso"
         .Arranging => "$home/Arrangement.osso"
+        .Performance => "$home/Live performance.osso"
     }
 }
 
@@ -82,6 +92,7 @@ fn Course.title(c: Course) -> str {
         .Beats => "Beats & Rhythm"
         .Sound => "Sound Design"
         .Arranging => "Arrangement"
+        .Performance => "Live Performance"
     }
 }
 
@@ -89,7 +100,7 @@ fn Course.destination(c: Course, home: str) -> Next {
     match c {
         .First => .Learn(c.folder(home))
         .Recording => .Recording(c.folder(home))
-        .Automation | .Mixing | .Beats | .Sound | .Arranging => .Practice { course: c, path: c.folder(home) }
+        .Automation | .Mixing | .Beats | .Sound | .Arranging | .Performance => .Practice { course: c, path: c.folder(home) }
     }
 }
 
@@ -104,7 +115,7 @@ fn practice_song() -> engine.Project {
 }
 
 /// The song that a course starts from.
-fn Course.song(c: Course) -> engine.Project { if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else { practice_song() } }
+fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else { practice_song() } }
 
 /// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
 fn beat_song() -> engine.Project {
@@ -143,6 +154,7 @@ priv fn Course.marker(c: Course, folder: str) -> str {
         .Beats => "$folder/.beats-step"
         .Sound => "$folder/.sound-step"
         .Arranging => "$folder/.arrangement-step"
+        .Performance => "$folder/.live-step"
     }
 }
 
@@ -191,6 +203,14 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         if s.task() == .Some(.StopTake) { s.lesson = .Some(Lesson { course, step: step - 1 }) }
     }
     if s.lesson is .Some(l) && l.step >= 2 && course == .Beats { s.page = .Notes }
+    if course == .Performance && s.lesson is .Some(l) && l.step > 0 {
+        s.page = .Live
+        // A queued launch or an unfinished pass cannot survive closing the window.
+        if l.current() == .LiveChange || l.current() == .LiveEnd || l.current() == .LiveStart {
+            s.lesson = .Some(Lesson { course, step: LIVE_RETURN_STEP })
+        }
+        if l.current() == .LiveStop { s.lesson = .Some(Lesson { course, step: LIVE_REPLAY_STEP }) }
+    }
     if course == .Arranging {
         s.page = .Arrange
         s.span = ARRANGED_BARS
@@ -219,7 +239,7 @@ priv fn practice_trace(task: Task) -> bool {
         .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => true
         .Hats | .SoftHats | .Swing | .Fill | .PlaceFill => true
         .Darken | .Swell | .Ring | .AddChorus => true
-        .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
+        .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
     }
 }
@@ -387,4 +407,72 @@ fn compare_loop(mut s: State, side: bool) needs { device.Sys } {
         s.playing = true
         send(mut s, .Play(true))
     }
+}
+
+/// The demo has six rows, including rests. A queued launch changes pattern
+/// immediately, but TEL_CLIP only changes when the audio thread starts the bar.
+fn State.live_scene(s: State, scene: u64, lead: bool) -> bool {
+    if !s.playing || s.follow || !s.launching { return false }
+    for t in 0..6u64 {
+        let want = if lead && t == 3 { 3 } else { scene }
+        if s.stopped[t] || s.pattern[t] + 1 != want || s.tel[engine.TEL_CLIP + t].to_u64() != want { return false }
+    }
+    true
+}
+
+/// Find the change in the actual arrangement, even after saving and reopening.
+fn State.live_transition(s: State) -> Option<u64> {
+    for bar in 0..engine.BARS {
+        let scene = s.song.timeline[bar]
+        if scene != 2 && !(bar > 0 && scene == 3) { return .None }
+        for t in 1..6u64 {
+            if s.song.timeline[t * engine.BARS + bar] != scene { return .None }
+        }
+        if scene == 3 { return .Some(bar) }
+    }
+    .None
+}
+
+fn State.live_detour(s: State, task: Task) -> Option<(Msg, str)> {
+    if task == .LiveReplay {
+        if s.live_transition() is .None { return .Some((.LastStep, "The change is missing. Press Back to try the take again.")) }
+        if !s.follow { return .Some((.Follow(true), "Choose Song to hear your take instead of the looping pads.")) }
+        return .None
+    }
+    if task == .LiveFinish || task == .SaveIt || task == .LiveStop || task == .OpenLive { return .None }
+    if s.page != .Live { return .Some((.Show(.Live), "Open Live to see the scene headings and pads.")) }
+    if s.capturing { return .None }
+    if task == .LiveChange || task == .LiveEnd {
+        return .Some((.LastStep, "Press Back until you reach Start a take. Launch scene 2 and capture the change again."))
+    }
+    if task == .LiveStart && !s.live_scene(2, false) {
+        return .Some((.Fire { t: engine.MASTER, v: 2 }, "Launch scene 2 and wait for the kick before starting capture."))
+    }
+    if task == .LiveLead && !s.live_scene(2, false) {
+        for t in 0..6u64 {
+            if t != 3 && (!s.playing || s.follow || s.stopped[t] || s.pattern[t] != 1) {
+                return .Some((.Fire { t: engine.MASTER, v: 2 }, "Launch scene 2 again, then click just the pink Lead pad in column 3."))
+            }
+        }
+    }
+    .None
+}
+
+/// Space can arrive before the strip's Done pause expires. Check the new
+/// pass only, so a short retry cannot borrow the ending of an earlier take.
+fn finish_live_lesson_take(mut s: State) {
+    let .Some(l) = s.lesson else { return }
+    if l.course != .Performance { return }
+    if l.current() != .LiveStart && l.current() != .LiveChange && l.current() != .LiveEnd { return }
+    let valid = false
+    if s.live_transition() is .Some(change) && change < s.printed {
+        valid = true
+        for t in 0..6u64 {
+            for bar in change..s.printed {
+                if s.song.timeline[t * engine.BARS + bar] != 3 { valid = false }
+            }
+        }
+    }
+    if !valid { s.notice = "Try again. Capture scene 2, launch scene 3 and wait for two claps before stopping." }
+    s.lesson = .Some(Lesson { course: .Performance, step: if valid { LIVE_REPLAY_STEP } else { LIVE_RETURN_STEP }, open: true })
 }

@@ -186,7 +186,8 @@ test "Show me how opens the lesson about what is pointed at" {
         let root = ui.key("root")
         let mid = root.child("middle")
         let knobs = root.child("rack").child("d1").child("knobs")
-        let targets: [(ui.Id, Page, Course); 6] = [
+        let targets: [(ui.Id, Page, Course); 7] = [
+            (mid.child("live").child("capture").child("take"), .Live, .Performance)
             (root.child("transport").child("pages").child("automate"), .Arrange, .Automation)
             (root.child("mixer").child("channel2").child("fader"), .Mixer, .Mixing)
             (mid.child("editor").child("dynamics").child("velocity"), .Notes, .Beats)
