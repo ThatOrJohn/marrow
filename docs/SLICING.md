@@ -1,0 +1,78 @@
+# Beat slicing: the plan for 0.18.0
+
+Nothing here is built yet. When it is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+
+## What the player does
+
+1. Add a **Sampler** track and import a drum loop.
+2. Press **Slice**. Osso finds the hits, draws a line at each on the waveform, and gives each slice a key, from C1 up.
+3. Osso also writes a pattern that plays the slices in order, so the loop sounds as it did, now at the song's tempo.
+4. Move, copy or erase those notes in the piano roll to make a new beat.
+
+**Sensitivity** finds more or fewer hits. Lines can be added, dragged and erased by hand. **Slice off** goes back to an ordinary sampler.
+
+**Done when** you can chop a drum loop, rearrange it, change the tempo, and have it reopen and bounce the same.
+
+## The song format
+
+`Project.cuts` holds a sorted list of frames for each track, at most 64. It is empty for an ordinary sampler. Slice `i` runs from cut `i` to the next one, or to the end of the sound. Anything before the first cut isn't played.
+
+- The cuts belong to the track, not to the sound, so two tracks can chop one loop differently.
+- One new command, `Cut { t, at, on }`, adds or removes a cut. A frame needs 25 bits for a ten-minute sound, and the command has 32 for it. Its inverse is the same command with `on` turned around. Adding a cut that is there, removing one that isn't, or adding a 65th changes nothing.
+- Moving a cut is a removal and an addition in one undo step.
+- Songs become version 15. A version 14 song gets no cuts, and must render the same samples as before.
+- Choosing another sound for the track clears its cuts, in the same undo step. Duplicating a track copies them. Removing a track clears them.
+- A sampler preset carries its cuts, because they mean nothing without the sound. Presets become version 3.
+
+## Playing a slice
+
+- Key 36 plays slice 0 at the pitch it was recorded at, key 37 plays slice 1, and so on up to 99. A key with no slice is silent.
+- **Tune**, slides, **Attack**, **Release** and **Cutoff** work as they do now. **Start** and **End** become shares of each slice, so neither knob goes dead.
+- A note finds its slice when it starts, and keeps it. Editing the cuts never moves a note that is sounding.
+- Each slice runs `EDGE` frames (64) into the next and fades out over them, while the next fades in over the same frames. The two gains add up to one, so slices played back to back don't click or dip.
+- The engine sets aside room for 64 cuts on every track up front. `Lane` gets a copy with the rest of its block, so rendering still doesn't allocate.
+
+## Finding the hits
+
+`engine/onsets.blood`: samples and a sensitivity in, cuts out. It has no I/O and no state, so tests can call it directly.
+
+1. Mix to mono and take a short FFT every few milliseconds, with `audio.fft_radix2_inplace`.
+2. Add up how much each band has risen since the last one. That catches a hi-hat over a ringing kick, which loudness alone misses.
+3. Keep peaks that stand out from their surroundings. Sensitivity sets how far. Peaks closer than 30 ms count as one.
+4. Walk back from each peak to where the hit begins, so that its attack isn't cut.
+5. If there are more than 64, keep the strongest.
+
+The sound has to be 60 seconds or shorter to be sliced. The library can find where a clip starts, but not every hit in it, so this part is ours.
+
+## Writing the pattern
+
+The loop is taken to be 1, 2, 4 or 8 bars long: whichever is closest to its real length at the song's tempo. The player can change that beside **Slice**. A cut that is some share of the way through the sound becomes a note that share of the way through the pattern. Notes aren't quantized, so the feel of the loop stays.
+
+It goes in the selected pattern if that is empty, or else in the track's first empty one. If all eight are in use, the loop is sliced but no pattern is written, and Osso says so. Cuts and notes are one undo step.
+
+A slice isn't stretched. Slower than the original, there are small gaps between slices. Faster, each is cut short by its note ending.
+
+## Order of work
+
+1. **[Core]** `Project.cuts`, `Cut`, version 15, the conversion, and presets.
+2. **[Core]** Playing slices.
+3. **[Core]** Finding the hits.
+4. **[Core]** Writing the pattern, and **Slice** in the window.
+5. **[Starter]** Adding, dragging and erasing cuts by mouse and by keyboard. Pattern: `app/lane_keys.blood`.
+6. **[Starter]** Quick Help, the README, and a lesson if there is time.
+
+## Tests
+
+- A version 14 song with a sampler renders the same samples after conversion.
+- `Cut` survives encoding, and undoes exactly, also at 64 cuts.
+- Made-up loops with hits at known places: each is found within 5 ms, including quiet hats over a long kick. A steady tone and silence have none after the start.
+- A steady tone cut in several places and played back in order stays level across the cuts.
+- The same sliced song, saved, reopened and bounced, gives the same samples, with one thread and with four.
+- At twice the tempo, notes land on the same beats.
+- `app.probe.main -- full` reports no dropouts.
+
+Tests can't say whether the cuts are musical. Someone has to slice a few real loops, busy and sparse, and listen.
+
+## Left out
+
+Stretching, effects or knobs for a single slice, choosing which slices choke each other, and slicing a clip straight from the timeline.
