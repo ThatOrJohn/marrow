@@ -11,6 +11,7 @@ const MIDDLE_H: f32 = 484.0
 const HEAD_H: f32 = 30.0
 const LINE_H: f32 = 25.0
 pub const TIMELINE_W: f32 = 896.0
+const INSTRUMENT_ICONS: [str; 8] = ["square.grid.3x3.fill", "waveform", "pianokeys", "waveform.path", "bell", "guitars", "mic", "slider.horizontal.3"]
 const KNOB_W: f32 = 49.0
 const RACK_H: f32 = 126.0
 const RACK_GAP: f32 = 8.0
@@ -20,18 +21,18 @@ const WAVE_W: f32 = 108.0
 const WAVE_H: f32 = 72.0
 const NONE: ui.Mods = ui.Mods {}
 /// Tracks take these in turn.
-const INKS: [u32; 8] = [0xFF906B, 0x53DEB8, 0x74B4FF, 0xF08DC5, 0xF1CA6E, 0xB09AFF, 0x70D8EC, 0xFA696C]
-const MASTER_INK: u32 = 0xFFC49F
+const INKS: [u32; 8] = [0xFF8769, 0x59E4BE, 0x78B6FF, 0xF08DC5, 0xF1CA6E, 0xB09AFF, 0x70D8EC, 0xFA696C]
+const MASTER_INK: u32 = 0xFFB98D
 const BUS_INKS: [u32; 2] = [0xC4D86A, 0x8FB3C9]
 const MOD_INKS: [u32; 4] = [0xF7D154, 0xA78BFA, 0x5EEAD4, 0xFB7185]
 /// The ones inside a device.
 const INNER_INKS: [u32; 3] = [0x9BE564, 0x5CB8FF, 0xFF8AD8]
-const BG: u32 = 0x101115
-const PANEL: u32 = 0x1B1D23
-const WELL: u32 = 0x292D36
-const LINE: u32 = 0x383D49
+const BG: u32 = 0x0A0C14
+const PANEL: u32 = 0x161A27
+const WELL: u32 = 0x262D40
+const LINE: u32 = 0x363D53
 const TEXT: u32 = 0xF5F5F8
-const DIM: u32 = 0xB0B6C4
+const DIM: u32 = 0xAFB9D1
 /// The outline around what the tutorial wants pressed.
 const AIM: u32 = 0xFFE14D
 /// The computer keys that play a track, low to high.
@@ -89,10 +90,12 @@ priv fn words(size: f32, face: u8, rgb: u32) -> ui.Style {
 
 priv fn chip(mut v: ui.View<Msg>, s: State, key: str, label: str, w: f32, lit: Option<u32>, move msg: Msg) {
     let on = lit is .Some(_)
+    let idle = if msg == .Record { 0xFF909B } else { TEXT }
     let aim = s.aims_at(msg)
     let st = v.style(ui.Style {
-        font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), radius: 4.0, pad: ui.Insets.xy(4.0, 5.0)
-        bg: .Some(ink(lit ?? WELL)), color: .Some(ink(if on { BG } else { TEXT }))
+        font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), radius: 6.0, pad: ui.Insets.xy(4.0, 5.0)
+        hover_bg: .Some(ui.Color.mix_srgb(ink(lit ?? WELL), ink(TEXT), 0.10))
+        bg: .Some(ink(lit ?? WELL)), color: .Some(ink(if on { BG } else { idle }))
         border_w: if aim { 2.0 } else { 1.0 }, border: .Some(ink(if aim { AIM } else { lit ?? LINE })), hover_border: .Some(ink(if aim { AIM } else { DIM }))
     })
     v.button_box(key, label, .Fixed(w), .Fixed(28.0), st, move msg)
@@ -157,7 +160,7 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
     let value = s.reads(p)
     let has_lane = !s.song.lanes[p].is_empty()
     let label = v.style(words(11.0, ui.FACE_MEDIUM, DIM))
-    let number = v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(x) { if can_reach(x, p) { source_ink(x) } else { DIM } } else { TEXT }))
+    let number = v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(x) { if can_reach(x, p) { source_ink(x) } else { DIM } } else { rgb }))
     let aim = v.style(if s.aims_at(.KnobDown(p)) { ui.Style { border_w: 2.0, border: .Some(ink(AIM)), radius: 6.0, pad: ui.Insets.xy(0.0, 2.0) } } else { ui.Style {} })
     v.col("k$p", ui.Box { w: .Fixed(KNOB_W), gap: 3.0, align: .Center, style: aim }) { mut v =>
         v.text("name", name, label)
@@ -165,12 +168,21 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
             let mid = ui.canvas.Pt.new(22.0, 22.0)
             let a0: f32 = 2.356
             let sweep: f32 = 4.712
-            c.arc(mid, 7.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 13.0, ink: ink(BG) })
-            c.arc(mid, 6.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 12.0, ink: ink(0x363A43) })
-            c.arc(mid, 11.5, 3.5, 5.9, ui.canvas.StrokeStyle { width: 1.0, ink: ink(0x686F7C) })
-            c.arc(mid, 16.0, a0, a0 + sweep, ui.canvas.StrokeStyle { width: 4.0, ink: ink(LINE) })
+            // Recessed dial, lit rim and a calibrated scale inside the modulation ring.
+            c.arc(mid, 7.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 14.0, ink: ink(BG) })
+            c.arc(mid, 6.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 12.0, ink: ink(0x30394F) })
+            c.arc(mid, 11.5, 3.3, 6.1, ui.canvas.StrokeStyle { width: 1.25, ink: ink(0x8493B1) })
+            c.arc(mid, 10.5, 0.2, 2.9, ui.canvas.StrokeStyle { width: 2.0, ink: ink(0x22283B) })
+            c.arc(mid, 15.5, a0, a0 + sweep, ui.canvas.StrokeStyle { width: 2.5, ink: ink(LINE) })
             if value > 0.004 {
-                c.arc(mid, 16.0, a0, a0 + sweep * value, ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) })
+                c.arc(mid, 15.5, a0, a0 + sweep * value, ui.canvas.StrokeStyle { width: 3.0, ink: ink(rgb) })
+            }
+            for j in 0..11u64 {
+                let theta = a0 + sweep * j.to_f32() / 10.0
+                let (dx, dy) = (std.f32.cos(theta), std.f32.sin(theta))
+                let r = if j % 5 == 0 { 20.0 } else { 19.0 }
+                c.line(ui.canvas.Pt.new(22.0 + 18.0 * dx, 22.0 + 18.0 * dy), ui.canvas.Pt.new(22.0 + r * dx, 22.0 + r * dy),
+                    ui.canvas.StrokeStyle { width: 1.0, ink: ink(if j % 5 == 0 { DIM } else { 0x59647D }) })
             }
             // A mark in the gap at the bottom: this knob has a lane.
             if has_lane { c.line(ui.canvas.Pt.new(19.0, 37.0), ui.canvas.Pt.new(25.0, 37.0), ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) }) }
@@ -255,47 +267,67 @@ priv fn meter(mut v: ui.View<Msg>, level: f32, w: f32, rgb: u32) {
     }
 }
 
-priv fn panel(mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.all(12.0) })
+fn faceplate(rgb: u32, amount: f32) -> Option<ui.Gradient> {
+    .Some(ui.Gradient { from: ui.Color.mix_srgb(ink(PANEL), ink(rgb), amount), to: ink(PANEL), vertical: true, rim_alpha: 0.09 })
 }
 
-priv fn segment(mut v: ui.View<Msg>, s: State, key: str, label: str, width: f32, selected: bool, move msg: Msg) {
+priv fn panel(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(ink(PANEL)), gradient: faceplate(INKS[2], 0.045), radius: 10.0, pad: ui.Insets.all(12.0) })
+}
+
+const TRANSPORT_H: f32 = 32.0
+
+/// One hit area per control, including its symbol. Keep the same keys for Quick Help and lessons.
+priv fn tool(mut v: ui.View<Msg>, s: State, key: str, label: str, icon: str, caption: bool, width: f32, lit: Option<u32>, move msg: Msg) {
     let aim = s.aims_at(msg)
-    let writing = s.write && msg == .Show(.Automate)
-    let st = v.style(ui.Style {
-        font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), radius: 5.0, pad: ui.Insets.xy(2.0, 3.0)
-        bg: .Some(ink(if writing { 0xF25555 } else if selected { MASTER_INK } else { WELL }))
-        color: .Some(ink(if selected || writing { BG } else { TEXT }))
-        border_w: if aim { 2.0 } else { 1.0 }, border: .Some(ink(if aim { AIM } else if selected { MASTER_INK } else { WELL }))
-        hover_border: .Some(ink(if aim { AIM } else { DIM }))
+    let active = lit is .Some(_)
+    let tab = msg is .Show(_) || msg is .Follow(_)
+    let effect = msg is .InsertEffect(_)
+    let bg = lit ?? (if tab { PANEL } else { WELL })
+    let fg = if active { BG } else if msg == .Record { 0xFF7F94 } else if msg == .AskSongs { MASTER_INK } else if tab { DIM } else { TEXT }
+    let face = v.style(ui.Style {
+        bg: .Some(ink(bg)), radius: 7.0
+        border_w: if aim { 2.0 } else { 1.0 }, border: .Some(ink(if aim { AIM } else if tab || active { bg } else { LINE }))
+        hover_bg: .Some(ui.Color.mix_srgb(ink(bg), ink(TEXT), 0.12)), hover_border: .Some(ink(if aim { AIM } else { DIM }))
     })
-    v.button_box(key, label, .Fixed(width), .Fixed(24.0), st, move msg)
+    v.row(key, ui.Box { w: .Fixed(width), h: .Fixed(TRANSPORT_H), align: .Center, justify: .Center, gap: 5.0, style: face }) { mut v =>
+        if !icon.is_empty() {
+            symbol(mut v, "symbol", icon, if caption { 15.0 } else { 20.0 }, if effect { strip_ink(s.track) } else { fg })
+            v.decorative()
+        }
+        if caption {
+            v.text("label", label, v.style(words(12.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, fg)))
+            v.decorative()
+        }
+    }
+    v.on_click(move msg)
+    v.describe(if tab && active { ui.SELECTED } else { 0u8 }, label)
 }
 
 priv fn transport(mut v: ui.View<Msg>, s: State) {
     let dim = v.style(words(10.5, ui.FACE_REGULAR, DIM))
     let big = v.style(words(15.0, ui.FACE_TABULAR_MONO, TEXT))
-    let moves = v.style(words(10.5, ui.FACE_REGULAR, 0x53DEB8))
-    v.row("transport", ui.Box { gap: 5.0, align: .Center }) { mut v =>
-        // macOS draws the close, minimize and full screen buttons over this corner.
+    let moves = v.style(words(10.5, ui.FACE_REGULAR, INKS[1]))
+    v.row("transport", ui.Box { gap: 4.0, align: .Center, h: .Fixed(TRANSPORT_H) }) { mut v =>
+        // Leave room for the native window controls and draggable title strip.
         v.spacer("lights", .Fixed(52.0), .Fixed(1.0))
-        chip(mut v, s, "songs", "Home", 48.0, .None, .AskSongs)
-        chip(mut v, s, "play", if s.playing { "Stop" } else { "Play" }, 46.0, if s.playing { .Some(0x53DEB8) } else { .Some(0x98EBCD) }, .TogglePlay)
+        tool(mut v, s, "songs", "Home", "house.fill", false, 36.0, .None, .AskSongs)
+        tool(mut v, s, "play", if s.playing { "Stop" } else { "Play" }, if s.playing { "stop.fill" } else { "play.fill" }, false, 42.0, .Some(INKS[1]), .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
-        chip(mut v, s, "record", if s.recording && left > 0 { "In $left" } else { "Record" }, 62.0, if s.recording { .Some(0xF25555) } else { .None }, .Record)
+        let counting = s.recording && left > 0
+        tool(mut v, s, "record", if counting { "In $left" } else if s.recording { "Stop recording" } else { "Record" }, if counting { "" } else { "record.circle" }, counting, 40.0, if s.recording { .Some(0xFF7088) } else { .None }, .Record)
         let bar = if s.capturing && s.printed > 0 { s.printed - 1 } else if s.playing && (s.follow || s.page == .Live) { s.tel[engine.TEL_BAR].to_u64() } else { s.cue }
         let beat = if s.playing { s.tel[engine.TEL_STEP].to_u64() / 4 % 4 } else { 0 }
         let clock = v.style(words(16.0, ui.FACE_TABULAR_MONO, MASTER_INK))
-        v.row("position", ui.Box { w: .Fixed(56.0), justify: .Center }) { mut v =>
+        let screen = v.style(ui.Style { bg: .Some(ink(0x201A20)), border_w: 1.0, border: .Some(ink(0x463034)), radius: 7.0 })
+        v.row("position", ui.Box { w: .Fixed(62.0), h: .Fill, style: screen, align: .Center, justify: .Center }) { mut v =>
             v.text("beat", if bar < 9 { "0${bar + 1}.${beat + 1}" } else { "${bar + 1}.${beat + 1}" }, clock)
         }
-        // One control in three parts: the number drags, and its ends step.
-        v.row("pace", ui.Box { w: .Hug, gap: 1.0, align: .Center }) { mut v =>
-            chip(mut v, s, "slower", "-", 17.0, .None, .StepTempo(-1))
-            let dial = v.style(ui.Style { bg: .Some(ink(WELL)), radius: 4.0, border_w: 1.0, border: .Some(ink(LINE)), hover_border: .Some(ink(DIM)) })
-            v.row("tempo", ui.Box { w: .Fixed(66.0), h: .Fixed(28.0), gap: 3.0, align: .Center, justify: .Center, style: dial }) { mut v =>
+        v.row("pace", ui.Box { w: .Hug, h: .Fill, gap: 1.0, align: .Center }) { mut v =>
+            tool(mut v, s, "slower", "−", "", true, 19.0, .None, .StepTempo(-1))
+            let dial = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 4.0, border_w: 1.0, border: .Some(ink(LINE)), hover_border: .Some(ink(DIM)) })
+            v.row("tempo", ui.Box { w: .Fixed(66.0), h: .Fill, gap: 3.0, align: .Center, justify: .Center, style: dial }) { mut v =>
                 v.text("bpm", "${(s.bpm() + 0.5).to_u32()}", big)
-                // Green: the tempo has a lane.
                 v.text("unit", "BPM", if s.song.tempo_moves() { moves } else { dim })
             }
             v.on_drag { ev => match ev.kind {
@@ -303,30 +335,29 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
                 .Move => .Some(.DragTo(ev.start_y - ev.y))
                 _ => .Some(.Release)
             } }
-            chip(mut v, s, "faster", "+", 17.0, .None, .StepTempo(1))
+            tool(mut v, s, "faster", "+", "", true, 19.0, .None, .StepTempo(1))
         }
-        chip(mut v, s, "key", engine.KEY_NAMES[s.song.key], 34.0, .None, .Edit(.Key((s.song.key + 1) % 12)))
-        chip(mut v, s, "scale", engine.SCALE_NAMES[s.song.scale], 62.0, .None, .Edit(.Scale((s.song.scale + 1) % 4)))
-        // Keep mutually exclusive choices together, separate from one-shot actions.
-        let group = v.style(ui.Style { bg: .Some(ink(WELL)), radius: 7.0, pad: ui.Insets.all(2.0) })
+        tool(mut v, s, "key", engine.KEY_NAMES[s.song.key], "", true, 34.0, .None, .Edit(.Key((s.song.key + 1) % 12)))
+        tool(mut v, s, "scale", engine.SCALE_NAMES[s.song.scale], "", true, 60.0, .None, .Edit(.Scale((s.song.scale + 1) % 4)))
+        let group = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 7.0 })
         v.space()
         v.row("pages", ui.Box { w: .Hug, style: group }) { mut v =>
-            segment(mut v, s, "arrange", "Arrange", 70.0, s.page == .Arrange, .Show(.Arrange))
-            segment(mut v, s, "notes", if s.tape() { "Audio" } else { "Notes" }, 54.0, s.page == .Notes, .Show(.Notes))
-            segment(mut v, s, "automate", "Automate", 70.0, s.page == .Automate, .Show(.Automate))
-            segment(mut v, s, "live", "Live", 48.0, s.page == .Live, .Show(.Live))
-            segment(mut v, s, "mixer", "Mixer", 54.0, s.page == .Mixer, .Show(.Mixer))
+            tool(mut v, s, "arrange", "Arrange", "rectangle.3.group.fill", true, 84.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
+            tool(mut v, s, "notes", if s.tape() { "Audio" } else { "Notes" }, if s.tape() { "waveform" } else { "pianokeys" }, true, 68.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
+            tool(mut v, s, "automate", "Automate", "point.3.connected.trianglepath.dotted", true, 90.0, if s.write { .Some(0xFF7088) } else if s.page == .Automate { .Some(MASTER_INK) } else { .None }, .Show(.Automate))
+            tool(mut v, s, "live", "Live", "square.grid.2x2.fill", true, 56.0, if s.page == .Live { .Some(MASTER_INK) } else { .None }, .Show(.Live))
+            tool(mut v, s, "mixer", "Mixer", "slider.vertical.3", true, 66.0, if s.page == .Mixer { .Some(MASTER_INK) } else { .None }, .Show(.Mixer))
         }
         v.space()
         v.row("mode", ui.Box { w: .Hug, style: group }) { mut v =>
-            segment(mut v, s, "song", "Song", 48.0, s.follow, .Follow(true))
-            segment(mut v, s, "loop", "Pattern", 58.0, !s.follow, .Follow(false))
+            tool(mut v, s, "song", "Song", "", true, 48.0, if s.follow { .Some(MASTER_INK) } else { .None }, .Follow(true))
+            tool(mut v, s, "loop", "Pattern", "", true, 58.0, if !s.follow { .Some(MASTER_INK) } else { .None }, .Follow(false))
         }
-        chip(mut v, s, "click", "Click", 52.0, if s.metronome { .Some(0x53DEB8) } else { .None }, .ToggleMetronome)
+        tool(mut v, s, "click", "Click", "metronome.fill", false, 36.0, if s.metronome { .Some(INKS[1]) } else { .None }, .ToggleMetronome)
         v.space()
-        chip(mut v, s, "undo", "Undo", 46.0, .None, .Undo)
-        chip(mut v, s, "redo", "Redo", 46.0, .None, .Redo)
-        chip(mut v, s, "save", if s.dirty { "Save *" } else { "Save" }, 60.0, .None, .Save)
+        tool(mut v, s, "undo", "Undo", "arrow.uturn.backward", false, 34.0, .None, .Undo)
+        tool(mut v, s, "redo", "Redo", "arrow.uturn.forward", false, 34.0, .None, .Redo)
+        tool(mut v, s, "save", if s.dirty { "Save *" } else { "Save" }, "", true, 58.0, if s.dirty { .Some(MASTER_INK) } else { .None }, .Save)
     }
 }
 
@@ -366,7 +397,7 @@ priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
     let master = strip == engine.MASTER
     let h = if master { 28.0 } else { s.row_height() }
     let tall = h >= 46.0
-    let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(PANEL), ink(rgb), if on { 0.19 } else { 0.035 })), radius: 6.0, pad: ui.Insets.xy(6.0, 0.0), border_w: if on { 1.0 } else { 0.0 }, border: .Some(ink(rgb)) })
+    let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(PANEL), ink(rgb), if on { 0.21 } else { 0.075 })), radius: 6.0, pad: ui.Insets.xy(6.0, 0.0), border_w: if on { 1.0 } else { 0.0 }, border: .Some(ink(rgb)) })
     let edge = v.style(ui.Style { bg: .Some(ink(rgb)), radius: 1.0 })
     let aim = s.aims_at(.Track(strip))
     let name = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(3.0, 2.0), radius: 3.0, border_w: if aim { 2.0 } else { 0.0 }, border: .Some(ink(AIM)), hover_border: .Some(ink(rgb)), ..words(if tall { 14.0 } else { 12.0 }, ui.FACE_SEMIBOLD, if master || s.song.audible(strip) { rgb } else { DIM }) })
@@ -374,9 +405,11 @@ priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
         v.row("strip", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, style: st }) { mut v =>
             v.rect("edge", ui.Box { w: .Fixed(3.0), h: .Fixed(h - 10.0), style: edge })
             if tall {
+                symbol(mut v, "instrument", INSTRUMENT_ICONS[s.song.device(strip, 1) - 1], 21.0, rgb)
+                v.decorative()
                 v.col("info", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
                     v.button_box("name", label, .Fill, .Fixed(23.0), name, .Track(strip))
-                    meter(mut v, s.tel[engine.TEL_PEAK + strip], 108.0, rgb)
+                    meter(mut v, s.tel[engine.TEL_PEAK + strip], 84.0, rgb)
                 }
             } else {
                 v.button_box("name", label, .Fill, .Fixed(20.0), name, .Track(strip))
@@ -451,10 +484,11 @@ fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
     let w = arrange_width(mut v, s)
     let bar_w = w / span.to_f32()
     let small = v.style(words(10.5, ui.FACE_TABULAR_MONO, DIM))
+    let strong = v.style(words(11.0, ui.FACE_SEMIBOLD, TEXT))
     let each: u64 = if span > 40 { 4 } else { 1 }
     v.stack("ruler", ui.Box { w: .Fixed(w), h: .Fixed(HEAD_H) }) { mut v =>
         v.row("marks", ui.Box { h: .Fixed(HEAD_H) }) { mut v =>
-            for i in 0..span / each { v.row("b$i", ui.Box { w: .Fixed(bar_w * each.to_f32()) }) { mut v => v.text("n", "${left + i * each + 1}", small) } }
+            for i in 0..span / each { v.row("b$i", ui.Box { w: .Fixed(bar_w * each.to_f32()) }) { mut v => v.text("n", "${left + i * each + 1}", if (left + i * each) % 4 == 0 { strong } else { small }) } }
         }
         v.canvas("cue", ui.Size { w, h: HEAD_H }) { mut c, _ =>
             shade_section(mut c, s, left, span, bar_w, HEAD_H, false)
@@ -487,14 +521,19 @@ fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
     }
 }
 
+fn lane_color(selected: bool, rgb: u32, light: bool) -> ui.Color {
+    let base = ink(if light { 0x202639 } else { 0x191F31 })
+    if selected { ui.Color.mix_srgb(base, ink(rgb), 0.12) } else { base }
+}
+
 /// Track `t`'s clips over `span` bars from `left`.
 fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
     let bar_w = arrange_width(mut v, s) / span.to_f32()
     let num = v.style(ui.Style { font: ui.Font.aligned(10.0, ui.FACE_SEMIBOLD, .Center), color: .Some(ink(BG)) })
     let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
     let h = if s.page == .Automate { LINE_H } else { s.row_height() }
-    let light = v.style(ui.Style { bg: .Some(ink(if t == s.track { LINE } else { 0x252932 })), radius: 2.0 })
-    let dark = v.style(ui.Style { bg: .Some(ink(if t == s.track { WELL } else { 0x20232B })), radius: 2.0 })
+    let light = v.style(ui.Style { bg: .Some(lane_color(t == s.track, rgb, true)), radius: 2.0 })
+    let dark = v.style(ui.Style { bg: .Some(lane_color(t == s.track, rgb, false)), radius: 2.0 })
     v.row("r$t", ui.Box { h: .Fixed(h) }) { mut v =>
         let bar = left
         while bar < left + span {
@@ -512,13 +551,18 @@ fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
             let heard = s.playing && s.follow && val > 0 && now >= bar && now < bar + len
             let tint = ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), if heard { 0.32 } else { 0.0 })
             let look = if val == 0 { if (bar / 4) % 2 == 0 { light } else { dark } } else {
-                v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(BG), tint, if heard { 0.48 } else { 0.27 })), radius: 3.0, clip_children: true, border_w: 1.0, border: .Some(tint) })
+                v.style(ui.Style { bg: .Some(ink(PANEL)), gradient: .Some(ui.Gradient {
+                    from: ui.Color.mix_srgb(ink(BG), tint, if heard { 0.58 } else { 0.37 })
+                    to: ui.Color.mix_srgb(ink(BG), tint, if heard { 0.32 } else { 0.13 }), vertical: true, rim_alpha: 0.4
+                }), radius: 5.0, clip_children: true, border_w: 1.0, border: .Some(tint) })
             }
             let w = bar_w * len.to_f32()
             v.row("c$bar", ui.Box { w: .Fixed(w), h: .Fill, pad: ui.Insets.xy(1.0, 2.0) }) { mut v =>
                 v.col("f", ui.Box { w: .Fill, h: .Fill, style: look }) { mut v =>
                     if val > 0 {
-                        let band = v.style(ui.Style { bg: .Some(tint), pad: ui.Insets.xy(if w > 36.0 { 5.0 } else { 0.0 }, 0.0) })
+                        let band = v.style(ui.Style { bg: .Some(tint), gradient: .Some(ui.Gradient {
+                            from: ui.Color.mix_srgb(tint, ink(TEXT), 0.17), to: tint
+                        }), pad: ui.Insets.xy(if w > 36.0 { 5.0 } else { 0.0 }, 0.0) })
                         let preview = h >= 34.0
                         v.row("title", ui.Box { w: .Fill, h: if preview { .Fixed(15.0) } else { .Fill }, align: .Center, justify: if w > 36.0 { .Start } else { .Center }, style: band }) { mut v =>
                             v.text("n", if w > 66.0 { "${engine.INSTRUMENT_NAMES[s.song.device(t, 1)]}  $val" } else { "$val" }, num)
@@ -690,6 +734,14 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
                 }
             }
             v.canvas("head", ui.Size { w, h }) { mut c, _ =>
+                // Keep the bar grid on one layer so divisions line up across MIDI and audio.
+                for i in 1..span {
+                    let x = bar_w * i.to_f32()
+                    let major = (left + i) % 4 == 0
+                    c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle {
+                        width: 1.0, ink: ui.Color.from_rgb(0xB8C9FA, if major { 0.18 } else { 0.075 })
+                    })
+                }
                 shade_section(mut c, s, left, span, bar_w, h, true)
                 if s.playing && s.follow {
                     let x = bar_w * (s.tel[engine.TEL_BAR] + s.tel[engine.TEL_STEP] / 16.0 - left.to_f32())
@@ -722,7 +774,7 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
         }
         v.space()
         if rows == 0 {
-            let title = v.style(words(22.0, ui.FACE_SEMIBOLD, TEXT))
+            let title = v.style(words(26.0, ui.FACE_SEMIBOLD, TEXT))
             let help = v.style(words(13.0, ui.FACE_REGULAR, DIM))
             v.col("start", ui.Box { w: .Fill, align: .Center, gap: 16.0 }) { mut v =>
                 v.text("title", "Add your first track", title)
@@ -730,7 +782,18 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
                     v.text("help", "Choose an instrument to write a pattern, or Audio to import or record.", help)
                     v.row("kinds", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
                         for kind in 1..engine.kinds_for(1) {
-                            chip(mut v, s, "first$kind", engine.INSTRUMENT_NAMES[kind], 86.0, if kind == engine.DRUMS { .Some(INKS[0]) } else { .None }, .FirstTrack(kind))
+                            let rgb = INKS[kind - 1]
+                            let tile = v.style(ui.Style {
+                                bg: .Some(ui.Color.mix_srgb(ink(PANEL), ink(rgb), 0.10)), radius: 10.0
+                                border_w: 1.0, border: .Some(ui.Color.mix_srgb(ink(PANEL), ink(rgb), 0.32))
+                                hover_border: .Some(ink(rgb)), hover_bg: .Some(ui.Color.mix_srgb(ink(PANEL), ink(rgb), 0.22))
+                            })
+                            v.col("first$kind", ui.Box { w: .Fixed(90.0), h: .Fixed(86.0), align: .Center, justify: .Center, gap: 10.0, style: tile }) { mut v =>
+                                symbol(mut v, "icon", INSTRUMENT_ICONS[kind - 1], 26.0, rgb)
+                                v.text("name", engine.INSTRUMENT_NAMES[kind], v.style(words(13.0, ui.FACE_MEDIUM, TEXT)))
+                            }
+                            v.on_click(.FirstTrack(kind))
+                            v.describe(0, "Add ${engine.INSTRUMENT_NAMES[kind]}")
                         }
                     }
                 } else {
@@ -772,7 +835,7 @@ priv fn patterns(mut v: ui.View<Msg>, s: State) {
         for n in 0..engine.PATTERNS {
             let here = !s.stopped[s.track] && s.pattern[s.track] == n
             let waiting = s.playing && !s.follow && here && heard != n + 1
-            let lit: Option<u32> = if here { .Some(MASTER_INK) } else if s.playing && heard == n + 1 { .Some(0x53DEB8) } else { .None }
+            let lit: Option<u32> = if here { .Some(strip_ink(s.track)) } else if s.playing && heard == n + 1 { .Some(0x53DEB8) } else { .None }
             dot(mut v, s, "p$n", if waiting { "${n + 1} ..." } else { "${n + 1}" }, 36.0, lit, .Pattern(n))
         }
         v.space()
@@ -780,10 +843,29 @@ priv fn patterns(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+priv fn rack_panel(mut v: ui.View<Msg>, rgb: u32) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(ink(PANEL)), gradient: faceplate(rgb, 0.13), radius: 10.0, pad: ui.Insets.all(8.0)
+        border_w: 1.0, border: .Some(ui.Color.mix_srgb(ink(PANEL), ink(rgb), 0.27))
+    })
+}
+
+/// Echo the Home illustration in the unused space between the instrument controls.
+priv fn ribbon(mut v: ui.View<Msg>, rgb: u32) {
+    v.canvas_static("ribbon", ui.Size { w: 124.0, h: 20.0 }) { mut c =>
+        for i in 0..9u64 {
+            let t = i.to_f32() / 8.0
+            let style = ui.canvas.StrokeStyle { width: 0.85, ink: ui.Color.mix_srgb(ink(rgb), ink(INKS[5]), t) }
+            c.cubic_bezier(ui.canvas.Pt.new(0.0, 10.0), ui.canvas.Pt.new(43.0, 39.0 - 55.0 * t),
+                ui.canvas.Pt.new(76.0, -19.0 + 52.0 * t), ui.canvas.Pt.new(124.0, 10.0), style)
+        }
+    }
+}
+
 priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
     let kind = s.song.device(s.track, slot)
     let rgb = strip_ink(s.track)
-    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.all(8.0) })
+    let st = rack_panel(mut v, strip_ink(s.track))
     v.col("d$slot", ui.Box { w, h: .Fill, gap: 8.0, style: st }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(20.0), gap: 4.0, align: .Center }) { mut v =>
             if slot == 0 {
@@ -809,6 +891,7 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                     dot(mut v, s, "inside", "Mod", 27.0, lit, .LookInside { slot })
                 }
                 v.space()
+                if slot == 1 && !s.samples() { ribbon(mut v, rgb); v.space() }
                 if slot == 1 && s.samples() {
                     let n = s.song.samples[s.track]
                     let name = if n == 0 { "Import WAV" } else { s.song.sounds[n - 1].clone() }
@@ -931,8 +1014,9 @@ priv fn shelf(mut v: ui.View<Msg>, s: State, slot: u64, new: bool) {
 /// Use the remaining slots as a one-click browser for the next insert.
 priv fn inserts(mut v: ui.View<Msg>, s: State, count: u64) {
     let w = (KNOB_W * 3.0 + 16.0 + RACK_GAP) * count.to_f32() - RACK_GAP
-    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.all(8.0) })
+    let st = rack_panel(mut v, strip_ink(s.track))
     let title = v.style(words(11.0, ui.FACE_SEMIBOLD, strip_ink(s.track)))
+    let icons: [str; 10] = ["line.3.horizontal.decrease", "bolt.fill", "wave.3.right", "repeat", "circle.dotted", "arrow.down.to.line", "square.grid.3x3.fill", "arrow.down.right", "slider.horizontal.3", "waveform.path"]
     let kinds = engine.EFFECT_NAMES.len()
     let cols: u64 = if count == 1 { 3 } else { 5 }
     let gap: f32 = if count == 1 { 3.0 } else { 5.0 }
@@ -949,7 +1033,13 @@ priv fn inserts(mut v: ui.View<Msg>, s: State, count: u64) {
                 let first = row * cols + 1
                 for kind in first..std.num.min(first + cols, kinds) {
                     let label = engine.EFFECT_NAMES[kind]
-                    if count == 1 { dot(mut v, s, "fx$kind", label, each, .None, .InsertEffect(kind)) } else { chip(mut v, s, "fx$kind", label, each, .None, .InsertEffect(kind)) }
+                    if count == 1 {
+                        dot(mut v, s, "fx$kind", label, each, .None, .InsertEffect(kind))
+                    } else if each >= 90.0 {
+                        tool(mut v, s, "fx$kind", label, icons[kind - 1], true, each, .None, .InsertEffect(kind))
+                    } else {
+                        chip(mut v, s, "fx$kind", label, each, .None, .InsertEffect(kind))
+                    }
                 }
             }
         }
@@ -995,12 +1085,18 @@ priv fn modulator(mut v: ui.View<Msg>, s: State, x: Source, now: f32, shape: u64
     let armed = s.armed == .Some(x)
     let rgb = source_ink(x)
     let st = v.style(ui.Style {
-        bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.all(12.0)
+        bg: .Some(ink(PANEL)), gradient: faceplate(rgb, 0.08), radius: 9.0, pad: ui.Insets.all(12.0)
         border_w: 1.0, border: .Some(ink(if armed { rgb } else { PANEL }))
     })
     let i = match x { .Song(m) => m, .Inner(n) => n % engine.INNER }
     v.row("m$i", ui.Box { w: .Fixed(280.0), gap: 6.0, align: .Center, style: st }) { mut v =>
         v.canvas("wave", ui.Size { w: 42.0, h: 28.0 }) { mut c, _ =>
+            let grid = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(rgb, 0.13) }
+            for j in 0..5u64 {
+                let x = j.to_f32() * 9.0
+                c.line(ui.canvas.Pt.new(x, 2.0), ui.canvas.Pt.new(x, 26.0), grid)
+            }
+            c.line(ui.canvas.Pt.new(0.0, 14.0), ui.canvas.Pt.new(36.0, 14.0), grid)
             let prev = ui.canvas.Pt.new(0.0, 0.0)
             for j in 0..37u64 {
                 let x = j.to_f32() / 36.0
@@ -1013,7 +1109,10 @@ priv fn modulator(mut v: ui.View<Msg>, s: State, x: Source, now: f32, shape: u64
                     _ => 2.0 * (1.0 - x) * (1.0 - x) * (1.0 - x) - 1.0
                 }
                 let pt = ui.canvas.Pt.new(j.to_f32(), 14.0 - 9.0 * y)
-                if j > 0 { c.line(prev, pt, ui.canvas.StrokeStyle { width: 1.6, ink: ink(rgb) }) }
+                if j > 0 {
+                    c.line(prev, pt, ui.canvas.StrokeStyle { width: 5.0, ink: ui.Color.from_rgb(rgb, 0.09) })
+                    c.line(prev, pt, ui.canvas.StrokeStyle { width: 1.6, ink: ink(rgb) })
+                }
                 prev = pt
             }
             let live = 14.0 - 10.0 * now
@@ -1080,60 +1179,123 @@ priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// One way to another song: a button, and what it is for.
-priv fn way(mut v: ui.View<Msg>, s: State, key: str, label: str, lit: bool, what: str, move msg: Msg) {
-    let text = v.style(words(12.5, ui.FACE_REGULAR, TEXT))
-    v.row(key, ui.Box { gap: 14.0, align: .Center }) { mut v =>
-        chip(mut v, s, "go", label, 130.0, if lit { .Some(MASTER_INK) } else { .None }, move msg)
-        let over = s.quick_help && help_id(s, mut v) == v.scope_id().child("go")
-        v.text("what", what, if over { v.style(words(12.5, ui.FACE_SEMIBOLD, MASTER_INK)) } else { text })
+priv fn symbol(mut v: ui.View<Msg>, key: str, name: str, size: f32, rgb: u32) {
+    v.icon(key, name, ui.Size { w: size, h: size }, ui.IconSpec { weight: 1, tint: .Color { color: ink(rgb) } })
+}
+
+/// Keep each action a single focus stop, including its description and shortcut.
+priv fn way(mut v: ui.View<Msg>, key: str, label: str, icon: str, rgb: u32, what: str, shortcut: str, move msg: Msg) {
+    let primary = key == "new"
+    let title = v.style(words(17.0, ui.FACE_SEMIBOLD, if primary { BG } else { TEXT }))
+    let detail = v.style(words(13.0, ui.FACE_REGULAR, if primary { 0x513129 } else { DIM }))
+    let fg = if primary { BG } else { rgb }
+    let st = v.style(ui.Style {
+        radius: 13.0, pad: ui.Insets.xy(22.0, 0.0)
+        bg: .Some(ink(if primary { MASTER_INK } else { PANEL }))
+        hover_bg: .Some(ink(if primary { 0xFFD7B2 } else { WELL }))
+        border_w: 1.0, border: .Some(ink(if primary { MASTER_INK } else { LINE })), hover_border: .Some(ink(rgb))
+    })
+    v.row(key, ui.Box {}) { mut v =>
+        v.row("go", ui.Box { h: .Fixed(78.0), w: .Fill, style: st, gap: 20.0, align: .Center }) { mut v =>
+            symbol(mut v, "icon", icon, 26.0, fg)
+            v.col("description", ui.Box { gap: 4.0, w: .Fill }) { mut v =>
+                v.text("title", label, title)
+                v.text("what", what, detail)
+            }
+            if shortcut.is_empty() { symbol(mut v, "arrow", "chevron.right", 14.0, DIM) }
+            else { v.text("key", shortcut, v.style(words(14.0, ui.FACE_MEDIUM, if primary { BG } else { DIM }))) }
+        }
+        v.on_click(move msg)
+        v.describe(0, "$label. $what")
     }
 }
 
-/// A ribbon of phase-shifted curves in the colors of the app icon.
-priv fn signature(mut v: ui.View<Msg>) {
-    let title = v.style(words(46.0, ui.FACE_SEMIBOLD, 0xFFF1DF))
-    let caption = v.style(words(11.0, ui.FACE_TABULAR_MONO, MASTER_INK))
-    v.row("brand", ui.Box { align: .Center }) { mut v =>
-        v.col("type", ui.Box { w: .Fixed(202.0), gap: 4.0 }) { mut v =>
-            v.text("title", "Osso", title)
-            v.text("caption", "AUDIO WORKSTATION", caption)
+/// Sunset over a family of phase-shifted waves. The same print doubles as starter cover art.
+priv fn cover(mut v: ui.View<Msg>, w: f32, h: f32, color: u32, variant: u64) {
+    let sky = v.style(ui.Style { bg: .Some(ink(PANEL)), gradient: .Some(ui.Gradient {
+        from: ink(0x13152A), to: ui.Color.mix_srgb(ink(0x21152E), ink(color), 0.32), vertical: true
+    }), clip_children: true, radius: if w < 100.0 { 9.0 } else { 0.0 } })
+    let small = w < 100.0
+    v.stack("print", ui.Box { w: .Fixed(w), h: .Fixed(h), style: sky }) { mut v =>
+        v.canvas_static("sun", ui.Size { w, h }) { mut c =>
+            let mid = ui.canvas.Pt.new(w * 0.5, h * 0.55)
+            let r = w * 0.21
+            if !small {
+                for i in 1..76u64 {
+                    let x = ((i * 137) % 509).to_f32()
+                    let y = ((i * i * 13) % 517).to_f32()
+                    c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + 1.0, y), ui.canvas.StrokeStyle { width: if i % 5 == 0 { 2.0 } else { 1.0 }, ink: ink(0xAC99B6) })
+                }
+                for i in 1..5u64 {
+                    c.arc(mid, r + (i * i).to_f32() * 5.8, 0.0, 6.283, ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(color, 0.16) })
+                }
+            }
+            // Use a continuous gradient above the horizon and widening gaps below it.
+            let horizon = ui.Color.mix_srgb(ink(0xFFF2BE), ink(color), 0.5)
+            let prev = ui.canvas.Pt.new(w * 0.5 - r, h * 0.55)
+            let last = horizon
+            for j in 1..65u64 {
+                let angle = j.to_f32() * 3.141593 / 64.0
+                let rise = std.f32.sin(angle)
+                let next = ui.canvas.Pt.new(w * 0.5 - r * std.f32.cos(angle), h * 0.55 - r * rise)
+                let tone = ui.Color.mix_srgb(horizon, ink(0xFFF2BE), rise)
+                c.tri(mid, prev, next, horizon, last, tone, ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA)
+                prev = next
+                last = tone
+            }
+            let count: u64 = if small { 8 } else { 56 }
+            for i in 0..count {
+                let t = (i.to_f32() + 0.5) / count.to_f32()
+                let dy = t
+                let dx = r * std.f32.sqrt(1.0 - dy * dy)
+                let y = h * 0.55 + r * dy
+                c.line(ui.canvas.Pt.new(w * 0.5 - dx, y), ui.canvas.Pt.new(w * 0.5 + dx, y), ui.canvas.StrokeStyle {
+                    width: r / count.to_f32() * (1.20 - t * 0.92)
+                    ink: ui.Color.mix_srgb(horizon, ink(color), t)
+                })
+            }
         }
-        v.canvas("ribbon", ui.Size { w: 326.0, h: 128.0 }) { mut c, _ =>
-            for i in 0..10u64 {
-                let t = i.to_f32() / 9.0
-                let st = ui.canvas.StrokeStyle { width: 1.15, ink: ui.Color.mix_srgb(ink(0xE24665), ink(0xFFD499), t) }
-                let a = ui.canvas.Pt.new(0.0, 62.0 + 9.0 * t)
-                let b = ui.canvas.Pt.new(158.0, 26.0 + 74.0 * t)
-                let d = ui.canvas.Pt.new(326.0, 57.0 + 11.0 * t)
-                c.cubic_bezier(a, ui.canvas.Pt.new(78.0, 65.0 + 144.0 * t), ui.canvas.Pt.new(93.0, 175.0 - 254.0 * t), b, st)
-                c.cubic_bezier(b, ui.canvas.Pt.new(222.0, -92.0 + 238.0 * t), ui.canvas.Pt.new(218.0, 176.0 - 170.0 * t), d, st)
+        // Two quadratic strokes per wave keep the print within the canvas stroke budget.
+        v.canvas_static("waves", ui.Size { w, h }) { mut c =>
+            let lines: u64 = if small { 12 } else { 54 }
+            for i in 0..lines {
+                let t = i.to_f32() / lines.to_f32()
+                let y = h * (0.62 + 0.37 * t)
+                let swing = h * (0.17 * std.f32.cos(t * 4.0 + variant.to_f32()) - 0.045)
+                let shade = ui.Color.mix_srgb(ink(color), ink(0x9876FF), t)
+                let stroke = ui.canvas.StrokeStyle { width: if small { 1.0 } else { 1.5 }, ink: shade }
+                let center = ui.canvas.Pt.new(w * 0.5, y)
+                c.quad_bezier(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(w * 0.25, y - swing), center, stroke)
+                c.quad_bezier(center, ui.canvas.Pt.new(w * 0.75, y + swing), ui.canvas.Pt.new(w, y - h * 0.09), stroke)
             }
         }
     }
 }
 
-/// The ways to another song. Like the question about saving, it takes the whole window.
 priv fn show_songs(mut v: ui.View<Msg>, s: State) {
     let root = v.style(ui.Style { bg: .Some(ink(BG)) })
-    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 12.0, border_w: 1.0, border: .Some(ink(LINE)), pad: ui.Insets.all(32.0) })
-    let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
-    let line = v.style(ui.Style { bg: .Some(ink(LINE)) })
-    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
-        v.col("songs", ui.Box { w: .Fixed(592.0), gap: 18.0, style: st }) { mut v =>
-            signature(mut v)
-            v.rect("divider", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+    let dim = v.style(words(13.0, ui.FACE_REGULAR, DIM))
+    let h = std.num.max(window_h(s), v.height())
+    v.row("root", ui.Box { h: .Fill, align: .Center, style: root }) { mut v =>
+        v.stack("brand", ui.Box { w: .Fixed(512.0), h: .Fixed(h) }) { mut v =>
+            cover(mut v, 512.0, h, 0xFF7056, 0)
+            v.col("type", ui.Box { w: .Fill, align: .Center, pad: ui.Insets.xy(0.0, 110.0) }) { mut v =>
+                v.text("title", "Osso", v.style(words(92.0, ui.FACE_SEMIBOLD, 0xFFF0DC)))
+                v.text("caption", "A U D I O   W O R K S T A T I O N", v.style(words(12.0, ui.FACE_MEDIUM, MASTER_INK)))
+            }
+        }
+        v.space()
+        v.col("songs", ui.Box { w: .Fixed(502.0), gap: 12.0 }) { mut v =>
+            v.text("title", if s.welcome { "Welcome" } else { "Home" }, v.style(words(32.0, ui.FACE_SEMIBOLD, TEXT)))
             if s.notice.len() > 0 { v.text("why", s.notice, dim) }
-            way(mut v, s, "new", "New song", true, "Start an empty session.    Cmd N", .NewSong)
-            way(mut v, s, "starts", "Starter songs", false, "Begin with a short finished song and make it yours.", .BrowseStarts)
-            way(mut v, s, "open", "Open song", false, "Choose a saved project.    Cmd O", .OpenSong)
-            way(mut v, s, "learn", "Learn", false, "Nine short lessons, from a first beat to a clearer mix.", .BrowseLessons)
-            if s.welcome {
-                way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Cancel)
-            } else {
-                way(mut v, s, "demo", "Demo", false, "Explore a finished arrangement and its instruments.", .Go(.Demo("${s.home}/Demo.osso")))
-                way(mut v, s, "stems", "Export stems", false, "Make one aligned WAV per track before Master effects.", .Stems)
-                way(mut v, s, "export", "Export WAV", false, "Render the current song to an audio file.    Cmd E", .Export)
+            way(mut v, "new", "New song", "plus", MASTER_INK, "Start with an empty session.", "⌘ N", .NewSong)
+            way(mut v, "starts", "Starter songs", "square.grid.2x2", INKS[5], "Make one of four arrangements your own.", "", .BrowseStarts)
+            way(mut v, "open", "Open song", "folder", INKS[2], "Continue a saved project.", "⌘ O", .OpenSong)
+            way(mut v, "learn", "Learn", "book", INKS[1], "Nine lessons from your first beat to a clearer mix.", "", .BrowseLessons)
+            way(mut v, "demo", "Demo", "waveform", INKS[3], "Explore a finished song and its instruments.", "", if s.welcome { .Cancel } else { .Go(.Demo("${s.home}/Demo.osso")) })
+            if !s.welcome {
+                way(mut v, "stems", "Export stems", "slider.horizontal.3", INKS[4], "Save one WAV per track before Master effects.", "", .Stems)
+                way(mut v, "export", "Export WAV", "square.and.arrow.up", MASTER_INK, "Render the current song to an audio file.", "⌘ E", .Export)
                 v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                     let name = s.song_name()
                     v.text("song", if name.len() > 40 { "${name[0..name.floor_char_boundary(38)]}..." } else { name.clone() }, dim)
@@ -1142,6 +1304,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
                 }
             }
         }
+        v.space()
     }
 }
 
@@ -1213,7 +1376,7 @@ priv fn starts_screen(mut v: ui.View<Msg>, s: State) {
         ("Four on the floor, offbeat bass and short chords.", "124 BPM   ·   G minor", 0xFF8A70)
     ]
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
-        v.col("starts", ui.Box { w: .Fixed(690.0), gap: 11.0 }) { mut v =>
+        v.col("starts", ui.Box { w: .Fixed(788.0), gap: 11.0 }) { mut v =>
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Starter songs", title)
                 v.space()
@@ -1224,6 +1387,7 @@ priv fn starts_screen(mut v: ui.View<Msg>, s: State) {
                 let (what, facts, color) = about[i]
                 let fact = v.style(words(13.0, ui.FACE_SEMIBOLD, color))
                 v.row("s$i", ui.Box { style: st, gap: 18.0, align: .Center }) { mut v =>
+                    cover(mut v, 76.0, 76.0, color, i)
                     v.col("description", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
                         v.text("title", engine.SONG_STARTS[i], name)
                         v.text("what", what, small)
@@ -1338,7 +1502,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
     let root = v.style(ui.Style { bg: .Some(ink(BG)), pad: ui.Insets.all(14.0) })
     // Five gaps give the expanded footer 35 extra points without shrinking any editor.
-    v.col("root", ui.Box { h: .Fill, gap: if s.quick_help { 5.0 } else { 12.0 }, style: root }) { mut v =>
+    v.col("root", ui.Box { h: .Fill, gap: if s.quick_help { 4.0 } else { 11.0 }, style: root }) { mut v =>
         let cmd = ui.Mods { cmd: true }
         v.key(.Char { ch: '1' }, cmd, .Show(.Arrange))
         v.key(.Char { ch: '2' }, cmd, .Show(.Notes))
