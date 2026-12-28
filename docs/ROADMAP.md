@@ -120,7 +120,8 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### 6. Plugins
 
-- 0.4.0 adds one session-only stereo AUv2 master effect with generic parameter sliders in `device/au_mac.m`. **[Core]** Add persistent state, per-track effects and instruments.
+- 0.4.0 adds one stereo AUv2 master effect with generic parameter sliders in `device/au_mac.m`. **[Core]** Add per-track effects and instruments.
+- The master Audio Unit is saved with the song, with its settings and bypass. Built on 2026-12-28. Tested with Apple's Low Pass Filter, which renders the same samples after saving and reopening, and with an effect that isn't installed. Still to do: try third-party effects.
 - **[Core]** Keep a crashing plugin from taking the song with it. That may mean running plugins in a separate process, so decide it before writing the host.
 - **[Core]** Make up for the delay that plugins add, so that tracks stay in time.
 - The master Audio Unit browser searches installed AUv2 effects by name and remembers favorites on this Mac. The native test covers filtering, empty results and adding, reopening and removing a favorite.

@@ -2,9 +2,9 @@
 /// `blood run --release app.bounce.main -- [--lufs N] [SONG.osso] OUT.wav`
 namespace app.bounce
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } { provide { std.tasks.PoolTasks } { bounce()? } }
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } { provide { device.Sys, std.tasks.PoolTasks } { bounce()? } }
 
-priv fn bounce() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn bounce() -> u8 needs { device.Sys, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let .Some(asked) = read_args(std.os.args()) else {
         std.sys.Stdio.eprintln("usage: app.bounce.main [--lufs N] [SONG.osso] OUT.wav, with N from -36 to -6")
         return 2
@@ -25,6 +25,15 @@ priv fn bounce() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks
     let t0 = std.perf.now_ns()
     // It is never told to stop, so there is always a result.
     let buf = engine.bounce_while(song, move sounds, engine.BLOCK * 1024) { _, _ => true } ?? audio.Buffer.silent(48000, 0)
+    if song.master_au.len() > 0 {
+        let why: Vec<u8> = Vec.filled(4096, 0)
+        let n = device.Sys.au_restore(std.bytes.of_str(song.master_au), mut why)
+        if n > 0 { std.sys.Stdio.eprintln(try { std.text.from_utf8_slice(why[0..n])? } catch { _ => "The master Audio Unit couldn't be loaded." }) }
+        if device.Sys.au_render(mut buf.samples, 1) != 0 {
+            std.sys.Stdio.eprintln("the master Audio Unit failed")
+            return 1
+        }
+    }
     let ms = (std.perf.now_ns() - t0) / 1_000_000
     let len_ms = buf.frames() * 1000 / buf.sample_rate.to_u64()
     if asked.lufs is .Some(target) {

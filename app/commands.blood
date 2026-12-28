@@ -17,6 +17,28 @@ fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
     }
 }
 
+/// Puts the master Audio Unit in the song as it is now. This isn't an undo step.
+fn keep_master_au(mut s: State) needs { device.Sys } {
+    let none: Vec<u8> = []
+    let buf: Vec<u8> = Vec.filled(device.Sys.au_state(mut none), 0)
+    let _ = device.Sys.au_state(mut buf)
+    let now: str = try { std.text.from_utf8_slice(buf)? } catch { _ => return }
+    if now == s.song.master_au { return }
+    s.song.master_au = now.clone()
+    s.au_lost = ""
+    s.dirty = true
+    s.pending_snapshot = true
+}
+
+/// Loads the song's master Audio Unit. If it can't be, the song keeps it for a Mac where it can.
+fn bring_master_au(mut s: State) needs { device.Sys } {
+    if s.song.master_au.is_empty() { return }
+    let saved = std.bytes.of_str(s.song.master_au)
+    let .Some(why) = path_from({ mut buf => device.Sys.au_restore(saved, mut buf) }) else { return }
+    s.au_lost = why.clone()
+    s.notice = if s.notice.is_empty() { why.clone() } else { "${s.notice} $why" }
+}
+
 fn State.neighbor(s: State, down: bool) -> Option<(u64, u64)> {
     let previous = engine.TRACKS
     for i in 0..engine.TRACKS {
@@ -100,7 +122,10 @@ fn command(mut s: State, n: u64) needs { device.Sys } {
             edit_all(mut s, [.Setting { i: engine.LIMIT, v: if on { 1 } else { 0 } }])
             s.notice = if on { "The limiter is on. It turns peaks down before they reach full scale." } else { "The limiter is off." }
         }
-        33 | 34 | 35 => if path_from({ mut buf => device.Sys.au_action(n.to_u32(), mut buf) }) is .Some(text) { s.notice = text.clone() }
+        33 | 34 | 35 => if path_from({ mut buf => device.Sys.au_action(n.to_u32(), mut buf) }) is .Some(text) {
+            s.notice = text.clone()
+            keep_master_au(mut s)
+        }
         26 | 27 | 28 | 29 | 30 => {
             s.page = .Arrange
             let size = s.arrange_bars()

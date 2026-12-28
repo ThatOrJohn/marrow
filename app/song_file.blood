@@ -26,6 +26,12 @@ pub fn load(path: str) -> Option<engine.Project> needs { std.sys.Fs } {
             return .Some(q)
         }
         if p.version == 12 {
+            let .Some(new) = engine.Project.from_v12(p) else { return .None }
+            let q = new.clone()
+            q.tidy()
+            return .Some(q)
+        }
+        if p.version == 13 {
             if p.lanes.len() != engine.LANES { return .None }
             // Whatever the file says about these, the lane decides.
             p.retime()

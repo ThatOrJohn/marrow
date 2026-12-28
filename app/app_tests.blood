@@ -1355,6 +1355,41 @@ test "a version 11 song opens with its bus levels on the buses' faders" {
     }
 }
 
+test "a version 12 song opens unchanged, with no master Audio Unit" {
+    provide { std.sys.MemFs } {
+        let now = engine.Project.demo()
+        let old = now.clone()
+        old.version = 12
+        std.sys.write_text("old.json", std.json.encode(old))?
+        assert load("old.json") == .Some(now)
+    }
+}
+
+/// An effect called Gone Reverb that no Mac has, as `device/au_mac.m` stores one.
+const GONE_REVERB: str = "YnBsaXN0MDDWAQIDBAUGBwgJCgsMVmJ5cGFzc1VtYWtlclRuYW1lVXN0YXRlV3N1YnR5cGVUdHlwZQgST3Nzb1tHb25lIFJldmVyYtASbm9wZRJhdWZ4CBUcIictNTo7QExNUgAAAAAAAAEBAAAAAAAAAA0AAAAAAAAAAAAAAAAAAABX"
+
+test "a song keeps a master Audio Unit that this Mac doesn't have, until it is removed" {
+    provide { device.Sys, std.sys.MemFs } {
+        let song = one_bass()
+        song.master_au = GONE_REVERB
+        assert save("au.osso", song)
+        let .Ok(s) = open_next(.Song("au.osso")) else { assert false; return }
+        bring_master_au(mut s)
+        assert s.notice.starts_with("Gone Reverb isn't installed") && s.au_lost == s.notice && !s.dirty
+        // Bypassing can't lose it, and nor can saving something else.
+        send_all(mut s, [.Command(34)])
+        assert s.notice.starts_with("Gone Reverb") && s.song.master_au == GONE_REVERB && !s.dirty
+        send_all(mut s, [.Edit(.Tempo(99.0)), .Save])
+        assert load("au.osso/song.json") is .Some(kept) && kept.master_au == GONE_REVERB
+        // Removing it is an unsaved change, which a recovery copy holds too.
+        send_all(mut s, [.Command(35)])
+        assert s.song.master_au.is_empty() && s.au_lost.is_empty() && s.dirty && s.pending_snapshot
+        send_all(mut s, [.Save])
+        assert !s.dirty && load("au.osso/song.json") == .Some(s.song.clone())
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
 test "Live pads follow reordered rows and capture replaces only played bars in one undo step" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(engine.Project.demo(), "live.osso")

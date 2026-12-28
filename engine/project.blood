@@ -84,7 +84,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 12
+    pub version: u64 = 13
     @std.Json(omit_empty: true)
     pub order: Vec<u64> = []
     @std.Json(omit_empty: true)
@@ -146,6 +146,10 @@ pub struct Project {
     /// The sounds the song carries, by file name. The list only grows while a song is open, and only
     /// the window keeps it, so it isn't edited by `Cmd`: the engine has the audio itself in `Lanes`.
     pub sounds: Vec<str>
+    /// The master's Audio Unit with its settings, or nothing. Only `device/au_mac.m` can read it, and only the
+    /// window changes it, so like `sounds` it isn't edited by `Cmd`. Songs from before version 13 leave it out.
+    @std.Json(omit_empty: true)
+    pub master_au: str = ""
 }
 
 @derive(Copy, Eq, Show)
@@ -463,7 +467,7 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 12 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 13 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != LANES { return false }

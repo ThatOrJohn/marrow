@@ -173,6 +173,7 @@ pub fn run_songs(move first: Next, welcome: bool) -> u8 needs { std.sys.Host, de
         state.home = songs_home()
         // Where macOS wants programs to keep such things, so it needs no permission.
         if std.sys.Env.var("HOME") is .Some(home) { let support = library_folder("$home/Library/Application Support"); state.presets = "$support/Presets" }
+        bring_master_au(mut state)
         let song = state.song.clone()
         let lanes = engine.Lanes.new(song)
         hand_over(mut state, lanes)

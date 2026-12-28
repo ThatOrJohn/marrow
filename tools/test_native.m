@@ -34,6 +34,70 @@ static void pressTab(NSWindow *window, BOOL back) {
         context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:48]];
 }
 
+static float cutoffOf(Insert *fx) {
+    AudioUnitParameterValue value = 0;
+    assert(!AudioUnitGetParameter(fx->unit, kLowPassParam_CutoffFrequency, 0, 0, &value));
+    return value;
+}
+
+// The master effect goes into a song and comes back, or says why it can't.
+static void testSaving(AudioComponent component) {
+    uint8_t message[4096];
+    assert(daw_au_action(35, message, sizeof message) && daw_au_state(NULL, 0) == 0);
+    swapIn(createInsert(component), createInsert(component));
+    selectedName = @"Low Pass";
+    AudioUnitSetParameter(live->unit, kLowPassParam_CutoffFrequency, 0, 0, 432, 0);
+    AudioUnitSetParameter(bounce->unit, kLowPassParam_CutoffFrequency, 0, 0, 432, 0);
+    float before[1024] = {1, 1}, after[1024] = {1, 1};
+    assert(!daw_au_render(before, 1024, 1));
+    // Bypassing saves the insert, settings and all.
+    assert(daw_au_action(34, message, sizeof message));
+    size_t size = daw_au_state(NULL, 0);
+    NSMutableData *saved = [NSMutableData dataWithLength:size];
+    assert(size && daw_au_state(saved.mutableBytes, size) == size);
+    assert(daw_au_action(35, message, sizeof message) && !live && daw_au_state(NULL, 0) == 0);
+
+    assert(daw_au_restore(saved.bytes, size, message, sizeof message) == 0);
+    assert(live && bounce && cutoffOf(live) == 432 && cutoffOf(bounce) == 432);
+    assert(atomic_load(&bypass) && [selectedName isEqual:@"Low Pass"]);
+    // Opening a song doesn't change what it would save.
+    NSMutableData *again = [NSMutableData dataWithLength:size];
+    assert(daw_au_state(again.mutableBytes, size) == size && [again isEqual:saved]);
+    assert(daw_au_action(34, message, sizeof message) && !atomic_load(&bypass));
+    assert(!daw_au_render(after, 1024, 1) && !memcmp(before, after, sizeof before));
+
+    // Choosing the effect that is loaded starts from its settings, not the factory's.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_async(dispatch_get_main_queue(), ^{ [NSApp stopModalWithCode:NSAlertFirstButtonReturn]; });
+        [NSApp stopModalWithCode:NSAlertFirstButtonReturn];
+    });
+    assert(daw_au_action(33, message, sizeof message) && cutoffOf(live) == 432 && cutoffOf(bounce) == 432);
+
+    // One that isn't installed is kept exactly, through a bypass too, until it is removed.
+    NSMutableDictionary *all = [[NSPropertyListSerialization propertyListWithData:
+        [[NSData alloc] initWithBase64EncodedData:saved options:0] options:0 format:NULL error:NULL] mutableCopy];
+    all[@"maker"] = @1;
+    NSData *gone = [[NSPropertyListSerialization dataWithPropertyList:all format:NSPropertyListBinaryFormat_v1_0
+        options:0 error:NULL] base64EncodedDataWithOptions:0];
+    assert(daw_au_restore(gone.bytes, gone.length, message, sizeof message) && !live && !bounce);
+    assert(daw_au_action(34, message, sizeof message));
+    NSMutableData *kept = [NSMutableData dataWithLength:gone.length];
+    assert(daw_au_state(kept.mutableBytes, kept.length) == gone.length && [kept isEqual:gone]);
+    // So is junk, and an effect whose entries have the wrong types.
+    assert(daw_au_restore((const uint8_t *)"junk", 4, message, sizeof message) && !live && daw_au_state(NULL, 0) == 4);
+    // A name too long for the message must not look like success.
+    all[@"name"] = [@"" stringByPaddingToLength:5000 withString:@"x" startingAtIndex:0];
+    gone = [[NSPropertyListSerialization dataWithPropertyList:all format:NSPropertyListBinaryFormat_v1_0
+        options:0 error:NULL] base64EncodedDataWithOptions:0];
+    assert(daw_au_restore(gone.bytes, gone.length, message, sizeof message) && !live);
+    all[@"name"] = @"Low Pass";
+    all[@"maker"] = @"Osso";
+    gone = [[NSPropertyListSerialization dataWithPropertyList:all format:NSPropertyListBinaryFormat_v1_0
+        options:0 error:NULL] base64EncodedDataWithOptions:0];
+    assert(daw_au_restore(gone.bytes, gone.length, message, sizeof message) && !live);
+    assert(daw_au_action(35, message, sizeof message) && daw_au_state(NULL, 0) == 0);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -207,7 +271,7 @@ int main(void) {
         atomic_store(&bypass, true);
         x[0] = 1;
         assert(daw_au_render(x, 128, 0) == 0 && x[0] == 1);
-        swapIn(NULL, NULL);
+        testSaving(component);
         puts("Native menu and Apple Audio Unit tests passed.");
     }
 }

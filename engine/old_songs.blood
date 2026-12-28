@@ -186,6 +186,7 @@ priv fn Project.widen(mut p: Project) -> bool {
 pub fn Project.as_v7(p: Project) -> Project {
     let old = p.clone()
     old.version = 7
+    old.master_au = ""
     old.devices.clear()
     old.branch.clear()
     old.group.clear()
@@ -265,8 +266,19 @@ pub fn Project.from_v11(old: Project) -> Option<Project> {
         }
         p.settings.truncate(V11_BUS)
         p.settings.push(0)
-        p.version = 12
+        p.version = 13
     }
+    p.retime()
+    if p.valid() { .Some(p) } else { .None }
+}
+
+/// The same song in the current format, or `.None` if it isn't a sound version 12 song, which had no master Audio Unit.
+pub fn Project.from_v12(old: Project) -> Option<Project> {
+    if old.version != 12 || old.lanes.len() != LANES { return .None }
+    let p = old.clone()
+    p.version = 13
+    p.master_au = ""
+    // Whatever the file says about the tempo's map, the lane decides.
     p.retime()
     if p.valid() { .Some(p) } else { .None }
 }
@@ -276,6 +288,7 @@ pub fn Project.as_v11(p: Project) -> Project {
     let old = p.clone()
     let slots = V11_STRIPS * SLOTS
     old.version = 11
+    old.master_au = ""
     old.devices.truncate(slots)
     old.branch.truncate(slots)
     old.group.truncate(slots)

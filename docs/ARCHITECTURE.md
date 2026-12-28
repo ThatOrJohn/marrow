@@ -204,6 +204,12 @@ A song is a folder. `song.json` in it is a `Project` with a `version`, and `audi
 
 When the format changes, raise the version, keep a copy of the old struct in `engine/old_songs.blood`, convert it there, and add a test. Songs store device kinds as numbers, so only add devices at the end of the tables.
 
+`Project.master_au` is the master's Audio Unit as text: a property list with the effect's identity, name, bypass and its own state (`ClassInfo`), in base64. Only `device/au_mac.m` reads it.
+
+1. After a menu command changes the insert, `keep_master_au` in `app/commands.blood` copies the text from `Sys.au_state` into the song and marks it unsaved. So saves and recovery copies need nothing more.
+2. `run_songs` calls `bring_master_au` before a song's engine starts, and `app.bounce.main` calls `Sys.au_restore` itself.
+3. If the effect can't be loaded, `au_mac.m` holds on to the text exactly as it was, so saving the song on a Mac without the effect loses nothing. `State.au_lost` says why, and an export repeats it.
+
 ## The tutorial
 
 `State.lesson` says which step of `TASKS` is on show, and is `.None` outside the tutorial. The song never knows about it. `app/lesson.blood` has the steps and `app/lesson_view.blood` draws them.

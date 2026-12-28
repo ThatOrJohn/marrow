@@ -48,6 +48,8 @@ pub shareable extern service Sys {
     fn name_wav(home: [u8], name: [u8], mut path: [u8], mut target: [u8]) -> u64 = "daw_name_wav"
     fn au_render(mut lr: [f32], offline: u32) -> i32 = "daw_au_render"
     fn au_action(action: u32, mut text: [u8]) -> u64 = "daw_au_action"
+    fn au_state(mut text: [u8]) -> u64 = "daw_au_state"
+    fn au_restore(state: [u8], mut text: [u8]) -> u64 = "daw_au_restore"
     fn menu_next(flags: u32) -> u32 = "daw_menu_next"
     fn track_menu() = "daw_track_menu"
     fn prompt(kind: u32, initial: [u8], mut out: [u8]) -> u64 = "daw_prompt"
