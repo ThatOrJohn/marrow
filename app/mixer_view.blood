@@ -25,11 +25,7 @@ priv fn fader(mut v: ui.View<Msg>, s: State, t: u64) {
         }
         v.tris(bars)
     }
-    v.on_drag { ev => match ev.kind {
-        .Start => .Some(.KnobDown(p))
-        .Move => .Some(.DragTo(ev.start_y - ev.y))
-        _ => .Some(.Release)
-    } }
+    knob_control(mut v, s, p, "fader")
 }
 
 priv fn channel(mut v: ui.View<Msg>, s: State, t: u64, w: f32) {
@@ -41,9 +37,11 @@ priv fn channel(mut v: ui.View<Msg>, s: State, t: u64, w: f32) {
     v.col("channel$t", ui.Box { w: .Fixed(w), h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
         let name = if w < 90.0 && track { "${t + 1}" } else { strip_name(s.song, t) }
         dot(mut v, s, "track", name, w - 12.0, .Some(rgb), .Track(t))
+        v.describe(if s.track == t { ui.SELECTED } else { 0u8 }, "Select ${channel_title(s, t)}")
         if w < 90.0 && track {
             let kind = v.style(words(11.0, ui.FACE_MEDIUM, TEXT))
             v.text("kind", engine.INSTRUMENT_NAMES[s.song.device(t, 1)], kind)
+            v.decorative()
         }
         let pan = if master { 2u64 } else { 1u64 }
         knob(mut v, s, engine.param(t, 0, pan), s.song.knob_name(t, 0, pan), rgb)
@@ -62,8 +60,9 @@ priv fn channel(mut v: ui.View<Msg>, s: State, t: u64, w: f32) {
                     v.col("k$p", ui.Box { w: .Fixed(KNOB_W), align: .Center, style: box }) { mut v =>
                         v.text("name", s.song.knob_name(t, 0, k), label)
                         v.text("value", readout(s, p), value)
+                        v.decorative()
                     }
-                    knob_drag(mut v, p)
+                    knob_control(mut v, s, p, "k$p")
                 }
             }
         }
@@ -72,10 +71,12 @@ priv fn channel(mut v: ui.View<Msg>, s: State, t: u64, w: f32) {
             let route = s.song.settings[engine.ROUTE + t]
             let name = if w >= 90.0 { route_name(route) } else if route == 0 { "Master" } else if route == 1 { "Bus A" } else { "Bus B" }
             dot(mut v, s, "route", name, std.num.min(w - 12.0, 74.0), if route > 0 { .Some(BUS_INKS[route - 1]) } else { .None }, .Edit(.Setting { i: engine.ROUTE + t, v: (route + 1) % 3 }))
+            v.describe(0, "${channel_title(s, t)}, output ${route_name(route)}")
         } else if master { limiter_dot(mut v, s, std.num.min(w - 8.0, 74.0)) }
         if track { v.row("buttons", ui.Box { w: .Hug, gap: 5.0 }) { mut v => switches(mut v, s, t) } }
         fader(mut v, s, t)
         v.text("level", readout(s, engine.param(t, 0, 0)), value)
+        v.decorative()
     }
 }
 

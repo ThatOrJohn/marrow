@@ -159,6 +159,12 @@ pub enum Msg {
     /// Show what is inside a device in place of the song's modulators, or go back to those.
     LookInside { slot: u64 }
     KnobDown(u64)
+    /// A VoiceOver press can arrive without keyboard focus.
+    FocusKnob { p: u64, id: ui.Id }
+    /// Keyboard adjustment in percentage points.
+    StepKnob { p: u64, by: i32 }
+    /// Escape on a focused knob gives the arrow keys back to the editor.
+    LeaveKnob
     TempoDown
     /// Speed up by this many BPM, or slow down.
     StepTempo(i64)
@@ -209,8 +215,16 @@ pub enum Msg {
     EraseSelected
     Copy
     Paste
-    /// Move the selection by grid lines and rows.
+    /// Move the selection by grid lines and rows, or the note cursor if no notes are selected.
     Nudge { dt: i64, dr: i64 }
+    /// Write a note at the note cursor, or erase the one there.
+    PutNote
+    /// Select the note at the note cursor, so that the arrow keys move it.
+    PickNote
+    /// Lengthen the selected notes, or the one at the note cursor, by grid lines.
+    Stretch(i64)
+    /// Raise their velocity, or their pan while pans are on show.
+    Accent(i64)
     Release
     Hit(u64)
     Undo
@@ -379,6 +393,12 @@ pub struct State {
     pub knob: u64 = 0
     /// The engine knows a hand is on the knob.
     pub touching: bool = false
+    /// Ticks until the arrow keys let go of the knob they are holding, or `0` if they aren't.
+    priv key_hold: u64 = 0
+    /// What a screen reader should say about the last key press. The window shows it some other way.
+    pub spoken: str = ""
+    /// How many times it has been set.
+    pub said: u64 = 0
     /// From moving a knob that is being recorded until the engine has handed over its last point.
     pub sweeping: bool = false
     /// The points since the move began, or since the song last went around.
@@ -407,6 +427,10 @@ pub struct State {
     priv left: u64 = 0
     /// The lowest pitch on show.
     pub low: u64 = 48
+    /// The note cursor, for writing notes with the keyboard: see `State.cursor`.
+    pub cursor_on: bool = false
+    priv cursor_tick: u64 = 0
+    priv cursor_row: u64 = 0
     priv scrolled: f32 = 0.0
     /// The selected notes, told apart by start and pitch. Some may be gone: see `State.picked`.
     priv sel: Vec<engine.Note> = []
@@ -567,6 +591,7 @@ priv fn ends_recording(msg: Msg) -> bool {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
+        .PutNote | .Stretch(_) | .Accent(_) => true
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
         _ => false
     }
@@ -802,8 +827,63 @@ priv fn capture(mut s: State) needs { device.Sys } {
     send(mut s, .Play(true))
 }
 
+priv fn start_knob(mut s: State, p: u64) {
+    // The drag has to stay with this knob, or a refused one would carry on moving the last.
+    s.gesture = .None
+    if s.armed is .Some(x) && !can_reach(x, p) {
+        s.notice = "A modulator inside a device only moves that device's own knobs. Click Done first to turn this one."
+    } else {
+        open_step(mut s)
+        s.knob = p
+        let from = if s.armed is .Some(x) { reach(s.song, x, p) } else { s.reads(p) }
+        s.gesture = .Knob { p, from }
+    }
+}
+
+priv fn move_knob(mut s: State, p: u64, from: f32, delta: f32) needs { device.Sys, std.sys.Fs } {
+    let v = from + delta
+    let push = engine.clamp(v, -1.0, 1.0)
+    match s.armed {
+        .Some(.Song(m)) => edit(mut s, .Depth { m, p, v: push })
+        .Some(.Inner(n)) => edit(mut s, .InnerDepth { n, k: p % engine.KNOBS, v: push })
+        .None => turn(mut s, p, from, engine.clamp(v, 0.0, 1.0))
+    }
+}
+
+/// How long the arrow keys hold a knob after the last press: about half a second.
+const KEY_HOLD: u64 = 30
+
+/// Lets go of a knob that the arrow keys were holding.
+priv fn end_key_hold(mut s: State) needs { device.Sys } {
+    if s.key_hold == 0 { return }
+    s.key_hold = 0
+    s.gesture = .None
+    if s.touching {
+        s.touching = false
+        send(mut s, .Untouch)
+    }
+}
+
+/// Turns a knob by `by` percentage points. A knob that is being recorded, or that has a lane to go back
+/// to, stays held between presses. Otherwise each press would be a spike in the lane, one tick wide.
+priv fn step_knob(mut s: State, p: u64, by: i32) needs { device.Sys, std.sys.Fs } {
+    if s.key_hold == 0 {
+        if !(s.gesture is .None) { return }
+        start_knob(mut s, p)
+    } else if !s.sweeping { open_step(mut s) }
+    let .Knob { from, .. } = s.gesture else { return }
+    let now = if s.key_hold > 0 { s.reads(p) } else { from }
+    move_knob(mut s, p, now, by.to_f32() / 100.0)
+    if s.touching && s.playing && (s.sweeping || !s.song.lanes[p].is_empty()) { s.key_hold = KEY_HOLD } else { s.gesture = .None }
+    say(mut s, knob_value(s, p))
+}
+
 pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
     if !(msg is .Tick || msg is .Look || msg is .CompareLoop(_)) { end_comparison(mut s) }
+    if s.key_hold > 0 {
+        let same = if msg is .StepKnob { p, .. } { s.gesture is .Knob { p: held, .. } && held == p } else { msg is .Tick || msg is .Look }
+        if !same { end_key_hold(mut s) }
+    }
     let is_track = s.track < engine.TRACKS && s.song.used(s.track)
     let shown = s.on_show()
     let lane_shown = s.lane()
@@ -816,7 +896,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         match msg {
             .Fire { .. } => if !s.playing { return }
             .Tick | .Look | .Capture | .ToggleHelp | .ToggleSoundCheck | .CheckInput | .CheckPlayback | .ToggleMetronome => ()
-            .TogglePlay | .Record | .Escape => { halt(mut s); return }
+            .TogglePlay | .Record | .Escape | .LeaveKnob => { halt(mut s); return }
             .Close => halt(mut s)
             _ => { s.notice = "Stop capture before editing the song."; return }
         }
@@ -1007,18 +1087,18 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.inside = if s.inside == .Some(slot) { .None } else { .Some(slot) }
             s.armed = .None
         }
-        .KnobDown(p) => {
-            // The drag has to stay with this knob, or a refused one would carry on moving the last.
-            s.gesture = .None
+        .KnobDown(p) => start_knob(mut s, p)
+        .FocusKnob { p, id } => if s.gesture == .None {
+            cmds.focus(id)
             if s.armed is .Some(x) && !can_reach(x, p) {
-                s.notice = "A modulator inside a device only moves that device's own knobs. Click Done first to turn this one."
+                s.notice = "This modulator only moves knobs on its own device. Choose Done first."
             } else {
-                open_step(mut s)
                 s.knob = p
-                let from = if s.armed is .Some(x) { reach(s.song, x, p) } else { s.reads(p) }
-                s.gesture = .Knob { p, from }
+                s.notice = "${knob_description(s, p)}. Use arrows to adjust, Option-arrow for fine control."
             }
         }
+        .StepKnob { p, by } => step_knob(mut s, p, by)
+        .LeaveKnob => cmds.focus(ui.Id.none())
         .TempoDown => {
             open_step(mut s)
             s.knob = engine.TEMPO
@@ -1028,15 +1108,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             edit_all(mut s, [.Tempo(engine.clamp(s.song.tempo + by.to_f32(), engine.SLOWEST, engine.FASTEST))])
         }
         .DragTo(up) => match s.gesture {
-            .Knob { p, from } => {
-                let v = from + up / 160.0
-                let push = engine.clamp(v, -1.0, 1.0)
-                match s.armed {
-                    .Some(.Song(m)) => edit(mut s, .Depth { m, p, v: push })
-                    .Some(.Inner(n)) => edit(mut s, .InnerDepth { n, k: p % engine.KNOBS, v: push })
-                    .None => turn(mut s, p, from, engine.clamp(v, 0.0, 1.0))
-                }
-            }
+            .Knob { p, from } => move_knob(mut s, p, from, up / 160.0)
             .Tempo { from } => if s.tempo_held() { s.notice = TEMPO_HELD } else { edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), engine.SLOWEST, engine.FASTEST))) }
             .Gain { r, from } => {
                 // A tenth of a decibel each half point, in half decibels.
@@ -1122,6 +1194,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .SelectAll => if s.page == .Automate { select_points(mut s) } else if is_track { s.sel = s.song.notes[s.slot()].clone() }
         .Escape => {
             if s.section() is .Some(_) { clear_section(mut s) }
+            // The first press goes back to the note cursor, and the second puts it away.
+            if s.sel.is_empty() { s.cursor_on = false }
             s.sel.clear()
             s.psel.clear()
             s.picking = .None
@@ -1136,7 +1210,17 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.copied_from = s.slot()
         }
         .Paste => if s.page == .Automate { paste_points(mut s) } else if is_track { paste(mut s) }
-        .Nudge { dt, dr } => if s.page == .Automate { nudge_points(mut s, dt, dr) } else if s.tape() { tape_nudge(mut s, dt) } else if is_track { nudge(mut s, dt, dr) }
+        .Nudge { dt, dr } => if s.page == .Automate { nudge_points(mut s, dt, dr) } else if s.tape() { tape_nudge(mut s, dt) } else if is_track {
+            if s.picked().is_empty() {
+                move_cursor(mut s, dt, dr)
+                // Enter belongs to whatever has the focus, so a button pressed earlier must give it up.
+                cmds.focus(roll_grid())
+            } else { nudge(mut s, dt, dr) }
+        }
+        .PutNote => if is_track && !s.tape() { put_note(mut s) }
+        .PickNote => if is_track && !s.tape() { pick_note(mut s) }
+        .Stretch(by) => if is_track && !s.tape() { stretch(mut s, by) }
+        .Accent(by) => if is_track && !s.tape() { accent(mut s, by) }
         // A recording that is still coming in is the newest step, so wait for the end of it.
         .Undo => if s.taking || s.sweeping {
             s.undo_take = true
@@ -1190,10 +1274,11 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             flush(mut s)
             listen_in(mut s)
             collect(mut s)
+            if s.key_hold == 1 { end_key_hold(mut s) } else if s.key_hold > 1 { s.key_hold -= 1 }
             let loud = listen(mut s)
             mind_input(mut s)
             let teaching = mind_lesson(mut s, true)
-            s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || s.key_hold > 0 || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)
             } else {
@@ -1216,6 +1301,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         s.sel.clear()
         s.gesture = if s.gesture is .Clips { .. } || s.gesture is .Tape { .. } { s.gesture } else { .None }
         s.left = 0
+        s.cursor_on = false
         show_notes(mut s)
     }
     if s.lane() != lane_shown { s.psel.clear() }

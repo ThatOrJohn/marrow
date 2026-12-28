@@ -157,6 +157,10 @@ priv fn State.snap(s: State, tick: i64) -> i64 {
 priv fn roll_down(mut s: State, tick: u64, row: u64, grab: u64, how: Press) needs { device.Sys } {
     let under = s.note_under(tick, row)
     let at = s.slot()
+    // The mouse has taken over. The cursor comes back where it was pressed.
+    s.cursor_on = false
+    s.cursor_tick = tick / s.cursor_step() * s.cursor_step()
+    s.cursor_row = row
     if how == .Erase {
         open_step(mut s)
         s.gesture = .Erase
@@ -268,6 +272,137 @@ priv fn nudge(mut s: State, dt: i64, dr: i64) needs { device.Sys } {
         sound(mut s, new[0].pitch)
         show_pitch(mut s, if dr > 0 { new[new.len() - 1].pitch } else { new[0].pitch })
     }
+}
+
+/// How far the note cursor moves, and how long a note it writes.
+pub fn State.cursor_step(s: State) -> u64 { if s.grid == 0 { engine.STEP } else { s.grid } }
+
+/// Where the note cursor is, as a tick and a row, while it is on show. Selected notes take its place.
+pub fn State.cursor(s: State) -> Option<(u64, u64)> {
+    if !s.cursor_on || !s.picked().is_empty() { return .None }
+    // The pattern may have been shortened since.
+    let step = s.cursor_step()
+    let last = (s.pattern_ticks() - 1) / step * step
+    .Some((std.num.min(s.cursor_tick / step * step, last), s.cursor_row))
+}
+
+/// The note that covers the cursor, or that starts further along the grid step it is on.
+priv fn State.note_at_cursor(s: State) -> Option<engine.Note> {
+    let .Some((tick, row)) = s.cursor() else { return .None }
+    if s.note_under(tick, row) is .Some(n) { return .Some(n) }
+    for n in s.song.notes[s.slot()] {
+        if n.start >= tick && n.start < tick + s.cursor_step() && s.row_of(n) == row { return .Some(n) }
+    }
+    .None
+}
+
+/// The cursor's place in words, and what is there.
+pub fn State.cursor_text(s: State) -> str {
+    let .Some((tick, row)) = s.cursor() else {
+        let n = s.picked().len()
+        return if n == 0 { "Press an arrow key to show the cursor" } else if n == 1 { "1 note selected" } else { "$n notes selected" }
+    }
+    "${row_name(s, row)}, bar ${tick / engine.BAR + 1}, beat ${beat_name(tick)}, ${s.cursor_holds()}"
+}
+
+/// "2" on a beat, "2.5" halfway to the next.
+priv fn beat_name(tick: u64) -> str {
+    let part = tick % engine.BEAT * 100 / engine.BEAT
+    let beat = tick % engine.BAR / engine.BEAT + 1
+    if part == 0 { "$beat" } else if part % 10 == 0 { "$beat.${part / 10}" } else if part < 10 { "$beat.0$part" } else { "$beat.$part" }
+}
+
+priv fn State.cursor_holds(s: State) -> str { if s.note_at_cursor() is .Some(n) { "note, velocity ${n.vel}" } else { "empty" } }
+
+/// What is new about the cursor's place since it was at `was`.
+priv fn State.cursor_news(s: State, was: Option<(u64, u64)>) -> str {
+    let .Some((from, from_row)) = was else { return s.cursor_text() }
+    let .Some((tick, row)) = s.cursor() else { return s.cursor_text() }
+    if row != from_row { return if tick == from { "${row_name(s, row)}, ${s.cursor_holds()}" } else { s.cursor_text() } }
+    if tick / engine.BAR != from / engine.BAR { return "Bar ${tick / engine.BAR + 1}, beat ${beat_name(tick)}, ${s.cursor_holds()}" }
+    "${beat_name(tick)}, ${s.cursor_holds()}"
+}
+
+/// Moves the note cursor by grid lines and rows. The first press only shows it.
+priv fn move_cursor(mut s: State, dt: i64, dr: i64) needs { device.Sys } {
+    let rows = if s.drums() { engine.DRUM_NAMES.len() } else { 128 }
+    let step = s.cursor_step()
+    let was = s.cursor()
+    if was is .Some((tick, row)) {
+        let last = (s.pattern_ticks() - 1) / step
+        s.cursor_tick = std.num.clamp((tick / step).to_i64() + dt, 0, last.to_i64()).to_u64() * step
+        s.cursor_row = std.num.clamp(row.to_i64() + dr, 0, (rows - 1).to_i64()).to_u64()
+        if s.cursor_row != row { sound(mut s, s.pitch_on(s.cursor_row)) }
+    } else {
+        s.cursor_on = true
+        // Start on show: where the mouse last pressed, or else in the middle of the first step.
+        let (from, wide) = (s.roll_left(), s.roll_ticks())
+        if s.cursor_tick < from || s.cursor_tick >= from + wide { s.cursor_tick = (from + step - 1) / step * step }
+        if s.drums() { if s.cursor_row >= rows { s.cursor_row = 0 } } else if s.cursor_row < s.low || s.cursor_row >= s.low + ROLL_ROWS { s.cursor_row = s.low + ROLL_ROWS / 2 }
+    }
+    if !s.drums() { show_pitch(mut s, s.cursor_row) }
+    let (from, wide) = (s.roll_left(), s.roll_ticks())
+    if s.cursor_tick < from { s.left = s.cursor_tick } else if s.cursor_tick + step > from + wide { s.left = s.cursor_tick + step - wide }
+    say(mut s, s.cursor_news(was))
+}
+
+/// Writes a note at the cursor, or erases the one there.
+priv fn put_note(mut s: State) needs { device.Sys } {
+    let .Some((start, row)) = s.cursor() else { return }
+    if s.note_at_cursor() is .Some(n) { swap_notes(mut s, [n], []) } else {
+        let len = s.cursor_step()
+        // Never over the next note of this pitch, as when drawing.
+        for n in s.song.notes[s.slot()] { if s.row_of(n) == row && n.start > start { len = std.num.min(len, n.start - start) } }
+        let note = engine.Note { start, len, pitch: s.pitch_on(row), vel: DRAWN }
+        sound(mut s, note.pitch)
+        swap_notes(mut s, [], [note])
+        // Selecting it would make the arrow keys move it.
+        s.sel.clear()
+    }
+    say(mut s, s.cursor_holds())
+}
+
+/// Selects the note at the cursor.
+priv fn pick_note(mut s: State) {
+    let .Some(n) = s.note_at_cursor() else {
+        if s.cursor_on { s.notice = "There is no note at the cursor. Press Enter to write one." }
+        return
+    }
+    s.sel = [n]
+    s.notice = "Note selected. Arrows move it. Escape goes back to the cursor."
+}
+
+/// The notes that a key changes: the selection, or else the one at the cursor. The second value says
+/// whether they were selected.
+priv fn State.in_hand(s: State) -> (Vec<engine.Note>, bool) {
+    let old = s.picked()
+    if !old.is_empty() { return (move old, true) }
+    if s.note_at_cursor() is .Some(n) { ([n], false) } else { ([], false) }
+}
+
+/// Lengthens or shortens notes by grid lines.
+priv fn stretch(mut s: State, by: i64) needs { device.Sys } {
+    let (old, chosen) = s.in_hand()
+    if old.is_empty() || s.drums() { return }
+    let new = old.map { n => s.stretched(n, by * s.cursor_step().to_i64()) }
+    if new == old { return }
+    swap_notes(mut s, old, new)
+    say(mut s, "Length ${new[0].len * 100 / engine.BEAT} percent of a beat")
+    if !chosen { s.sel.clear() }
+}
+
+/// Makes notes louder or softer, or moves them right or left while pans are on show.
+priv fn accent(mut s: State, by: i64) needs { device.Sys } {
+    let (old, chosen) = s.in_hand()
+    if old.is_empty() { return }
+    let new = old.map { n =>
+        if s.pans { engine.Note { pan: std.num.clamp(n.pan.to_i64() + by, 0, engine.PAN_TOP.to_i64()).to_u64(), ..n } }
+        else { engine.Note { vel: std.num.clamp(n.vel.to_i64() + by, 1, 127).to_u64(), ..n } }
+    }
+    if new == old { return }
+    swap_notes(mut s, old, new)
+    say(mut s, if s.pans { "Pan ${new[0].pan} of ${engine.PAN_TOP}" } else { "Velocity ${new[0].vel}" })
+    if !chosen { s.sel.clear() }
 }
 
 /// Pulls the selected notes to the grid, or every note if none are selected.

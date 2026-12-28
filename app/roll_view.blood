@@ -106,6 +106,14 @@ priv fn paint_notes(s: State, notes: Vec<(engine.Note, bool)>, mut out: Vec<ui.e
             if n.slide && !s.drums() { wedge(mut out, x + 1.0, top, w, tall, shade) } else { slab(mut out, x + 1.0, top, w, tall, shade) }
         }
     }
+    if s.cursor() is .Some((tick, row)) {
+        let (x, w) = (roll_x(s, tick), std.num.max(roll_x(s, tick + s.cursor_step()) - roll_x(s, tick), 4.0))
+        let top = row_down(s, row) * row_h
+        if top >= 0.0 && top < ROLL_H {
+            for y in [top, top + row_h - 2.0] { slab(mut out, x, y, w, 2.0, ink(TEXT)) }
+            for side in [x, x + w - 2.0] { slab(mut out, side, top, 2.0, row_h, ink(TEXT)) }
+        }
+    }
     if s.gesture is .Box { tick, row, to_tick, to_row } {
         let (a, b) = (roll_x(s, std.num.min(tick, to_tick)), roll_x(s, std.num.max(tick, to_tick)))
         let (p, q) = (row_down(s, row), row_down(s, to_row))
@@ -132,7 +140,7 @@ priv fn playhead(s: State) -> Option<f32> {
     if x >= 0.0 && x < ROLL_W { .Some(x) } else { .None }
 }
 
-priv fn row_name(s: State, row: u64) -> str {
+fn row_name(s: State, row: u64) -> str {
     if s.drums() { return engine.DRUM_NAMES[row].clone() }
     // Octaves count from middle C as C4.
     "${engine.KEY_NAMES[row % 12]}${(row / 12).to_i64() - 1}"
@@ -142,6 +150,9 @@ priv fn row_name(s: State, row: u64) -> str {
 fn how(m: ui.Mods, button: ui.Button) -> Press {
     if button == .Right || m.ctrl { .Erase } else if m.shift { .Extend } else if m.opt { .Copy } else { .Plain }
 }
+
+/// The control that the notes are drawn on.
+fn roll_grid() -> ui.Id { ui.key("root").child("middle").child("editor").child("body").child("grid") }
 
 priv fn roll(mut v: ui.View<Msg>, s: State) {
     let st = panel(mut v)
@@ -174,6 +185,9 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
                     aim_notes(mut c, s)
                 }
             }
+            v.describe(0, "Note grid. ${s.cursor_text()}")
+            v.on_key(.Enter, NONE, .PutNote)
+            v.on_key(.Enter, ui.Mods { shift: true }, .PickNote)
             v.on_input { move e =>
                 let row = s.row_at(e.y / e.rect.h)
                 let tick = s.tick_at(e.x / e.rect.w)
