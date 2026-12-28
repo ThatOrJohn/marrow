@@ -151,7 +151,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ## Alongside every milestone
 
-- **Listen to it.** Tests show that sound comes out and stays in range, not that it is good. The [listening checklist](listening-checklist.md) covers Phaser and the starter sounds.
+- **Listen to it.** Tests show that sound comes out and stays in range, not that it is good. The [listening checklist](listening-checklist.md) covers Phaser and the starter sounds. Phaser passed on 2026-12-28. The starter sounds are still to do.
 - **Teach each feature.** Update [in-app help and lessons](#in-app-help-and-lessons) as controls change. Explain what each action is for in the checks we ask players to try, too.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
 - **Window basics.** 0.4.0 adds recovery snapshots, keyboard track navigation, screen reader announcements and wider Arrange and Mixer layouts. **[Core]** Expand the remaining editors and support smaller windows. **[Starter]** More keyboard and VoiceOver coverage for knobs and grids. Master Audio Unit sliders now support arrow keys, fine adjustment with Option, reset with 0 and VoiceOver increment and decrement actions.
@@ -159,9 +159,9 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 ### In-app help and lessons
 
-#### Done through 0.9.0
+#### Done through 0.12.0
 
-**Home → Learn** has eight independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has nine independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
@@ -173,6 +173,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 | 6 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
 | 7 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
 | 8 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | 0.11.0 |
+| 9 | EQ, Compression & Buses | 13 | Cut the strings with EQ, compress the drums and move two tracks on one bus fader | 0.12.0 |
 
 Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
 
@@ -180,11 +181,11 @@ Each lesson has a separate practice song and bookmark. **Save** keeps the edits 
 
 **Show me how** arrived in 0.8.2. When a lesson covers the control being explained, Quick Help names it and Cmd-L opens it. `lesson_about` in `app/help.blood` holds the links. Quick Help also notices a track or master level at zero.
 
-Quick Help now includes listening experiments for Level, Pan, Reverb, Delay, Swing, Cutoff, Attack, Release, Tight and Mix.
+Quick Help now includes listening experiments for Level, Pan, Reverb, Delay, Swing, Cutoff, Attack, Release, Tight and Mix. Since 0.12.0 it says what each effect under **INSERT FX** is for before it is added.
 
 **Help ? → No sound?** checks the selected track, master level and playback mode. It offers undoable solo and mute fixes, editor shortcuts and an on-demand check for a default recording input and microphone permission.
 
-Learn’s **A/B** buttons compare dry and reverberant takes or strings, light and heavy drum-loop compression, straight and swung timing, and bright and dark filters. **My mix** restores the player’s setting.
+Learn’s **A/B** buttons compare dry and reverberant takes or strings, light and heavy drum-loop compression, straight and swung timing, bright and dark filters, flat and cut strings, and light and heavy drum compression. **My mix** restores the player’s setting.
 
 #### P0 · Check what players can do unaided
 
@@ -213,7 +214,7 @@ Use the [playtest guide](learn-playtest.md) for both sessions.
 | Recording | Trim, split, fade and balance recorded takes |
 | Sound Design | Shape a sound with oscillators and modulators |
 | Arrangement & Automation | Build sections and transitions, record knob moves and edit several points |
-| Mixing | Set gain, shape a part with EQ and compression, and route tracks through buses |
+| Mixing | Set gain, put an effect on a bus and duck one part under another |
 | Finishing & Sharing | Check final levels, export a mix and share stems |
 | Power User | Use shortcuts, routing, parallel effects and presets |
 

@@ -7,6 +7,16 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    ShapeIntro
+    AddEq
+    FindMud
+    CutMud
+    AddSqueeze
+    EvenOut
+    GroupStrings
+    GroupBells
+    MoveGroup
+    ShapeFinish
     OpenLive
     LiveBeat
     LiveLead
@@ -305,6 +315,56 @@ pub fn words_of(task: Task) -> (str, str, str) {
             "Press Finish. Try Attack near 0 and Release near 20 for a short stab from the same instrument.",
             "Cutoff, Attack and Release appear on many instruments and do the same job. Press the Strings card’s name to save the sound as a preset."
         )
+        .ShapeIntro => (
+            "Make room for every part",
+            "Press Next to clear some space with EQ, even out the drums and control two tracks with one fader.",
+            "Mixing starts with level and pan. These three tools help when parts still get in each other’s way. Headphones make the changes easier to hear."
+        )
+        .AddEq => (
+            "Give the strings an EQ",
+            "Press Strings in the track list or its name in the Mixer. Then press Bell EQ under INSERT FX.",
+            "An EQ turns part of a sound up or down and leaves the rest alone. A bell shape changes most at one frequency and less on either side."
+        )
+        .FindMud => (
+            "Find the crowded part",
+            "On the Bell EQ card, drag Freq down to about 35.",
+            "That is about 280 Hz, where strings and bass overlap. Too much there can sound thick or muddy."
+        )
+        .CutMud => (
+            "Turn it down",
+            "Drag Gain down to about 25. Listen to the bass under the strings.",
+            "A Gain of 50 changes nothing. Lower cuts and higher boosts. Cutting one part often makes another clearer without turning it up."
+        )
+        .AddSqueeze => (
+            "Put a compressor on the drums",
+            "Press Drums in the track list or its name in the Mixer. Then press Squeeze under INSERT FX.",
+            "Squeeze is a compressor. It turns down the loudest moments, so the loud and quiet hits end up closer together."
+        )
+        .EvenOut => (
+            "Even out the hits",
+            "On the Squeeze card, drag Amount up to about 75. Listen to the start of each kick.",
+            "A little holds the beat together. A lot flattens its punch. Gain on the same card makes up for the level you lose."
+        )
+        .GroupStrings => (
+            "Send the strings to a bus",
+            "In the Mixer, press To Master above M and S on the Strings channel. It changes to To Bus A.",
+            "A bus is a channel that other tracks play through on their way to the master. The strings sound the same for now."
+        )
+        .GroupBells => (
+            "Send the bells there too",
+            "Press To Master on the Bells channel, so that it says To Bus A.",
+            "Both tracks keep their own faders and effects. Bus A now carries the two of them together."
+        )
+        .MoveGroup => (
+            "Move them together",
+            "Drag the Bus A fader down until it reads about 65.",
+            "Strings and Bells get quieter together, and the balance between them stays. An effect on Bus A would work on both at once."
+        )
+        .ShapeFinish => (
+            "A clearer mix",
+            "Press Finish. Try a Reverb on Bus A, or move the EQ’s Freq while its Gain is low.",
+            "The numbers were starting points. In your own songs, make a cut, then compare with Cmd-Z and Shift-Cmd-Z."
+        )
         .AutoIntro => (
             "Draw a fade",
             "Press Next to make the strings fade away over four bars of drums.",
@@ -519,6 +579,9 @@ fn instrument_of(task: Task) -> u64 {
     match task {
         .OpenLane | .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => STRINGS
         .Darken | .Swell | .Ring | .AddChorus => STRINGS
+        .AddEq | .FindMud | .CutMud | .GroupStrings => STRINGS
+        .AddSqueeze | .EvenOut => engine.DRUMS
+        .GroupBells => BELLS
         .OpenBeat | .Hats | .SoftHats | .Fill | .PlaceFill => engine.DRUMS
         .AddAudio | .InputCheck | .CutTake | .HearTake => engine.AUDIO
         .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums => engine.DRUMS
@@ -633,6 +696,8 @@ pub fn State.step_done(s: State) -> bool {
         .LiveEnd => !s.capturing && s.live_transition() is .Some(_)
         .LiveReplay => s.playing && s.follow && s.live_transition() is .Some(bar) && s.tel[engine.TEL_BAR] >= bar.to_f32()
         .LiveFinish => false
+        .ShapeIntro | .ShapeFinish => false
+        .AddEq | .FindMud | .CutMud | .AddSqueeze | .EvenOut | .GroupStrings | .GroupBells | .MoveGroup => s.shape_done(task)
         .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => false
         .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish | .ArrangeIntro | .ArrangeFinish => false
         .ChooseLoop => s.gesture == .None && s.section() == .Some((0, LOOP_BARS))
@@ -692,6 +757,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     let .Some(task) = s.task() else { return .None }
     if s.step_done() { return .None }
     if s.lesson is .Some(l) && l.course == .Performance { return s.live_detour(task) }
+    if s.lesson is .Some(l) && l.course == .Shaping { return s.shape_detour(task) }
     if task == .Swing {
         if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see Swing.")) }
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
@@ -808,6 +874,8 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
         .LiveStart | .LiveEnd => .Some(.Capture)
         .LiveReplay => if s.playing { .None } else { .Some(.TogglePlay) }
         .LiveFinish => .Some(.NextStep)
+        .ShapeIntro | .ShapeFinish => .Some(.NextStep)
+        .AddEq | .FindMud | .CutMud | .AddSqueeze | .EvenOut | .GroupStrings | .GroupBells | .MoveGroup => s.shape_aim(task)
         .AutoIntro | .AutoFinish | .MixIntro | .MixFinish => .Some(.NextStep)
         .BeatIntro | .BeatFinish | .SoundIntro | .SoundFinish | .ArrangeIntro | .ArrangeFinish => .Some(.NextStep)
         .CopyLoop | .CopyAgain => if s.ruler_aim() is .None { .Some(.Command(40)) } else { .None }
@@ -893,6 +961,15 @@ fn mind_lesson(mut s: State, ticked: bool) -> bool needs { std.sys.Fs } {
     s.lesson = .Some(l)
     if l.waited >= PAUSE { turn_page(mut s, true) }
     l.clock < PICTURE_TICKS || (done && l.open)
+}
+
+/// Goes to where the step can be done, without doing it. For pictures.
+pub fn follow_detour(mut s: State) needs { device.Sys, std.sys.Fs } {
+    let cmds = ui.Cmds.new<Msg>()
+    for _ in 0..4u64 {
+        let .Some((msg, _)) = s.detour() else { return }
+        update(mut s, msg, mut cmds)
+    }
 }
 
 /// Does what the step asks by sending what the window would. For tests and pictures.

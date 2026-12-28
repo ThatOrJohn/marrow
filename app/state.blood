@@ -340,6 +340,7 @@ pub struct State {
     pub mixing_label: str = "Start"
     pub beats_label: str = "Start"
     pub performance_label: str = "Start"
+    pub shaping_label: str = "Start"
     pub arrange_label: str = "Start"
     pub sound_label: str = "Start"
     /// Where the player's songs are kept, unless they choose another place.
@@ -1172,6 +1173,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.beats_label = lesson_label(.Beats, s.home)
             s.sound_label = lesson_label(.Sound, s.home)
             s.performance_label = lesson_label(.Performance, s.home)
+            s.shaping_label = lesson_label(.Shaping, s.home)
             s.arrange_label = lesson_label(.Arranging, s.home)
         }
         .BackHome => { s.learning = false; s.starting = false }

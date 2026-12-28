@@ -2,13 +2,18 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping }
 
 const LIVE_RETURN_STEP: u64 = 5
 const LIVE_REPLAY_STEP: u64 = 9
 const LIVE_STEPS: [Task; 13] = [
     .OpenLive, .LiveBeat, .LiveLead, .LiveBand, .LiveBreak, .LiveReturn,
     .LiveStart, .LiveChange, .LiveEnd, .LiveReplay, .LiveStop, .SaveIt, .LiveFinish,
+]
+
+const SHAPE_STEPS: [Task; 13] = [
+    .ShapeIntro, .PlayPractice, .AddEq, .FindMud, .CutMud, .AddSqueeze, .EvenOut,
+    .GroupStrings, .GroupBells, .MoveGroup, .StopPractice, .SaveIt, .ShapeFinish,
 ]
 
 const RECORD_STEPS: [Task; 8] = [
@@ -40,6 +45,8 @@ const STRINGS: u64 = 3
 const SWING_KNOB: u64 = engine.param(engine.MASTER, 0, 1)
 /// The row of the drum grid that has the closed hats.
 const HAT_ROW: u64 = 2
+const SQUEEZE: u64 = 6
+const BELL_EQ: u64 = 9
 /// The bar that the fill goes in, counted from 0.
 const FILL_BAR: u64 = 3
 
@@ -53,6 +60,7 @@ fn Course.count(c: Course) -> u64 {
         .Sound => SOUND_STEPS.len()
         .Arranging => ARRANGE_STEPS.len()
         .Performance => LIVE_STEPS.len()
+        .Shaping => SHAPE_STEPS.len()
     }
 }
 
@@ -66,6 +74,7 @@ fn Lesson.current(l: Lesson) -> Task {
         .Sound => SOUND_STEPS[l.step]
         .Arranging => ARRANGE_STEPS[l.step]
         .Performance => LIVE_STEPS[l.step]
+        .Shaping => SHAPE_STEPS[l.step]
     }
 }
 
@@ -79,6 +88,7 @@ fn Course.folder(c: Course, home: str) -> str {
         .Sound => "$home/Sound design.osso"
         .Arranging => "$home/Arrangement.osso"
         .Performance => "$home/Live performance.osso"
+        .Shaping => "$home/EQ and buses.osso"
     }
 }
 
@@ -93,6 +103,7 @@ fn Course.title(c: Course) -> str {
         .Sound => "Sound Design"
         .Arranging => "Arrangement"
         .Performance => "Live Performance"
+        .Shaping => "EQ, Compression & Buses"
     }
 }
 
@@ -100,7 +111,7 @@ fn Course.destination(c: Course, home: str) -> Next {
     match c {
         .First => .Learn(c.folder(home))
         .Recording => .Recording(c.folder(home))
-        .Automation | .Mixing | .Beats | .Sound | .Arranging | .Performance => .Practice { course: c, path: c.folder(home) }
+        .Automation | .Mixing | .Beats | .Sound | .Arranging | .Performance | .Shaping => .Practice { course: c, path: c.folder(home) }
     }
 }
 
@@ -115,7 +126,7 @@ fn practice_song() -> engine.Project {
 }
 
 /// The song that a course starts from.
-fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else { practice_song() } }
+fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else { practice_song() } }
 
 /// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
 fn beat_song() -> engine.Project {
@@ -125,6 +136,23 @@ fn beat_song() -> engine.Project {
         p.apply(.Note { at, n: engine.Note { start: step * engine.STEP, len: 240, pitch, vel: 96 } })
     }
     for step in 0..12u64 { p.apply(.Note { at, n: engine.Note { start: step * engine.STEP, len: 240, pitch: 42, vel: 60 } }) }
+    p
+}
+
+/// The arranging lesson's loop on plain instruments, so that every effect in the rack is one the player added.
+fn shape_song() -> engine.Project {
+    let from = engine.loop_song()
+    let p = engine.Project.empty()
+    p.tempo = from.tempo
+    p.key = from.key
+    for t in 0..4u64 {
+        for cmd in p.add_track(t, from.device(t, 1)) { p.apply(cmd) }
+        let at = engine.clip_slot(t, 0)
+        p.apply(.Length { at, bars: from.bars[at] })
+        for n in from.notes[at] { p.apply(.Note { at, n }) }
+        for bar in 0..LOOP_BARS { p.apply(.Clip { t, bar, v: 1 }) }
+        for k in 0..3u64 { p.apply(.Param { p: engine.param(t, 0, k), v: from.params[engine.param(t, 0, k)] }) }
+    }
     p
 }
 
@@ -155,6 +183,7 @@ priv fn Course.marker(c: Course, folder: str) -> str {
         .Sound => "$folder/.sound-step"
         .Arranging => "$folder/.arrangement-step"
         .Performance => "$folder/.live-step"
+        .Shaping => "$folder/.eq-step"
     }
 }
 
@@ -211,6 +240,7 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         }
         if l.current() == .LiveStop { s.lesson = .Some(Lesson { course, step: LIVE_REPLAY_STEP }) }
     }
+    if course == .Shaping && s.lesson is .Some(l) && l.step >= 7 { s.page = .Mixer }
     if course == .Arranging {
         s.page = .Arrange
         s.span = ARRANGED_BARS
@@ -239,6 +269,7 @@ priv fn practice_trace(task: Task) -> bool {
         .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => true
         .Hats | .SoftHats | .Swing | .Fill | .PlaceFill => true
         .Darken | .Swell | .Ring | .AddChorus => true
+        .AddEq | .FindMud | .CutMud | .AddSqueeze | .EvenOut | .GroupStrings | .GroupBells | .MoveGroup => true
         .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
     }
@@ -293,6 +324,96 @@ fn State.practice_done(s: State, task: Task) -> bool {
         .Ring => s.song.params[engine.param(t, 1, 3)] >= 0.72
         _ => false
     }
+}
+
+/// Where the effect of `kind` is on the track that plays `instrument`.
+fn State.effect_at(s: State, instrument: u64, kind: u64) -> Option<(u64, u64)> {
+    let .Some(t) = s.track_of(instrument) else { return .None }
+    for slot in 2..engine.SLOTS { if s.song.device(t, slot) == kind { return .Some((t, slot)) } }
+    .None
+}
+
+fn State.on_bus(s: State, instrument: u64) -> bool {
+    let .Some(t) = s.track_of(instrument) else { return false }
+    s.song.settings[engine.ROUTE + t] == 1
+}
+
+/// The knob that a step of the EQ and buses lesson turns, if what it belongs to is there.
+fn State.shape_knob(s: State, task: Task) -> Option<u64> {
+    match task {
+        .FindMud | .CutMud => {
+            let .Some((t, slot)) = s.effect_at(STRINGS, BELL_EQ) else { return .None }
+            .Some(engine.param(t, slot, if task == .FindMud { 0 } else { 1 }))
+        }
+        .EvenOut => {
+            let .Some((t, slot)) = s.effect_at(engine.DRUMS, SQUEEZE) else { return .None }
+            .Some(engine.param(t, slot, 0))
+        }
+        .MoveGroup => .Some(engine.param(engine.BUS, 0, 0))
+        _ => .None
+    }
+}
+
+fn State.shape_done(s: State, task: Task) -> bool {
+    match task {
+        .AddEq => s.effect_at(STRINGS, BELL_EQ) is .Some(_)
+        .AddSqueeze => s.effect_at(engine.DRUMS, SQUEEZE) is .Some(_)
+        .GroupStrings => s.on_bus(STRINGS)
+        .GroupBells => s.on_bus(BELLS)
+        _ => {
+            let .Some(p) = s.shape_knob(task) else { return false }
+            let v = s.song.params[p]
+            match task {
+                .FindMud => (v - 0.35).abs() <= 0.06
+                .CutMud => v <= 0.3
+                .EvenOut => v >= 0.65
+                .MoveGroup => v >= 0.3 && v <= 0.55 && s.on_bus(STRINGS) && s.on_bus(BELLS)
+                _ => false
+            }
+        }
+    }
+}
+
+/// What the lesson's button or knob sends, once nothing is in the way.
+fn State.shape_aim(s: State, task: Task) -> Option<Msg> {
+    match task {
+        .AddEq => .Some(.InsertEffect(BELL_EQ))
+        .AddSqueeze => .Some(.InsertEffect(SQUEEZE))
+        .GroupStrings | .GroupBells => {
+            let .Some(t) = s.track_of(instrument_of(task)) else { return .None }
+            let i = engine.ROUTE + t
+            .Some(.Edit(.Setting { i, v: (s.song.settings[i] + 1) % 3 }))
+        }
+        _ => {
+            let .Some(p) = s.shape_knob(task) else { return .None }
+            .Some(.KnobDown(p))
+        }
+    }
+}
+
+fn State.shape_detour(s: State, task: Task) -> Option<(Msg, str)> {
+    match task {
+        .AddEq | .FindMud | .CutMud | .AddSqueeze | .EvenOut => {
+            let kind = instrument_of(task)
+            let name = engine.INSTRUMENT_NAMES[kind].clone()
+            let .Some(t) = s.track_of(kind) else { return .Some((.Undo, "The $name track isn't there. Press Undo until it comes back.")) }
+            if s.track != t { return .Some((.Track(t), "Press $name to see its effects in the rack.")) }
+            if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the rack.")) }
+            if task != .AddEq && task != .AddSqueeze && s.shape_knob(task) is .None {
+                return .Some((.LastStep, "The ${if task == .EvenOut { "Squeeze" } else { "Bell EQ" }} isn't there. Press Back until the lesson asks you to add it."))
+            }
+        }
+        .GroupStrings | .GroupBells | .MoveGroup => {
+            if s.page != .Mixer { return .Some((.Show(.Mixer), "Press Mixer to see every channel and both buses.")) }
+            if task == .MoveGroup && !(s.on_bus(STRINGS) && s.on_bus(BELLS)) {
+                return .Some((.LastStep, "Strings and Bells aren't both on Bus A. Press Back to route them."))
+            }
+            if s.track_of(STRINGS) is .None || s.track_of(BELLS) is .None { return .Some((.Undo, "A track is missing. Press Undo until it comes back.")) }
+        }
+        _ => return .None
+    }
+    if !s.playing { return .Some((.TogglePlay, "Press Play to hear each change as you make it.")) }
+    .None
 }
 
 /// Whether the step works on sections, so that their buttons have to be on show.
@@ -364,6 +485,11 @@ fn comparison(s: State) -> Option<Comparison> {
         .Recording => engine.AUDIO
         .Mixing | .Sound => STRINGS
         .Beats => engine.DRUMS
+        .Shaping => match l.current() {
+            .AddEq | .FindMud | .CutMud => STRINGS
+            .AddSqueeze | .EvenOut => engine.DRUMS
+            _ => return .None
+        }
         _ => return .None
     }
     let .Some(t) = s.track_of(kind) else { return .None }
@@ -375,6 +501,13 @@ fn comparison(s: State) -> Option<Comparison> {
             let amount: f32 = if voice { 0.45 } else { 0.85 }
             let cue = if voice { "Listen for the room trailing behind each sound." } else { "Listen to the strings as the chords change. On B, the last chord lingers under the next." }
             Comparison { knob: engine.param(t, 0, 2), a: "A  Dry", b: "B  Reverb", after: amount, listen: cue }
+        }
+        .Shaping => if kind == STRINGS {
+            let .Some(knob) = s.shape_knob(.CutMud) else { return .None }
+            Comparison { knob, a: "A  Flat", b: "B  Cut", before: 0.5, after: 0.15, listen: "Listen to the lower part of the strings. On B, the bass has more room underneath." }
+        } else {
+            let .Some(knob) = s.shape_knob(.EvenOut) else { return .None }
+            Comparison { knob, a: "A  Light", b: "B  Heavy", after: 0.9, listen: "Listen to the start of each kick and clap. On B, the loud hits are held back." }
         }
         .Sound => {
             Comparison { knob: engine.param(t, 1, 0), a: "A  Bright", b: "B  Dark", before: 0.85, after: 0.24, listen: "Listen to the high frequencies in the strings as the filter closes." }

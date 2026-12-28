@@ -186,7 +186,9 @@ test "Show me how opens the lesson about what is pointed at" {
         let root = ui.key("root")
         let mid = root.child("middle")
         let knobs = root.child("rack").child("d1").child("knobs")
-        let targets: [(ui.Id, Page, Course); 7] = [
+        let targets: [(ui.Id, Page, Course); 9] = [
+            (root.child("mixer").child("channel2").child("route"), .Mixer, .Shaping)
+            (root.child("rack").child("inserts").child("bank1").child("fx9"), .Arrange, .Shaping)
             (mid.child("live").child("capture").child("take"), .Live, .Performance)
             (root.child("transport").child("pages").child("automate"), .Arrange, .Automation)
             (root.child("mixer").child("channel2").child("fader"), .Mixer, .Mixing)
@@ -410,5 +412,36 @@ test "Packed Mixer sends respond to vertical drags at minimum width" {
                 assert window.state.reads(p) != before
             }
         }
+    }
+}
+
+test "Quick Help says what each effect is for before it is added" {
+    provide { device.Sys, std.sys.MemFs } {
+        // An empty rack lays the buttons out in rows of five. One free space packs them in threes.
+        let packed = false
+        for effects in 0..6u64 {
+            let window = HelpWindow { state: State.new(engine.Project.empty(), "inserts.osso") }
+            for c in window.state.song.add_track(0, 1) { window.state.song.apply(c) }
+            for i in 0..effects { for c in window.state.song.install(0, 2 + i, 1) { window.state.song.apply(c) } }
+            window.state.track = 0
+            window.state.quick_help = true
+            let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
+            let seen: u64 = 0
+            for kind in 1..engine.EFFECT_NAMES.len() {
+                for row in 0..4u64 {
+                    let id = ui.key("root").child("rack").child("inserts").child("bank$row").child("fx$kind")
+                    if w.rect_of(id) is .None { continue }
+                    let name = engine.EFFECT_NAMES[kind]
+                    assert check_point(mut w, mut window.state, id, "Quick Help   /   $name")
+                    seen += 1
+                    if row == 3 { packed = true }
+                }
+            }
+            assert seen == engine.EFFECT_NAMES.len() - 1 || (seen == 0 && effects > 1)
+        }
+        assert packed
     }
 }
