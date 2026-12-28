@@ -123,10 +123,11 @@ priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: 
     ) {
         if r.is_open(ui.app.MAIN) { opened = true } else if !opened { return 2 }
         sync_help(mut r, mut s)
+        sync_focus(mut r, mut s)
         if said != s.said {
             said = s.said
-            // A notice says more, and comes next.
-            if s.spoken.len() > 0 && s.notice.is_empty() { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.a11y_announce(s.spoken, true) } }
+            // The grid says it by itself while it has the focus. A notice says more, and comes next.
+            if s.focused != roll_grid() && s.spoken.len() > 0 && s.notice.is_empty() { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.a11y_announce(s.spoken, true) } }
         }
         if announced != s.notice || selected != s.track {
             let changed = selected != s.track

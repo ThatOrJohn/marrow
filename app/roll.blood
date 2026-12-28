@@ -268,6 +268,7 @@ priv fn nudge(mut s: State, dt: i64, dr: i64) needs { device.Sys } {
     if s.fit(old, by, dr) != (by, dr) { return }
     let new = old.map { n => s.moved(n, by, dr) }
     swap_notes(mut s, old, new)
+    say(mut s, "${row_name(s, s.row_of(new[0]))}, bar ${new[0].start / engine.BAR + 1}, beat ${beat_name(new[0].start)}")
     if dr != 0 {
         sound(mut s, new[0].pitch)
         show_pitch(mut s, if dr > 0 { new[new.len() - 1].pitch } else { new[0].pitch })
@@ -369,6 +370,7 @@ priv fn pick_note(mut s: State) {
         return
     }
     s.sel = [n]
+    say(mut s, "1 note selected")
     s.notice = "Note selected. Arrows move it. Escape goes back to the cursor."
 }
 

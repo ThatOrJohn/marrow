@@ -185,7 +185,7 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
                     aim_notes(mut c, s)
                 }
             }
-            v.describe(0, "Note grid. ${s.cursor_text()}")
+            v.describe(0, grid_speech(s))
             v.on_key(.Enter, NONE, .PutNote)
             v.on_key(.Enter, ui.Mods { shift: true }, .PickNote)
             v.on_input { move e =>

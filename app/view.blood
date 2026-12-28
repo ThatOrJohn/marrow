@@ -200,7 +200,7 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
 fn knob_control(mut v: ui.View<Msg>, s: State, p: u64, key: str) {
     let id = v.scope_id().child(key)
     v.on_click(.FocusKnob { p, id })
-    v.describe(0, knob_description(s, p))
+    v.describe(0, knob_speech(s, p))
     v.on_key(.Space, NONE, .TogglePlay)
     v.on_key(.Escape, NONE, .LeaveKnob)
     for fine in [false, true] {

@@ -1563,11 +1563,12 @@ test "VoiceOver activation targets a rack control and reports changes including 
         assert s.notice.contains("Option-arrow")
         w.input_with(mut s, .Key { key: .Up }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert w.a11y.speak(id).contains("Cutoff, 43 percent")
+        assert w.a11y.speak(id).contains("43 percent") && !w.a11y.speak(id).contains("Bass")
         send_all(mut s, [.Arm(.Song(0))])
         w.input_with(mut s, .Key { key: .Left, mods: ui.Mods { opt: true } }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert w.a11y.speak(id).contains("modulation depth minus 1 percent")
+        assert w.a11y.speak(id).contains("minus 1 percent")
+        assert knob_description(s, p).contains("modulation depth minus 1 percent")
         assert engine_copy(one_bass()) == s.song
     }
 }
@@ -1713,7 +1714,7 @@ test "the note cursor writes drums, and leaves Enter to a focused button" {
             w.input_with(mut s, .Key { key }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
             let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         }
-        assert w.focused() == roll_grid() && w.a11y.speak(roll_grid()).contains("beat 1.25, note")
+        assert w.focused() == roll_grid() && w.a11y.speak(roll_grid()).contains("note, velocity 100")
         let notes = s.song.notes[s.slot()].clone()
         assert notes.len() == 1 && notes[0].start == engine.STEP && s.row_of(notes[0]) == 1
         // Space still plays.
@@ -1737,12 +1738,46 @@ test "Escape on a knob gives the arrow keys back to the selected notes" {
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         assert w.focused() == id
         w.input_with(mut s, .Key { key: .Up }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
-        assert s.spoken == "43 percent" && w.a11y.speak(id).contains("Cutoff") && s.song.notes[s.slot()][0].pitch == 50
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        // macOS reads the whole of a value that changes, so it has to be short.
+        assert !w.a11y.speak(id).contains("Cutoff") && w.a11y.speak(id).contains("43 percent")
+        // Coming back to the knob later, the player needs its name again.
+        s.focused = id
+        send_all(mut s, [.Tick])
+        assert knob_speech(s, p) == "43 percent"
+        track_focus(mut s, ui.Id.none())
+        assert knob_speech(s, p) == "43 percent"
+        send_all(mut s, [.Tick])
+        assert knob_speech(s, p) == "Track 1, Bass, Cutoff, 43 percent"
+        assert s.song.notes[s.slot()][0].pitch == 50
         let cutoff = s.song.params[p]
         w.input_with(mut s, .Key { key: .Escape }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         assert w.focused().is_none() && s.picked().len() == 1
         w.input_with(mut s, .Key { key: .Up }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         assert s.song.notes[s.slot()][0].pitch == 51 && s.song.params[p] == cutoff
+    }
+}
+
+test "a knob that follows its lane doesn't read out every change" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = one_bass()
+        for bar in 0..4u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+        let cut = engine.param(0, 1, 0)
+        p.apply(.Point { p: cut, at: 0, v: 0 })
+        p.apply(.Point { p: cut, at: engine.BAR, v: engine.FULL })
+        let s = State.new(p.clone(), "lane.osso")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        send_all(mut s, [.TogglePlay])
+        let _ = run(mut s, mut e, lanes, 120)
+        let was = s.reads(cut)
+        assert knob_speech(s, cut) == "Track 1, Bass, Cutoff, following its lane"
+        let _ = run(mut s, mut e, lanes, 120)
+        assert s.reads(cut) != was && knob_speech(s, cut) == "Track 1, Bass, Cutoff, following its lane"
+        // A hand on it is worth hearing.
+        send_all(mut s, [.StepKnob { p: cut, by: 5 }])
+        assert knob_speech(s, cut).ends_with(" percent")
+        lanes.close()
     }
 }

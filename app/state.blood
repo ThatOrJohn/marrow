@@ -395,10 +395,18 @@ pub struct State {
     pub touching: bool = false
     /// Ticks until the arrow keys let go of the knob they are holding, or `0` if they aren't.
     priv key_hold: u64 = 0
-    /// What a screen reader should say about the last key press. The window shows it some other way.
+    /// What a screen reader should say about the last key that worked on the notes.
     pub spoken: str = ""
     /// How many times it has been set.
     pub said: u64 = 0
+    /// The knob that the arrow keys are turning, and whether keys are at work on the notes. Those controls
+    /// tell a screen reader only what changed: see `knob_speech` and `grid_speech`.
+    turning: Option<u64> = .None
+    steering: bool = false
+    /// The control with the keyboard focus: see `track_focus`.
+    focused: ui.Id = ui.Id.none()
+    /// It has moved on from the control that was saying only what changed.
+    left_control: bool = false
     /// From moving a knob that is being recorded until the engine has handed over its last point.
     pub sweeping: bool = false
     /// The points since the move began, or since the song last went around.
@@ -875,11 +883,18 @@ priv fn step_knob(mut s: State, p: u64, by: i32) needs { device.Sys, std.sys.Fs 
     let now = if s.key_hold > 0 { s.reads(p) } else { from }
     move_knob(mut s, p, now, by.to_f32() / 100.0)
     if s.touching && s.playing && (s.sweeping || !s.song.lanes[p].is_empty()) { s.key_hold = KEY_HOLD } else { s.gesture = .None }
-    say(mut s, knob_value(s, p))
+    s.turning = .Some(p)
+    s.left_control = false
 }
 
 pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
     if !(msg is .Tick || msg is .Look || msg is .CompareLoop(_)) { end_comparison(mut s) }
+    let idle = msg is .Tick || msg is .Look
+    if if idle { s.left_control } else { !(msg is .TogglePlay) } {
+        s.left_control = false
+        s.steering = false
+        if !(msg is .StepKnob { .. }) { s.turning = .None }
+    }
     if s.key_hold > 0 {
         let same = if msg is .StepKnob { p, .. } { s.gesture is .Knob { p: held, .. } && held == p } else { msg is .Tick || msg is .Look }
         if !same { end_key_hold(mut s) }
@@ -1199,6 +1214,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.sel.clear()
             s.psel.clear()
             s.picking = .None
+            if s.page == .Notes && s.cursor() is .Some(_) { say(mut s, s.cursor_text()) }
         }
         .EraseSelected => if s.page == .Automate { erase_points(mut s) } else if s.tape() {
             if s.picked_region() is .Some(r) { edit_all(mut s, [.Region { r, part: .Len, v: 0 }]) }

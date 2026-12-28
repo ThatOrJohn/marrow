@@ -70,7 +70,7 @@ On the **Notes** page, press an arrow key with no notes selected to show a curso
 
 Use Tab or VoiceOver navigation to find a control. Osso exposes knobs, faders and sends as buttons. Press **VO-Space** to focus one and hear its current setting and adjustment keys. Use the arrow keys to change it, holding Option for finer steps. If Quick Nav is using the arrows, turn it off first. **Cmd-Z** undoes the last step.
 
-The description includes the channel, the control and its value. Pan gives a direction or center. With Assign active, you hear modulation depth, including whether it is positive or negative. After each key press, you hear only what changed, such as the new value. In the note grid, that is the pitch or drum, or the beat, and whether there is a note. Beats are in decimals, so 2.5 is halfway between beats 2 and 3. Mute, solo, output routing and the master limiter report their current settings. Press **VO-Space** on one of these buttons to change it.
+The description includes the channel, the control and its value. Pan gives a direction or center. With Assign active, you hear modulation depth, including whether it is positive or negative. After each key press, you hear only what changed, such as the new value. Move away and back to hear the full description again. While a song plays, a knob with automation says that it is following its lane. In the note grid, that is the pitch or drum, or the beat, and whether there is a note. Beats are in decimals, so 2.5 is halfway between beats 2 and 3. Mute, solo, output routing and the master limiter report their current settings. Press **VO-Space** on one of these buttons to change it.
 
 ## Starter songs and sounds
 

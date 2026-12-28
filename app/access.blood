@@ -37,6 +37,8 @@ fn knob_value(s: State, p: u64) -> str {
         let n = percent(d.abs())
         return if n == "0" { "0 percent" } else if d < 0.0 { "minus $n percent" } else { "plus $n percent" }
     }
+    // The number would change all the time, and be read out each time.
+    if s.playing && !s.song.lanes[p].is_empty() && s.control_spot(p) >= 0.0 && !(s.touching && s.turning == .Some(p)) { return "following its lane" }
     let value = s.reads(p)
     if slot >= 2 && k == 1 && s.song.device(t, slot) == engine.DUCK {
         let key = engine.key_of(value)
@@ -50,8 +52,34 @@ fn knob_value(s: State, p: u64) -> str {
     "${reads_as(s.song, p, value)} percent"
 }
 
-/// Has a screen reader say `text`, even if it is the same as last time.
+/// What knob `p` tells a screen reader. macOS reads all of this again whenever it changes, so while
+/// the arrow keys turn a knob it is only the setting.
+fn knob_speech(s: State, p: u64) -> str { if s.turning == .Some(p) { knob_value(s, p) } else { knob_description(s, p) } }
+
+/// The same for the note grid.
+fn grid_speech(s: State) -> str { if s.steering { s.spoken.clone() } else { "Note grid. ${s.cursor_text()}" } }
+
+/// Says what a key did to the notes: as the note grid's value, or as an announcement if the focus is elsewhere.
 fn say(mut s: State, text: str) {
     s.spoken = text.clone()
     s.said += 1
+    s.steering = true
+    s.left_control = false
+}
+
+/// Notes which control has the focus. The one it left gets its full description back on the next tick:
+/// any sooner, and the change would be read out before the control that the player moved to.
+fn track_focus(mut s: State, focus: ui.Id) {
+    if focus == s.focused { return }
+    s.focused = focus
+    // The first arrow key in the notes moves the focus there itself.
+    s.left_control = !(s.steering && focus == roll_grid())
+}
+
+/// After each event, because moving the focus sends no message.
+fn sync_focus(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
+    let .Some(slot) = r.take_slot(ix) else { return }
+    track_focus(mut s, slot.session.scene.focused())
+    r.restore_slot(ix, move slot)
 }
