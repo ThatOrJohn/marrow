@@ -145,9 +145,78 @@ static NSString *unitSuffix(AudioUnitParameterUnit unit) {
 @property(nonatomic, strong) NSTextField *readout;
 @property(nonatomic, copy) NSString *suffix;
 @property(nonatomic) AudioUnitParameterUnit parameterUnit;
+@property(nonatomic) float factoryValue;
+@property(nonatomic, weak) NSView *tabNext, *tabPrevious;
+@end
+
+// AppKit exposes a slider's cell, not its view, to VoiceOver.
+@interface OssoParameterCell : NSSliderCell
 @end
 
 @implementation OssoParameterSlider
++ (Class)cellClass {
+    return OssoParameterCell.class;
+}
+
+- (BOOL)acceptsFirstResponder {
+    return self.enabled;
+}
+
+// Take focus from Tab and clicks even when Keyboard navigation is off in System Settings.
+- (BOOL)canBecomeKeyView {
+    return self.enabled && !self.hiddenOrHasHiddenAncestor;
+}
+
+- (BOOL)becomeFirstResponder {
+    if (![super becomeFirstResponder]) return NO;
+    [self scrollRectToVisible:self.bounds];
+    return YES;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    [self.window makeFirstResponder:self];
+    [super mouseDown:event];
+}
+
+- (void)adjustBy:(int)direction fine:(BOOL)fine {
+    BOOL discrete = self.parameterUnit == kAudioUnitParameterUnit_Indexed ||
+                    self.parameterUnit == kAudioUnitParameterUnit_Boolean;
+    double step = discrete ? 1 : (self.maxValue - self.minValue) / (fine ? 1000 : 100);
+    self.doubleValue = MIN(self.maxValue, MAX(self.minValue, self.doubleValue + direction * step));
+    [self refresh:nil];
+}
+
+- (void)keyDown:(NSEvent *)event {
+    NSString *keys = event.charactersIgnoringModifiers;
+    // AppKit's own Tab order leaves out sliders scrolled out of view, so move the focus here.
+    if (keys.length == 1 && !(event.modifierFlags & (NSEventModifierFlagCommand |
+            NSEventModifierFlagControl | NSEventModifierFlagOption))) {
+        unichar key = [keys characterAtIndex:0];
+        BOOL back = key == NSBackTabCharacter ||
+                    (key == NSTabCharacter && (event.modifierFlags & NSEventModifierFlagShift));
+        NSView *target = back ? self.tabPrevious : key == NSTabCharacter ? self.tabNext : nil;
+        if (target && [self.window makeFirstResponder:target]) return;
+    }
+    if (keys.length == 1 && !(event.modifierFlags & (NSEventModifierFlagCommand |
+            NSEventModifierFlagControl | NSEventModifierFlagShift))) {
+        BOOL fine = (event.modifierFlags & NSEventModifierFlagOption) != 0;
+        switch ([keys characterAtIndex:0]) {
+            case NSLeftArrowFunctionKey: case NSDownArrowFunctionKey:
+                [self adjustBy:-1 fine:fine];
+                return;
+            case NSRightArrowFunctionKey: case NSUpArrowFunctionKey:
+                [self adjustBy:1 fine:fine];
+                return;
+            case '0':
+                if (fine) break;
+                self.floatValue = self.factoryValue;
+                [self refresh:nil];
+                return;
+        }
+    }
+    [super keyDown:event];
+}
+
 - (void)refresh:(id)sender {
     if (self.parameterUnit == kAudioUnitParameterUnit_Indexed ||
         self.parameterUnit == kAudioUnitParameterUnit_Boolean)
@@ -157,7 +226,19 @@ static NSString *unitSuffix(AudioUnitParameterUnit unit) {
         [NSString stringWithFormat:@"%.6g%@", self.floatValue, self.suffix];
     self.readout.stringValue = text;
     self.readout.toolTip = text;
-    self.accessibilityValueDescription = text;
+    self.cell.accessibilityValueDescription = text;
+}
+@end
+
+@implementation OssoParameterCell
+- (BOOL)accessibilityPerformIncrement {
+    [(OssoParameterSlider *)self.controlView adjustBy:1 fine:NO];
+    return YES;
+}
+
+- (BOOL)accessibilityPerformDecrement {
+    [(OssoParameterSlider *)self.controlView adjustBy:-1 fine:NO];
+    return YES;
 }
 @end
 
@@ -169,7 +250,7 @@ static bool configure(Insert *a, Insert *b, NSString *name) {
     NSMutableData *data = [NSMutableData dataWithLength:size];
     AudioUnitParameterID *ids = data.mutableBytes;
     if (AudioUnitGetProperty(a->unit, kAudioUnitProperty_ParameterList, 0, 0, ids, &size)) return true;
-    NSMutableArray<NSSlider *> *sliders = [NSMutableArray array];
+    NSMutableArray<OssoParameterSlider *> *sliders = [NSMutableArray array];
     NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,526,0)];
     for (UInt32 i = 0; i < size / sizeof *ids && sliders.count < 48; ++i) {
         AudioUnitParameterInfo info = {0};
@@ -193,7 +274,10 @@ static bool configure(Insert *a, Insert *b, NSString *name) {
         slider.minValue = info.minValue;
         slider.maxValue = info.maxValue;
         slider.floatValue = value;
+        slider.factoryValue = info.defaultValue;
         slider.parameterUnit = info.unit;
+        slider.toolTip = @"Arrows to adjust, Option–arrow for fine changes, 0 for the default";
+        slider.cell.accessibilityHelp = slider.toolTip;
         slider.suffix = suffix;
         slider.readout = [NSTextField labelWithString:@""];
         slider.readout.frame = NSMakeRect(396, y, 120, 24);
@@ -204,7 +288,7 @@ static bool configure(Insert *a, Insert *b, NSString *name) {
         slider.continuous = YES;
         [slider refresh:nil];
         [view addSubview:slider.readout];
-        slider.accessibilityLabel = label.stringValue;
+        slider.cell.accessibilityLabel = label.stringValue;
         slider.frame = NSMakeRect(180, y, 210, 24);
         slider.tag = ids[i];
         [sliders addObject:slider];
@@ -219,8 +303,17 @@ static bool configure(Insert *a, Insert *b, NSString *name) {
     NSAlert *alert = [NSAlert new];
     alert.messageText = name;
     alert.accessoryView = scroll;
-    [alert addButtonWithTitle:@"Apply"];
-    [alert addButtonWithTitle:@"Cancel"];
+    NSButton *apply = [alert addButtonWithTitle:@"Apply"];
+    NSButton *cancel = [alert addButtonWithTitle:@"Cancel"];
+    // Tab goes down the list, then through the buttons if Keyboard navigation includes them.
+    OssoParameterSlider *top = sliders.lastObject, *bottom = sliders.firstObject;
+    for (NSUInteger i = 1; i < sliders.count; ++i) {
+        sliders[i].tabNext = sliders[i - 1];
+        sliders[i - 1].tabPrevious = sliders[i];
+    }
+    bottom.tabNext = apply.canBecomeKeyView ? apply : top;
+    top.tabPrevious = cancel.canBecomeKeyView ? cancel : bottom;
+    alert.window.initialFirstResponder = top;
     if (alert.runModal != NSAlertFirstButtonReturn) return false;
     for (NSSlider *s in sliders) {
         AudioUnitSetParameter(a->unit, (UInt32)s.tag, 0, 0, s.floatValue, 0);

@@ -154,7 +154,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good. The [listening checklist](listening-checklist.md) covers Phaser and the starter sounds.
 - **Teach each feature.** Update [in-app help and lessons](#in-app-help-and-lessons) as controls change. Explain what each action is for in the checks we ask players to try, too.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
-- **Window basics.** 0.4.0 adds recovery snapshots, keyboard track navigation, screen reader announcements and wider Arrange and Mixer layouts. **[Core]** Expand the remaining editors and support smaller windows. **[Starter]** More keyboard and VoiceOver coverage for knobs and grids.
+- **Window basics.** 0.4.0 adds recovery snapshots, keyboard track navigation, screen reader announcements and wider Arrange and Mixer layouts. **[Core]** Expand the remaining editors and support smaller windows. **[Starter]** More keyboard and VoiceOver coverage for knobs and grids. Master Audio Unit sliders now support arrow keys, fine adjustment with Option, reset with 0 and VoiceOver increment and decrement actions.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Core]**, always.
 
 ### In-app help and lessons
