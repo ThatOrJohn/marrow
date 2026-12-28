@@ -238,6 +238,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             return if ok { 0 } else { 1 }
         }
         if part == "section" {
+            let bars = mid_song(1, .Arrange)
+            bars.bar_on = true
+            bars.bar_at = 9
+            if !shoot("${args[0]}/bar_cursor.png", move bars) { return 1 }
             let s = mid_song(1, .Arrange)
             s.cycle_start = 4
             s.cycle_end = 8

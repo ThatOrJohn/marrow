@@ -59,7 +59,10 @@ fn knob_speech(s: State, p: u64) -> str { if s.turning == .Some(p) { knob_value(
 /// The same for the note grid.
 fn grid_speech(s: State) -> str { if s.steering { s.spoken.clone() } else { "Note grid. ${s.cursor_text()}" } }
 
-/// Says what a key did to the notes: as the note grid's value, or as an announcement if the focus is elsewhere.
+/// The same for the timeline.
+fn bars_speech(s: State) -> str { if s.steering { s.spoken.clone() } else { "Timeline. ${s.bar_text()}" } }
+
+/// Says what a key did to the notes or clips: as the grid's value, or as an announcement if the focus is elsewhere.
 fn say(mut s: State, text: str) {
     s.spoken = text.clone()
     s.said += 1
@@ -73,7 +76,7 @@ fn track_focus(mut s: State, focus: ui.Id) {
     if focus == s.focused { return }
     s.focused = focus
     // The first arrow key in the notes moves the focus there itself.
-    s.left_control = !(s.steering && focus == roll_grid())
+    s.left_control = !(s.steering && (focus == roll_grid() || focus == clips_grid()))
 }
 
 /// After each event, because moving the focus sends no message.

@@ -200,7 +200,7 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         for t in 0..engine.TRACKS {
             if h == live.child("row$t").child("stop") { return "Stop this track while the rest of the scene keeps looping." }
         }
-        return "Pad  ·  Launch a single part without changing the other tracks. Yellow means it is queued."
+        return "Pad  ·  Arrows choose a pad. Enter launches it. Delete stops that track. Yellow means queued."
     }
     let ed = middle.child("editor")
     if within(s, h, ed, mut v) { return tool_help(s, ed, h, mut v) }
@@ -240,6 +240,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if within(s, h, patterns, mut v) { return "Pattern  ·  Press 1–8 to choose which part to edit. Switch to Pattern playback to loop it." }
     if within(s, h, ed.child("start"), mut v) { return "Start a track with this sound. Choose Audio for recordings or Sampler to play a WAV at different pitches." }
     if within(s, h, ed.child("ruler"), mut v) { return "Ruler  ·  Click a bar to start there. Drag across bars to loop, duplicate, move or delete a section." }
+    if h == clips_grid() { return "Timeline  ·  Arrows choose a bar. Enter places the selected pattern, or clears it. Delete clears the bar. 1–8 change the pattern." }
     let section = ed.child("section")
     if h == section.child("duplicate") { return "Duplicate  ·  Repeat these bars on every track and move the rest along. Change one copy to keep the song developing." }
     if h == section.child("insert") { return "Insert empty bars  ·  Make room in front of this section, on every track. Try it for an intro or a pause." }

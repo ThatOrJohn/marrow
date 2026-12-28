@@ -1,0 +1,104 @@
+/// The bar cursor: placing and clearing patterns on the timeline from the keyboard.
+namespace app
+
+/// The control that the clips are drawn on.
+fn clips_grid() -> ui.Id { ui.key("root").child("middle").child("editor").child("clips").child("head") }
+
+/// The track and bar of the cursor, while it is on show. It is always on the selected track.
+pub fn State.bar_cursor(s: State) -> Option<(u64, u64)> {
+    if !s.bar_on || s.page != .Arrange || s.track >= engine.TRACKS || !s.song.used(s.track) { return .None }
+    .Some((s.track, s.bar_at))
+}
+
+/// The cursor's place in words, and what is there.
+pub fn State.bar_text(s: State) -> str {
+    let .Some((t, bar)) = s.bar_cursor() else { return "Press an arrow key to show the cursor" }
+    "${channel_title(s, t)}, bar ${bar + 1}, ${s.bar_holds(t, bar)}"
+}
+
+priv fn State.bar_holds(s: State, t: u64, bar: u64) -> str {
+    if s.song.device(t, 1) == engine.AUDIO {
+        let (from, to) = (bar * engine.BAR, (bar + 1) * engine.BAR)
+        for r in s.song.regions {
+            if r.track == t && r.len > 0 && r.at < to && s.song.region_end(r) > from.to_f64() { return "audio" }
+        }
+        return "empty"
+    }
+    let v = s.song.timeline[t * engine.BARS + bar]
+    if v == 0 { return "empty" }
+    let bars = s.song.bars[engine.clip_slot(t, v - 1)]
+    if bars > 1 { "pattern $v, part ${s.song.part(t, bar) + 1} of $bars" } else { "pattern $v" }
+}
+
+/// Scrolls the timeline so that the cursor is on show.
+fn show_bar(mut s: State) {
+    let .Some((_, bar)) = s.bar_cursor() else { return }
+    let span = s.arrange_bars()
+    let left = std.num.min(s.origin, engine.BARS - span)
+    if bar < left { s.origin = bar } else if bar >= left + span { s.origin = bar + 1 - span }
+}
+
+/// Moves the cursor, and says what is new about its place. Returns whether there is one.
+fn move_bar(mut s: State, dbar: i64, down: i64) -> bool {
+    if s.page != .Arrange || track_count(s.song) == 0 { return false }
+    if s.bar_cursor() is .Some((t, bar)) {
+        s.bar_at = std.num.clamp(bar.to_i64() + dbar, 0, (engine.BARS - 1).to_i64()).to_u64()
+        if down != 0 { if s.neighbor(down > 0) is .Some((_, i)) { select_row(mut s, s.song.order[i]) } }
+        show_bar(mut s)
+        let holds = s.bar_holds(s.track, s.bar_at)
+        say(mut s, if s.track != t { "${channel_title(s, s.track)}, $holds" } else { "Bar ${s.bar_at + 1}, $holds" })
+        return true
+    }
+    // The master and the buses have no row of their own.
+    if s.track >= engine.TRACKS || !s.song.used(s.track) { if track_on_row(s.song, 0) is .Some(t) { select_row(mut s, t) } }
+    s.bar_on = true
+    let left = std.num.min(s.origin, engine.BARS - s.arrange_bars())
+    if s.bar_at < left || s.bar_at >= left + s.arrange_bars() { s.bar_at = left }
+    say(mut s, s.bar_text())
+    true
+}
+
+priv fn select_row(mut s: State, t: u64) {
+    if t != s.track { s.rack_left = 2 }
+    s.track = t
+    if s.knob == engine.TEMPO { s.knob = 0 }
+    s.picking = .None
+}
+
+/// Does what a click on the bar does.
+fn put_clip(mut s: State) needs { device.Sys } {
+    let .Some((t, bar)) = s.bar_cursor() else { return }
+    if s.song.device(t, 1) == engine.AUDIO {
+        s.notice = "Enter places patterns. To add audio to this track, press I to import or R to record."
+        return
+    }
+    let v = s.pattern[t] + 1
+    set_clip(mut s, t, bar, if s.song.timeline[t * engine.BARS + bar] == v { 0 } else { v })
+}
+
+fn clear_clip(mut s: State) needs { device.Sys } {
+    let .Some((t, bar)) = s.bar_cursor() else { return }
+    if s.song.device(t, 1) == engine.AUDIO {
+        s.notice = "To delete audio, click the clip first, then press Delete."
+        return
+    }
+    if s.song.timeline[t * engine.BARS + bar] == 0 { say(mut s, "empty") } else { set_clip(mut s, t, bar, 0) }
+}
+
+priv fn set_clip(mut s: State, t: u64, bar: u64, v: u64) needs { device.Sys } {
+    s.picking = .None
+    edit_all(mut s, [.Clip { t, bar, v }])
+    show_bar(mut s)
+    say(mut s, s.bar_holds(t, bar))
+}
+
+/// Outlines the cursor's bar on a timeline that shows `span` bars from `left`.
+fn paint_bar_cursor(mut c: ui.canvas.Ctx, s: State, left: u64, span: u64, bar_w: f32, row_h: f32) {
+    let .Some((t, bar)) = s.bar_cursor() else { return }
+    if bar < left || bar >= left + span { return }
+    let row: u64 = 0
+    for i in s.song.order { if i == t { break }; if s.song.used(i) { row += 1 } }
+    let (x, y) = (bar_w * (bar - left).to_f32(), row_h * row.to_f32())
+    for down in [y, y + row_h - 2.0] { box_in(mut c, x, down, bar_w, 2.0, ink(TEXT)) }
+    for side in [x, x + bar_w - 2.0] { box_in(mut c, side, y, 2.0, row_h, ink(TEXT)) }
+}

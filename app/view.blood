@@ -532,6 +532,37 @@ fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
     }
 }
 
+/// Keep the column when moving between the scene headings and the visible tracks.
+priv fn live_target(s: State, t: u64, col: u64, dy: i64) -> ui.Id {
+    let row = t
+    if dy != 0 {
+        let previous = engine.MASTER
+        for track in s.song.order {
+            if !s.song.used(track) { continue }
+            if dy < 0 && track == t { row = previous; break }
+            if dy > 0 && previous == t { row = track; break }
+            previous = track
+        }
+    }
+    let grid = ui.key("root").child("middle").child("live")
+    let header = row == engine.MASTER
+    let parent = grid.child(if header { "scenes" } else { "row$row" })
+    parent.child(if col == engine.PATTERNS { "stop" } else if header { "scene$col" } else { "pad$col" })
+}
+
+priv fn live_keys(mut v: ui.View<Msg>, t: u64, col: u64, description: str) {
+    v.describe(0, description)
+    v.on_key(.Space, NONE, .TogglePlay)
+    if t != engine.MASTER {
+        v.on_key(.Backspace, NONE, .Fire { t, v: 0 })
+        v.on_key(.Delete, NONE, .Fire { t, v: 0 })
+    }
+    v.on_key(.Up, NONE, .FocusLive { t, col, dy: -1 })
+    v.on_key(.Down, NONE, .FocusLive { t, col, dy: 1 })
+    v.on_key(.Left, NONE, .FocusLive { t, col: if col == 0 { 0 } else { col - 1 }, dy: 0 })
+    v.on_key(.Right, NONE, .FocusLive { t, col: std.num.min(col + 1, engine.PATTERNS), dy: 0 })
+}
+
 /// The live pads and the track list share the same row heights.
 priv fn live_grid(mut v: ui.View<Msg>, s: State) {
     let st = panel(mut v)
@@ -544,8 +575,10 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
                 let first = n * s.live_span + 1
                 let range = if s.live_span == 1 { "Bar $first" } else { "$first–${first + s.live_span - 1}" }
                 chip(mut v, s, "scene$n", "${n + 1}   ·   $range", w, .None, .Fire { t: engine.MASTER, v: n + 1 })
+                live_keys(mut v, engine.MASTER, n, "Launch scene ${n + 1}, $range")
             }
             chip(mut v, s, "stop", "Stop all", 70.0, .None, .Fire { t: engine.MASTER, v: 0 })
+            live_keys(mut v, engine.MASTER, engine.PATTERNS, "Stop all tracks")
         }
         for t in s.song.order {
             if !s.song.used(t) { continue }
@@ -581,7 +614,8 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
                         hover_border: .Some(ink(TEXT)), radius: 5.0, clip_children: true
                     })
                     let title = v.style(words(11.0, ui.FACE_SEMIBOLD, if queued { AIM } else if heard { TEXT } else if empty { DIM } else { rgb }))
-                    let label = if queued { "Next" } else if heard { "Playing" } else if empty { "–" } else if tape { "Audio" } else if bars == 1 { "1 bar" } else { "$bars bars" }
+                    let content = if empty { "rest" } else if tape { "Audio" } else if bars == 1 { "1 bar" } else { "$bars bars" }
+                    let label = if queued { "Next" } else if heard { "Playing" } else if empty { "–" } else { content.clone() }
                     v.col("pad$n", ui.Box { w: .Fixed(w), h: .Fixed(h - 4.0), style: pad, align: .Center, justify: .Center }) { mut v =>
                         v.text("label", if empty && (queued || heard) { "$label rest" } else { label.clone() }, title)
                         let curve = lane < engine.PARAMS && h >= 48.0
@@ -606,12 +640,18 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
                             }
                         }
                     }
+                    let status = if queued { ", queued" } else if heard { ", playing" } else if next == n + 1 { ", selected" } else { "" }
+                    v.on_click(.Fire { t, v: n + 1 })
+                    live_keys(mut v, t, n, "${channel_title(s, t)}, scene ${n + 1}, $content$status")
                     v.on_input { move ev => match ev.kind {
                         .Down { button: .Left, .. } => .Send(.Fire { t, v: n + 1 })
                         _ => .Pass
                     } }
                 }
-                dot(mut v, s, "stop", if active && next == 0 && now != 0 { "Next" } else { "Stop" }, 70.0, if next == 0 { .Some(AIM) } else { .None }, .Fire { t, v: 0 })
+                let stopping = active && next == 0 && now != 0
+                let status = if stopping { ", queued" } else if next == 0 { ", stopped" } else { "" }
+                dot(mut v, s, "stop", if stopping { "Next" } else { "Stop" }, 70.0, if next == 0 { .Some(AIM) } else { .None }, .Fire { t, v: 0 })
+                live_keys(mut v, t, engine.PATTERNS, "Stop ${channel_title(s, t)}$status")
             }
         }
         if track_count(s.song) == 0 { v.text("empty", "Add a track, then write a pattern or import audio to start.", dim) }
@@ -656,6 +696,11 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
                     if x >= 0.0 && x <= w { playline(mut c, x, h, TEXT) }
                 }
                 aim_bars(mut c, s)
+                paint_bar_cursor(mut c, s, left, span, bar_w, row_h)
+            }
+            if rows > 0 {
+                v.describe(0, bars_speech(s))
+                v.on_key(.Enter, NONE, .PutClip)
             }
             v.on_input { move e =>
                 let (offset, i) = clip_at(e.x, e.y, bar_w, row_h)
@@ -1326,7 +1371,21 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'w' }, NONE, .ToggleWrite)
         v.key(.Char { ch: 'i' }, NONE, .Import)
         v.key(.Escape, NONE, .Escape)
-        if s.tape() && s.page != .Automate && s.page != .Mixer {
+        if s.page == .Live {
+            for key in [ui.KeyIn.Up, .Down, .Left, .Right] {
+                v.key(key, NONE, .FocusLive { t: engine.MASTER, col: 0, dy: 0 })
+            }
+        } else if s.page == .Arrange && (s.bar_cursor() is .Some(_) || s.picked_region() is .None) {
+            for (key, dbar, down) in [(ui.KeyIn.Left, -1i64, 0i64), (.Right, 1, 0), (.Up, 0, -1), (.Down, 0, 1)] { v.key(key, NONE, .MoveBar { dbar, down }) }
+            if s.bar_cursor() is .Some(_) {
+                v.key(.Backspace, NONE, .ClearClip)
+                v.key(.Delete, NONE, .ClearClip)
+            }
+        } else if s.tape() && s.page != .Automate && s.page != .Mixer {
+            if s.page == .Arrange {
+                v.key(.Up, NONE, .MoveBar { dbar: 0, down: -1 })
+                v.key(.Down, NONE, .MoveBar { dbar: 0, down: 1 })
+            }
             v.key(.Backspace, NONE, .EraseSelected)
             v.key(.Delete, NONE, .EraseSelected)
             v.key(.Left, NONE, .Nudge { dt: -1, dr: 0 })
