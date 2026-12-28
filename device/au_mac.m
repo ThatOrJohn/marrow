@@ -1,4 +1,4 @@
-// One session-only stereo AUv2 master insert. Construction, discovery, parameter UI
+// One stereo AUv2 master insert, which the song keeps as text. Construction, discovery, parameter UI
 // and disposal stay on the main thread. Audio never waits for a swap.
 #import <AppKit/AppKit.h>
 #import <AudioToolbox/AudioToolbox.h>
@@ -17,6 +17,9 @@ static Insert *live, *bounce;
 static atomic_flag gate = ATOMIC_FLAG_INIT;
 static atomic_bool bypass, failed;
 static NSString *selectedName;
+// What the song keeps. For an effect that couldn't be loaded, it stays exactly as it was opened.
+static NSString *savedText;
+enum { maxSaved = 16 << 20 };
 
 static OSStatus supply(void *context, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time,
                        UInt32 bus, UInt32 frames, AudioBufferList *list) {
@@ -112,6 +115,80 @@ static void swapIn(Insert *a, Insert *b) {
     atomic_flag_clear(&gate);
     dispose(old);
     dispose(oldBounce);
+}
+
+static id classInfo(Insert *fx) {
+    CFPropertyListRef info = NULL;
+    UInt32 size = sizeof info;
+    if (AudioUnitGetProperty(fx->unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &info, &size)) return nil;
+    return CFBridgingRelease(info);
+}
+
+static bool setClassInfo(Insert *fx, id state) {
+    CFPropertyListRef info = (__bridge CFPropertyListRef)state;
+    return !AudioUnitSetProperty(fx->unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &info, sizeof info);
+}
+
+// The insert as text for song.json, or nil if the effect won't give up its state. Reads the export's
+// unit, which has the same settings and isn't rendering: nothing edits the insert during an export.
+static NSString *describe(void) {
+    AudioComponentDescription d;
+    id state = classInfo(bounce);
+    if (!state || AudioComponentGetDescription(AudioComponentInstanceGetComponent(bounce->unit), &d)) return nil;
+    NSDictionary *all = @{@"type": @(d.componentType), @"subtype": @(d.componentSubType), @"maker": @(d.componentManufacturer),
+                          @"name": selectedName, @"bypass": @(atomic_load(&bypass)), @"state": state};
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:all format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+    NSString *text = [data base64EncodedStringWithOptions:0];
+    return text.length <= maxSaved ? text : nil;
+}
+
+static uint64_t answer(NSString *message, uint8_t *out, size_t cap) {
+    size_t len = strlen(message.UTF8String);
+    if (len > cap) return 0;
+    memcpy(out, message.UTF8String, len);
+    return len;
+}
+
+// Copies the text to save if it fits, and returns its length either way.
+uint64_t daw_au_state(uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        size_t len = savedText.length;
+        if (len && len <= cap) memcpy(out, savedText.UTF8String, len);
+        return len;
+    }
+}
+
+// Loads what a song kept, before its audio starts. Returns why it can't, or nothing if it did.
+uint64_t daw_au_restore(const uint8_t *text, size_t size, uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        swapIn(NULL, NULL);
+        selectedName = nil;
+        savedText = [[NSString alloc] initWithBytes:text length:size encoding:NSASCIIStringEncoding];
+        NSData *data = savedText ? [[NSData alloc] initWithBase64EncodedString:savedText options:0] : nil;
+        NSDictionary *all = data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
+        bool sound = [all isKindOfClass:NSDictionary.class] && [all[@"name"] isKindOfClass:NSString.class] &&
+                     [all[@"name"] length] <= 256 && [all[@"state"] isKindOfClass:NSDictionary.class];
+        for (NSString *key in @[@"type", @"subtype", @"maker", @"bypass"])
+            sound = sound && [all[key] isKindOfClass:NSNumber.class];
+        if (!sound || [all[@"type"] unsignedIntValue] != kAudioUnitType_Effect)
+            return answer(@"The song's master Audio Unit can't be read, so it plays without one.", out, cap);
+        selectedName = all[@"name"];
+        AudioComponentDescription d = {[all[@"type"] unsignedIntValue], [all[@"subtype"] unsignedIntValue],
+                                       [all[@"maker"] unsignedIntValue], 0, 0};
+        AudioComponent component = AudioComponentFindNext(NULL, &d);
+        if (!component || AudioComponentGetDescription(component, &d) || (d.componentFlags & kAudioComponentFlag_IsV3AudioUnit))
+            return answer([NSString stringWithFormat:@"%@ isn't installed on this Mac. The song plays without it, and keeps its settings.",
+                selectedName], out, cap);
+        Insert *a = createInsert(component), *b = createInsert(component);
+        if (!a || !b || !setClassInfo(a, all[@"state"]) || !setClassInfo(b, all[@"state"])) {
+            dispose(a); dispose(b);
+            return answer([NSString stringWithFormat:@"%@ couldn't be loaded. The song plays without it, and keeps its settings.",
+                selectedName], out, cap);
+        }
+        swapIn(a, b);
+        atomic_store(&bypass, [all[@"bypass"] boolValue]);
+        return 0;
+    }
 }
 
 static NSString *unitSuffix(AudioUnitParameterUnit unit) {
@@ -415,27 +492,36 @@ uint64_t daw_au_action(uint32_t action, uint8_t *out, size_t cap) {
         } else if (action == 35) {
             swapIn(NULL, NULL);
             selectedName = nil;
+            savedText = nil;
             message = @"Master Audio Unit removed.";
         } else if (action == 34) {
-            if (!live) message = @"No master Audio Unit loaded.";
+            if (!live) message = selectedName ? [selectedName stringByAppendingString:@" isn't loaded."] : @"No master Audio Unit loaded.";
             else {
                 atomic_store(&bypass, !atomic_load(&bypass));
                 message = [NSString stringWithFormat:@"%@ %@", atomic_load(&bypass) ? @"Bypassed" : @"Active", selectedName];
+                savedText = describe();
             }
         } else {
             NSAlert *alert = [NSAlert new];
             alert.messageText = @"Master Audio Unit";
-            alert.informativeText = @"Choose a trusted stereo AUv2 effect. It runs in Osso on playback and WAV export for this session only.";
+            alert.informativeText = @"Choose a trusted stereo AUv2 effect. It runs in Osso on playback and WAV export, and is saved with the song.";
             OssoAUBrowser *browser = [[OssoAUBrowser alloc] initWithButton:[alert addButtonWithTitle:@"Configure"]
                 preferences:NSUserDefaults.standardUserDefaults];
             alert.accessoryView = browser;
             alert.window.initialFirstResponder = browser.search;
             [alert addButtonWithTitle:@"Cancel"];
+            AudioComponent current = live ? AudioComponentInstanceGetComponent(live->unit) : NULL;
+            for (NSMenuItem *item in browser.effects)
+                if (current && [item.representedObject pointerValue] == current) [browser.picker selectItem:item];
+            [browser selectionChanged:nil];
             if (alert.runModal != NSAlertFirstButtonReturn) return 0;
             NSPopUpButton *picker = browser.picker;
             AudioComponent component = [picker.selectedItem.representedObject pointerValue];
             if (!component) return 0;
             Insert *a = createInsert(component), *b = createInsert(component);
+            // Choosing the effect that is loaded goes on from its settings.
+            id now = a && b && component == current ? classInfo(bounce) : nil;
+            if (now) { setClassInfo(a, now); setClassInfo(b, now); }
             if (!a || !b) {
                 dispose(a); dispose(b);
                 message = @"Could not load this effect at 48 kHz stereo. Previous routing retained.";
@@ -444,12 +530,11 @@ uint64_t daw_au_action(uint32_t action, uint8_t *out, size_t cap) {
             } else {
                 swapIn(a,b);
                 selectedName = picker.titleOfSelectedItem;
-                message = [@"Master insert: " stringByAppendingString:selectedName];
+                savedText = describe();
+                message = [NSString stringWithFormat:savedText ? @"Master insert: %@" :
+                    @"Master insert: %@. This effect can't be saved with the song.", selectedName];
             }
         }
-        size_t len = strlen(message.UTF8String);
-        if (len > cap) return 0;
-        memcpy(out,message.UTF8String,len);
-        return len;
+        return answer(message, out, cap);
     }
 }

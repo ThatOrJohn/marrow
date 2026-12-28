@@ -325,6 +325,8 @@ pub struct State {
     pub captured: Vec<f32> = []
     pub live: Wave = Wave {}
     pub status: str = ""
+    /// Why the song's master Audio Unit isn't playing, or nothing.
+    pub au_lost: str = ""
     pub dirty: bool = false
     /// Asking whether to save before closing. Nothing else can be done until that is answered.
     pub asking: bool = false

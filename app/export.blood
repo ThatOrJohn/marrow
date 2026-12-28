@@ -182,8 +182,8 @@ pub fn mind_export(mut s: State, x: Exporter) {
         .Ok(how) => {
             s.export = .None
             s.notice = match how {
-                .Mastered(report) => "Made $name. $report"
-                .Made(secs) => "Made $name, ${secs / 60} min ${secs % 60} s long. You can send it to anyone."
+                .Mastered(report) => if s.au_lost.is_empty() { "Made $name. $report" } else { "Made $name. $report ${s.au_lost}" }
+                .Made(secs) => "Made $name, ${secs / 60} min ${secs % 60} s long. ${if stems || s.au_lost.is_empty() { "You can send it to anyone." } else { s.au_lost.clone() }}"
                 .Stopped => if stems { "Stopped. Completed stems remain in the folder." } else { "Stopped. No file was made." }
                 .Failed => "Couldn't write $name. Check that there is room on the disk, or choose another folder."
             }
