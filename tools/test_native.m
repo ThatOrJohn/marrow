@@ -30,6 +30,33 @@ int main(void) {
         assert(component);
         swapIn(createInsert(component), createInsert(component));
         assert(live && bounce);
+        // Exercise the actual modal sheet without committing the preview.
+        AudioUnitParameterValue cutoff;
+        assert(!AudioUnitGetParameter(live->unit, kLowPassParam_CutoffFrequency, 0, 0, &cutoff));
+        __block BOOL checked = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSWindow *sheet = NSApp.modalWindow;
+            NSMutableArray *pending = [NSMutableArray arrayWithObject:sheet.contentView];
+            while (pending.count) {
+                NSView *view = pending.lastObject;
+                [pending removeLastObject];
+                [pending addObjectsFromArray:view.subviews];
+                if (![view isKindOfClass:OssoParameterSlider.class]) continue;
+                OssoParameterSlider *slider = (OssoParameterSlider *)view;
+                if (slider.tag != kLowPassParam_CutoffFrequency) continue;
+                assert([slider.readout.stringValue hasSuffix:@" Hz"]);
+                slider.floatValue = 1234;
+                assert([slider sendAction:slider.action to:slider.target]);
+                assert([slider.readout.stringValue isEqual:@"1234 Hz"]);
+                assert([slider.accessibilityValueDescription isEqual:@"1234 Hz"]);
+                checked = YES;
+            }
+            [NSApp stopModalWithCode:NSAlertSecondButtonReturn];
+        });
+        assert(!configure(live, bounce, @"Low Pass Test") && checked);
+        AudioUnitParameterValue after;
+        assert(!AudioUnitGetParameter(live->unit, kLowPassParam_CutoffFrequency, 0, 0, &after));
+        assert(after == cutoff);
         float x[128] = {1,1}, y[128] = {1,1};
         assert(daw_au_render(x, 128, 0) == 0 && daw_au_render(y, 128, 1) == 0);
         assert(x[0] != 1 && x[0] != 0);

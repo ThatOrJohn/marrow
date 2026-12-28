@@ -124,7 +124,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - **[Core]** Keep a crashing plugin from taking the song with it. That may mean running plugins in a separate process, so decide it before writing the host.
 - **[Core]** Make up for the delay that plugins add, so that tracks stay in time.
 - **[Starter]** A plugin browser with search and favorites, once the host can list what is installed.
-- **[Starter]** Extend the generic editor with units and value readouts.
+- The generic editor shows live slider values with standard and plug-in-defined units. Tested with Apple’s Low Pass Filter, including Cancel.
 
 **Done when** a song with an Audio Unit instrument and effect plays, saves, reopens and bounces the same, and killing the plugin doesn't stop the music.
 
