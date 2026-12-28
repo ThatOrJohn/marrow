@@ -145,9 +145,54 @@ static NSString *unitSuffix(AudioUnitParameterUnit unit) {
 @property(nonatomic, strong) NSTextField *readout;
 @property(nonatomic, copy) NSString *suffix;
 @property(nonatomic) AudioUnitParameterUnit parameterUnit;
+@property(nonatomic) float factoryValue;
 @end
 
 @implementation OssoParameterSlider
+- (BOOL)acceptsFirstResponder {
+    return self.enabled;
+}
+
+- (void)adjustBy:(int)direction fine:(BOOL)fine {
+    BOOL discrete = self.parameterUnit == kAudioUnitParameterUnit_Indexed ||
+                    self.parameterUnit == kAudioUnitParameterUnit_Boolean;
+    double step = discrete ? 1 : (self.maxValue - self.minValue) / (fine ? 1000 : 100);
+    self.doubleValue = MIN(self.maxValue, MAX(self.minValue, self.doubleValue + direction * step));
+    [self refresh:nil];
+}
+
+- (BOOL)accessibilityPerformIncrement {
+    [self adjustBy:1 fine:NO];
+    return YES;
+}
+
+- (BOOL)accessibilityPerformDecrement {
+    [self adjustBy:-1 fine:NO];
+    return YES;
+}
+
+- (void)keyDown:(NSEvent *)event {
+    NSString *keys = event.charactersIgnoringModifiers;
+    if (keys.length == 1 && !(event.modifierFlags & (NSEventModifierFlagCommand |
+            NSEventModifierFlagControl | NSEventModifierFlagShift))) {
+        BOOL fine = (event.modifierFlags & NSEventModifierFlagOption) != 0;
+        switch ([keys characterAtIndex:0]) {
+            case NSLeftArrowFunctionKey: case NSDownArrowFunctionKey:
+                [self adjustBy:-1 fine:fine];
+                return;
+            case NSRightArrowFunctionKey: case NSUpArrowFunctionKey:
+                [self adjustBy:1 fine:fine];
+                return;
+            case '0':
+                if (fine) break;
+                self.floatValue = self.factoryValue;
+                [self refresh:nil];
+                return;
+        }
+    }
+    [super keyDown:event];
+}
+
 - (void)refresh:(id)sender {
     if (self.parameterUnit == kAudioUnitParameterUnit_Indexed ||
         self.parameterUnit == kAudioUnitParameterUnit_Boolean)
@@ -193,7 +238,10 @@ static bool configure(Insert *a, Insert *b, NSString *name) {
         slider.minValue = info.minValue;
         slider.maxValue = info.maxValue;
         slider.floatValue = value;
+        slider.factoryValue = info.defaultValue;
         slider.parameterUnit = info.unit;
+        slider.toolTip = @"Arrows to adjust, Option–arrow for fine changes, 0 for the default";
+        slider.accessibilityHelp = slider.toolTip;
         slider.suffix = suffix;
         slider.readout = [NSTextField labelWithString:@""];
         slider.readout.frame = NSMakeRect(396, y, 120, 24);

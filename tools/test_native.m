@@ -3,9 +3,31 @@
 #import "../device/au_mac.m"
 #include <assert.h>
 
+static void pressKey(OssoParameterSlider *slider, unichar key, NSEventModifierFlags flags) {
+    NSString *text = [NSString stringWithCharacters:&key length:1];
+    [slider keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:flags timestamp:0 windowNumber:slider.window.windowNumber context:nil
+        characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:0]];
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        OssoParameterSlider *choice = [OssoParameterSlider new];
+        choice.readout = [NSTextField labelWithString:@""];
+        choice.suffix = @"";
+        choice.parameterUnit = kAudioUnitParameterUnit_Indexed;
+        choice.maxValue = 4;
+        choice.doubleValue = 2;
+        pressKey(choice, NSLeftArrowFunctionKey, NSEventModifierFlagOption);
+        assert(choice.doubleValue == 1);
+        choice.parameterUnit = kAudioUnitParameterUnit_Boolean;
+        choice.maxValue = 1;
+        assert([choice accessibilityPerformDecrement]);
+        assert([choice.accessibilityValueDescription isEqual:@"Off"]);
+        pressKey(choice, NSUpArrowFunctionKey, 0);
+        assert([choice.accessibilityValueDescription isEqual:@"On"]);
+
         NSApp.mainMenu = [NSMenu new];
         for (NSString *title in @[@"Osso", @"Edit", @"View", @"Window"])
             [NSApp.mainMenu addItemWithTitle:title action:nil keyEquivalent:@""];
@@ -80,10 +102,23 @@ int main(void) {
                 OssoParameterSlider *slider = (OssoParameterSlider *)view;
                 if (slider.tag != kLowPassParam_CutoffFrequency) continue;
                 assert([slider.readout.stringValue hasSuffix:@" Hz"]);
+                assert([sheet makeFirstResponder:slider] && sheet.firstResponder == slider);
                 slider.floatValue = 1234;
                 assert([slider sendAction:slider.action to:slider.target]);
                 assert([slider.readout.stringValue isEqual:@"1234 Hz"]);
                 assert([slider.accessibilityValueDescription isEqual:@"1234 Hz"]);
+                assert([slider.accessibilityHelp containsString:@"Option"]);
+                double step = (slider.maxValue - slider.minValue) / 100;
+                pressKey(slider, NSRightArrowFunctionKey, 0);
+                assert(fabs(slider.doubleValue - 1234 - step) < 0.001);
+                pressKey(slider, NSDownArrowFunctionKey, NSEventModifierFlagOption);
+                assert(fabs(slider.doubleValue - 1234 - 0.9 * step) < 0.001);
+                assert([slider.accessibilityValueDescription isEqual:slider.readout.stringValue]);
+                pressKey(slider, '0', 0);
+                assert(slider.floatValue == slider.factoryValue);
+                slider.doubleValue = slider.maxValue;
+                assert([slider accessibilityPerformIncrement] && slider.doubleValue == slider.maxValue);
+                assert([slider accessibilityPerformDecrement] && slider.doubleValue < slider.maxValue);
                 checked = YES;
             }
             [NSApp stopModalWithCode:NSAlertSecondButtonReturn];
