@@ -178,7 +178,7 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
             if h == buttons.child("solo") { return "Solo  ·  Listen to just the tracks with S lit. Turn off every S to hear the full mix again." }
             if h == row.child("route") { return ROUTE_HELP }
             if h == row.child("limit") { return LIMIT_HELP }
-            if h == row.child("fader") { return "Level  ·  Drag up or down to balance the channel. Watch the meter as the song plays." }
+            if h == row.child("fader") { return "Level  ·  Drag or use arrows to balance the channel. Option-arrow makes smaller changes." }
             if desk {
                 for k in 1..6u64 {
                     let p = engine.param(t, 0, k)
@@ -264,7 +264,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if s.page == .Automate { return "Automation  ·  Click to add a point. Shift-drag a line, Cmd-drag to select or Control-drag to erase." }
     if s.page == .Arrange || s.track >= engine.MASTER { return "Arrange  ·  Drag to place a pattern or drag over it again to clear it. Shift-click an audio clip to split it." }
     if s.tape() { return "Audio  ·  Drag a clip to move it, its edges to trim it or its top corners to fade it. Option-drag copies." }
-    "Notes  ·  Draw notes with a drag. Shift-drag selects, Option-drag copies and Control-drag erases."
+    "Notes  ·  Drag to draw, Shift-drag to select, Control-drag to erase. Or move with arrows and press Enter to write or erase."
 }
 
 priv fn picker_help(pick: ui.Id, h: ui.Id) -> str {
@@ -334,9 +334,9 @@ fn effect_help(kind: u64) -> str {
 
 priv fn dial_help(s: State, t: u64, slot: u64, k: u64) -> str {
     let name = s.song.knob_name(t, slot, k)
-    if s.armed is .Some(_) { return "$name  ·  Drag to set modulation depth. The colored arc shows how far the knob moves." }
+    if s.armed is .Some(_) { return "$name  ·  Drag or use arrows to set modulation depth. The colored arc shows how far the knob moves." }
     let detail = dial_detail(name, s.song.device(t, slot), t, slot)
-    "$name  ·  $detail Drag up or down to adjust."
+    "$name  ·  $detail Drag or use arrows. Option-arrow for fine control."
 }
 
 priv fn dial_detail(name: str, kind: u64, strip: u64, slot: u64) -> str {

@@ -154,10 +154,12 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
             && points[n - 1].at > points[0].at + 1700 && points[n - 1].at < points[0].at + 2700
         // A bar of count-in, which starts within a block of asking and is heard some 11 ms later.
         let want = (engine.SR * 240.0 / song.tempo).to_i64()
-        let off = lead - want
+        // The input has no timing mark if the output never started.
+        let off = if lead == std.i64.MIN { 0 } else { lead - want }
+        let timing = if lead == std.i64.MIN { "no timing mark" } else { "${off / 48} ms after a bar" }
         let lined_up = taped && off > 0 && off < 4800
         let late = device.Sys.underruns() - early
-        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), audio take lined up: $lined_up (${off / 48} ms after a bar), effects swapped: $swaps, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), audio take lined up: $lined_up ($timing), effects swapped: $swaps, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
         if swaps == 64 && quiet && heard && moved && kept && moves && lined_up && late == 0 { 0 } else { 1 }
     }
 }

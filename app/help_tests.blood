@@ -385,7 +385,7 @@ test "A comparison keeps the lesson warning beside the listening cue" {
     assert scene_text(w, words.child("why")) == warning
 }
 
-test "Packed Mixer sends respond to vertical drags at minimum width" {
+test "Packed Mixer sends respond to drags and arrow keys at minimum width" {
     provide { device.Sys, std.sys.MemFs } {
         let window = HelpWindow { state: State.new(engine.Project.demo(), "mix.osso") }
         window.state.page = .Mixer
@@ -404,12 +404,17 @@ test "Packed Mixer sends respond to vertical drags at minimum width" {
                 let .Some(r) = w.rect_of(id) else { assert false; return }
                 let x = r.x + r.w * 0.5
                 let y = r.y + r.h * 0.5
+                assert w.a11y.speak(id).contains(channel_title(window.state, t))
+                assert w.a11y.speak(id).contains(window.state.song.knob_name(t, 0, k))
                 let before = window.state.reads(p)
                 let end = if before > 0.5 { y + 32.0 } else { y - 32.0 }
                 help_input(mut w, mut window, .Down { x, y })
                 help_input(mut w, mut window, .Move { x, y: end })
                 help_input(mut w, mut window, .Up { x, y: end })
-                assert window.state.reads(p) != before
+                let dragged = window.state.reads(p)
+                assert dragged != before
+                help_input(mut w, mut window, .Key { key: .Up })
+                assert (window.state.reads(p) - dragged - 0.05).abs() < 0.0001
             }
         }
     }

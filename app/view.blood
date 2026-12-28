@@ -192,11 +192,25 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
             c.line(ui.canvas.Pt.new(22.0 + 4.0 * std.f32.cos(a), 22.0 + 4.0 * std.f32.sin(a)), tip, ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) })
         }
         v.text("value", readout(s, p), number)
+        v.decorative()
     }
-    knob_drag(mut v, p)
+    knob_control(mut v, s, p, "k$p")
 }
 
-fn knob_drag(mut v: ui.View<Msg>, p: u64) {
+fn knob_control(mut v: ui.View<Msg>, s: State, p: u64, key: str) {
+    let id = v.scope_id().child(key)
+    v.on_click(.FocusKnob { p, id })
+    v.describe(0, knob_speech(s, p))
+    v.on_key(.Space, NONE, .TogglePlay)
+    v.on_key(.Escape, NONE, .LeaveKnob)
+    for fine in [false, true] {
+        let mods = ui.Mods { opt: fine }
+        let step: i32 = if fine { 1 } else { 5 }
+        v.on_key(.Up, mods, .StepKnob { p, by: step })
+        v.on_key(.Right, mods, .StepKnob { p, by: step })
+        v.on_key(.Down, mods, .StepKnob { p, by: -step })
+        v.on_key(.Left, mods, .StepKnob { p, by: -step })
+    }
     v.on_drag { ev => match ev.kind {
         .Start => .Some(.KnobDown(p))
         .Move => .Some(.DragTo(ev.start_y - ev.y))
@@ -330,7 +344,9 @@ fn State.row_height(s: State) -> f32 {
 
 fn switches(mut v: ui.View<Msg>, s: State, strip: u64) {
     dot(mut v, s, "mute", "M", 20.0, if s.song.mute[strip] { .Some(0xFA777A) } else { .None }, .Edit(.Mute { t: strip, on: !s.song.mute[strip] }))
+    v.describe(0, if s.song.mute[strip] { "${channel_title(s, strip)}, mute on" } else { "${channel_title(s, strip)}, mute off" })
     dot(mut v, s, "solo", "S", 20.0, if s.song.solo[strip] { .Some(0xF7D154) } else { .None }, .Edit(.Solo { t: strip, on: !s.song.solo[strip] }))
+    v.describe(0, if s.song.solo[strip] { "${channel_title(s, strip)}, solo on" } else { "${channel_title(s, strip)}, solo off" })
 }
 
 /// Where a track goes: `ROUTE` in the song's settings.
@@ -339,6 +355,7 @@ fn route_name(route: u64) -> str { if route == 0 { "To Master" } else if route =
 fn limiter_dot(mut v: ui.View<Msg>, s: State, w: f32) {
     let on = s.song.settings[engine.LIMIT] > 0
     dot(mut v, s, "limit", if w < 60.0 { "Limit" } else if on { "Limiter on" } else { "Limiter off" }, w, if on { .Some(MASTER_INK) } else { .None }, .Edit(.Setting { i: engine.LIMIT, v: if on { 0 } else { 1 } }))
+    v.describe(0, if on { "Master limiter on" } else { "Master limiter off" })
 }
 
 priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
@@ -1328,7 +1345,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             let up: i64 = if s.drums() { -1 } else { 1 }
             v.key(.Up, NONE, .Nudge { dt: 0, dr: up })
             v.key(.Down, NONE, .Nudge { dt: 0, dr: -up })
+            let opt = ui.Mods { opt: true }
+            v.key(.Up, opt, .Accent(10))
+            v.key(.Down, opt, .Accent(-10))
             if !s.drums() {
+                v.key(.Left, opt, .Stretch(-1))
+                v.key(.Right, opt, .Stretch(1))
                 v.key(.Up, ui.Mods { shift: true }, .Nudge { dt: 0, dr: 12 })
                 v.key(.Down, ui.Mods { shift: true }, .Nudge { dt: 0, dr: -12 })
             }

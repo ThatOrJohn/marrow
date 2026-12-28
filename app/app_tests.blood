@@ -1508,3 +1508,276 @@ test "Quick Help follows the transport and diagnoses the selected track without 
         assert quick_hint(s, root, ui.Id.none()).contains("No audio output")
     }
 }
+
+test "Tab to a rack knob, adjust it over selected notes and undo one key at a time" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "keys.osso")
+        s.page = .Notes
+        send_all(mut s, drag(2, 3, 4, 3, .Plain))
+        send_all(mut s, [.SelectAll])
+        let before = s.song.clone()
+        let p = engine.param(0, 1, 0)
+        let id = ui.key("root").child("rack").child("d1").child("knobs").child("k$p")
+        let w = ui.Scene.open<Msg>(2048, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        for _ in 0..200u64 {
+            if w.focused() == id { break }
+            w.input_with(mut s, .Key { key: .Tab }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        }
+        assert w.focused() == id && s.song == before
+        w.input_with(mut s, .Key { key: .Enter }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.lane() == p && s.song == before
+        w.input_with(mut s, .Key { key: .Down }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, .Key { key: .Right, mods: ui.Mods { opt: true } }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert (s.song.params[p] - before.params[p] + 0.04).abs() < 0.0001
+        assert s.knob == p && !s.touching && s.gesture == .None
+        send_all(mut s, [.Undo])
+        assert (s.song.params[p] - before.params[p] + 0.05).abs() < 0.0001
+        send_all(mut s, [.Undo])
+        assert s.song == before
+        send_all(mut s, [.Arm(.Song(0)), .StepKnob { p, by: -5 }])
+        assert (reach(s.song, .Song(0), p) + 0.05).abs() < 0.0001 && s.song.params[p] == before.params[p]
+        assert engine_copy(one_bass()) == s.song
+    }
+}
+
+/// Activate is the host's VoiceOver Press event. It need not follow a focus event.
+test "VoiceOver activation targets a rack control and reports changes including signed depth" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "voice.osso")
+        let p = engine.param(0, 1, 0)
+        let id = ui.key("root").child("rack").child("d1").child("knobs").child("k$p")
+        let w = ui.Scene.open<Msg>(2048, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.a11y.speak(id).contains("Track 1, Bass, Cutoff, 38 percent")
+        let pan = engine.param(0, 0, 1)
+        assert knob_description(s, pan).contains("Pan, center")
+        assert w.a11y.node(id.child("value")) is .None
+        w.input_with(mut s, .Activate { id }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.focused() == id && s.knob == p && s.song == one_bass()
+        assert s.notice.contains("Option-arrow")
+        w.input_with(mut s, .Key { key: .Up }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.a11y.speak(id).contains("43 percent") && !w.a11y.speak(id).contains("Bass")
+        send_all(mut s, [.Arm(.Song(0))])
+        w.input_with(mut s, .Key { key: .Left, mods: ui.Mods { opt: true } }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.a11y.speak(id).contains("minus 1 percent")
+        assert knob_description(s, p).contains("modulation depth minus 1 percent")
+        assert engine_copy(one_bass()) == s.song
+    }
+}
+
+test "VoiceOver identifies mixer channels and operates controls without selecting their rack" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "voice.osso")
+        s.page = .Mixer
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let mix = ui.key("root").child("mixer")
+        let ch = mix.child("channel1")
+        let mute = ch.child("buttons").child("mute")
+        let level = ch.child("fader")
+        assert w.a11y.speak(mute).contains("Track 2, Bass, mute off")
+        assert w.a11y.speak(ch.child("buttons").child("solo")).contains("solo off")
+        assert w.a11y.speak(ch.child("route")).contains("Track 2, Bass, output")
+        assert w.a11y.speak(mix.child("channel16").child("limit")).contains("Master limiter")
+        assert w.a11y.speak(mix.child("channel17").child("fader")).contains("Bus A, Level")
+        assert w.a11y.speak(level).contains("Track 2, Bass, Level")
+        w.input_with(mut s, .Activate { id: mute }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.a11y.speak(mute).contains("mute on") && s.song.mute[1]
+        let before = w.a11y.speak(level)
+        w.input_with(mut s, .Activate { id: level }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.focused() == level
+        w.input_with(mut s, .Key { key: .Down }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.track == 0 && w.a11y.speak(level) != before
+        assert engine_copy(engine.Project.demo()) == s.song
+    }
+}
+
+test "arrow keys record one smooth move into a lane, and it undoes in one step" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = one_bass()
+        for bar in 0..4u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+        let cut = engine.param(0, 1, 0)
+        let s = State.new(p.clone(), "keys.osso")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        send_all(mut s, [.ToggleWrite, .TogglePlay])
+        let _ = run(mut s, mut e, lanes, 120)
+        let from = s.reads(cut)
+        for _ in 0..3u64 {
+            send_all(mut s, [.StepKnob { p: cut, by: 5 }])
+            assert s.sweeping && s.touching
+            let _ = run(mut s, mut e, lanes, 60)
+        }
+        // Nothing snapped back between the presses, and letting go needs no key.
+        assert s.sweeping && (s.song.params[cut] - from - 0.15).abs() < 0.001
+        let _ = run(mut s, mut e, lanes, 480)
+        assert !s.sweeping && !s.touching && s.gesture == .None
+        let lane = s.song.lanes[cut].clone()
+        assert (lane[lane.len() - 1].value() - from - 0.15).abs() < 0.001
+        for i in 1..lane.len() { assert lane[i].v >= lane[i - 1].v }
+        // Another message lets go at once.
+        send_all(mut s, [.StepKnob { p: cut, by: -5 }])
+        assert s.touching
+        send_all(mut s, [.Show(.Notes)])
+        assert !s.touching && s.gesture == .None
+        let _ = run(mut s, mut e, lanes, 24)
+        send_all(mut s, [.Undo])
+        assert s.song.lanes[cut] == lane
+        send_all(mut s, [.Undo])
+        assert s.song == p
+        let _ = run(mut s, mut e, lanes, 1)
+        assert e.project == s.song
+        lanes.close()
+    }
+}
+
+test "the keyboard writes, changes, moves and erases notes in the roll" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "roll.osso")
+        s.page = .Notes
+        // The first arrow only shows the cursor.
+        send_all(mut s, [.Nudge { dt: 1, dr: 0 }])
+        let .Some((tick, row)) = s.cursor() else { assert false; return }
+        assert tick == 0 && row >= s.low && row < s.low + ROLL_ROWS && s.spoken.contains("bar 1, beat 1, empty")
+        send_all(mut s, [.Nudge { dt: 5, dr: 0 }])
+        // After that, only what changed is spoken.
+        assert s.spoken == "2.25, empty"
+        send_all(mut s, [.PutNote])
+        let at = s.slot()
+        assert s.song.notes[at].len() == 1 && s.song.notes[at][0] == note(5, 1, row)
+        assert s.spoken == "note, velocity 100" && s.cursor() == .Some((5 * engine.STEP, row))
+        send_all(mut s, [.Stretch(1), .Accent(10)])
+        assert s.song.notes[at][0].len == 2 * engine.STEP && s.song.notes[at][0].vel == 110
+        // The second half of a long note is still that note.
+        send_all(mut s, [.Nudge { dt: 1, dr: 0 }, .PickNote, .Nudge { dt: 2, dr: 1 }])
+        assert s.picked().len() == 1 && s.song.notes[at][0].start == 7 * engine.STEP && s.song.notes[at][0].pitch == row + 1
+        send_all(mut s, [.Escape])
+        assert s.picked().is_empty() && s.cursor() == .Some((6 * engine.STEP, row))
+        send_all(mut s, [.Nudge { dt: 1, dr: 1 }, .PutNote])
+        assert s.song.notes[at].is_empty() && s.spoken == "empty"
+        for _ in 0..5u64 { send_all(mut s, [.Undo]) }
+        assert s.song == one_bass() && !s.can_undo()
+        // It stops at the edges and scrolls to stay on show.
+        send_all(mut s, [.Nudge { dt: 0, dr: 500 }, .Nudge { dt: 500, dr: 0 }])
+        let said = s.said
+        send_all(mut s, [.Nudge { dt: 0, dr: -1 }])
+        assert s.spoken == "F#9, empty" && s.said == said + 1
+        send_all(mut s, [.Nudge { dt: 0, dr: 1 }])
+        assert s.cursor() == .Some((engine.BAR - engine.STEP, 127)) && s.low + ROLL_ROWS == 128
+        send_all(mut s, [.Escape])
+        assert s.cursor() is .None
+        assert engine_copy(one_bass()) == s.song
+    }
+}
+
+test "the note cursor writes drums, and leaves Enter to a focused button" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = engine.Project.empty()
+        for c in p.add_track(0, engine.DRUMS) { p.apply(c) }
+        let s = State.new(p.clone(), "drums.osso")
+        s.page = .Notes
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let chip = ui.key("root").child("middle").child("editor").child("tools").child("grid")
+        for want in [chip, roll_grid()] {
+            for _ in 0..200u64 {
+                if w.focused() == want { break }
+                w.input_with(mut s, .Key { key: .Tab }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            }
+            assert w.focused() == want
+            if want == chip {
+                let was = s.grid
+                w.input_with(mut s, .Key { key: .Enter }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+                assert s.grid != was && s.song == p
+                s.grid = was
+            }
+        }
+        // From the button, an arrow moves the focus to the notes, so that Enter writes one.
+        w.input_with(mut s, .Activate { id: chip }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        s.grid = engine.STEP
+        for key in [ui.KeyIn.Down, .Down, .Right, .Enter] {
+            w.input_with(mut s, .Key { key }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        }
+        assert w.focused() == roll_grid() && w.a11y.speak(roll_grid()).contains("note, velocity 100")
+        let notes = s.song.notes[s.slot()].clone()
+        assert notes.len() == 1 && notes[0].start == engine.STEP && s.row_of(notes[0]) == 1
+        // Space still plays.
+        w.input_with(mut s, .Key { key: .Space }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.playing && s.song.notes[s.slot()].len() == 1
+    }
+}
+
+test "Escape on a knob gives the arrow keys back to the selected notes" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "keys.osso")
+        s.page = .Notes
+        send_all(mut s, drag(2, 50, 3, 50, .Plain))
+        let p = engine.param(0, 1, 0)
+        let id = ui.key("root").child("rack").child("d1").child("knobs").child("k$p")
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        w.input_with(mut s, .Activate { id }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.focused() == id
+        w.input_with(mut s, .Key { key: .Up }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        // macOS reads the whole of a value that changes, so it has to be short.
+        assert !w.a11y.speak(id).contains("Cutoff") && w.a11y.speak(id).contains("43 percent")
+        // Coming back to the knob later, the player needs its name again.
+        s.focused = id
+        send_all(mut s, [.Tick])
+        assert knob_speech(s, p) == "43 percent"
+        track_focus(mut s, ui.Id.none())
+        assert knob_speech(s, p) == "43 percent"
+        send_all(mut s, [.Tick])
+        assert knob_speech(s, p) == "Track 1, Bass, Cutoff, 43 percent"
+        assert s.song.notes[s.slot()][0].pitch == 50
+        let cutoff = s.song.params[p]
+        w.input_with(mut s, .Key { key: .Escape }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.focused().is_none() && s.picked().len() == 1
+        w.input_with(mut s, .Key { key: .Up }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song.notes[s.slot()][0].pitch == 51 && s.song.params[p] == cutoff
+    }
+}
+
+test "a knob that follows its lane doesn't read out every change" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = one_bass()
+        for bar in 0..4u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+        let cut = engine.param(0, 1, 0)
+        p.apply(.Point { p: cut, at: 0, v: 0 })
+        p.apply(.Point { p: cut, at: engine.BAR, v: engine.FULL })
+        let s = State.new(p.clone(), "lane.osso")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        send_all(mut s, [.TogglePlay])
+        let _ = run(mut s, mut e, lanes, 120)
+        let was = s.reads(cut)
+        assert knob_speech(s, cut) == "Track 1, Bass, Cutoff, following its lane"
+        let _ = run(mut s, mut e, lanes, 120)
+        assert s.reads(cut) != was && knob_speech(s, cut) == "Track 1, Bass, Cutoff, following its lane"
+        // A hand on it is worth hearing.
+        send_all(mut s, [.StepKnob { p: cut, by: 5 }])
+        assert knob_speech(s, cut).ends_with(" percent")
+        lanes.close()
+    }
+}

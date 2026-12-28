@@ -58,6 +58,20 @@ Click empty space to clear focus and select a track with **Cmd-Up** or **Cmd-Dow
 
 When a lesson covers what you are pointing at, Quick Help shows **Show me how**. Keep the pointer there, or reach the control with **Tab**, and press **Cmd-L** to open the lesson. It has its own practice song, and Osso asks about unsaved changes first. To come back, press **Home**, then **Open song**.
 
+**Keyboard adjustments**
+
+Tab or Shift-Tab to a rack knob, mixer fader or send. Up and Right raise it by five percentage points. Down and Left lower it. Hold Option for one point at a time. On the selected track, Enter selects the automation lane without changing the value. With Assign active, the arrows adjust modulation depth. Each press can be undone with Cmd-Z. While you record a knob with **W**, presses less than half a second apart make one move and undo together. **Escape** leaves the knob, so that the arrows go back to your notes.
+
+**Notes from the keyboard**
+
+On the **Notes** page, press an arrow key with no notes selected to show a cursor, a white outline in the grid. The arrows move it by one grid line, or one row. **Enter** writes a note there, or erases the one it is on. **Option-Left** and **Option-Right** change the note's length, and **Option-Up** and **Option-Down** its velocity. To move a note, press **Shift-Enter** to select it and use the arrows, then **Escape** to go back to the cursor. A second **Escape** hides it. The same keys write drum hits, which have no length to change.
+
+### VoiceOver in the rack and mixer
+
+Use Tab or VoiceOver navigation to find a control. Osso exposes knobs, faders and sends as buttons. Press **VO-Space** to focus one and hear its current setting and adjustment keys. Use the arrow keys to change it, holding Option for finer steps. If Quick Nav is using the arrows, turn it off first. **Cmd-Z** undoes the last step.
+
+The description includes the channel, the control and its value. Pan gives a direction or center. With Assign active, you hear modulation depth, including whether it is positive or negative. After each key press, you hear only what changed, such as the new value. Move away and back to hear the full description again. While a song plays, a knob with automation says that it is following its lane. In the note grid, that is the pitch or drum, or the beat, and whether there is a note. Beats are in decimals, so 2.5 is halfway between beats 2 and 3. Mute, solo, output routing and the master limiter report their current settings. Press **VO-Space** on one of these buttons to change it.
+
 ## Starter songs and sounds
 
 **Home → Starter songs** has four short songs to begin from: **Night Drive**, **Rainy Window**, **First Light** and **Warehouse**. Choose one and name your copy. It is a song like any other, so change the notes, the sounds, the tempo or the order. Choosing it again gives you a fresh copy.
@@ -230,7 +244,10 @@ In the piano roll:
 | Shift-drag, Shift-click, Cmd-A, Escape | Select a box, one more note, everything, nothing |
 | Option-drag, or Cmd-C and Cmd-V | Copy. Pasting into the same pattern carries on after the original |
 | Control-drag, or Delete | Erase |
-| Arrow keys, Shift-Up, Shift-Down | Move the selection by a grid line, a semitone or an octave |
+| Arrow keys, Shift-Up, Shift-Down | Move the selection by a grid line, a semitone or an octave. With nothing selected, move the cursor |
+| Enter, Shift-Enter | Write or erase a note at the cursor, or select it |
+| Option-Left, Option-Right | Shorten or lengthen the selection, or the note at the cursor |
+| Option-Up, Option-Down | Raise or lower its velocity, or its pan while pans are on show |
 | Q | Quantize the selection, or the whole pattern |
 | B | Turn the selected notes into slides, or back into notes |
 | Scroll | See other pitches |
