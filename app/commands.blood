@@ -11,6 +11,7 @@ fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
         3 => .Some(.Save)
         4 => .Some(.Export)
         5 => .Some(.Stems)
+        6 => .Some(.ExportMidi)
         10 => .Some(.Ask(.NewTrack))
         18 => if s.track < engine.MASTER { .Some(.RemoveTrack) } else { .None }
         n => .Some(.Command(n.to_u64()))
@@ -75,7 +76,7 @@ fn command(mut s: State, n: u64) needs { device.Sys } {
             }
         }
         12 => {
-            let .Some(to) = s.free_track() else { s.notice = "All 16 tracks are in use."; return }
+            let .Some(to) = s.free_track() else { s.notice = "All ${engine.TRACKS} tracks are in use."; return }
             let .Some(cmds) = s.song.duplicate(t, to) else { s.notice = "There is no room for more audio clips."; return }
             edit_all(mut s, cmds)
             let label = s.song.label(engine.LABEL + t)

@@ -74,7 +74,7 @@ pub fn Unit.new(strip: u64, slot: u64, kind: u64) -> Unit {
                 3 => audio.AnalogPatch { gain: 0.30, ..audio.AnalogPatch.juno_strings() }
                 _ => audio.AnalogPatch { glide_ms: 0.0, amp_sustain: 0.45, gain: 0.36, ..audio.AnalogPatch.moog_lead_or_bass() }
             }
-            u.synth.push(audio.AnalogPolySynth.with_config(patch, 8, SR, 0xDA0 + strip))
+            u.synth.push(audio.AnalogPolySynth.with_config(patch, 8, SR, 0xDA0 + draw_of(strip)))
             u.patch.push(patch)
             for i in 0..TONES { u.seat[i] = u.synth[0].voices[i].pan_base }
         }

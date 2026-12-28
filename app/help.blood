@@ -191,7 +191,8 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     let live = middle.child("live")
     if within(s, h, live, mut v) {
         let take = live.child("capture")
-        if h == take.child("take") { return if s.capturing { "Finish capture  ·  Space ends the take. Open Arrange to edit the performance." } else { "Capture  ·  Record launches into Arrange from bar 1. This replaces clips and automation. Cmd-Z restores them." } }
+        if h == take.child("take") { return if s.capturing { "Finish capture  ·  Space ends the take. Open Arrange to edit the performance." } else if (s.capture_from() ?? 1) > 0 { "Capture  ·  Record launches into Arrange after the end of the song, which stays as it is. Cmd-Z removes them." } else { "Capture  ·  Record launches into Arrange from bar 1. This replaces clips and automation. Cmd-Z restores them." } }
+        if h == take.child("where") { return "Capture place  ·  Click to choose: write over the start of the song, or add the take after its end." }
         if h == take.child("span") { return "Scene length  ·  Stop playback, then choose how many bars each scene loops." }
         if h == take.child("write") { return WRITE_HELP }
         let scenes = live.child("scenes")

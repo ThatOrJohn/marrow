@@ -91,11 +91,28 @@ priv fn channel(mut v: ui.View<Msg>, s: State, t: u64, w: f32) {
 }
 
 fn mixer(mut v: ui.View<Msg>, s: State) {
-    let w = std.num.min(138.0, (v.width() - 28.0) / (track_count(s.song) + 1 + engine.BUSES).to_f32() - 4.0)
+    let more = s.rows_text()
+    let room = v.width() - 28.0 - (if more is .Some(_) { 58.0 } else { 0.0 })
+    let w = std.num.min(138.0, room / (s.rows().len() + 1 + engine.BUSES).to_f32() - 4.0)
     v.row("mixer", ui.Box { h: .Fixed(MIDDLE_H + std.num.max(0.0, v.height() - window_h(s))), gap: 4.0 }) { mut v =>
-        for t in s.song.order { if s.song.used(t) { channel(mut v, s, t, w) } }
+        for t in s.rows() { channel(mut v, s, t, w) }
+        if more is .Some(text) {
+            let small = v.style(ui.Style { font: ui.Font.aligned(10.5, ui.FACE_MEDIUM, .Center), color: .Some(ink(DIM)) })
+            v.col("more", ui.Box { w: .Fixed(54.0), h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+                v.text("shown", text, small)
+                dot(mut v, s, "back", "‹", 40.0, .None, .Browse { bars: 0.0, rows: -8.0 })
+                v.describe(0, "Show earlier tracks")
+                dot(mut v, s, "on", "›", 40.0, .None, .Browse { bars: 0.0, rows: 8.0 })
+                v.describe(0, "Show later tracks")
+            }
+        }
         v.space()
         for b in 0..engine.BUSES { channel(mut v, s, engine.BUS + b, w) }
         channel(mut v, s, engine.MASTER, w)
     }
+    v.on_input { move ev => match ev.kind {
+        // Tracks lie side by side here, so either way of scrolling will do.
+        .Wheel { dx, dy, .. } => .Send(.Browse { bars: 0.0, rows: (if dx.abs() > dy.abs() { dx } else { dy }) / (w + 4.0) })
+        _ => .Pass
+    } }
 }

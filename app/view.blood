@@ -316,7 +316,7 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
         let counting = s.recording && left > 0
         tool(mut v, s, "record", if counting { "In $left" } else if s.recording { "Stop recording" } else { "Record" }, if counting { "" } else { "record.circle" }, counting, 40.0, if s.recording { .Some(0xFF7088) } else { .None }, .Record)
-        let bar = if s.capturing && s.printed > 0 { s.printed - 1 } else if s.playing && (s.follow || s.page == .Live) { s.tel[engine.TEL_BAR].to_u64() } else { s.cue }
+        let bar = if s.capturing && s.printed > s.printed_from { s.printed - 1 } else if s.playing && (s.follow || s.page == .Live) { s.tel[engine.TEL_BAR].to_u64() } else { s.cue }
         let beat = if s.playing { s.tel[engine.TEL_STEP].to_u64() / 4 % 4 } else { 0 }
         let clock = v.style(words(16.0, ui.FACE_TABULAR_MONO, MASTER_INK))
         let screen = v.style(ui.Style { bg: .Some(ink(0x201A20)), border_w: 1.0, border: .Some(ink(0x463034)), radius: 7.0 })
@@ -369,7 +369,7 @@ fn track_count(p: engine.Project) -> u64 {
 
 /// Leave a row for the master and pattern controls. Automation has one compact reference lane.
 fn State.row_height(s: State) -> f32 {
-    let count = std.num.max(track_count(s.song), 1)
+    let count = std.num.clamp(track_count(s.song), 1, ROWS)
     std.num.min(64.0, (MIDDLE_H - 24.0 - HEAD_H - 30.0) / count.to_f32())
 }
 
@@ -420,6 +420,7 @@ priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
         if !master {
             v.on_input { move ev => match ev.kind {
                 .Down { button: .Right, .. } => .Send(.Context(strip))
+                .Wheel { dy, .. } => .Send(.Browse { bars: 0.0, rows: dy / h })
                 _ => .Pass
             } }
         }
@@ -431,15 +432,20 @@ priv fn tracks(mut v: ui.View<Msg>, s: State) {
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
     v.col("tracks", ui.Box { w: .Fixed(214.0), h: .Fill, style: st }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0 }) { mut v =>
-            v.text("title", "Tracks ${track_count(s.song)}", dim)
+            v.text("title", s.rows_text() ?? "Tracks ${track_count(s.song)}", dim)
             v.space()
             if s.track < engine.MASTER { dot(mut v, s, "delete", "Delete", 46.0, .None, .RemoveTrack) }
             if s.free_track() is .Some(_) { dot(mut v, s, "add", "+ Add track", 70.0, if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) } else { v.spacer("full", .Fixed(70.0), .Fixed(1.0)) }
         }
-        for t in s.song.order { if s.song.used(t) { track_line(mut v, s, t) } }
+        for t in s.rows() { track_line(mut v, s, t) }
         v.space()
         track_line(mut v, s, engine.MASTER)
     }
+    let h = s.row_height()
+    v.on_input { move ev => match ev.kind {
+        .Wheel { dy, .. } => .Send(.Browse { bars: 0.0, rows: dy / h })
+        _ => .Pass
+    } }
 }
 
 /// The used track on timeline row `i`, if there is one.
@@ -485,7 +491,9 @@ fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
     let bar_w = w / span.to_f32()
     let small = v.style(words(10.5, ui.FACE_TABULAR_MONO, DIM))
     let strong = v.style(words(11.0, ui.FACE_SEMIBOLD, TEXT))
-    let each: u64 = if span > 40 { 4 } else { 1 }
+    let each: u64 = if span > 128 { 16 } else if span > 64 { 8 } else if span > 40 { 4 } else { 1 }
+    // Lines closer together than this would run into one gray band.
+    let fine: u64 = if span > 96 { 4 } else { 1 }
     v.stack("ruler", ui.Box { w: .Fixed(w), h: .Fixed(HEAD_H) }) { mut v =>
         v.row("marks", ui.Box { h: .Fixed(HEAD_H) }) { mut v =>
             for i in 0..span / each { v.row("b$i", ui.Box { w: .Fixed(bar_w * each.to_f32()) }) { mut v => v.text("n", "${left + i * each + 1}", if (left + i * each) % 4 == 0 { strong } else { small }) } }
@@ -500,7 +508,8 @@ fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
                 if left + i >= s.cycle_start && left + i < s.cycle_end {
                     c.line(ui.canvas.Pt.new(x, 28.0), ui.canvas.Pt.new(x + bar_w, 28.0), ui.canvas.StrokeStyle { width: 2.0, ink: ink(MASTER_INK) })
                 }
-                let major = (left + i) % 4 == 0
+                if (left + i) % fine != 0 { continue }
+                let major = (left + i) % (4 * fine) == 0
                 c.line(ui.canvas.Pt.new(x, if major { 15.0 } else { 20.0 }), ui.canvas.Pt.new(x, 26.0), ui.canvas.StrokeStyle { width: 1.0, ink: ink(if major { DIM } else { LINE }) })
             }
             if left == 0 && s.ruler_aim() is .Some((from, to)) { outline(mut c, bar_w * from.to_f32(), 0.0, bar_w * (to - from).to_f32(), HEAD_H) }
@@ -526,8 +535,55 @@ fn lane_color(selected: bool, rgb: u32, light: bool) -> ui.Color {
     if selected { ui.Color.mix_srgb(base, ink(rgb), 0.12) } else { base }
 }
 
+/// The most bars across that `clip_row` draws one by one.
+const CLOSE_BARS: u64 = 64
+
+/// Track `t`'s clips when there are too many bars across to draw each in full: the same pattern again and again
+/// is one block, with its number if there is room.
+priv fn far_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64, h: f32) {
+    let width = arrange_width(mut v, s)
+    let bar_w = width / span.to_f32()
+    let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
+    let num = v.style(ui.Style { font: ui.Font.aligned(10.0, ui.FACE_SEMIBOLD, .Center), color: .Some(ink(BG)) })
+    let now = s.tel[engine.TEL_BAR].to_u64()
+    let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
+    // Where each number goes: how far after the last one, how wide its block is, and which pattern.
+    let names: Vec<(f32, f32, u64)> = []
+    let used: f32 = 0.0
+    let bar = left
+    while bar < left + span {
+        let val = s.song.timeline[t * engine.BARS + bar]
+        let len: u64 = 1
+        while bar + len < left + span && (bar + len) % 16 != 0 && s.song.timeline[t * engine.BARS + bar + len] == val { len += 1 }
+        let (x, w) = (bar_w * (bar - left).to_f32(), bar_w * len.to_f32())
+        if val == 0 { slab_in(mut shapes, width, x, 2.0, w - 1.0, h - 4.0, lane_color(t == s.track, rgb, (bar / 16) % 2 == 0)) } else {
+            let heard = s.playing && s.follow && now >= bar && now < bar + len
+            let tint = ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), if heard { 0.32 } else { 0.0 })
+            let band = if h >= 34.0 { 15.0 } else { h - 4.0 }
+            slab_in(mut shapes, width, x, 2.0, w - 1.0, h - 4.0, ui.Color.mix_srgb(ink(BG), tint, if heard { 0.45 } else { 0.28 }))
+            slab_in(mut shapes, width, x, 2.0, w - 1.0, band, tint)
+            if w >= 12.0 {
+                names.push((x - used, w, val))
+                used = x + w
+            }
+        }
+        bar += len
+    }
+    v.stack("r$t", ui.Box { w: .Fixed(width), h: .Fixed(h) }) { mut v =>
+        v.tris(shapes)
+        v.row("names", ui.Box { w: .Fixed(width), h: .Fixed(if h >= 34.0 { 19.0 } else { h }), align: .Center }) { mut v =>
+            for i in 0..names.len() {
+                let (gap, w, val) = names[i]
+                v.spacer("g$i", .Fixed(gap), .Fixed(1.0))
+                v.row("n$i", ui.Box { w: .Fixed(w), align: .Center, justify: .Center }) { mut v => v.text("n", "$val", num) }
+            }
+        }
+    }
+}
+
 /// Track `t`'s clips over `span` bars from `left`.
 fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
+    if span > CLOSE_BARS { return far_row(mut v, s, t, left, span, if s.page == .Automate { LINE_H } else { s.row_height() }) }
     let bar_w = arrange_width(mut v, s) / span.to_f32()
     let num = v.style(ui.Style { font: ui.Font.aligned(10.0, ui.FACE_SEMIBOLD, .Center), color: .Some(ink(BG)) })
     let rgb = if s.song.audible(t) { strip_ink(t) } else { DIM }
@@ -576,8 +632,8 @@ fn clip_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
     }
 }
 
-/// Keep the column when moving between the scene headings and the visible tracks.
-priv fn live_target(s: State, t: u64, col: u64, dy: i64) -> ui.Id {
+/// Keep the column when moving between the scene headings and the tracks. A track out of sight scrolls into view.
+priv fn live_target(mut s: State, t: u64, col: u64, dy: i64) -> ui.Id {
     let row = t
     if dy != 0 {
         let previous = engine.MASTER
@@ -588,6 +644,7 @@ priv fn live_target(s: State, t: u64, col: u64, dy: i64) -> ui.Id {
             previous = track
         }
     }
+    show_track(mut s, row)
     let grid = ui.key("root").child("middle").child("live")
     let header = row == engine.MASTER
     let parent = grid.child(if header { "scenes" } else { "row$row" })
@@ -624,8 +681,7 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
             chip(mut v, s, "stop", "Stop all", 70.0, .None, .Fire { t: engine.MASTER, v: 0 })
             live_keys(mut v, engine.MASTER, engine.PATTERNS, "Stop all tracks")
         }
-        for t in s.song.order {
-            if !s.song.used(t) { continue }
+        for t in s.rows() {
             v.row("row$t", ui.Box { h: .Fixed(h), gap: 6.0, align: .Center }) { mut v =>
                 let tape = s.song.device(t, 1) == engine.AUDIO
                 let lane = engine.PARAMS
@@ -689,6 +745,7 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
                     live_keys(mut v, t, n, "${channel_title(s, t)}, scene ${n + 1}, $content$status")
                     v.on_input { move ev => match ev.kind {
                         .Down { button: .Left, .. } => .Send(.Fire { t, v: n + 1 })
+                        .Wheel { dy, .. } => .Send(.Browse { bars: 0.0, rows: dy / h })
                         _ => .Pass
                     } }
                 }
@@ -704,7 +761,13 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
             chip(mut v, s, "take", if s.capturing { "End capture" } else { "Capture to song" }, 128.0, .Some(if s.capturing { 0xFA777A } else { MASTER_INK }), .Capture)
             chip(mut v, s, "write", "Write", 54.0, if s.write { .Some(0xFA777A) } else { .None }, .ToggleWrite)
             chip(mut v, s, "span", if s.live_span == 1 { "1 bar / scene" } else { "${s.live_span} bars / scene" }, 110.0, .None, .LiveSpan)
-            v.text("explain", if s.capturing { "Recording bar ${s.printed} of 64    ·    Space to finish" } else { "Replaces clips and automation from bar 1. Undo restores both." }, dim)
+            if s.lesson is .None && !s.capturing { chip(mut v, s, "where", if s.capture_after { "After the song" } else { "From bar 1" }, 108.0, .None, .CaptureWhere) }
+            let from = s.capture_from() ?? engine.BARS
+            let explain = if s.capturing { "Recording bar ${s.printed} of ${engine.BARS}    ·    Space to finish" }
+                else if from == 0 { "Overwrites from bar 1. Undo restores it." }
+                else if from == engine.BARS { "The song has no bars left to capture into." }
+                else { "Adds the take at bar ${from + 1}. Keeps earlier bars." }
+            v.text("explain", explain, dim)
             v.space()
             let step = s.tel[engine.TEL_STEP].to_u64() % 16
             for beat in 0..4u64 {
@@ -713,6 +776,10 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
             }
         }
     }
+    v.on_input { move ev => match ev.kind {
+        .Wheel { dy, .. } => .Send(.Browse { bars: 0.0, rows: dy / h })
+        _ => .Pass
+    } }
 }
 
 priv fn timeline(mut v: ui.View<Msg>, s: State) {
@@ -721,23 +788,25 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
     let span = s.arrange_bars()
     let left = std.num.min(s.origin, engine.BARS - span)
     let bar_w = w / span.to_f32()
-    let rows = track_count(s.song)
+    let shown = s.rows()
+    let rows = shown.len()
     let row_h = s.row_height()
     let h = row_h * rows.to_f32()
     v.col("editor", ui.Box { w: .Fixed(w + 24.0), h: .Fill, style: st }) { mut v =>
         ruler(mut v, s, left, span)
         v.stack("clips", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
             v.col("rows", ui.Box { w: .Fixed(w) }) { mut v =>
-                for t in s.song.order {
-                    if !s.song.used(t) { continue }
+                for t in shown {
                     if s.song.device(t, 1) == engine.AUDIO { tape_row(mut v, s, t, left, span) } else { clip_row(mut v, s, t, left, span) }
                 }
             }
             v.canvas("head", ui.Size { w, h }) { mut c, _ =>
                 // Keep the bar grid on one layer so divisions line up across MIDI and audio.
+                let fine: u64 = if span > 96 { 4 } else { 1 }
                 for i in 1..span {
+                    if (left + i) % fine != 0 { continue }
                     let x = bar_w * i.to_f32()
-                    let major = (left + i) % 4 == 0
+                    let major = (left + i) % (4 * fine) == 0
                     c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle {
                         width: 1.0, ink: ui.Color.from_rgb(0xB8C9FA, if major { 0.18 } else { 0.075 })
                     })
@@ -757,7 +826,7 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
             v.on_input { move e =>
                 let (offset, i) = clip_at(e.x, e.y, bar_w, row_h)
                 let bar = std.num.min(left + offset, engine.BARS - 1)
-                let t = track_on_row(s.song, i)
+                let t: Option<u64> = if i < shown.len() { .Some(shown[i]) } else { .None }
                 let tick = std.num.min(left * engine.BAR + (std.num.max(e.x, 0.0) / bar_w * engine.BAR.to_f32()).to_u64(), engine.SONG_TICKS - 1)
                 match e.kind {
                     .Down { button, .. } => if t is .Some(t) {
@@ -768,6 +837,7 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
                     // The drag keeps to its own track, however far the pointer strays.
                     .Move => if s.gesture is .Tape { .. } { .Send(.TapeMove(tick)) } else if s.gesture is .Clips { .. } { .Send(.ClipMove { t: s.track, bar }) } else { .Pass }
                     .Up { .. } | .Cancel => .Send(.Release)
+                    .Wheel { dx, dy, .. } => .Send(.Browse { bars: dx / bar_w, rows: dy / row_h })
                     _ => .Pass
                 }
             }

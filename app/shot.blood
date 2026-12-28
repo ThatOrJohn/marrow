@@ -184,15 +184,36 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
     ok
 }
 
+/// A song with every track and every bar in use, on each page.
+priv fn shoot_big(dir: str) -> bool needs { ui.WindowHost } {
+    let ok = true
+    let pages: [(str, app.Page, u64); 6] = [("arrange", .Arrange, 0), ("zoomed", .Arrange, 32), ("live", .Live, 0), ("mixer", .Mixer, 0), ("lane", .Automate, 0), ("half", .Arrange, 128)]
+    for (name, page, zoom) in pages {
+        let s = mid_song(20, page)
+        for t in 6..engine.TRACKS - 1 { for c in s.song.add_track(t, 2 + t % 5) { s.song.apply(c) } }
+        for c in s.song.add_track(engine.TRACKS - 1, engine.AUDIO) { s.song.apply(c) }
+        for t in 0..engine.TRACKS - 1 { for bar in 0..engine.BARS { s.song.apply(.Clip { t, bar, v: if (bar / 8 + t) % 5 == 0 { 0 } else { 1 + (bar / 8 + t) % 3 } }) } }
+        for i in 0..64u64 { s.song.apply(.Point { p: engine.param(20, 0, 0), at: i * 4 * engine.BAR, v: (i * 27900 + 11000) % 65535 }) }
+        s.arrange_zoom = zoom
+        s.follow = true
+        s.span = engine.BARS
+        s.capture_after = true
+        s.row_top = 8
+        if !shoot("$dir/big_$name.png", move s) { ok = false }
+    }
+    ok
+}
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters") {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters]")
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
     provide { ui.WindowHost } {
+        if part == "big" { return if shoot_big(args[0]) { 0 } else { 1 } }
         if part == "help" {
             let s = mid_song(1, .Arrange)
             s.quick_help = true

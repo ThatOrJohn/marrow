@@ -392,11 +392,13 @@ test "Packed Mixer sends respond to drags and arrow keys at minimum width" {
         for t in 6..engine.TRACKS {
             for c in window.state.song.add_track(t, 3) { window.state.song.apply(c) }
         }
+        // The last sixteen are on show.
+        show_track(mut window.state, engine.TRACKS - 1)
         let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
         w.prefer(.Instant)
         let sh = ui.FakeShell {}
         let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
-        for t in [0u64, engine.TRACKS - 1, engine.BUS, engine.MASTER] {
+        for t in [engine.TRACKS - ROWS, engine.TRACKS - 1, engine.BUS, engine.MASTER] {
             let first: u64 = if t == engine.MASTER { 4 } else { 2 }
             for k in first..first + 2 {
                 let p = engine.param(t, 0, k)

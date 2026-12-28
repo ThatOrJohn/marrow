@@ -8,7 +8,7 @@ namespace engine
 
 /// How many a slot has, and how many there are in all.
 pub const INNER: u64 = 3
-pub const INNERS: u64 = 798
+pub const INNERS: u64 = 1470
 /// Shapes only these have: one falls from the top at each note, over one cycle, and the other goes
 /// somewhere new at each note and waits there for the next.
 pub const FALL: u64 = 6
@@ -130,13 +130,18 @@ fn Engine.strike(mut e: Engine, track: u64) {
     }
 }
 
+/// The number that decides what is random on a strip. The master and the buses keep the ones they had when there were 16
+/// tracks, and later tracks come after them, so that older songs draw the same.
+@budget(max_heap_allocs: 0)
+fn draw_of(strip: u64) -> u64 { if strip < 16 { strip } else if strip >= MASTER { strip - MASTER + 16 } else { strip + BUSES + 1 } }
+
 /// Modulator `n`'s value now.
 @budget(max_heap_allocs: 0)
 fn Engine.inner_value(e: Engine, n: u64) -> f32 {
     let strip = n / INNER / SLOTS
     let cycle = RATE_BEATS[e.project.inner_rate[n]]
     // Not by slot, so that moving a device along the rack changes nothing.
-    let seed = MODS + strip * INNER + n % INNER
+    let seed = MODS + draw_of(strip) * INNER + n % INNER
     match e.project.inner_shape[n] {
         6 => fall_value(e.pulse[strip].since, cycle)
         7 => drawn(e.pulse[strip].dice, seed)

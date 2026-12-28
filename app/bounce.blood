@@ -1,12 +1,13 @@
 /// Renders a song to a WAV file without opening a window:
 /// `blood run --release app.bounce.main -- [--lufs N] [SONG.osso] OUT.wav`
+/// If OUT ends in `.mid`, it gets the song's notes as a MIDI file instead.
 namespace app.bounce
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } { provide { device.Sys, std.tasks.PoolTasks } { bounce()? } }
 
 priv fn bounce() -> u8 needs { device.Sys, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let .Some(asked) = read_args(std.os.args()) else {
-        std.sys.Stdio.eprintln("usage: app.bounce.main [--lufs N] [SONG.osso] OUT.wav, with N from -36 to -6")
+        std.sys.Stdio.eprintln("usage: app.bounce.main [--lufs N] [SONG.osso] OUT.wav, with N from -36 to -6, or [SONG.osso] OUT.mid")
         return 2
     }
     let song = engine.Project.demo()
@@ -21,6 +22,12 @@ priv fn bounce() -> u8 needs { device.Sys, std.sys.Stdio, std.sys.Env, std.sys.F
             std.sys.Stdio.eprintln("$name isn't a song this version can open")
             return 1
         }
+    }
+    if std.text.ascii_lower_str(asked.out).ends_with(".mid") {
+        let s = app.State.new(song, asked.song ?? "song.osso")
+        app.write_midi(mut s, asked.out)
+        std.sys.Stdio.write_out("${s.notice}\n")?
+        return if s.notice.starts_with("Made ") { 0 } else { 1 }
     }
     let t0 = std.perf.now_ns()
     // It is never told to stop, so there is always a result.

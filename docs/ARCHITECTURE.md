@@ -39,9 +39,19 @@ audio input ──ring──> CoreAudio callback
 
 ## Live sections
 
-A Live launch selects both an instrument pattern and a section of the timeline. The temporary span divides 64 bars into eight columns of up to eight bars each. `Engine.next_source` predicts the same downbeat for tempo lookahead, controls and region playback. Each track has a separate clock. The master clock also drives bus and tempo automation. A discontinuous row cuts and locates its own regions, leaving continuous rows alone. Ordinary Pattern mode sets the span to zero.
+A Live launch selects both an instrument pattern and a section of the timeline. The temporary span divides the first 64 bars into eight columns of up to eight bars each. `Engine.next_source` predicts the same downbeat for tempo lookahead, controls and region playback. Each track has a separate clock. The master clock also drives bus and tempo automation. A discontinuous row cuts and locates its own regions, leaving continuous rows alone. Ordinary Pattern mode sets the span to zero.
 
 The audio thread reports the source bar for each row and the master alongside instrument clip choices. The window collects the pass without editing any source material until capture stops. `Project.performance` in `engine/live.blood` joins adjacent source bars, pins automation at jumps and checks the available lane and region capacity before returning edits. Audio enters at its source offset and ends according to the captured tempo. The window applies ordinary commands in one undo step. No separate performance file is needed.
+
+`CaptureAt` says which bar the take is written from. After the song means after the last bar the song uses and the last one that a pad can read, so a take never changes its own sources. `State.capture_from` works that out.
+
+## MIDI files
+
+`Project.midi_file` in `engine/midi.blood` walks the timeline as the engine does and writes a format 1 file, with 960 ticks to a quarter note like the song itself. Swing is baked into where notes are. A pitch that starts again ends its earlier note first, and notes stop at the end of the song.
+
+## Tracks on show
+
+`app/rows.blood` decides which 16 tracks the window shows. The track list, timeline, Live pads and Mixer all draw `State.rows`, and `update` scrolls to a track whenever another one is selected. With more than 64 bars across, `clip_row` paints each track in one piece instead of making a control for every clip.
 
 ## Section edits
 
@@ -82,7 +92,7 @@ A slide is a `Note` with `slide` set. It makes no sound; it moves a note that th
 
 `Note.pan` goes along with the `On` event. In the middle, each instrument puts the note where it always did.
 
-A `Note` command fills most of its 64 bits: it is marked by `NOTE_BIT` instead of a number, and has four bits to spare.
+A `Note` command fills most of its 64 bits: it is marked by `NOTE_BIT` instead of a number, and has three bits to spare. The highest bit of its pattern slot sits apart from the rest, where songs once had half as many patterns.
 
 ## Audio
 
@@ -115,7 +125,7 @@ Slots are places, not devices. Moving an effect along copies everything in its s
 
 ## Buses and the limiter
 
-Strip 16 is the master, and 17 and 18 are the buses, added last so that no strip had to move. `ROUTE` in `Project.settings` says where each track goes. Tracks render in parallel as ever, and `Engine.mix` then runs each bus's rack on the engine thread, before the master's.
+Strip 32 is the master, and 33 and 34 are the buses. Before format 14 there were 16 tracks, so these three were 16 to 18. `Project.from_v13` moves them, and `draw_of` in `engine/inner.blood` still gives every strip the random numbers it had, so that old songs sound the same. `ROUTE` in `Project.settings` says where each track goes. Tracks render in parallel as ever, and `Engine.mix` then runs each bus's rack on the engine thread, before the master's.
 
 1. While a bus's rack is empty, its tracks go past it, with drums still apart from the rest, because the master's pump leaves drums alone. A rack can't keep them apart, so what comes out of one is pumped unless every track on the bus is drums. Changing from one to the other is a crossfade.
 2. A bus's Level is a plain gain, `bus_gain`, from before buses had racks. `bus_goal` leaves both sides alone when its pan is in the middle.

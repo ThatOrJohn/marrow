@@ -88,19 +88,21 @@ priv fn print_audio(p: Project, clock: Project, order: [u64], changed: [bool], b
 }
 
 /// Preflight the whole pass. A full lane or a shortage of region slots must
-/// leave every track as it was, including the instrument clips.
-pub fn Project.performance(p: Project, events: [Cmd], bars: u64) -> Option<Vec<Cmd>> {
-    if bars == 0 || bars > BARS { return .None }
+/// leave every track as it was, including the instrument clips. The pass fills the bars from `first` up to
+/// `bars`, and what comes before it stays.
+pub fn Project.performance(p: Project, events: [Cmd], first: u64, bars: u64) -> Option<Vec<Cmd>> {
+    if first >= bars || bars > BARS { return .None }
     let edits: Vec<Cmd> = []
     let order: Vec<u64> = Vec.filled((MASTER + 1) * BARS, BARS + 1)
+    for t in 0..MASTER + 1 { for bar in 0..first { order[t * BARS + bar] = bar } }
     for c in events {
         match c {
             .Clip { .. } => edits.push(c)
-            .Source { t, bar, from } => if t <= MASTER && bar < bars && from <= BARS { order[t * BARS + bar] = from }
+            .Source { t, bar, from } => if t <= MASTER && bar >= first && bar < bars && from <= BARS { order[t * BARS + bar] = from }
             _ => ()
         }
     }
-    let changed: [bool; 17] = [false; 17]
+    let changed: [bool; 33] = [false; 33]
     for t in 0..MASTER + 1 {
         if t != MASTER && !p.used(t) { continue }
         for bar in 0..bars {

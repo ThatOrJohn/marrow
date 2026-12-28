@@ -235,8 +235,8 @@ test "a version 5 song opens unchanged, and a wrong tempo map is refused" {
     let _ = knobs.pop()?
     let old = ProjectV5 {
         version: 5, tempo: d.tempo, key: d.key, scale: d.scale, devices: was.devices.clone(), params: was.params.clone(), depth: was.depth.clone(), lanes: move knobs
-        shape: d.shape.clone(), rate: d.rate.clone(), notes: d.notes.clone(), bars: d.bars.clone(), timeline: d.timeline.clone()
-        mute: d.mute.clone(), solo: d.solo.clone(), regions: d.regions.clone(), samples: d.samples.clone(), sounds: d.sounds.clone()
+        shape: d.shape.clone(), rate: d.rate.clone(), notes: was.notes.clone(), bars: was.bars.clone(), timeline: was.timeline.clone()
+        mute: was.mute.clone(), solo: was.solo.clone(), regions: d.regions.clone(), samples: was.samples.clone(), sounds: d.sounds.clone()
     }
     assert Project.from_v5(old) == .Some(d)
     old.bars.push(1)

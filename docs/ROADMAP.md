@@ -29,11 +29,11 @@ To begin a starter task, read the item below, the [architecture notes](ARCHITECT
 | Inspired by | Works now | Biggest gap |
 |---|---|---|
 | Reason | One instrument and twelve effects per track, in a chain that can split into four branches | Splits inside splits, and knobs that turn several others |
-| Logic | 64-bar timeline, mute, solo, sends, buses with racks, sidechain, limiter, master strip, metronome, MIDI keyboards, automation, audio tracks | Comping takes, more than two buses |
+| Logic | 256-bar timeline, mute, solo, sends, buses with racks, sidechain, limiter, master strip, metronome, MIDI keyboards, automation, audio tracks | Comping takes, more than two buses |
 | FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Sliced audio |
 | Bitwig | Four song-wide modulators that can move any knob, three inside each device, and a Live grid that launches patterns, audio and scenes | Modulation per voice, knobs on a MIDI controller |
 
-Known limits: 16 tracks, 12 effects per track, 64 bars, 4/4 only, a minimum window size, and macOS on Apple Silicon only.
+Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automation lane, 4/4 only, a minimum window size, and macOS on Apple Silicon only.
 
 ## Next
 
@@ -135,6 +135,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - A limiter that looks 5 ms ahead, with its delay made up for in exports and recordings. Built on 2026-12-26. Tested with noise and spikes far over full scale. Still to do: turn it on, raise the master's Level, and listen. It limits samples, not the true peaks between them.
 - 0.4.0 adds a stackable parametric Bell EQ.
 - Stems for tracks, buses with effects, and the shared returns. Built on 2026-12-26. A test adds them up and compares the sum with what goes into the master.
+- MIDI file export, from the File menu or with `app.bounce.main`. Built on 2026-12-28 for 0.17.0. Tested by reading the files back, with Apple's own MIDI file reader, and by opening an export in another music program. Slides are left out, because MIDI files have no common way to write them. Importing MIDI files isn't built.
 - `app.bounce.main --lufs N` brings a bounce to a loudness target, with true peaks kept under -1 dBTP. Built on 2026-12-26. Tested with tones, and by bouncing the demo at several targets. Still to do: listen to the demo at -14 and at -9.
 - **Shipped in 0.6.0** **Export WAV** in the window can aim for a loudness, from -36 to -6 LUFS.
 - The mixer page shows channels, buses, levels and meters. When the knobs no longer fit side by side, the Mixer stacks draggable send values on tracks and buses, and Space and Damp on the master.
@@ -145,6 +146,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 - **Shipped in 0.6.0** Launch instrument patterns and scenes on bar lines and capture them to the timeline.
 - **Shipped in 0.7.0** Launch audio sections and automation, write knob moves into the playing section and capture the performance as editable clips and lanes.
+- **Built for 0.17.0** Capture a take after the end of the song, so that the pads it was played from stay as they were.
 - **[Core]** Let controller messages through from `device_mac.c`, which drops all but the pedal now, and play them on the engine thread.
 - **[Starter]** Choosing which controller moves which knob, and saving that, once the messages arrive. Pattern: **Assign** for modulators.
 

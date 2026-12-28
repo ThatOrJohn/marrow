@@ -131,6 +131,10 @@ int main(void) {
         assert(!duplicate.enabled && [tracks itemWithTag:18].enabled);
         [actions choose:[[NSApp.mainMenu itemWithTitle:@"Mix"].submenu itemWithTag:36]];
         assert(daw_menu_next(1) == 36);
+        NSMenuItem *midi = [[NSApp.mainMenu itemWithTitle:@"File"].submenu itemWithTag:6];
+        assert([midi.title isEqual:@"Export MIDI…"]);
+        [actions choose:midi];
+        assert(daw_menu_next(1) == 6);
         assert(daw_menu_next(0) == 0);
         assert(![tracks itemWithTag:18].enabled);
 

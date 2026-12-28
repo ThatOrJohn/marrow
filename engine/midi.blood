@@ -1,0 +1,167 @@
+/// The song's notes as a Standard MIDI File, for carrying on in another program.
+///
+/// A file has a track for the tempo and the markers, then one for each instrument track. Its clock runs at `BEAT`
+/// ticks to a quarter note, as the song's does, so nothing is rounded but swing. MIDI has no swing of its own, so
+/// the notes are written where they are heard. Audio clips, slides, pans and effects have no place in such a file.
+namespace engine
+
+/// What an export contains, and what it had to leave out.
+pub struct MidiFile {
+    pub bytes: Vec<u8>
+    pub tracks: u64 = 0
+    pub notes: u64 = 0
+    /// Slides left out, and tracks of audio.
+    pub slides: u64 = 0
+    pub audio: u64 = 0
+}
+
+/// A note on the timeline, from `on` until `off`.
+@derive(Copy)
+struct Heard { on: u64, off: u64, pitch: u64, vel: u64 }
+
+/// `n` in as many bytes as it takes, seven bits in each. Every byte but the last has its top bit set.
+priv fn put_length(mut out: Vec<u8>, n: u64) {
+    let shift: u64 = 28
+    while shift > 0 {
+        if n >> shift > 0 { out.push((((n >> shift) & 127) | 128).to_u8()) }
+        shift -= 7
+    }
+    out.push((n & 127).to_u8())
+}
+
+/// The lowest `size` bytes of `n`, highest first.
+priv fn put_number(mut out: Vec<u8>, n: u64, size: u64) { for i in 0..size { out.push(((n >> ((size - 1 - i) * 8)) & 255).to_u8()) } }
+
+/// Something about the song rather than a note.
+priv fn put_meta(mut out: Vec<u8>, wait: u64, kind: u64, data: [u8]) {
+    put_length(mut out, wait)
+    out.push(255)
+    out.push(kind.to_u8())
+    put_length(mut out, data.len())
+    for b in data { out.push(b) }
+}
+
+priv fn put_chunk(mut out: Vec<u8>, body: [u8]) {
+    for b in std.bytes.of_str("MTrk") { out.push(b) }
+    put_number(mut out, body.len(), 4)
+    for b in body { out.push(b) }
+}
+
+/// Where `tick` is heard, once swing has moved the line between the two sixteenths of its eighth.
+priv fn Project.swung(p: Project, tick: u64) -> u64 {
+    let at = param(MASTER, 0, 1)
+    let x = tick % (STEP * 2)
+    if x == 0 { return tick }
+    let swing = if p.lanes[at].is_empty() { p.params[at] } else { value_at(p.lanes[at], tick.to_f64()) }
+    let s = swing.to_f64() * SWING
+    let step = STEP.to_f64()
+    let y = if x < STEP { x.to_f64() * (1.0 + s) } else { step * (1.0 + s) + (x - STEP).to_f64() * (1.0 - s) }
+    tick - x + (y + 0.5).to_u64()
+}
+
+/// Every note that track `t` plays along the timeline, in order, and how many slides it has there.
+priv fn Project.heard(p: Project, t: u64) -> (Vec<Heard>, u64) {
+    let out: Vec<Heard> = []
+    let slides: u64 = 0
+    let drums = p.device(t, 1) == DRUMS
+    let end = p.length() * BAR
+    // Which note last played each pitch. A pitch that starts again ends the one before, as in the engine.
+    let last: Vec<Option<u64>> = Vec.filled(128, .None)
+    for bar in 0..p.length() {
+        let v = p.timeline[t * BARS + bar]
+        if v == 0 { continue }
+        let slot = clip_slot(t, v - 1)
+        let from = p.part(t, bar) * BAR
+        let (i, _) = p.find(slot, from, 0)
+        while i < p.notes[slot].len() && p.notes[slot][i].start < from + BAR {
+            let n = p.notes[slot][i]
+            i += 1
+            if n.slide && !drums { slides += 1; continue }
+            let pitch = if drums { DRUM_PITCH[DRUM_KEYS[n.pitch % 12]] } else { n.pitch }
+            let on = bar * BAR + n.start - from
+            if last[pitch] is .Some(j) {
+                // Two keys of an octave can play the same drum at once.
+                if out[j].on == on { continue }
+                if out[j].off > on { out[j] = Heard { off: on, ..out[j] } }
+            }
+            last[pitch] = .Some(out.len())
+            out.push(Heard { on, off: std.num.min(on + n.len, end), pitch, vel: n.vel })
+        }
+    }
+    (out, slides)
+}
+
+/// The tempo along the song, the time signature and the markers.
+priv fn Project.conductor(p: Project) -> Vec<u8> {
+    let out: Vec<u8> = []
+    // Four quarter notes to a bar, and a metronome click on each.
+    put_meta(mut out, 0, 0x58, [4, 2, 24, 8])
+    let was: u64 = 0
+    let now: u64 = 0
+    for step in 0..std.num.max(p.length() * BAR / STEP, 1) {
+        let at = step * STEP
+        if at % BAR == 0 {
+            let name = p.label(MARKER + at / BAR)
+            if !name.is_empty() {
+                put_meta(mut out, at - was, 6, std.bytes.of_str(name))
+                was = at
+            }
+        }
+        // Microseconds in a quarter note.
+        let pace = (60000000.0 / p.tempo_at(at.to_f64()).to_f64() + 0.5).to_u64()
+        if pace == now { continue }
+        now = pace
+        let data: Vec<u8> = []
+        put_number(mut data, pace, 3)
+        put_meta(mut out, at - was, 0x51, data)
+        was = at
+    }
+    put_meta(mut out, 0, 0x2F, [])
+    out
+}
+
+/// The song from its first bar to its last. `names` has what each track is called, by its number. Muted tracks are
+/// there too, as in stems.
+pub fn Project.midi_file(p: Project, names: [str]) -> MidiFile {
+    let body: Vec<u8> = []
+    let got = MidiFile { bytes: [] }
+    put_chunk(mut body, p.conductor())
+    for t in p.order {
+        if !p.used(t) { continue }
+        if p.device(t, 1) == AUDIO { got.audio += 1; continue }
+        let (notes, slides) = p.heard(t)
+        got.slides += slides
+        if notes.is_empty() { continue }
+        // Channel 10 is for drums. The other fifteen go around.
+        let channel = if p.device(t, 1) == DRUMS { 9 } else { let c = got.tracks % 15; if c < 9 { c } else { c + 1 } }
+        // When, then notes ending before notes starting, then which note.
+        let events: Vec<(u64, u64, u64, u64)> = []
+        for n in notes {
+            let on = p.swung(n.on)
+            events.push((on, 1, n.pitch, n.vel))
+            events.push((std.num.max(p.swung(n.off), on + 1), 0, n.pitch, 64))
+        }
+        events.sort()
+        let out: Vec<u8> = []
+        put_meta(mut out, 0, 3, std.bytes.of_str(names[t]))
+        let was: u64 = 0
+        for (at, on, pitch, vel) in events {
+            put_length(mut out, at - was)
+            was = at
+            out.push((0x80 + on * 16 + channel).to_u8())
+            out.push(pitch.to_u8())
+            out.push(vel.to_u8())
+        }
+        put_meta(mut out, 0, 0x2F, [])
+        put_chunk(mut body, out)
+        got.tracks += 1
+        got.notes += notes.len()
+    }
+    for b in std.bytes.of_str("MThd") { got.bytes.push(b) }
+    put_number(mut got.bytes, 6, 4)
+    put_number(mut got.bytes, 1, 2)
+    put_number(mut got.bytes, got.tracks + 1, 2)
+    put_number(mut got.bytes, BEAT, 2)
+    got.bytes.append_copy(body)
+    got
+}

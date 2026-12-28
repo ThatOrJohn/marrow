@@ -1,0 +1,224 @@
+/// Songs with more tracks and bars than fit in the window.
+namespace app
+
+/// A song of `n` drum tracks, each with a pattern in bar 1.
+priv fn wide_song(n: u64) -> engine.Project {
+    let p = engine.Project.empty()
+    for t in 0..n {
+        for c in p.add_track(t, engine.DRUMS) { p.apply(c) }
+        p.apply(.Note { at: engine.clip_slot(t, 0), n: engine.Note { start: 0, len: 240, pitch: 36, vel: 100 } })
+        p.apply(.Clip { t, bar: 0, v: 1 })
+    }
+    p
+}
+
+priv fn look(s: State, mut w: ui.Scene<Msg>) {
+    let sh = ui.FakeShell {}
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+priv fn spot(w: ui.Scene<Msg>, id: ui.Id) -> (f32, f32) {
+    let .Some(r) = w.rect_of(id) else { assert false; return (0.0, 0.0) }
+    (r.x, r.y)
+}
+
+test "sixteen tracks at a time are on show, and choosing another scrolls to it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(wide_song(engine.TRACKS), "wide.osso")
+        assert s.rows().len() == ROWS && s.first_row() == 0 && s.row_of_track(15) == .Some(15) && s.row_of_track(16) is .None
+        assert s.rows_text() == .Some("1–16/32") && s.free_track() is .None
+        send_all(mut s, [.Track(20)])
+        assert s.first_row() == 5 && s.row_of_track(20) == .Some(15)
+        // One that is on show already scrolls nothing.
+        send_all(mut s, [.Track(9)])
+        assert s.first_row() == 5
+        send_all(mut s, [.Track(2)])
+        assert s.first_row() == 2 && s.row_of_track(2) == .Some(0)
+        send_all(mut s, [.Track(engine.MASTER)])
+        assert s.first_row() == 2
+        // Parts of a row add up, and it stops at either end.
+        send_all(mut s, [.Browse { bars: 0.0, rows: 0.6 }, .Browse { bars: 0.0, rows: 0.6 }])
+        assert s.first_row() == 3 && s.track == engine.MASTER
+        send_all(mut s, [.Browse { bars: 0.0, rows: 100.0 }])
+        assert s.first_row() == 16
+        // Deleting tracks can't leave empty rows at the end.
+        for t in 0..10u64 { send_all(mut s, [.Track(t), .RemoveTrack]) }
+        assert s.rows().len() == ROWS && s.first_row() <= 6
+        for t in 10..20u64 { send_all(mut s, [.Track(t), .RemoveTrack]) }
+        assert s.rows().len() == 12 && s.first_row() == 0 && s.rows_text() is .None
+        send_all(mut s, [.Browse { bars: 0.0, rows: 5.0 }])
+        assert s.first_row() == 0
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a scrolled timeline is edited where it is clicked, and the wheel scrolls every page" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(wide_song(24), "wide.osso")
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        look(s, mut w)
+        let middle = ui.key("root").child("middle")
+        let head = middle.child("editor").child("clips").child("head")
+        let (x, y) = spot(w, head)
+        let h = s.row_height()
+        w.input_with(mut s, ui.Input.Wheel { x: x + 5.0, y: y + 5.0, dy: h * 3.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.first_row() == 3
+        look(s, mut w)
+        // The sixth row holds track 8 now. Its second bar is empty.
+        let at_x = x + s.bar_w() * 1.5
+        w.input_with(mut s, ui.Input.Down { x: at_x, y: y + h * 5.5 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: at_x, y: y + h * 5.5 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.track == 8 && s.song.timeline[8 * engine.BARS + 1] == 1 && s.first_row() == 3
+        // Over the track list, the pads and the mixer.
+        for (page, at) in [(Page.Arrange, middle.child("tracks").child("t8")), (.Live, middle.child("live").child("row8").child("pad3")), (.Mixer, ui.key("root").child("mixer").child("channel8"))] {
+            s.page = page
+            s.row_top = 3
+            look(s, mut w)
+            let (x, y) = spot(w, at)
+            w.input_with(mut s, ui.Input.Wheel { x: x + 4.0, y: y + 4.0, dy: 200.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            assert s.first_row() > 3
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "arrow keys reach Live pads that are out of sight, and the bar cursor follows" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(wide_song(20), "wide.osso")
+        s.page = .Live
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        look(s, mut w)
+        let live = ui.key("root").child("middle").child("live")
+        assert w.rect_of(live.child("row16").child("pad2")) is .None
+        assert live_target(mut s, 15, 2, 1) == live.child("row16").child("pad2") && s.first_row() == 1
+        look(s, mut w)
+        assert w.rect_of(live.child("row16").child("pad2")) is .Some(_)
+        // Up from the first track is the headings, wherever the rows are.
+        assert live_target(mut s, 0, 2, -1) == live.child("scenes").child("scene2") && s.first_row() == 1
+        s.page = .Arrange
+        send_all(mut s, [.Track(16), .MoveBar { dbar: 0, down: 0 }])
+        assert s.bar_cursor() == .Some((16, 0))
+        send_all(mut s, [.MoveBar { dbar: 0, down: 1 }, .MoveBar { dbar: 0, down: 1 }])
+        assert s.track == 18 && s.row_of_track(18) == .Some(15)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a song of 256 bars fits the timeline, and every part of it can be reached" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = wide_song(16)
+        for t in 0..16u64 { for bar in 0..engine.BARS { p.apply(.Clip { t, bar, v: 1 + (bar + t) % 2 }) } }
+        for c in p.add_track(16, engine.AUDIO) { p.apply(c) }
+        let s = State.new(p, "long.osso")
+        assert s.arrange_bars() == engine.BARS
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        look(s, mut w)
+        let editor = ui.key("root").child("middle").child("editor")
+        let head = editor.child("clips").child("head")
+        let (x, y) = spot(w, head)
+        let last = x + s.bar_w() * 255.5
+        w.input_with(mut s, ui.Input.Down { x: last, y: y + 3.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: last, y: y + 3.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.track == 0 && s.song.timeline[255] == 1
+        // Zoomed in, the wheel scrolls along, as far as the last bar.
+        send_all(mut s, [.Command(26), .Command(26), .Command(26)])
+        assert s.arrange_bars() == 32 && s.origin == 0
+        look(s, mut w)
+        w.input_with(mut s, ui.Input.Wheel { x: x + 5.0, y: y + 5.0, dy: 0.0, dx: s.bar_w() * 40.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.origin == 40
+        send_all(mut s, [.Browse { bars: 1000.0, rows: 0.0 }])
+        assert s.origin == 224
+        // The lanes show all of it, then less and less.
+        s.page = .Automate
+        let spans: Vec<u64> = []
+        for _ in 0..4u64 { send_all(mut s, [.NextSpan]); spans.push(s.span); look(s, mut w) }
+        assert spans == [16, 4, 256, 64] && s.span_name() == "Show 64 bars"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a lane goes from all of a short song straight to close up" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(wide_song(1), "short.osso")
+        assert s.span_name() == "Show all"
+        send_all(mut s, [.NextSpan, .NextSpan, .NextSpan])
+        assert s.span == 64
+    }
+}
+
+test "a Live take can go after the song, and undo takes it away" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = wide_song(2)
+        p.apply(.Clip { t: 1, bar: 9, v: 1 })
+        let s = State.new(p.clone(), "set.osso")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        defer lanes.close()
+        hand_over(mut s, lanes)
+        assert s.capture_from() == .Some(0)
+        send_all(mut s, [.Show(.Live), .CaptureWhere])
+        // After its ten bars. With eight bars to a scene, after what the last scene plays.
+        assert s.capture_from() == .Some(10)
+        s.live_span = 8
+        assert s.capture_from() == .Some(64)
+        s.live_span = 1
+        send_all(mut s, [.Fire { t: 0, v: 1 }, .Capture])
+        assert s.capturing && s.printed == 10
+        // A bar at 120 BPM is two seconds.
+        let _ = run(mut s, mut e, lanes, 600)
+        assert s.printed > 10 && s.song == p
+        send_all(mut s, [.TogglePlay])
+        let _ = run(mut s, mut e, lanes, 24)
+        assert !s.capturing && s.song.timeline[10] == 1 && s.song.timeline[engine.BARS + 9] == 1 && s.song.timeline[0] == 1
+        assert s.cue == 10 && s.notice.starts_with("Captured bars 11 to ")
+        for bar in 0..10u64 { assert s.song.timeline[bar] == p.timeline[bar] }
+        send_all(mut s, [.Undo])
+        assert s.song == p
+        // A song that reaches the last bar has no room, and says so.
+        send_all(mut s, [.Edit(.Clip { t: 0, bar: engine.BARS - 1, v: 1 }), .Capture])
+        assert !s.capturing && s.notice.starts_with("There are no bars left")
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the arrow keys take a Duck's Key from track to track" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = wide_song(3)
+        for c in p.install(0, 2, engine.DUCK) { p.apply(c) }
+        let k = engine.param(0, 2, 1)
+        p.apply(.Param { p: k, v: 0.0 })
+        let s = State.new(p, "duck.osso")
+        for by in [5i32, 1, 5] { send_all(mut s, [.StepKnob { p: k, by }]) }
+        assert engine.key_of(s.song.params[k]) == 3
+        send_all(mut s, [.StepKnob { p: k, by: -5 }])
+        assert engine.key_of(s.song.params[k]) == 2
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a MIDI file is written from the window, which says what it left out" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = wide_song(2)
+        for c in p.add_track(2, engine.AUDIO) { p.apply(c) }
+        let s = State.new(p, "home/Mine.osso")
+        write_midi(mut s, "nowhere/Mine")
+        assert s.notice.starts_with("Couldn't write Mine.mid")
+        std.sys.Fs.make_dir_all("out")?
+        write_midi(mut s, "out/Mine")
+        assert s.notice == "Made Mine.mid: 2 notes on 2 tracks. Left out: 1 audio track."
+        let bytes = std.sys.Fs.read("out/Mine.mid")?
+        let names: Vec<str> = []
+        for t in 0..engine.TRACKS { names.push(strip_name(s.song, t)) }
+        assert bytes == s.song.midi_file(names).bytes
+        // It isn't a save.
+        assert !(std.sys.Fs.exists("home/Mine.osso/song.json")?)
+        for t in 0..2u64 { send_all(mut s, [.Edit(.Clip { t, bar: 0, v: 0 })]) }
+        write_midi(mut s, "out/Empty.midi")
+        assert s.notice.starts_with("No notes") && !(std.sys.Fs.exists("out/Empty.midi")?)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
