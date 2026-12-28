@@ -145,6 +145,17 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
         s.lesson = .Some(app.Lesson { course, step, clock: 110 })
         if !shoot("$dir/lesson_$name.png", move s) { ok = false }
     }
+    for (name, step) in [("lead", 2u64), ("break", 4)] {
+        for (phase, clock) in [("outline", 30u64), ("fill", 90)] {
+            let .Ok(s) = app.open_next(app.Course.Performance.destination("home")) else { return false }
+            s.page = .Live
+            s.playing = true
+            s.follow = false
+            for t in 0..6u64 { s.pattern[t] = if step == 2 { 1 } else { 2 } }
+            s.lesson = .Some(app.Lesson { course: .Performance, step, clock })
+            if !shoot("$dir/lesson_live_${name}_$phase.png", move s) { ok = false }
+        }
+    }
     for (name, step) in [("mic", 0u64), ("add_audio", 1), ("input", 2), ("take", 3)] {
         let .Ok(s) = app.open_next(.Recording("Recording audio.osso")) else { return false }
         s.tel[engine.TEL_LOAD] = 0.12

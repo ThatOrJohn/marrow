@@ -187,11 +187,16 @@ priv fn picture_live(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
             let rest = (col == 1 && row >= 3) || (col == 2 && row == 5) || (col == 3 && row == 4) || (col == 4 && (row < 2 || row == 3))
             box_in(mut c, x, y, 27.0, 8.0, ink(WELL))
             if !rest { box_in(mut c, x + 3.0, y + 3.0, 21.0, 2.0, ink(INKS[row])) }
-            if col == target && (!pad || row == 3) {
-                if clock % 120 < 60 { outline(mut c, x, y, 27.0, 8.0) }
-                else if !rest { box_in(mut c, x, y, 27.0, 8.0, ink(INKS[row])) }
+            if clock % 120 >= 60 && col == target && (!pad || row == 3) && !rest {
+                box_in(mut c, x, y, 27.0, 8.0, ink(INKS[row]))
             }
         }
+    }
+    // One outline keeps all five columns within the canvas shape limit.
+    if clock % 120 < 60 {
+        let x = 4.0 + target.to_f32() * 33.0
+        if pad { outline(mut c, x, 47.0, 27.0, 8.0) }
+        else { outline(mut c, x, 14.0, 27.0, 63.0) }
     }
 }
 
