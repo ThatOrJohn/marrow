@@ -535,7 +535,8 @@ fn compare_loop(mut s: State, side: bool) needs { device.Sys } {
     let .Some(pair) = comparison(s) else { return }
     s.preview_knob = pair.knob
     s.preview_side = .Some(side)
-    send(mut s, .Param { p: pair.knob, v: if side { pair.after } else { pair.before } })
+    s.preview_value = if side { pair.after } else { pair.before }
+    send(mut s, .Param { p: pair.knob, v: s.preview_value })
     if !s.playing {
         s.playing = true
         send(mut s, .Play(true))

@@ -423,6 +423,7 @@ pub struct State {
     pub lesson: Option<Lesson> = .None
     pub preview_side: Option<bool> = .None
     pub preview_knob: u64 = 0
+    pub preview_value: f32 = 0.0
 }
 
 pub fn State.new(move song: engine.Project, path: str) -> State {

@@ -537,6 +537,7 @@ priv fn preview_audio(course: Course, step: u64, side: bool) -> Vec<f32> needs {
     let heard: Vec<f32> = []
     while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
     assert e.playing && e.project.params[p] == (if side { pair.after } else { pair.before })
+    assert s.reads(p) == e.project.params[p]
     for _ in 0..360u64 {
         e.render(lanes, mut out)
         heard.append_copy(out)
@@ -550,9 +551,11 @@ priv fn preview_audio(course: Course, step: u64, side: bool) -> Vec<f32> needs {
         e.apply(lanes, c)
     }
     assert e.project.params[p] == (if side { pair.before } else { pair.after })
+    assert s.reads(p) == e.project.params[p]
     act(mut s, [.MyMix])
     while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
     assert e.project == original && e.playing && s.preview_side is .None
+    assert s.reads(p) == original.params[p]
     act(mut s, [.CompareLoop(true), .EndLesson])
     while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
     assert e.project == original && s.preview_side is .None
