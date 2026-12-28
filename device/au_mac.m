@@ -229,6 +229,90 @@ static bool configure(Insert *a, Insert *b, NSString *name) {
     return true;
 }
 
+// Keep the component handle for this dialog only. Preferences use the AU identity.
+@interface OssoAUBrowser : NSView <NSSearchFieldDelegate>
+@property(nonatomic,strong) NSSearchField *search;
+@property(nonatomic,strong) NSPopUpButton *picker;
+@property(nonatomic,strong) NSButton *favorite, *only, *configureButton;
+@property(nonatomic,strong) NSMutableArray<NSMenuItem *> *effects;
+@property(nonatomic,strong) NSUserDefaults *preferences;
+@end
+
+@implementation OssoAUBrowser
+- (instancetype)initWithButton:(NSButton *)button preferences:(NSUserDefaults *)preferences {
+    if (!(self = [super initWithFrame:NSMakeRect(0,0,360,100)])) return nil;
+    _preferences = preferences;
+    _configureButton = button;
+    _search = [[NSSearchField alloc] initWithFrame:NSMakeRect(0,70,360,26)];
+    _search.placeholderString = @"Search installed effects";
+    _search.accessibilityLabel = @"Search installed effects";
+    _search.delegate = self;
+    _picker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,35,360,28) pullsDown:NO];
+    _picker.accessibilityLabel = @"Master effect";
+    _picker.target = self;
+    _picker.action = @selector(selectionChanged:);
+    _only = [NSButton checkboxWithTitle:@"Favorites only" target:self action:@selector(filter:)];
+    _only.frame = NSMakeRect(0,3,155,24);
+    _favorite = [NSButton buttonWithTitle:@"Add Favorite" target:self action:@selector(toggleFavorite:)];
+    _favorite.frame = NSMakeRect(170,0,190,32);
+    for (NSView *view in @[_search, _picker, _only, _favorite]) [self addSubview:view];
+
+    _effects = [NSMutableArray array];
+    AudioComponentDescription d = {.componentType = kAudioUnitType_Effect};
+    AudioComponent component = NULL;
+    while ((component = AudioComponentFindNext(component, &d))) {
+        AudioComponentDescription desc;
+        CFStringRef name = NULL;
+        if (AudioComponentGetDescription(component, &desc) || (desc.componentFlags & kAudioComponentFlag_IsV3AudioUnit) ||
+            AudioComponentCopyName(component, &name) || !name) continue;
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:CFBridgingRelease(name) action:NULL keyEquivalent:@""];
+        item.identifier = [NSString stringWithFormat:@"Osso.AU.favorite.%08x.%08x.%08x",
+            (unsigned)desc.componentType, (unsigned)desc.componentSubType, (unsigned)desc.componentManufacturer];
+        item.representedObject = [NSValue valueWithPointer:component];
+        [_effects addObject:item];
+    }
+    [_effects sortUsingComparator:^NSComparisonResult(NSMenuItem *a, NSMenuItem *b) {
+        return [a.title localizedStandardCompare:b.title];
+    }];
+    [self filter:nil];
+    return self;
+}
+
+- (void)controlTextDidChange:(NSNotification *)notification {
+    [self filter:nil];
+}
+
+- (void)filter:(id)sender {
+    NSMenuItem *previous = _picker.selectedItem;
+    [_picker removeAllItems];
+    NSString *query = [_search.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    for (NSMenuItem *item in _effects) {
+        if (_only.state && ![_preferences boolForKey:item.identifier]) continue;
+        if (query.length && ![item.title localizedStandardContainsString:query]) continue;
+        [_picker.menu addItem:item];
+    }
+    _picker.enabled = _picker.numberOfItems > 0;
+    if (!_picker.enabled) [_picker addItemWithTitle:@"No matching effects"];
+    [_picker selectItemAtIndex:0];
+    if (previous && previous.menu == _picker.menu) [_picker selectItem:previous];
+    [self selectionChanged:nil];
+}
+
+- (void)selectionChanged:(id)sender {
+    _configureButton.enabled = _favorite.enabled = _picker.enabled;
+    _favorite.title = _picker.enabled && [_preferences boolForKey:_picker.selectedItem.identifier]
+        ? @"Remove Favorite" : @"Add Favorite";
+}
+
+- (void)toggleFavorite:(id)sender {
+    NSString *key = _picker.selectedItem.identifier;
+    if (!key) return;
+    if ([_preferences boolForKey:key]) [_preferences removeObjectForKey:key];
+    else [_preferences setBool:YES forKey:key];
+    [self filter:nil];
+}
+@end
+
 uint64_t daw_au_action(uint32_t action, uint8_t *out, size_t cap) {
     @autoreleasepool {
         NSString *message = nil;
@@ -246,25 +330,18 @@ uint64_t daw_au_action(uint32_t action, uint8_t *out, size_t cap) {
                 message = [NSString stringWithFormat:@"%@ %@", atomic_load(&bypass) ? @"Bypassed" : @"Active", selectedName];
             }
         } else {
-            AudioComponentDescription d = {.componentType = kAudioUnitType_Effect};
-            AudioComponent component = NULL;
-            NSPopUpButton *picker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,350,28) pullsDown:NO];
-            while ((component = AudioComponentFindNext(component, &d))) {
-                AudioComponentDescription desc;
-                CFStringRef name = NULL;
-                if (AudioComponentGetDescription(component, &desc) || (desc.componentFlags & kAudioComponentFlag_IsV3AudioUnit) ||
-                    AudioComponentCopyName(component, &name) || !name) continue;
-                [picker addItemWithTitle:CFBridgingRelease(name)];
-                picker.lastItem.representedObject = [NSValue valueWithPointer:component];
-            }
             NSAlert *alert = [NSAlert new];
             alert.messageText = @"Master Audio Unit";
             alert.informativeText = @"Choose a trusted stereo AUv2 effect. It runs in Osso on playback and WAV export for this session only.";
-            alert.accessoryView = picker;
-            [alert addButtonWithTitle:@"Configure"];
+            OssoAUBrowser *browser = [[OssoAUBrowser alloc] initWithButton:[alert addButtonWithTitle:@"Configure"]
+                preferences:NSUserDefaults.standardUserDefaults];
+            alert.accessoryView = browser;
+            alert.window.initialFirstResponder = browser.search;
             [alert addButtonWithTitle:@"Cancel"];
             if (alert.runModal != NSAlertFirstButtonReturn) return 0;
-            component = [picker.selectedItem.representedObject pointerValue];
+            NSPopUpButton *picker = browser.picker;
+            AudioComponent component = [picker.selectedItem.representedObject pointerValue];
+            if (!component) return 0;
             Insert *a = createInsert(component), *b = createInsert(component);
             if (!a || !b) {
                 dispose(a); dispose(b);

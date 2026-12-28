@@ -28,8 +28,43 @@ int main(void) {
                                        kAudioUnitManufacturer_Apple, 0, 0};
         AudioComponent component = AudioComponentFindNext(NULL, &d);
         assert(component);
+        NSString *suite = NSUUID.UUID.UUIDString;
+        NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
+        NSButton *load = [NSButton new];
+        OssoAUBrowser *browser = [[OssoAUBrowser alloc] initWithButton:load preferences:prefs];
+        NSMenuItem *lowPass = nil;
+        for (NSMenuItem *item in browser.effects)
+            if ([item.representedObject pointerValue] == component) lowPass = item;
+        assert(lowPass);
+        browser.search.stringValue = suite;
+        [NSNotificationCenter.defaultCenter postNotificationName:NSControlTextDidChangeNotification object:browser.search];
+        assert(!load.enabled && !browser.favorite.enabled && !browser.picker.enabled);
+        browser.search.stringValue = lowPass.title.lowercaseString;
+        [NSNotificationCenter.defaultCenter postNotificationName:NSControlTextDidChangeNotification object:browser.search];
+        assert(load.enabled && [browser.picker.itemArray containsObject:lowPass]);
+        [browser.picker selectItem:lowPass];
+        [browser.favorite performClick:nil];
+        assert(browser.picker.selectedItem == lowPass);
+        assert([browser.favorite.title isEqual:@"Remove Favorite"]);
+        browser = [[OssoAUBrowser alloc] initWithButton:load preferences:prefs];
+        [browser.only performClick:nil];
+        assert(browser.picker.numberOfItems == 1 && load.enabled);
+        assert([browser.picker.selectedItem.representedObject pointerValue] == component);
+        [browser.favorite performClick:nil];
+        assert(!load.enabled && !browser.favorite.enabled);
+        [browser.only performClick:nil];
+        assert(load.enabled && browser.picker.numberOfItems == browser.effects.count);
+        [prefs removePersistentDomainForName:suite];
+
         swapIn(createInsert(component), createInsert(component));
         assert(live && bounce);
+        Insert *original = live;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            assert(NSApp.modalWindow);
+            [NSApp stopModalWithCode:NSAlertSecondButtonReturn];
+        });
+        uint8_t message[256];
+        assert(daw_au_action(33, message, sizeof message) == 0 && live == original);
         // Exercise the actual modal sheet without committing the preview.
         AudioUnitParameterValue cutoff;
         assert(!AudioUnitGetParameter(live->unit, kLowPassParam_CutoffFrequency, 0, 0, &cutoff));
