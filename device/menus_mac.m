@@ -35,7 +35,7 @@ uint32_t daw_menu_next(uint32_t flags) {
         pending = [NSMutableArray new];
         NSMenu *file = makeMenu(@"File", 1, @[
             @[@1,@"New Song…",@"n"], @[@2,@"Open…",@"o"], @[@3,@"Save",@"s"], @[],
-            @[@4,@"Export WAV…",@"e"], @[@5,@"Export Stems…"]]);
+            @[@4,@"Export WAV…",@"e"], @[@5,@"Export Stems…"], @[@6,@"Export MIDI…"]]);
         tracks = makeMenu(@"Track", 3, @[
             @[@10,@"New Track…",@"t"], @[@11,@"Rename Track…",@"r"], @[@12,@"Duplicate Track",@"d"],
             @[@13,@"Move Track Up",@"["], @[@14,@"Move Track Down",@"]"], @[],

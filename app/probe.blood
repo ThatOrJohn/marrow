@@ -1,37 +1,37 @@
 /// Checks live audio on this machine without making a sound: plays the demo at zero volume for seven
-/// seconds, or all sixteen tracks with full racks, and reports engine load and dropouts. Before
+/// seconds, or every track with full racks, and reports engine load and dropouts. Before
 /// that it presses a MIDI key, and checks that the first track answers. After it, it records a key
 /// held for a fifth of a second, and checks that the take comes back that long. In between it moves a
 /// knob for a second, and checks that the move comes back too, then swaps the heaviest effects while the
 /// song plays, which mustn't cause dropouts either. Last, it records a made-up input onto an
 /// audio track, and checks that the take is lined up with what was heard. It never opens the microphone.
-/// `blood run --release app.probe.main -- [full]`
+/// `blood run --release app.probe.main -- [full [TRACKS]]`, for example `full 16` to load only sixteen tracks.
 namespace app.probe
 
 /// The knob the probe moves.
 const KNOB: u64 = 232
-/// The track it records audio on.
-const TAPE: u64 = 15
+/// The track it records audio on, which is always the last.
+const TAPE: u64 = 31
 
-/// Every track in use, on every bar, with three effects and eight full lanes each, half of them split, modulators at work inside every device, and a full lane
+/// The first `tracks` tracks in use, on every bar, with three effects and eight full lanes each, half of them split, modulators at work inside every device, and a full lane
 /// for the tempo. Two thirds of the tracks go through buses with three effects each, half the Ducks listen to
 /// another track, and the limiter is on. The tempo's lane stays level, because the checks below count on the demo's tempo.
-priv fn full_song() -> engine.Project {
+priv fn full_song(tracks: u64) -> engine.Project {
     let p = engine.Project.demo()
     let level = engine.Point.new(0.0, engine.tempo_value(p.tempo)).v
     for i in 0..engine.POINTS { p.apply(.Point { p: engine.TEMPO, at: i * engine.STEP, v: level }) }
-    for t in 6..engine.TRACKS {
+    for t in 6..tracks {
         for c in p.add_track(t, 2 + t % 5) { p.apply(c) }
         for row in 0..4u64 { p.apply(.Note { at: engine.clip_slot(t, 0), n: engine.Note { start: row * engine.BEAT, len: 2 * engine.BEAT, pitch: 48 + row * 4, vel: 100 } }) }
     }
-    for t in 0..engine.TRACKS {
+    for t in 0..tracks {
         for k in 0..engine.KNOBS { for i in 0..engine.POINTS { p.apply(.Point { p: engine.param(t, 1, k), at: i * 60, v: 20000 + i * 7919 % 20000 }) } }
         for slot in 2..5u64 { for c in p.install(t, slot, 1 + (t + slot) % 8) { p.apply(c) } }
         // Everything inside the devices moves something.
         for slot in 1..5u64 { for i in 0..engine.INNER { for k in 0..3u64 { p.apply(.InnerDepth { n: engine.inner(t, slot, i), k, v: 0.1 }) } } }
         // Every other track has two of them side by side.
         if t % 2 == 1 { for c in p.reroute(t, 3) ?? [] { p.apply(c) } }
-        for slot in 2..5u64 { if t % 4 == 0 && p.device(t, slot) == engine.DUCK { p.apply(.Param { p: engine.param(t, slot, 1), v: 0.0625 }) } }
+        for slot in 2..5u64 { if t % 4 == 0 && p.device(t, slot) == engine.DUCK { p.apply(.Param { p: engine.param(t, slot, 1), v: 1.0 / engine.TRACKS.to_f32() }) } }
         p.apply(.Setting { i: engine.ROUTE + t, v: t % 3 })
         for bar in 0..16u64 { if p.timeline[t * engine.BARS + bar] == 0 { p.apply(.Clip { t, bar, v: 1 }) } }
     }
@@ -46,7 +46,8 @@ priv fn full_song() -> engine.Project {
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     let args = std.os.args()
     provide { device.Sys, std.tasks.PoolTasks } {
-        let song = if args.len() > 0 && args[0] == "full" { full_song() } else { engine.Project.demo() }
+        let many: u64 = if args.len() > 1 { try { std.json.decode<u64>(args[1])? } catch { _ => engine.TRACKS } } else { engine.TRACKS }
+        let song = if args.len() > 0 && args[0] == "full" { full_song(std.num.clamp(many, 6, engine.TRACKS)) } else { engine.Project.demo() }
         song.apply(.Param { p: engine.param(engine.MASTER, 0, 0), v: 0.0 })
         for c in song.add_track(TAPE, engine.AUDIO) { song.apply(c) }
         let _ = device.Sys.cmd_push(engine.Cmd.Seek(12).encode())

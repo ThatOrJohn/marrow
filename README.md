@@ -44,7 +44,8 @@ Otherwise:
 blood run --release app.main                  # opens song.osso, or the demo if there isn't one
 blood run --release app.main -- my.osso     # opens or creates my.osso
 blood run --release app.bounce.main -- my.osso out.wav    # renders a WAV without a window
-blood run --release app.probe.main            # silent check for MIDI input, recording, automation and audio dropouts (it never opens the microphone); add "-- full" for 16 busy tracks
+blood run --release app.bounce.main -- my.osso out.mid    # writes the notes as a MIDI file
+blood run --release app.probe.main            # silent check for MIDI input, recording, automation and audio dropouts (it never opens the microphone); add "-- full" for 32 busy tracks, or "-- full 16" for sixteen
 blood run --release app.mic.main              # opens the microphone for ten seconds and reports how late you hear yourself
 ```
 
@@ -139,13 +140,15 @@ Open the demo and press **Live** (Cmd-5). Press **2** for the opening groove, **
 
 **Play from the keyboard.** Press an arrow key to focus the first scene. Move down to a track and across to a pad, then press **Enter** to launch it. Press **Delete** or **Backspace** to stop just that track. Focus stays on the pad so **Enter** can launch it again. Move right past scene 8 to reach **Stop** for that track or **Stop all** in the header. VoiceOver reads the track, scene, pad contents and playback state. You can keep using the arrows and Enter during capture.
 
-**Add audio.** Import a WAV or record a take on an Audio track. Open Live and look for its waveform. Each column loops the bars shown at the top, including any part of a recording that crosses into those bars. While stopped, click **1 bar / scene** to cycle through 1, 2, 4 and 8 bars. At 2 bars per scene, the third column plays bars 5–6. At 8, the grid covers all 64 bars. This setting lasts until you change songs. Instrument patterns keep their own lengths.
+**Add audio.** Import a WAV or record a take on an Audio track. Open Live and look for its waveform. Each column loops the bars shown at the top, including any part of a recording that crosses into those bars. While stopped, click **1 bar / scene** to cycle through 1, 2, 4 and 8 bars. At 2 bars per scene, the third column plays bars 5–6. At 8, the grid covers the first 64 bars. This setting lasts until you change songs. Instrument patterns keep their own lengths.
 
 **Play.** Click a pad to switch just that track. Click a heading or press **1–8** to launch a whole scene. Yellow means queued for the next bar. **Stop** silences one row and **Stop all** clears the grid while the clock keeps running. Space stops playback. Audio keeps its recorded speed even if you change tempo.
 
 **Automate.** A pad plays its track's mixer and rack automation from the bars above it. The white line previews the first lane when there's room. Bus, master and tempo lanes follow the scene. Try launching scene 1, then clicking the audio pad in column 3. The audio and its knobs will loop section 3 while the rest stays on section 1. Press **Write** or **W** and turn a knob to record directly into those source bars. Press W again to finish. You can also draw the curve in Automate. To loop only instrument patterns, choose **Pattern** outside Live.
 
-**Capture to song** restarts your selection and listens for up to 64 bars. Play scenes or pads, then press Space. A partial last bar counts as a whole bar. On stop, capture **replaces instrument clips, audio regions and automation from bar 1** through the end of the pass. That also changes what those bars play in Live. It keeps later bars and the original sound files. Edits such as Write are available before and after capture. If there isn't room for all the regions or points, the song stays unchanged.
+**Capture to song** restarts your selection and listens until you stop, or until the song has all 256 bars. Play scenes or pads, then press Space. A partial last bar counts as a whole bar. On stop, capture **replaces instrument clips, audio regions and automation from bar 1** through the end of the pass. That also changes what those bars play in Live. It keeps later bars and the original sound files. Edits such as Write are available before and after capture. If there isn't room for all the regions or points, the song stays unchanged.
+
+To keep the start of the song as it is, press **From bar 1** beside the capture button while nothing is being captured. It changes to **After the song**, and the text next to it says which bar the take will start at. Your pads then stay as they were, because the take goes after everything they play. This is the way to build a song out of several takes. With long scenes there can be a gap before the take: at 8 bars per scene, the pads read the first 64 bars, so the take starts at bar 65 or later. Drag across the empty bar numbers and press **Delete bars** to close it, once you are done with those pads.
 
 Choose **Song** and press Play to hear the result, or open Arrange and Automate to edit it. Cuts use the same trims and short fades as Arrange. Check long fades that cross a cut. **Undo** restores the entire pass in one step. Save to keep it.
 
@@ -181,14 +184,14 @@ Why? A song that is quieter or louder than others is awkward in a playlist, and 
 | **Delete bars** | Take it out and close the gap |
 | **Clear** (Esc) | Stop looping it, and choose nothing |
 
-Patterns, audio clips, automation, tempo changes and markers all move together, and one Undo takes it all back. Audio is cut at the edges of the section, and keeps playing from the same place in the recording. A pattern always starts from its beginning where its clip does, so cutting through a long one can change which part of it plays. Osso says so when that happens. A song still holds 64 bars, and Osso refuses an edit that would push music past the end. To hear it on the demo:
+Patterns, audio clips, automation, tempo changes and markers all move together, and one Undo takes it all back. Audio is cut at the edges of the section, and keeps playing from the same place in the recording. A pattern always starts from its beginning where its clip does, so cutting through a long one can change which part of it plays. Osso says so when that happens. A song holds up to 256 bars, and Osso refuses an edit that would push music past the end. To hear it on the demo:
 
 1. Drag across the bar numbers from 5 to 8, and press Space. That part loops.
 2. Press **Duplicate**. Bars 9 to 12 are now a copy, and they are chosen.
 3. Press **Clear**, click bar 5 and press Space. The part plays twice before the song goes on.
 4. Press **Undo** to put the song back.
 
-**Arrange.** The Arrange menu can also set the loop from the cue, with **Set Loop Start at Cue** and **Loop Through Cue**. Clear Loop returns to normal playback. To mark a section, click a bar and choose **Name Marker at Cue**. Yellow ticks identify markers. Jump between them from Arrange, or click a marked bar to see its name. Cmd-= and Cmd-minus zoom around the cue. Use Previous Page and Next Page to move through the song, or Cmd-0 to fit it. Markers are saved. Loop and zoom are temporary and don't shorten exports.
+**Arrange.** The Arrange menu can also set the loop from the cue, with **Set Loop Start at Cue** and **Loop Through Cue**. Clear Loop returns to normal playback. To mark a section, click a bar and choose **Name Marker at Cue**. Yellow ticks identify markers. Jump between them from Arrange, or click a marked bar to see its name. Cmd-= and Cmd-minus zoom around the cue. Use Previous Page and Next Page to move through the song, or Cmd-0 to fit it. Markers are saved. When zoomed in, scroll sideways to see other bars. Loop and zoom are temporary and don't shorten exports.
 
 **Mix.** A bus is a channel that several tracks go through together, so that one effect or fader works on all of them. In the Mixer, press **To Master** on a track to send it to Bus A, press again for Bus B, and once more for the master. Click **Bus A** to open its rack: it takes effects, presets, modulators and automation like a track. Its Level goes from 0 to 150, and 100 changes nothing. A track's own Reverb and Delay sends leave before the bus's effects. Mix → Bus A Level sets an exact number.
 
@@ -200,13 +203,17 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 
 **Stems.** Stems are the parts of a song as separate files, for mixing somewhere else. Choose File → Export Stems and select a parent folder. Each track gets a numbered stereo WAV in a new Stems folder, with its effects, fader, pan and bus level. A bus with effects gets one file in place of its tracks, because its effects work on all of them at once. **Delay and Reverb** holds what the shared sends make. Laid on top of each other, the files add up to the song as it goes into the master. They share the full timeline and two-second tail, and ignore mute and solo. Master processing is left out. Cancelling leaves completed files in place.
 
+**MIDI files.** A MIDI file holds the notes of a song but not its sound, so you can carry on with them in another music program and give them instruments there. Choose File → Export MIDI. The file has a track for each instrument, with its notes as they fall along the timeline, how hard each is played, and swing. The tempo, its changes and your markers go along too. Drums are laid out like General MIDI, on channel 10. Muted tracks are included. Audio tracks, effects, pans and automation have no place in such a file. Slides are left out as well, and Osso says how many there were. Import isn't there yet.
+
+**Many tracks.** Osso shows 16 tracks at a time. With more than that, scroll over the track list, the timeline, the Live pads or the Mixer to see the others. The top of the track list says which are on show, such as 5–20/24. Cmd-Up and Cmd-Down go through all of them. Every track you add gives your Mac more to do, and **Engine** at the bottom right says how much. Sound breaks up near 100%.
+
 **Audio Units.** Mix → Master Audio Unit loads one compatible in-process stereo AUv2 effect at 48 kHz. Choose only trusted plug-ins. Type part of an effect’s name to narrow the menu. Select an effect and click **Add Favorite** to remember it on this Mac. **Favorites only** filters the menu, and **Remove Favorite** clears a favorite. These choices survive Cancel. Click **Configure** to edit the effect. Tab to a slider and use the arrow keys to adjust it. Hold Option for finer changes on continuous sliders. Press **0** to restore the plug-in’s default for that slider. VoiceOver reads the value and unit. Apply sends the changes to playback and export. Cancel discards them. This first version supports up to 48 writable parameters, with no latency compensation, instrument hosting or AUv3 support. The insert applies to playback and WAV export, in the window and from the command line. Press Cmd-S to save the effect, its settings and whether it is bypassed with the song. Choose the same effect again to go on from its current settings. Undo doesn't cover the insert. If a song's effect isn't installed on this Mac, Osso says so, plays the song without it, and keeps its settings in the song until you remove or replace it. The signed app may reject third-party units under macOS library validation.
 
-**Recovery.** Completed edits are snapshotted about every 30 seconds while dirty. Active takes and gestures wait until finished. Reopen the song after a crash to load the snapshot as unsaved work. Save to keep it or close without saving to discard it. Explicit Save still writes the main song. Saving upgrades older songs to format 13, which Osso 0.12.0 and earlier can't open, so keep a copy for older versions.
+**Recovery.** Completed edits are snapshotted about every 30 seconds while dirty. Active takes and gestures wait until finished. Reopen the song after a crash to load the snapshot as unsaved work. Save to keep it or close without saving to discard it. Explicit Save still writes the main song. Saving upgrades older songs to format 14, which Osso 0.16.0 and earlier can't open, so keep a copy for older versions.
 
 ## What works
 
-- Up to 16 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush, duck, Bell EQ or phaser). The master and both buses take twelve effects too.
+- Up to 32 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush, duck, Bell EQ or phaser). The master and both buses take twelve effects too.
 - Effects in a chain, or split into as many as four branches that play side by side, each with its own level.
 - Groups of effects that move, leave and are saved as one.
 - Presets of an effect, a group, or a track's instrument with all its effects, which any song can use.
@@ -214,7 +221,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Slides: a note can glide to another pitch while it sounds, and a chord to another chord.
 - A piano roll to draw, select, move, stretch, copy and quantize notes, with a velocity lane. It shades the song's scale but doesn't hold you to it.
 - Recording from a MIDI keyboard into the current pattern, with a bar of count-in. It loops and adds to what is there, keeps your timing and dynamics unless you ask it to quantize, and undoes in one step.
-- A 64-bar timeline of patterns, which zooms out as the song grows. What is playing lights up. A long pattern plays through the bars you lay it over, then repeats. **Song** plays it; **Pattern** loops each track's current pattern instead.
+- A 256-bar timeline of patterns, over eight minutes at 120 BPM, which zooms out as the song grows. What is playing lights up. A long pattern plays through the bars you lay it over, then repeats. **Song** plays it; **Pattern** loops each track's current pattern instead.
 - Four modulators (LFOs, random, kick follower). Press **Assign**, then drag any knob to set how far it moves.
 - Three more modulators inside every instrument and effect, which move only its own knobs and go where it goes. They can also follow the notes: falling from each one, or picking somewhere new for each.
 - Automation for any knob, with a lane along the song. Record it by moving the knob while the song plays, or draw it. Select several points to move, copy or erase them together. Bounces include it.
@@ -229,7 +236,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Mute, solo, shared reverb and delay, kick-driven pumping, glue compression, stereo width.
 - Undo and redo for every edit, and songs from earlier versions still open.
 - Closing the window or quitting with unsaved work asks whether to save it first.
-- Export a song as a 24-bit WAV file.
+- Export a song as a 24-bit WAV file, or its notes as a MIDI file.
 - A song is a folder, `NAME.osso`, with its sounds inside, so copying the folder to another Mac copies everything. Opening an older `NAME.json` and saving makes `NAME.osso` beside it, and leaves the old file alone. Older `NAME.marrow` and `NAME.daw` songs still open, and save where they are.
 
 | Key | Does |

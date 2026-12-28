@@ -1258,7 +1258,7 @@ test "mixer strips align the faders with the buses and master at both densities"
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         let .Some(master) = w.rect_of(mixer.child("channel${engine.MASTER}").child("fader")) else { assert false; return }
         for t in 0..engine.STRIPS {
-            if t < engine.TRACKS && !s.song.used(t) { continue }
+            if t < engine.TRACKS && s.row_of_track(t) is .None { continue }
             let id = mixer.child("channel$t")
             let .Some(f) = w.rect_of(id.child("fader")) else { assert false; return }
             let .Some(level) = w.rect_of(id.child("level")) else { assert false; return }
@@ -1331,8 +1331,9 @@ test "the timeline hit area follows each track as rows shrink" {
     for t in 0..engine.TRACKS {
         for c in s.song.add_track(t, 2) { s.song.apply(c) }
         let h = s.row_height()
-        assert h >= 25.0 && h * (t + 1).to_f32() <= 400.01
-        assert clip_at(1.0, (t.to_f32() + 0.5) * h, s.bar_w(), h) == (0, t)
+        let shown = std.num.min(t + 1, ROWS)
+        assert h >= 25.0 && h * shown.to_f32() <= 400.01 && s.rows().len() == shown
+        assert clip_at(1.0, ((shown - 1).to_f32() + 0.5) * h, s.bar_w(), h) == (0, shown - 1)
     }
 }
 
@@ -1473,8 +1474,8 @@ test "buses are chosen, given effects and mixed like tracks, and the limiter is 
         send_all(mut s, [.Show(.Mixer), .Track(engine.BUS)])
         let _ = w.step_with(s, mut sh, text, draw)
         let mix = ui.key("root").child("mixer")
-        assert w.slab.shown.find(mix.child("channel17").child("fader")) is .Some(_)
-        assert w.slab.shown.find(mix.child("channel18").child("fader")) is .Some(_)
+        assert w.slab.shown.find(mix.child("channel33").child("fader")) is .Some(_)
+        assert w.slab.shown.find(mix.child("channel34").child("fader")) is .Some(_)
         // It has no instrument, no mute, and isn't deleted.
         let before = s.song.clone()
         send_all(mut s, [.RemoveTrack, .Command(12), .Command(17), .Hit(0), .SelectAll, .Record])
@@ -1516,10 +1517,10 @@ test "a Duck's Key names the track it listens to" {
         let s = State.new(engine.Project.demo(), "mix.osso")
         let key = engine.param(2, 2, 1)
         assert s.song.device(2, 2) == engine.DUCK && readout(s, key) == "Kicks"
-        send_all(mut s, [.Edit(.Param { p: key, v: 2.0 / 16.0 })])
+        send_all(mut s, [.Edit(.Param { p: key, v: 2.0 / engine.TRACKS.to_f32() })])
         assert readout(s, key) == "Bass"
         send_all(mut s, [.Edit(.Param { p: key, v: 1.0 })])
-        assert readout(s, key) == "(16)"
+        assert readout(s, key) == "(32)"
         while device.Sys.cmd_pop() != 0 {}
     }
 }
@@ -1536,7 +1537,7 @@ test "a version 11 song opens with its bus levels on the buses' faders" {
 test "a version 12 song opens unchanged, with no master Audio Unit" {
     provide { std.sys.MemFs } {
         let now = engine.Project.demo()
-        let old = now.clone()
+        let old = now.as_v13()
         old.version = 12
         std.sys.write_text("old.json", std.json.encode(old))?
         assert load("old.json") == .Some(now)
@@ -1766,8 +1767,8 @@ test "VoiceOver identifies mixer channels and operates controls without selectin
         assert w.a11y.speak(mute).contains("Track 2, Bass, mute off")
         assert w.a11y.speak(ch.child("buttons").child("solo")).contains("solo off")
         assert w.a11y.speak(ch.child("route")).contains("Track 2, Bass, output")
-        assert w.a11y.speak(mix.child("channel16").child("limit")).contains("Master limiter")
-        assert w.a11y.speak(mix.child("channel17").child("fader")).contains("Bus A, Level")
+        assert w.a11y.speak(mix.child("channel32").child("limit")).contains("Master limiter")
+        assert w.a11y.speak(mix.child("channel33").child("fader")).contains("Bus A, Level")
         assert w.a11y.speak(level).contains("Track 2, Bass, Level")
         w.input_with(mut s, .Activate { id: mute }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)

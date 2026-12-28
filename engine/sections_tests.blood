@@ -71,16 +71,16 @@ test "a section edit moves patterns and markers on every track" {
 test "a section edit refuses to push anything off the end" {
     let p = Project.empty()
     for c in p.add_track(0, 2) { p.apply(c) }
-    p.apply(.Clip { t: 0, bar: 61, v: 1 })
+    p.apply(.Clip { t: 0, bar: BARS - 3, v: 1 })
     assert p.section_order(.Duplicate, 0, 2) is .Some(_) && p.section_order(.Duplicate, 0, 3) is .None
     assert p.section_order(.Insert, 0, 2) is .Some(_) && p.section_order(.Insert, 0, 3) is .None
     // Nothing comes after it, so nothing is pushed.
-    assert p.section_order(.Insert, 62, 64) is .Some(_)
-    assert p.section_order(.Duplicate, 62, 64) is .None
-    assert p.section_order(.Delete, 0, 64) is .Some(_)
-    assert p.section_order(.Delete, 3, 3) is .None && p.section_order(.Delete, 60, 65) is .None
+    assert p.section_order(.Insert, BARS - 2, BARS) is .Some(_)
+    assert p.section_order(.Duplicate, BARS - 2, BARS) is .None
+    assert p.section_order(.Delete, 0, BARS) is .Some(_)
+    assert p.section_order(.Delete, 3, 3) is .None && p.section_order(.Delete, 60, BARS + 1) is .None
     let name = p.intern("End")
-    p.apply(.Setting { i: MARKER + 63, v: name })
+    p.apply(.Setting { i: MARKER + BARS - 1, v: name })
     assert p.section_order(.Duplicate, 0, 1) is .None
 }
 

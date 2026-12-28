@@ -1,0 +1,160 @@
+/// Reads MIDI files back with a reader of their own, so that a mistake in the writer can't hide.
+namespace engine
+
+/// A reader's place in a file.
+struct Reader { at: u64 = 0 }
+
+priv fn Reader.byte(mut r: Reader, data: [u8]) -> u64 {
+    r.at += 1
+    data[r.at - 1].to_u64()
+}
+
+priv fn Reader.number(mut r: Reader, data: [u8], size: u64) -> u64 {
+    let n: u64 = 0
+    for _ in 0..size { n = n * 256 + r.byte(data) }
+    n
+}
+
+priv fn Reader.length(mut r: Reader, data: [u8]) -> u64 {
+    let n: u64 = 0
+    while true {
+        let b = r.byte(data)
+        n = n * 128 + b % 128
+        if b < 128 { break }
+    }
+    n
+}
+
+/// One event. For a meta event, `a` is its kind and `b` its data as one number.
+@derive(Copy, Eq, Show)
+struct Ev { t: u64, at: u64, status: u64, a: u64, b: u64 }
+
+priv fn ev(t: u64, at: u64, status: u64, a: u64, b: u64) -> Ev { Ev { t, at, status, a, b } }
+
+priv fn read_midi(data: [u8]) -> Vec<Ev> {
+    let out: Vec<Ev> = []
+    let r = Reader {}
+    assert r.number(data, 4) == 0x4D546864 && r.number(data, 4) == 6 && r.number(data, 2) == 1
+    let tracks = r.number(data, 2)
+    assert r.number(data, 2) == 960
+    for t in 0..tracks {
+        assert r.number(data, 4) == 0x4D54726B
+        let end = r.number(data, 4)
+        end += r.at
+        let tick: u64 = 0
+        let over = false
+        while r.at < end {
+            assert !over
+            tick += r.length(data)
+            let status = r.byte(data)
+            if status == 255 {
+                let kind = r.byte(data)
+                let size = r.length(data)
+                let n: u64 = 0
+                for _ in 0..size { n = (n & 0xFFFFFFFFFFFF) * 256 + r.byte(data) }
+                over = kind == 0x2F
+                out.push(ev(t, tick, status, kind, n))
+            } else {
+                let a = r.byte(data)
+                out.push(ev(t, tick, status, a, r.byte(data)))
+            }
+        }
+        assert over && r.at == end
+    }
+    assert r.at == data.len()
+    out
+}
+
+priv fn names() -> Vec<str> { Vec.filled(TRACKS, "Part") }
+
+/// A bass on track 0 and drums on track 1, with nothing in them.
+priv fn two_tracks() -> Project {
+    let p = Project.empty()
+    for (t, kind) in [(0u64, 2u64), (1, DRUMS)] { for c in p.add_track(t, kind) { p.apply(c) } }
+    p
+}
+
+priv fn write(mut p: Project, at: u64, start: u64, len: u64, pitch: u64, vel: u64) { p.apply(.Note { at, n: Note { start, len, pitch, vel } }) }
+
+test "a MIDI file has every note where the timeline plays it, up to the last bar" {
+    let p = two_tracks()
+    // Two bars long, with a note in each, laid over the last three bars of the longest song: the third repeats the first.
+    p.apply(.Length { at: 0, bars: 2 })
+    write(mut p, 0, 0, 480, 36, 100)
+    write(mut p, 0, BAR + 7, BAR * 2, 48, 1)
+    for bar in BARS - 3..BARS { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    // The General MIDI kick, by a key of another octave.
+    write(mut p, clip_slot(1, 0), 960, 240, 60, 127)
+    p.apply(.Clip { t: 1, bar: 0, v: 1 })
+    let got = p.midi_file(names())
+    assert got.tracks == 2 && got.notes == 4 && got.slides == 0 && got.audio == 0
+    let notes: Vec<Ev> = []
+    for x in read_midi(got.bytes) { if x.status < 255 { notes.push(x) } }
+    let first = (BARS - 3) * BAR
+    assert notes == [
+        ev(1, first, 0x90, 36, 100), ev(1, first + 480, 0x80, 36, 64)
+        ev(1, first + BAR + 7, 0x90, 48, 1)
+        ev(1, first + BAR * 2, 0x90, 36, 100), ev(1, first + BAR * 2 + 480, 0x80, 36, 64)
+        // It would ring on past the end of the song.
+        ev(1, SONG_TICKS, 0x80, 48, 64)
+        ev(2, 960, 0x99, 36, 127), ev(2, 1200, 0x89, 36, 64),
+    ]
+}
+
+test "a pitch that starts again in a MIDI file ends first" {
+    let p = two_tracks()
+    write(mut p, 0, 0, 1000, 40, 90)
+    write(mut p, 0, 480, 100, 40, 80)
+    p.apply(.Clip { t: 0, bar: 0, v: 1 })
+    let notes: Vec<(u64, u64, u64)> = []
+    for x in read_midi(p.midi_file(names()).bytes) { if x.status < 255 { notes.push((x.at, x.status, x.b)) } }
+    assert notes == [(0, 0x90, 90), (480, 0x80, 64), (480, 0x90, 80), (580, 0x80, 64)]
+}
+
+test "a MIDI file carries the tempo lane, markers and swing, and says what it left out" {
+    let p = two_tracks()
+    for c in p.add_track(2, AUDIO) { p.apply(c) }
+    write(mut p, 0, 240, 240, 40, 90)
+    p.apply(.Note { at: 0, n: Note { start: 960, len: 240, pitch: 45, vel: 90, slide: true } })
+    for bar in 0..3u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    // 120 for two bars, then 90.
+    for (at, bpm) in [(0u64, 120.0f32), (2 * BAR - 1, 120.0), (2 * BAR, 90.0)] { p.apply(.Point { p: TEMPO, at, v: Point.new(0.0, tempo_value(bpm)).v }) }
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 1.0 })
+    let v = p.intern("Hi")
+    p.apply(.Setting { i: MARKER + 1, v })
+    let got = p.midi_file(names())
+    assert got.slides == 3 && got.audio == 1 && got.notes == 3 && got.tracks == 1
+    let all = read_midi(got.bytes)
+    let tempos: Vec<(u64, u64)> = []
+    let marks: Vec<(u64, u64)> = []
+    let ons: Vec<u64> = []
+    for x in all {
+        if x.status == 255 && x.a == 0x51 { tempos.push((x.at, x.b)) }
+        if x.status == 255 && x.a == 6 { marks.push((x.at, x.b)) }
+        if x.status == 0x90 { ons.push(x.at) }
+    }
+    assert tempos == [(0, 500000), (2 * BAR, 666667)]
+    assert marks == [(BAR, 0x4869)]
+    // Full swing makes the first sixteenth of a pair last 34% longer.
+    assert ons == [322, BAR + 322, 2 * BAR + 322]
+    // The engine puts it in the same place.
+    let heard = p.frame_at(240.0) / p.frame_at(960.0) * 960.0
+    assert (heard - 321.6).abs() < 0.01
+}
+
+test "the notes in a MIDI file of the demo match what each track plays" {
+    let p = Project.demo()
+    let got = p.midi_file(names())
+    let want: u64 = 0
+    for t in 0..TRACKS {
+        for bar in 0..p.length() {
+            let v = p.timeline[t * BARS + bar]
+            if v == 0 || !p.used(t) { continue }
+            let from = p.part(t, bar) * BAR
+            for n in p.notes[clip_slot(t, v - 1)] { if n.start >= from && n.start < from + BAR && (!n.slide || p.device(t, 1) == DRUMS) { want += 1 } }
+        }
+    }
+    let (ons, offs): (u64, u64) = (0, 0)
+    for x in read_midi(got.bytes) { if x.status >= 0x90 && x.status < 0xA0 { ons += 1 } else if x.status < 0x90 { offs += 1 } }
+    assert want > 100 && got.notes == want && ons == want && offs == want
+}

@@ -7,14 +7,14 @@
 namespace engine
 
 /// The tempo's lane, and how many lanes there are with it.
-pub const TEMPO: u64 = 2128
-pub const LANES: u64 = 2129
+pub const TEMPO: u64 = 3920
+pub const LANES: u64 = 3921
 pub const SLOWEST: f32 = 40.0
 pub const FASTEST: f32 = 240.0
 /// One BPM in a point's value, counting from `SLOWEST`. Whole tempos are whole numbers this way.
 pub const BPM: u64 = 327
 /// Sixteenths in the longest song.
-const SONG_STEPS: u64 = 1024
+const SONG_STEPS: u64 = 4096
 /// How much of a sixteenth full swing takes from the off-beat one.
 const SWING: f64 = 0.34
 

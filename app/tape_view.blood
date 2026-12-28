@@ -92,9 +92,10 @@ fn tape_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
         let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
         let bar = left
         while bar < left + span {
-            let n = std.num.min(4 - bar % 4, left + span - bar)
+            let each: u64 = if span > CLOSE_BARS { 16 } else { 4 }
+            let n = std.num.min(each - bar % each, left + span - bar)
             let w = width / span.to_f32()
-            slab_in(mut shapes, width, w * (bar - left).to_f32() + 1.0, 1.0, w * n.to_f32() - 2.0, height - 2.0, lane_color(s.track == t, strip_ink(t), (bar / 4) % 2 == 0))
+            slab_in(mut shapes, width, w * (bar - left).to_f32() + 1.0, 1.0, w * n.to_f32() - 2.0, height - 2.0, lane_color(s.track == t, strip_ink(t), (bar / each) % 2 == 0))
             bar += n
         }
         paint_track(width, s, t, left * engine.BAR, span * engine.BAR, height, false, mut shapes)
@@ -113,7 +114,7 @@ priv fn tape_tools(mut v: ui.View<Msg>, s: State) {
         dot(mut v, s, "import", "Import WAV", 84.0, .None, .Import)
         dot(mut v, s, "input", INPUT_NAMES[s.input], 74.0, .None, .NextInput)
         dot(mut v, s, "hear", "Hear input", 74.0, if s.hearing { .Some(strip_ink(s.track)) } else { .None }, .ToggleHear)
-        dot(mut v, s, "span", if s.span == 64 { "Show all" } else { "Show ${s.span} bars" }, 84.0, .None, .NextSpan)
+        dot(mut v, s, "span", s.span_name(), 84.0, .None, .NextSpan)
         dot(mut v, s, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
         if s.delay >= 0.0 { v.text("delay", "${(s.delay + 0.5).to_u64()} ms late", dim) }
         v.space()

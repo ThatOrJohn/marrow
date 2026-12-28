@@ -37,7 +37,7 @@ pub struct Lane {
     pub tempo: f32 = 120.0
     pub audible: bool = true
     /// How loud each track was in the block before, for `Duck`, and how loud this one is.
-    pub keys: [f32; 16] = [0.0; 16]
+    pub keys: [f32; 32] = [0.0; 32]
     pub loud: f32 = 0.0
     pub events: Vec<Event>
     /// Interleaved stereo, `BLOCK` frames.

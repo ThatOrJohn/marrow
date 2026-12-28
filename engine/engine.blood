@@ -4,7 +4,7 @@
 /// as many threads as there are; `render` does it all on one, and both give the same samples.
 namespace engine
 
-const HELD: u64 = 256
+const HELD: u64 = 512
 /// Notes being recorded at once, and recorded notes waiting to be collected.
 const TAKES: u64 = 128
 const TAKEN: u64 = 1024
@@ -14,8 +14,8 @@ const NEVER: i64 = -4611686018427387904
 const TAILS: u64 = 64
 /// Besides the strips, what a stem can be: what comes back from the shared Delay and Reverb, or everything
 /// that goes into the master. The second is the sum of the others.
-pub const RETURNS: u64 = 19
-pub const SUM: u64 = 20
+pub const RETURNS: u64 = 35
+pub const SUM: u64 = 36
 /// Devices waiting for the engine to put them in place, and ones it is done with. The second is never
 /// full: `supply` empties it first, and by the next time no more can be done with than were waiting,
 /// changing or next in line.
@@ -36,15 +36,15 @@ pub const TEL_COUNT_IN: u64 = 3
 pub const TEL_MOD: u64 = 4
 pub const TEL_PEAK: u64 = 8
 /// Per track: the pattern playing plus one, or zero.
-pub const TEL_CLIP: u64 = 28
+pub const TEL_CLIP: u64 = 43
 /// Per track: how many bars into its pattern it is.
-pub const TEL_PART: u64 = 44
+pub const TEL_PART: u64 = 75
 /// Where automation is being read, in ticks, or -1 while it isn't.
-pub const TEL_SPOT: u64 = 60
+pub const TEL_SPOT: u64 = 107
 /// The modulators inside the focused strip's devices, by slot: see `Engine.shown_inner`.
-pub const TEL_INNER: u64 = 61
-pub const TEL_TRACK_SPOT: u64 = 103
-pub const TEL_COUNT: u64 = 119
+pub const TEL_INNER: u64 = 108
+pub const TEL_TRACK_SPOT: u64 = 150
+pub const TEL_COUNT: u64 = 182
 
 /// A sounding note, and what keeps it going: `ticks` more sequencer ticks, `frames` more frames of
 /// a preview, a `key` held down, or the `pedal`. It ends once none of them do.
@@ -213,16 +213,16 @@ pub struct Engine {
     /// Play the timeline, or loop the launched patterns.
     pub follow: bool = true
     /// Per track, the pattern playing and the one launched next, each plus one; zero is silence.
-    pub clip: [u64; 16] = [0; 16]
+    pub clip: [u64; 32] = [0; 32]
     capture_bar: u64
     priv live_span: u64 = 0
     priv scene: u64 = 1
-    priv restart: [bool; 17] = [false; 17]
+    priv restart: [bool; 33] = [false; 33]
     // Each row has its own source clock. The last clock drives the master, buses and tempo.
-    priv source: [f64; 17] = [-1.0; 17]
-    priv previous: [f64; 17] = [-1.0; 17]
-    pub track_spot: [f64; 16] = [-1.0; 16]
-    pub launched: [u64; 16] = [1; 16]
+    priv source: [f64; 33] = [-1.0; 33]
+    priv previous: [f64; 33] = [-1.0; 33]
+    pub track_spot: [f64; 32] = [-1.0; 32]
+    pub launched: [u64; 32] = [1; 32]
     /// What comes out: a strip, `RETURNS`, or `SUM`.
     priv stem: u64 = MASTER
     /// Per bus: its gain left and right, how much of it goes through the rack rather than past it, and how
@@ -232,13 +232,13 @@ pub struct Engine {
     priv bus_wet: [f32; 2] = [-1.0; 2]
     priv bus_apart: [f32; 2] = [-1.0; 2]
     /// How loud each track was in the last block.
-    priv keys: [f32; 16] = [0.0; 16]
+    priv keys: [f32; 32] = [0.0; 32]
     pub cycle_start: u64 = 0
     pub cycle_end: u64 = 0
     pub bar: u64 = 0
     /// Per track, how many bars into its pattern this bar is, and when that pass of it began.
-    pub part: [u64; 16] = [0; 16]
-    priv pass: [i64; 16] = [0; 16]
+    pub part: [u64; 32] = [0; 32]
+    priv pass: [i64; 32] = [0; 32]
     priv next_bar: u64 = 0
     /// When this bar began by `clock`, where that is in the song in ticks, and where the bar before
     /// it was. Bars that aren't part of the song are -1.
@@ -249,7 +249,7 @@ pub struct Engine {
     /// playback stops, so a fade-out doesn't spring back during the tail.
     pub spot: f64 = 0.0
     /// The control a hand is on, or `PARAMS` for none, and whether its moves are being recorded.
-    priv touched: u64 = 2128
+    priv touched: u64 = 3920
     priv writing: bool = false
     priv sweep: Sweep
     /// Where the hand was last seen, or -1 before the first look, with what value, and when that changed.
@@ -277,7 +277,7 @@ pub struct Engine {
     pub taping: bool = false
     pub mark: i64 = -1
     /// The track being recorded, or `MASTER` for none.
-    pub rec: u64 = 16
+    pub rec: u64 = 32
     priv quantize: u64 = 0
     priv takes: Vec<Take>
     priv skips: Vec<Skip>
@@ -304,8 +304,8 @@ pub struct Engine {
     priv click_pitch: f32 = 0.0
     pub mods: [f32; 4] = [0.0; 4]
     /// Per strip, for the modulators inside its devices.
-    pulse: [Pulse; 19] = [Pulse {}; 19]
-    pub peak: [f32; 19] = [0.0; 19]
+    pulse: [Pulse; 35] = [Pulse {}; 35]
+    pub peak: [f32; 35] = [0.0; 35]
 }
 
 pub fn Engine.new(project: Project) -> Engine {
@@ -378,12 +378,12 @@ priv fn Engine.rewind(mut e: Engine, count_in: u64) {
     e.step_at = 0.0
     e.beats = 0.0
     e.next_bar = e.cue
-    e.source = [-1.0; 17]
-    e.previous = [-1.0; 17]
+    e.source = [-1.0; 33]
+    e.previous = [-1.0; 33]
     e.bar_spot = -1.0
     e.was_spot = -1.0
     e.spot = e.next_spot()
-    e.clip = [0; 16]
+    e.clip = [0; 32]
     e.skips.clear()
 }
 
@@ -419,12 +419,13 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
         }
         .Live(span) => if span == 0 || span == 1 || span == 2 || span == 4 || span == 8 {
             e.live_span = span
-            e.restart = [true; 17]
+            e.restart = [true; 33]
         }
-        .Scene(v) => if v <= PATTERNS { e.scene = v; e.restart = [true; 17]; for t in 0..TRACKS { e.launched[t] = v } }
+        .Scene(v) => if v <= PATTERNS { e.scene = v; e.restart = [true; 33]; for t in 0..TRACKS { e.launched[t] = v } }
         .Capture(on) => {
             if on { e.capture_bar = 0 } else { e.finish_capture() }
         }
+        .CaptureAt(bar) => if bar < BARS { e.capture_bar = bar }
         .Launch { t, v } => if t < TRACKS && v <= PATTERNS {
             e.launched[t] = v
             e.restart[t] = true
@@ -903,7 +904,7 @@ priv fn Engine.start_bar(mut e: Engine, at: u64) {
             e.hand_over(.Source { t, bar: e.capture_bar, from })
         }
     }
-    e.restart = [false; 17]
+    e.restart = [false; 33]
     e.bar_spot = e.source[MASTER]
     e.bar_clock = e.clock
     e.bar = e.next_bar

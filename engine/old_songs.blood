@@ -128,14 +128,28 @@ priv fn Project.take_cells(mut p: Project, cells: [u64]) {
     }
 }
 
-/// Before version 8, a rack was a mixer, an instrument and three effects, all on the main chain.
-const V7_SLOTS: u64 = 5
+/// Before version 14 a song had 16 tracks and 64 bars. The master came right after the tracks, then the buses.
+const V13_TRACKS: u64 = 16
+const V13_BARS: u64 = 64
+const V13_STRIPS: u64 = 19
+const V13_PARAMS: u64 = 2128
+const V13_CLIPS: u64 = 128
+/// Where `settings` had each track's bus, the markers and the limiter, and how many settings there were.
+const V13_ROUTE: u64 = 16
+const V13_MARKER: u64 = 32
+const V13_LIMIT: u64 = 96
+const V13_SETTINGS: u64 = 97
 /// Before version 12 there were no strips for buses.
 const V11_STRIPS: u64 = 17
 const V11_PARAMS: u64 = 1904
 /// Where version 11 kept the buses' levels, in percent, among `settings`.
 const V11_BUS: u64 = 96
+/// Before version 8, a rack was a mixer, an instrument and three effects, all on the main chain.
+const V7_SLOTS: u64 = 5
 const V7_PARAMS: u64 = 680
+
+/// Where a strip from before version 14 is now: the master and the buses made way for more tracks.
+priv fn moved_strip(strip: u64) -> u64 { if strip < V13_TRACKS { strip } else { strip - V13_TRACKS + MASTER } }
 
 /// The knobs' lanes as version 7 had them, and an empty one for the tempo.
 priv fn with_tempo(old: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
@@ -151,42 +165,109 @@ priv fn no_lanes() -> Vec<Vec<Point>> {
     out
 }
 
-/// Gives a song whose racks have version 7's size today's, or returns false if they don't have that size.
-/// The tempo's map is worked out anew, because its lane moves.
-priv fn Project.widen(mut p: Project) -> bool {
-    if p.devices.len() != V11_STRIPS * V7_SLOTS || p.params.len() != V7_PARAMS { return false }
-    if p.depth.len() != MODS * V7_PARAMS || p.lanes.len() != V7_PARAMS + 1 { return false }
+/// Gives a song with `strips` strips of `slots` rack slots each today's size, or returns false if it doesn't
+/// have the size it should. What earlier versions left out starts as it does in a new song.
+priv fn Project.regrow(mut p: Project, strips: u64, slots: u64) -> bool {
+    let places = strips * slots
+    if p.devices.len() != places || p.params.len() != places * KNOBS { return false }
+    if p.depth.len() != MODS * places * KNOBS || p.lanes.len() != places * KNOBS + 1 { return false }
+    if p.timeline.len() != V13_TRACKS * V13_BARS || p.mute.len() != V13_TRACKS || p.solo.len() != V13_TRACKS { return false }
+    // The oldest formats had none of these three, so the caller took them from a new song.
+    if p.notes.len() != V13_CLIPS && p.notes.len() != CLIPS { return false }
+    if p.bars.len() != V13_CLIPS && p.bars.len() != CLIPS { return false }
+    if p.samples.len() != V13_TRACKS && p.samples.len() != TRACKS { return false }
+    // Version 7 and earlier had no branches, no groups and nothing inside a device.
+    let bare = slots == V7_SLOTS
+    if !bare {
+        if p.branch.len() != places || p.group.len() != places { return false }
+        if p.inner_depth.len() != places * INNER * KNOBS || p.inner_shape.len() != places * INNER || p.inner_rate.len() != places * INNER { return false }
+    }
     let new = Project.empty()
-    for strip in 0..V11_STRIPS {
-        for slot in 0..V7_SLOTS {
-            new.devices[strip * SLOTS + slot] = p.devices[strip * V7_SLOTS + slot]
+    for strip in 0..strips {
+        for slot in 0..slots {
+            let (to, from) = (moved_strip(strip) * SLOTS + slot, strip * slots + slot)
+            new.devices[to] = p.devices[from]
             for k in 0..KNOBS {
-                let (to, from) = (param(strip, slot, k), (strip * V7_SLOTS + slot) * KNOBS + k)
-                new.params[to] = p.params[from]
-                new.lanes[to] = p.lanes[from].clone()
-                for m in 0..MODS { new.depth[m * PARAMS + to] = p.depth[m * V7_PARAMS + from] }
+                let (x, y) = (to * KNOBS + k, from * KNOBS + k)
+                new.params[x] = p.params[y]
+                new.lanes[x] = p.lanes[y].clone()
+                for m in 0..MODS { new.depth[m * PARAMS + x] = p.depth[m * places * KNOBS + y] }
+            }
+            if bare { continue }
+            new.branch[to] = p.branch[from]
+            new.group[to] = p.group[from]
+            for i in 0..INNER {
+                new.inner_shape[to * INNER + i] = p.inner_shape[from * INNER + i]
+                new.inner_rate[to * INNER + i] = p.inner_rate[from * INNER + i]
+                for k in 0..KNOBS { new.inner_depth[(to * INNER + i) * KNOBS + k] = p.inner_depth[(from * INNER + i) * KNOBS + k] }
             }
         }
     }
-    new.lanes[TEMPO] = p.lanes[V7_PARAMS].clone()
+    new.lanes[TEMPO] = p.lanes[places * KNOBS].clone()
+    for t in 0..V13_TRACKS {
+        new.mute[t] = p.mute[t]
+        new.solo[t] = p.solo[t]
+        for bar in 0..V13_BARS { new.timeline[t * BARS + bar] = p.timeline[t * V13_BARS + bar] }
+    }
     p.devices = new.devices.clone()
     p.branch = new.branch.clone()
+    p.group = new.group.clone()
     p.params = new.params.clone()
     p.depth = new.depth.clone()
     p.lanes = new.lanes.clone()
-    p.bare_inners()
+    p.inner_depth = new.inner_depth.clone()
+    p.inner_shape = new.inner_shape.clone()
+    p.inner_rate = new.inner_rate.clone()
+    p.timeline = new.timeline.clone()
+    p.mute = new.mute.clone()
+    p.solo = new.solo.clone()
+    while p.notes.len() < CLIPS { p.notes.push([]) }
+    while p.bars.len() < CLIPS { p.bars.push(1) }
+    while p.samples.len() < TRACKS { p.samples.push(0) }
+    true
+}
+
+/// Gives the order of tracks and the settings today's size. `limit` is whether the master's limiter is on.
+priv fn Project.regrow_session(mut p: Project, limit: u64) -> bool {
+    if p.order.len() != V13_TRACKS || p.settings.len() < V13_LIMIT { return false }
+    for t in V13_TRACKS..TRACKS { p.order.push(t) }
+    let new: Vec<u64> = Vec.filled(SETTINGS, 0)
+    for t in 0..V13_TRACKS {
+        new[LABEL + t] = p.settings[t]
+        new[ROUTE + t] = p.settings[V13_ROUTE + t]
+    }
+    for bar in 0..V13_BARS { new[MARKER + bar] = p.settings[V13_MARKER + bar] }
+    new[LIMIT] = limit
+    p.settings = move new
+    true
+}
+
+/// A Duck's Key spreads the tracks over its knob, and there are twice as many now.
+priv fn Project.renew_keys(mut p: Project) {
+    for i in 0..p.devices.len() {
+        if i % SLOTS < 2 || p.devices[i] != DUCK { continue }
+        let at = i * KNOBS + 1
+        p.params[at] = p.params[at] * 0.5
+        for j in 0..p.lanes[at].len() { p.lanes[at][j] = Point { at: p.lanes[at][j].at, v: p.lanes[at][j].v / 2 } }
+        for m in 0..MODS { p.depth[m * PARAMS + at] = p.depth[m * PARAMS + at] * 0.5 }
+        for n in 0..INNER { let d = (i * INNER + n) * KNOBS + 1; p.inner_depth[d] = p.inner_depth[d] * 0.5 }
+    }
+}
+
+/// `widen` is `regrow` for a song from version 7 or earlier.
+priv fn Project.widen(mut p: Project) -> bool {
+    if !p.regrow(V11_STRIPS, V7_SLOTS) { return false }
     p.init_session()
-    p.group = new.group.clone()
     p.renew_ducks()
+    // The tempo's map is worked out anew, because its lane moves.
     p.retime()
     true
 }
 
-/// The same song as version 7 stored it, for testing that such songs open. What didn't fit then is lost.
-pub fn Project.as_v7(p: Project) -> Project {
+/// The same song as version 13 stored it, for testing. What didn't fit then is lost.
+pub fn Project.as_v13(p: Project) -> Project {
     let old = p.clone()
-    old.version = 7
-    old.master_au = ""
+    old.version = 13
     old.devices.clear()
     old.branch.clear()
     old.group.clear()
@@ -198,19 +279,78 @@ pub fn Project.as_v7(p: Project) -> Project {
     old.inner_depth.clear()
     old.inner_shape.clear()
     old.inner_rate.clear()
-    for strip in 0..V11_STRIPS {
-        for slot in 0..V7_SLOTS {
-            old.devices.push(p.device(strip, slot))
+    old.timeline.clear()
+    old.settings.clear()
+    old.order.clear()
+    old.mute.truncate(V13_TRACKS)
+    old.solo.truncate(V13_TRACKS)
+    old.samples.truncate(V13_TRACKS)
+    old.notes.truncate(V13_CLIPS)
+    old.bars.truncate(V13_CLIPS)
+    for i in 0..old.regions.len() { if old.regions[i].track >= V13_TRACKS { old.regions[i] = Region {} } }
+    for t in p.order { if t < V13_TRACKS { old.order.push(t) } }
+    for t in 0..V13_TRACKS { for bar in 0..V13_BARS { old.timeline.push(p.timeline[t * BARS + bar]) } }
+    for i in [LABEL, ROUTE] { for t in 0..V13_TRACKS { old.settings.push(p.settings[i + t]) } }
+    for bar in 0..V13_BARS { old.settings.push(p.settings[MARKER + bar]) }
+    old.settings.push(p.settings[LIMIT])
+    for strip in 0..V13_STRIPS {
+        for slot in 0..SLOTS {
+            let at = moved_strip(strip) * SLOTS + slot
+            old.devices.push(p.devices[at])
+            old.branch.push(p.branch[at])
+            old.group.push(p.group[at])
             for k in 0..KNOBS {
-                old.params.push(p.params[param(strip, slot, k)])
-                old.lanes.push(p.lanes[param(strip, slot, k)].clone())
+                // A Duck's Key went twice as far for each track.
+                let key = slot >= 2 && k == 1 && p.devices[at] == DUCK
+                old.params.push(if key { p.params[at * KNOBS + k] * 2.0 } else { p.params[at * KNOBS + k] })
+                old.lanes.push(p.lanes[at * KNOBS + k].clone())
+            }
+            for i in 0..INNER {
+                old.inner_shape.push(p.inner_shape[at * INNER + i])
+                old.inner_rate.push(p.inner_rate[at * INNER + i])
+                for k in 0..KNOBS { old.inner_depth.push(p.inner_depth[(at * INNER + i) * KNOBS + k]) }
             }
         }
     }
     for m in 0..MODS {
-        for strip in 0..V11_STRIPS { for i in 0..V7_SLOTS * KNOBS { old.depth.push(p.depth[m * PARAMS + param(strip, 0, i)]) } }
+        for strip in 0..V13_STRIPS { for i in 0..SLOTS * KNOBS { old.depth.push(p.depth[m * PARAMS + moved_strip(strip) * SLOTS * KNOBS + i]) } }
     }
     old.lanes.push(p.lanes[TEMPO].clone())
+    old
+}
+
+/// The same song as version 7 stored it, for testing that such songs open. What didn't fit then is lost.
+pub fn Project.as_v7(p: Project) -> Project {
+    let full = p.as_v13()
+    let old = full.clone()
+    old.version = 7
+    old.master_au = ""
+    old.order.clear()
+    old.settings.clear()
+    old.labels.clear()
+    old.devices.clear()
+    old.branch.clear()
+    old.group.clear()
+    old.params.clear()
+    old.depth.clear()
+    old.lanes.clear()
+    old.inner_depth.clear()
+    old.inner_shape.clear()
+    old.inner_rate.clear()
+    for strip in 0..V11_STRIPS {
+        for slot in 0..V7_SLOTS {
+            let at = strip * SLOTS + slot
+            old.devices.push(full.devices[at])
+            for k in 0..KNOBS {
+                old.params.push(full.params[at * KNOBS + k])
+                old.lanes.push(full.lanes[at * KNOBS + k].clone())
+            }
+        }
+    }
+    for m in 0..MODS {
+        for strip in 0..V11_STRIPS { for i in 0..V7_SLOTS * KNOBS { old.depth.push(full.depth[m * V13_PARAMS + strip * SLOTS * KNOBS + i]) } }
+    }
+    old.lanes.push(full.lanes[V13_PARAMS].clone())
     old
 }
 
@@ -228,56 +368,35 @@ priv fn Project.renew_ducks(mut p: Project) {
     }
 }
 
-/// Gives a song from version 8 to 11 strips for its buses, or returns false if it has the wrong size.
-priv fn Project.add_buses(mut p: Project) -> bool {
-    let slots = V11_STRIPS * SLOTS
-    if p.devices.len() != slots || p.branch.len() != slots || p.group.len() != slots { return false }
-    if p.params.len() != V11_PARAMS || p.depth.len() != MODS * V11_PARAMS || p.lanes.len() != V11_PARAMS + 1 { return false }
-    if p.inner_depth.len() != slots * INNER * KNOBS || p.inner_shape.len() != slots * INNER || p.inner_rate.len() != slots * INNER { return false }
-    let new = Project.empty()
-    // Buses come last, so everything that goes by strip only gets longer.
-    p.devices.append_copy(new.devices.slice(slots, STRIPS * SLOTS))
-    p.branch.append_copy(new.branch.slice(slots, STRIPS * SLOTS))
-    p.group.append_copy(new.group.slice(slots, STRIPS * SLOTS))
-    p.params.append_copy(new.params.slice(V11_PARAMS, PARAMS))
-    p.inner_depth.append_copy(new.inner_depth.slice(slots * INNER * KNOBS, INNERS * KNOBS))
-    p.inner_shape.append_copy(new.inner_shape.slice(slots * INNER, INNERS))
-    p.inner_rate.append_copy(new.inner_rate.slice(slots * INNER, INNERS))
-    for m in 0..MODS { for i in 0..V11_PARAMS { new.depth[m * PARAMS + i] = p.depth[m * V11_PARAMS + i] } }
-    p.depth = new.depth.clone()
-    for i in 0..V11_PARAMS { new.lanes[i] = p.lanes[i].clone() }
-    new.lanes[TEMPO] = p.lanes[V11_PARAMS].clone()
-    p.lanes = new.lanes.clone()
-    p.renew_ducks()
-    true
-}
-
 /// The same song in the current format, or `.None` if it isn't a sound version 10 or 11 song. Version 10 had
 /// no names, markers or buses.
 pub fn Project.from_v11(old: Project) -> Option<Project> {
     if old.version != 10 && old.version != 11 { return .None }
     let p = old.clone()
-    if !p.add_buses() { return .None }
+    if !p.regrow(V11_STRIPS, SLOTS) { return .None }
+    p.renew_ducks()
     if p.version == 10 { p.init_session() } else {
         if p.settings.len() != V11_BUS + BUSES { return .None }
         for b in 0..BUSES {
             if p.settings[V11_BUS + b] > 150 { return .None }
             p.params[param(BUS + b, 0, 0)] = p.settings[V11_BUS + b].to_f32() / 150.0
         }
-        p.settings.truncate(V11_BUS)
-        p.settings.push(0)
-        p.version = 13
+        if !p.regrow_session(0) { return .None }
+        p.version = 14
     }
     p.retime()
     if p.valid() { .Some(p) } else { .None }
 }
 
-/// The same song in the current format, or `.None` if it isn't a sound version 12 song, which had no master Audio Unit.
-pub fn Project.from_v12(old: Project) -> Option<Project> {
-    if old.version != 12 || old.lanes.len() != LANES { return .None }
+/// The same song in the current format, or `.None` if it isn't a sound version 12 or 13 song. Version 12 had no
+/// master Audio Unit, and both had fewer tracks and bars.
+pub fn Project.from_v13(old: Project) -> Option<Project> {
+    if (old.version != 12 && old.version != 13) || old.settings.len() != V13_SETTINGS { return .None }
     let p = old.clone()
-    p.version = 13
-    p.master_au = ""
+    if !p.regrow(V13_STRIPS, SLOTS) || !p.regrow_session(old.settings[V13_LIMIT]) { return .None }
+    p.renew_keys()
+    if p.version == 12 { p.master_au = "" }
+    p.version = 14
     // Whatever the file says about the tempo's map, the lane decides.
     p.retime()
     if p.valid() { .Some(p) } else { .None }
@@ -285,7 +404,8 @@ pub fn Project.from_v12(old: Project) -> Option<Project> {
 
 /// The same song as version 11 stored it, before buses had racks, for testing. What didn't fit then is lost.
 pub fn Project.as_v11(p: Project) -> Project {
-    let old = p.clone()
+    let full = p.as_v13()
+    let old = full.clone()
     let slots = V11_STRIPS * SLOTS
     old.version = 11
     old.master_au = ""
@@ -296,12 +416,9 @@ pub fn Project.as_v11(p: Project) -> Project {
     old.inner_depth.truncate(slots * INNER * KNOBS)
     old.inner_shape.truncate(slots * INNER)
     old.inner_rate.truncate(slots * INNER)
-    old.paces.clear()
-    old.starts.clear()
     old.depth.clear()
-    old.lanes.clear()
-    for m in 0..MODS { for i in 0..V11_PARAMS { old.depth.push(p.depth[m * PARAMS + i]) } }
-    for i in 0..V11_PARAMS { old.lanes.push(p.lanes[i].clone()) }
+    old.lanes.truncate(V11_PARAMS)
+    for m in 0..MODS { for i in 0..V11_PARAMS { old.depth.push(full.depth[m * V13_PARAMS + i]) } }
     old.lanes.push(p.lanes[TEMPO].clone())
     old.settings.truncate(V11_BUS)
     for b in 0..BUSES { old.settings.push((p.params[param(BUS + b, 0, 0)] * 150.0 + 0.5).to_u64()) }
@@ -349,7 +466,8 @@ pub fn Project.from_v9(old: Project) -> Option<Project> {
         p.inner_shape = new.inner_shape.slice(0, V11_STRIPS * SLOTS * INNER)
         p.inner_rate = new.inner_rate.slice(0, V11_STRIPS * SLOTS * INNER)
     }
-    if !p.add_buses() { return .None }
+    if !p.regrow(V11_STRIPS, SLOTS) { return .None }
+    p.renew_ducks()
     p.init_session()
     // Whatever the file says about the tempo's map, the lane decides.
     p.retime()

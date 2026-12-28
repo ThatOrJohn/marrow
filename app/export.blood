@@ -131,6 +131,40 @@ fn ask_for_wav(mut s: State) needs { device.Sys } {
     }
 }
 
+/// Asks where to put a MIDI file of the song. Waits for the answer.
+fn ask_for_midi(mut s: State) needs { device.Sys, std.sys.Fs } {
+    if s.export is .Some(_) || !can_export(mut s) { return }
+    let home = std.bytes.of_str(s.home)
+    let name = std.bytes.of_str(s.plain_song_name())
+    if path_from({ mut buf => device.Sys.name_midi(home, name, mut buf) }) is .Some(path) { write_midi(mut s, path) }
+}
+
+/// Writes the song's notes to a MIDI file at `path`, and says what such a file can't hold. This takes no time to
+/// speak of, so the window does it.
+pub fn write_midi(mut s: State, path: str) needs { std.sys.Fs } {
+    let lower = std.text.ascii_lower_str(path)
+    let to = if lower.ends_with(".mid") || lower.ends_with(".midi") { path.clone() } else { "$path.mid" }
+    let names: Vec<str> = []
+    for t in 0..engine.TRACKS { names.push(strip_name(s.song, t)) }
+    let got = s.song.midi_file(names)
+    if got.notes == 0 {
+        s.notice = "No notes are on the timeline, so there is nothing to put in a MIDI file."
+        return
+    }
+    let parts = to.split("/")
+    let name = parts[parts.len() - 1].clone()
+    let done = try { std.sys.Fs.write(to, got.bytes)?; true } catch { _ => false }
+    if !done {
+        s.notice = "Couldn't write $name. Check that there is room on the disk, or choose another folder."
+        return
+    }
+    let left: Vec<str> = []
+    if got.audio > 0 { left.push(if got.audio == 1 { "1 audio track" } else { "${got.audio} audio tracks" }) }
+    if got.slides > 0 { left.push(if got.slides == 1 { "1 slide" } else { "${got.slides} slides" }) }
+    let out = if left.is_empty() { "" } else { if left.len() == 1 { " Left out: ${left[0]}." } else { " Left out: ${left[0]} and ${left[1]}." } }
+    s.notice = "Made $name: ${got.notes} notes on ${got.tracks} ${if got.tracks == 1 { "track" } else { "tracks" }}.$out"
+}
+
 /// Whether there is a finished song to export. If not, says why.
 priv fn can_export(mut s: State) -> bool {
     if s.unfinished() {

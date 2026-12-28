@@ -214,10 +214,10 @@ test "a recording stops where the song has no more bars" {
     p.apply(.Tempo(240.0))
     let e = Engine.new(p)
     let lanes = Lanes.new(p)
-    e.apply(lanes, .Seek(62))
+    e.apply(lanes, .Seek(BARS - 2))
     e.apply(lanes, .Record { t: 1, on: true })
     let _ = frames_of(mut e, lanes, 48000 * 4)
-    assert e.taken == [.Began(62), .Record { t: 1, on: false }]
+    assert e.taken == [.Began(BARS - 2), .Record { t: 1, on: false }]
     lanes.close()
 }
 
@@ -286,7 +286,7 @@ test "regions are checked, tidied, and cleared for a new track" {
     p.apply(.Region { r: 8, part: .Len, v: 0 })
     p.apply(.Sample { t: 4, v: 1 })
     assert p.valid()
-    for c in [Cmd.Region { r: REGIONS, part: .Len, v: 1 }, .Region { r: 7, part: .Track, v: 16 }, .Region { r: 7, part: .Gain, v: 841 }, .Sample { t: 16, v: 1 }] {
+    for c in [Cmd.Region { r: REGIONS, part: .Len, v: 1 }, .Region { r: 7, part: .Track, v: TRACKS }, .Region { r: 7, part: .Gain, v: 841 }, .Sample { t: TRACKS, v: 1 }] {
         let q = p.clone()
         q.apply(c)
         assert q == p
@@ -358,7 +358,7 @@ test "Live launches audio and track automation independently, and prints what pl
     let rest = frames_of(mut e, lanes, 144000)
     assert e.eff[master] > 0.45 && e.eff[bus] > 0.45 && e.eff[level] == p.params[level]
     assert loudest(rest[100000..]) < 0.001
-    let .Some(edits) = p.performance(e.taken, 2) else { assert false; return }
+    let .Some(edits) = p.performance(e.taken, 0, 2) else { assert false; return }
     for c in edits { p.apply(c) }
     assert p.regions[0].at == BEAT && p.regions[0].from == 200 && p.regions[0].gain == 570
     assert p.regions[0].fade_in == 120 && p.regions[0].fade_out == 80
@@ -387,7 +387,7 @@ test "Live can start inside a long region, loop two bars and stop on the downbea
     e.apply(lanes, .Scene(0))
     let end = frames_of(mut e, lanes, 96000)
     assert loudest(end[180000..]) < 0.001
-    let .Some(edits) = p.performance(e.taken, 4) else { assert false; return }
+    let .Some(edits) = p.performance(e.taken, 0, 4) else { assert false; return }
     for c in edits { p.apply(c) }
     assert p.regions[0].from == 192000 && p.regions[0].len == 192000
     assert p.regions[1].from == 192000 && p.regions[1].len == 96000 && p.regions[1].at == BAR * 2
@@ -418,10 +418,10 @@ test "Live rejects a capture that would overflow audio slots or a lane" {
         for t in [1u64, MASTER] { take.push(.Source { t, bar, from: 2 }) }
     }
     for i in 0..REGIONS { put(mut p, i, Region { track: 1, at: 2 * BAR, len: 480 }) }
-    assert p.performance(take, 2) is .None
+    assert p.performance(take, 0, 2) is .None
     let q = tape()
     for i in 0..POINTS { q.apply(.Point { p: param(1, 0, 0), at: BAR * 2 + i, v: i }) }
-    assert q.performance(take, 2) is .None
+    assert q.performance(take, 0, 2) is .None
 }
 
 test "capture preserves later audio and pins ramps on both sides of a jump" {
@@ -430,7 +430,7 @@ test "capture preserves later audio and pins ramps on both sides of a jump" {
     let k = param(1, 0, 1)
     p.apply(.Point { p: k, at: 0, v: 0 })
     p.apply(.Point { p: k, at: BAR * 4, v: 61440 })
-    let .Some(edits) = p.performance([.Source { t: 1, bar: 0, from: 2 }, .Source { t: MASTER, bar: 0, from: 0 }], 1) else { assert false; return }
+    let .Some(edits) = p.performance([.Source { t: 1, bar: 0, from: 2 }, .Source { t: MASTER, bar: 0, from: 0 }], 0, 1) else { assert false; return }
     for c in edits { p.apply(c) }
     assert p.regions[0].at == BAR && p.regions[0].from == 96000 && p.regions[0].len == 192000
     assert p.regions[1].at == 0 && p.regions[1].from == 192000 && p.regions[1].len == 96000
@@ -444,7 +444,7 @@ test "the scene clock limits a captured audio pad from a slower section" {
     p.apply(.Point { p: TEMPO, at: 0, v: 80 * BPM })
     p.apply(.Point { p: TEMPO, at: BAR - 1, v: 80 * BPM })
     p.apply(.Point { p: TEMPO, at: BAR, v: 200 * BPM })
-    let .Some(edits) = p.performance([.Source { t: 1, bar: 0, from: 0 }, .Source { t: MASTER, bar: 0, from: 1 }], 1) else { assert false; return }
+    let .Some(edits) = p.performance([.Source { t: 1, bar: 0, from: 0 }, .Source { t: MASTER, bar: 0, from: 1 }], 0, 1) else { assert false; return }
     for c in edits { p.apply(c) }
     assert p.regions[0].len == 48000 && p.tempo_at(0.0) == 240.0 && p.valid()
 }

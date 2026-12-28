@@ -1,0 +1,73 @@
+/// Which tracks are on show. A song can have more tracks than fit, so the track list, the timeline, the Live
+/// pads and the mixer all show the same run of them, and scroll together.
+namespace app
+
+/// The most tracks on show at once. Any more, and their rows would be too low to hit.
+pub const ROWS: u64 = 16
+
+/// The used tracks, from top to bottom.
+priv fn State.all_rows(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in s.song.order { if s.song.used(t) { out.push(t) } }
+    out
+}
+
+/// How many tracks are above those on show.
+pub fn State.first_row(s: State) -> u64 {
+    let n = track_count(s.song)
+    std.num.min(s.row_top, n - std.num.min(n, ROWS))
+}
+
+/// The tracks on show, from top to bottom.
+pub fn State.rows(s: State) -> Vec<u64> {
+    let all = s.all_rows()
+    let first = s.first_row()
+    all.slice(first, std.num.min(first + ROWS, all.len()))
+}
+
+/// Which row track `t` is on, if it is on show.
+pub fn State.row_of_track(s: State, t: u64) -> Option<u64> {
+    let i: u64 = 0
+    for x in s.rows() {
+        if x == t { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// Scrolls as little as it takes to put track `t` on show.
+fn show_track(mut s: State, t: u64) {
+    let i: u64 = 0
+    for x in s.all_rows() {
+        if x == t {
+            let first = s.first_row()
+            s.row_top = if i < first { i } else if i >= first + ROWS { i + 1 - ROWS } else { first }
+            return
+        }
+        i += 1
+    }
+}
+
+/// Scrolls the tracks by `rows`, and the timeline by `bars`. Parts of either add up.
+fn scroll_rows(mut s: State, bars: f32, rows: f32) {
+    let y = s.rows_scrolled + rows
+    let down = y.to_i64()
+    s.rows_scrolled = y - down.to_f32()
+    let most = track_count(s.song) - s.rows().len()
+    s.row_top = std.num.clamp(s.first_row().to_i64() + down, 0, most.to_i64()).to_u64()
+    // The bars stay put under a drag, which is fitted to them, and in a lesson, which points at them.
+    if s.page != .Arrange || !(s.gesture is .None) || s.lesson is .Some(_) { return }
+    let x = s.bars_scrolled + bars
+    let along = x.to_i64()
+    s.bars_scrolled = x - along.to_f32()
+    let last = engine.BARS - s.arrange_bars()
+    s.origin = std.num.clamp(std.num.min(s.origin, last).to_i64() + along, 0, last.to_i64()).to_u64()
+}
+
+/// "5–20/24", or `.None` if every track is on show.
+fn State.rows_text(s: State) -> Option<str> {
+    let n = track_count(s.song)
+    if n <= ROWS { return .None }
+    let first = s.first_row()
+    .Some("${first + 1}–${first + ROWS}/$n")
+}

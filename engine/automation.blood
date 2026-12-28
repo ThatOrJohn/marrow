@@ -4,7 +4,7 @@
 namespace engine
 
 /// Ticks in the longest song.
-pub const SONG_TICKS: u64 = 245760
+pub const SONG_TICKS: u64 = 983040
 /// The most points a lane holds. The engine sets this much aside, so edits never allocate there.
 pub const POINTS: u64 = 1024
 /// A point's value at the top of the knob.

@@ -100,6 +100,8 @@ pub enum Msg {
     /// The header is MASTER. The column after the last scene stops a row.
     FocusLive { t: u64, col: u64, dy: i64 }
     Capture
+    /// Capture over the start of the song, or after its end.
+    CaptureWhere
     LiveSpan
     /// Play the timeline, or loop each track's current pattern.
     Follow(bool)
@@ -150,6 +152,9 @@ pub enum Msg {
     Context(u64)
     Command(u64)
     Stems
+    ExportMidi
+    /// Scroll the tracks and the timeline.
+    Browse { bars: f32, rows: f32 }
     ClipDown { t: u64, bar: u64 }
     ClipMove { t: u64, bar: u64 }
     /// Move the bar cursor in Arrange by bars and visible rows. The first press only shows it.
@@ -291,10 +296,17 @@ pub struct State {
     /// The selected strip: a track, or `engine.MASTER`.
     pub track: u64
     /// Per track, the pattern it edits and loops.
-    pub pattern: [u64; 16] = [0; 16]
-    pub stopped: [bool; 16] = [false; 16]
+    pub pattern: [u64; 32] = [0; 32]
+    pub stopped: [bool; 32] = [false; 32]
     pub capturing: bool = false
+    /// The bar after the last one captured, and the first one.
     pub printed: u64 = 0
+    pub printed_from: u64 = 0
+    pub capture_after: bool = false
+    /// Tracks scrolled past, and the parts of a row and a bar still to scroll: see `State.first_row`.
+    pub row_top: u64 = 0
+    priv rows_scrolled: f32 = 0.0
+    priv bars_scrolled: f32 = 0.0
     pub live_span: u64 = 1
     pub launching: bool = false
     priv performance: Vec<engine.Cmd> = []
@@ -391,7 +403,7 @@ pub struct State {
     supplied: bool = false
     pub ticking: bool = false
     priv quiet_ticks: u64 = 0
-    pub tel: [f32; 119] = [0.0; 119]
+    pub tel: [f32; 182] = [0.0; 182]
     /// Recording, as far as the player is concerned.
     pub recording: bool = false
     /// From pressing Record until the engine has handed over the last note.
@@ -583,15 +595,18 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
                 halt(mut s)
                 s.capturing = false
                 s.taking = false
-                if s.printed == 0 {
+                if s.printed == s.printed_from {
                     s.notice = "Stopped before the first bar."
                     finish_live_lesson_take(mut s)
-                } else if s.song.performance(s.performance, s.printed) is .Some(edits) {
+                } else if s.song.performance(s.performance, s.printed_from, s.printed) is .Some(edits) {
                     for change in edits { if make(mut s, change) is .Some(back) { s.take.push(back) } }
                     if !s.take.is_empty() { s.undo.push(std.mem.replace(mut s.take, [])) }
                     s.clip = .None
                     s.psel.clear()
-                    s.notice = "Captured ${s.printed} bars. Choose Song to hear the timeline."
+                    if s.printed_from == 0 { s.notice = "Captured ${s.printed} bars. Choose Song to hear the timeline." } else {
+                        seek(mut s, s.printed_from)
+                        s.notice = "Captured bars ${s.printed_from + 1} to ${s.printed}, after the song. Choose Song to hear them."
+                    }
                     finish_live_lesson_take(mut s)
                 } else {
                     s.notice = "Capture didn't fit. Try fewer bars or simplify the clips and lanes. The song is unchanged."
@@ -617,7 +632,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
 /// Whether `msg` would get in a recording's way, so that it has to end first.
 priv fn ends_recording(msg: Msg) -> bool {
     match msg {
-        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .Context(_) => true
+        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
         .PutNote | .Stretch(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
@@ -836,6 +851,19 @@ fn drop_picks(mut s: State) {
     s.gesture = .None
 }
 
+/// The bar that a capture would start writing at, or `.None` if the song is full. After the song also means
+/// after the bars that the scenes play, so a take can't write over what its own pads read.
+pub fn State.capture_from(s: State) -> Option<u64> {
+    if !s.capture_after || s.lesson is .Some(_) { return .Some(0) }
+    let bar = std.num.max(s.song.length(), engine.PATTERNS * s.live_span)
+    if bar < engine.BARS { .Some(bar) } else { .None }
+}
+
+/// What the button that changes how much of the song a lane shows says.
+pub fn State.span_name(s: State) -> str {
+    if s.span == engine.BARS || (s.span == 64 && s.song.length() <= 64) { "Show all" } else { "Show ${s.span} bars" }
+}
+
 /// Start a new pass at bar one, so multi-bar clips replay in phase.
 priv fn capture(mut s: State) needs { device.Sys } {
     if s.capturing { halt(mut s); return }
@@ -844,17 +872,22 @@ priv fn capture(mut s: State) needs { device.Sys } {
         s.notice = "Finish recording and connect an audio output to capture a performance."
         return
     }
+    let .Some(from) = s.capture_from() else {
+        s.notice = "There are no bars left after the song. Capture from bar 1, or delete some bars first."
+        return
+    }
     halt(mut s)
     s.follow = false
     s.cue = 0
     send(mut s, .Seek(0))
-    s.printed = 0
+    s.printed = from
+    s.printed_from = from
     s.capturing = true
     s.taking = true
     s.playing = true
     send(mut s, .Follow(false))
     begin_live(mut s)
-    send(mut s, .Capture(true))
+    send(mut s, .CaptureAt(from))
     send(mut s, .Play(true))
 }
 
@@ -904,7 +937,14 @@ priv fn step_knob(mut s: State, p: u64, by: i32) needs { device.Sys, std.sys.Fs 
     } else if !s.sweeping { open_step(mut s) }
     let .Knob { from, .. } = s.gesture else { return }
     let now = if s.key_hold > 0 { s.reads(p) } else { from }
-    move_knob(mut s, p, now, by.to_f32() / 100.0)
+    let step = by.to_f32() / 100.0
+    let (strip, slot) = (p / engine.KNOBS / engine.SLOTS, p / engine.KNOBS % engine.SLOTS)
+    if s.armed is .None && slot >= 2 && p % engine.KNOBS == 1 && s.song.device(strip, slot) == engine.DUCK {
+        // A Duck's Key goes from track to track, so that none is passed over.
+        let all = engine.TRACKS.to_f32()
+        step = (engine.key_of(now).to_f32() + (if by < 0 { -1.0 } else { 1.0 })) / all - now
+    }
+    move_knob(mut s, p, now, step)
     if s.touching && s.playing && (s.sweeping || !s.song.lanes[p].is_empty()) { s.key_hold = KEY_HOLD } else { s.gesture = .None }
     s.turning = .Some(p)
     s.left_control = false
@@ -926,6 +966,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
     let shown = s.on_show()
     let lane_shown = s.lane()
     let was_on = s.track
+    let rows_were = track_count(s.song)
     // Dragging a knob that refused the press mustn't wipe away the reason.
     let refused = s.gesture == .None && (msg is .DragTo(_) || msg is .Release)
     if !(msg is .Tick || msg is .Look || msg is .ToggleHelp || refused) { s.notice = "" }
@@ -933,7 +974,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
     if s.capturing {
         match msg {
             .Fire { .. } => if !s.playing { return }
-            .FocusLive { .. } | .Tick | .Look | .Capture | .ToggleHelp | .ToggleSoundCheck | .CheckInput | .CheckPlayback | .ToggleMetronome => ()
+            .FocusLive { .. } | .Browse { .. } | .Tick | .Look | .Capture | .ToggleHelp | .ToggleSoundCheck | .CheckInput | .CheckPlayback | .ToggleMetronome => ()
             .TogglePlay | .Record | .Escape | .LeaveKnob => { halt(mut s); return }
             .Close => halt(mut s)
             _ => { s.notice = "Stop capture before editing the song."; return }
@@ -964,7 +1005,9 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
                 if s.launching { begin_live(mut s) }
             }
         }
-        .FocusLive { t, col, dy } => cmds.focus(live_target(s, t, col, dy))
+        .FocusLive { t, col, dy } => cmds.focus(live_target(mut s, t, col, dy))
+        .Browse { bars, rows } => scroll_rows(mut s, bars, rows)
+        .CaptureWhere => s.capture_after = !s.capture_after
         .Fire { t, v } => fire(mut s, t, v)
         .Capture => {
             capture(mut s)
@@ -1085,6 +1128,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .ShowSlot(slot) => show_slot(mut s, slot)
         .Command(n) => command(mut s, n)
         .Stems => ask_stems(mut s)
+        .ExportMidi => ask_for_midi(mut s)
         .Context(t) => if t < engine.TRACKS && s.song.used(t) {
             s.track = t
             s.picking = .None
@@ -1205,7 +1249,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .NextSpan => {
             // Keep what is being heard, or would be, on show.
-            s.span = if s.span == 64 { 16 } else if s.span == 16 { 4 } else { 64 }
+            s.span = match s.span {
+                64 => 16
+                16 => 4
+                4 => if s.song.length() > 64 { engine.BARS } else { 64 }
+                _ => 64
+            }
             let bar = if s.playing && s.follow { s.tel[engine.TEL_BAR].to_u64() } else if s.lane_cursor() is .Some(x) { x.at / engine.BAR } else { s.cue }
             s.lane_left = std.num.min(bar / s.span * s.span, engine.BARS - s.span)
         }
@@ -1380,6 +1429,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         s.lane_v = .None
     }
     mind_inside(mut s, was_on, msg)
+    // Whatever chose another track, or moved this one, it stays on show.
+    if s.track != was_on || rows_were != track_count(s.song) || msg is .Command(_) || msg is .Undo || msg is .Redo { show_track(mut s, s.track) }
     // However the drag ended, the engine has to hear that the hand is gone.
     if s.touching && !(s.gesture is .Knob { .. }) {
         s.touching = false

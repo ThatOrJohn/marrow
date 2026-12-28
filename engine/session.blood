@@ -3,14 +3,14 @@
 namespace engine
 
 pub const LABEL: u64 = 0
-pub const ROUTE: u64 = 16
-pub const MARKER: u64 = 32
+pub const ROUTE: u64 = 32
+pub const MARKER: u64 = 64
 /// Whether the master's limiter is on.
-pub const LIMIT: u64 = 96
-const SETTINGS: u64 = 97
+pub const LIMIT: u64 = 320
+const SETTINGS: u64 = 321
 
 pub fn Project.init_session(mut p: Project) {
-    p.version = 13
+    p.version = 14
     p.order.clear()
     for t in 0..TRACKS { p.order.push(t) }
     p.settings = Vec.filled(SETTINGS, 0)
@@ -19,7 +19,7 @@ pub fn Project.init_session(mut p: Project) {
 
 fn Project.session_valid(p: Project) -> bool {
     if p.order.len() != TRACKS || p.settings.len() != SETTINGS { return false }
-    let seen: [bool; 16] = [false; 16]
+    let seen: [bool; 32] = [false; 32]
     for t in p.order {
         if t >= TRACKS || seen[t] { return false }
         seen[t] = true

@@ -19,8 +19,8 @@ pub const MAX_TICKS: u64 = 30720
 /// The most notes a pattern holds. The engine sets this much aside, so edits never allocate there.
 pub const NOTES: u64 = 1024
 pub const PATTERNS: u64 = 8
-pub const BARS: u64 = 64
-pub const TRACKS: u64 = 16
+pub const BARS: u64 = 256
+pub const TRACKS: u64 = 32
 pub const MODS: u64 = 4
 /// A strip's rack: slot 0 is its mixer, 1 its instrument, 2 to 13 its effects.
 pub const SLOTS: u64 = 14
@@ -29,15 +29,15 @@ pub const KNOBS: u64 = 8
 pub const BRANCHES: u64 = 4
 /// The knob of an effect that sets how loud it is, which only counts in a branch.
 pub const LEVEL: u64 = 7
-/// Every track, then the master, then the buses. They came last, so that no strip had to move.
-pub const STRIPS: u64 = 19
-pub const MASTER: u64 = 16
+/// Every track, then the master, then the buses.
+pub const STRIPS: u64 = 35
+pub const MASTER: u64 = 32
 /// Bus A, and Bus B after it: strips that tracks can go through on their way to the master.
-pub const BUS: u64 = 17
+pub const BUS: u64 = 33
 pub const BUSES: u64 = 2
-pub const PARAMS: u64 = 2128
+pub const PARAMS: u64 = 3920
 /// Every track's patterns, addressed by `clip_slot`.
-pub const CLIPS: u64 = 128
+pub const CLIPS: u64 = 256
 
 /// The song's modulators have the first `SONG_SHAPES`; the rest follow notes, so only those inside a
 /// device have them. See `engine/inner.blood`.
@@ -84,7 +84,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 13
+    pub version: u64 = 14
     @std.Json(omit_empty: true)
     pub order: Vec<u64> = []
     @std.Json(omit_empty: true)
@@ -200,6 +200,8 @@ pub enum Cmd {
     Scene(u64)
     /// Send the actual pattern choices back at each downbeat.
     Capture(bool)
+    /// The same as `Capture(true)`, for a pass that will be written from this bar on.
+    CaptureAt(u64)
     /// Live section length in bars. Zero restores ordinary Pattern playback.
     Live(u64)
     /// Source bar actually heard in a capture, or BARS for a stopped row.
@@ -245,13 +247,14 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
     match c {
         .SwapRows { a, b } => pack(35, b, a, 0)
         .Setting { i, v } => pack(36, 0, i, v.to_u32())
-        .Cycle { start, end } => pack(37, start, end, 0)
+        .Cycle { start, end } => pack(37, 0, start, end.to_u32())
         .Param { p, v } => pack(1, 0, p, v.to_bits())
         .Depth { m, p, v } => pack(2, m, p, v.to_bits())
-        // 7 bits each for the pan, pattern, pitch and velocity, 15 each for the times, and one for `slide`.
+        // 7 bits each for the pan, pitch and velocity, 15 each for the times, and one for `slide`. The pattern has 8, the
+        // highest of them apart from the rest.
         .Note { at, n } => {
             NOTE_BIT | (n.pan & 127) | ((at & 127) << 8) | ((n.pitch & 127) << 15) | ((n.vel & 127) << 22)
-                | ((n.start & 32767) << 29) | ((n.len & 32767) << 44) | ((if n.slide { 1 } else { 0 }) << 59)
+                | ((n.start & 32767) << 29) | ((n.len & 32767) << 44) | ((if n.slide { 1 } else { 0 }) << 59) | ((at >> 7 & 1) << 60)
         }
         .Tempo(v) => pack(4, 0, 0, v.to_bits())
         .Key(v) => pack(5, 0, 0, v.to_u32())
@@ -269,6 +272,7 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Live(span) => pack(40, 0, 0, span.to_u32())
         .Source { t, bar, from } => pack(41, t, bar, from.to_u32())
         .Capture(on) => pack(39, 0, 0, if on { 1 } else { 0 })
+        .CaptureAt(bar) => pack(42, 0, 0, bar.to_u32())
         .Launch { t, v } => pack(16, t, 0, v.to_u32())
         .Seek(v) => pack(17, 0, 0, v.to_u32())
         .Metronome(on) => pack(18, 0, 0, if on { 1 } else { 0 })
@@ -276,8 +280,8 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Length { at, bars } => pack(20, 0, at, bars.to_u32())
         .Record { t, on } => pack(21, t, 0, if on { 1 } else { 0 })
         .Quantize(v) => pack(22, 0, 0, v.to_u32())
-        .Point { p, at, v } => 23 | ((p & 65535) << 8) | ((at & 262143) << 24) | ((v & 65535) << 42)
-        .Unpoint { p, at } => 24 | ((p & 65535) << 8) | ((at & 262143) << 24)
+        .Point { p, at, v } => 23 | ((p & 65535) << 8) | ((at & 1048575) << 24) | ((v & 65535) << 44)
+        .Unpoint { p, at } => 24 | ((p & 65535) << 8) | ((at & 1048575) << 24)
         .Touch { p, write } => pack(25, 0, p, if write { 1 } else { 0 })
         .Untouch => 26
         .Region { r, part, v } => pack(27, part.code(), r, v.to_u32())
@@ -293,7 +297,7 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
 
 pub fn Cmd.decode(w: u64) -> Option<Cmd> {
     if w & NOTE_BIT != 0 {
-        return .Some(.Note { at: (w >> 8) & 127, n: Note {
+        return .Some(.Note { at: ((w >> 8) & 127) | ((w >> 60) & 1) << 7, n: Note {
             start: (w >> 29) & 32767, len: (w >> 44) & 32767, pitch: (w >> 15) & 127, vel: (w >> 22) & 127
             pan: w & 127, slide: (w >> 59) & 1 != 0
         } })
@@ -324,8 +328,8 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         20 => .Some(.Length { at: a, bars: hi })
         21 => .Some(.Record { t: b, on: hi != 0 })
         22 => .Some(.Quantize(hi))
-        23 => .Some(.Point { p: (w >> 8) & 65535, at: (w >> 24) & 262143, v: (w >> 42) & 65535 })
-        24 => .Some(.Unpoint { p: (w >> 8) & 65535, at: (w >> 24) & 262143 })
+        23 => .Some(.Point { p: (w >> 8) & 65535, at: (w >> 24) & 1048575, v: (w >> 44) & 65535 })
+        24 => .Some(.Unpoint { p: (w >> 8) & 65535, at: (w >> 24) & 1048575 })
         25 => .Some(.Touch { p: a, write: hi != 0 })
         26 => .Some(.Untouch)
         27 => if b < PARTS.len() { .Some(.Region { r: a, part: PARTS[b], v: hi }) } else { .None }
@@ -341,7 +345,8 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         40 => .Some(.Live(hi))
         41 => .Some(.Source { t: b, bar: a, from: hi })
         39 => .Some(.Capture(hi != 0))
-        37 => .Some(.Cycle { start: b, end: a })
+        42 => .Some(.CaptureAt(hi))
+        37 => .Some(.Cycle { start: a, end: hi })
         34 => .Some(.Group { strip: b, slot: a, v: hi })
         _ => .None
     }
@@ -467,7 +472,7 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 13 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 14 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != LANES { return false }

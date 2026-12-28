@@ -33,14 +33,14 @@ test "commands survive the queue encoding" {
         .Param { p: PARAMS - 1, v: 0.375 }, .Depth { m: 3, p: PARAMS - 1, v: -0.5 }, 
         .Note { at: CLIPS - 1, n: Note { start: MAX_TICKS - 1, len: MAX_TICKS, pitch: 127, vel: 127 } }, .Note { at: 0, n: Note { start: 0, len: 0, pitch: 0, vel: 0 } },
         .Note { at: CLIPS - 1, n: Note { start: MAX_TICKS - 1, len: MAX_TICKS, pitch: 127, vel: 127, pan: PAN_TOP, slide: true } }, .Note { at: 0, n: Note { start: 0, len: 1, pitch: 0, vel: 1, pan: 0 } },
-        .Length { at: CLIPS - 1, bars: 8 }, .Record { t: 15, on: true }, .Record { t: 0, on: false }, .Quantize(BAR),
+        .Length { at: CLIPS - 1, bars: 8 }, .Record { t: TRACKS - 1, on: true }, .Record { t: 0, on: false }, .Quantize(BAR),
         .Tempo(133.5), .Key(11), .Scale(3), .Shape { m: 2, v: 5 }, .Rate { m: 1, v: 6 },
-        .Mute { t: 15, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
-        .Preview { t: 15, pitch: 127 }, .Device { strip: MASTER, slot: SLOTS - 1, kind: 8 }, .Branch { strip: MASTER, slot: SLOTS - 1, v: BRANCHES }, .Group { strip: MASTER, slot: SLOTS - 1, v: EFFECTS }, .Clip { t: 15, bar: 63, v: 8 },
-        .Live(8), .Source { t: MASTER, bar: 63, from: BARS }, .Scene(8), .Capture(true), .Capture(false), .Launch { t: 15, v: 8 }, .Seek(63), .Metronome(true), .Focus(MASTER),
+        .Mute { t: TRACKS - 1, on: true }, .Solo { t: 0, on: false }, .Play(true), .Play(false), .Follow(true),
+        .Preview { t: TRACKS - 1, pitch: 127 }, .Device { strip: MASTER, slot: SLOTS - 1, kind: 8 }, .Branch { strip: MASTER, slot: SLOTS - 1, v: BRANCHES }, .Group { strip: MASTER, slot: SLOTS - 1, v: EFFECTS }, .Clip { t: TRACKS - 1, bar: BARS - 1, v: 8 },
+        .Live(8), .Source { t: MASTER, bar: BARS - 1, from: BARS }, .Scene(8), .Capture(true), .Capture(false), .CaptureAt(BARS - 1), .Launch { t: TRACKS - 1, v: 8 }, .Seek(BARS - 1), .Cycle { start: BARS - 1, end: BARS }, .Cycle { start: 0, end: 0 }, .Metronome(true), .Focus(MASTER),
         .Point { p: PARAMS - 1, at: SONG_TICKS - 1, v: FULL }, .Point { p: 0, at: 0, v: 0 }, .Unpoint { p: PARAMS - 1, at: SONG_TICKS - 1 },
         .Touch { p: PARAMS - 1, write: true }, .Touch { p: 0, write: false }, .Untouch,
-        .Region { r: REGIONS - 1, part: .Len, v: SOUND_FRAMES }, .Region { r: 0, part: .Track, v: 0 }, .Sample { t: 15, v: SOUNDS }, .Began(63),
+        .Region { r: REGIONS - 1, part: .Len, v: SOUND_FRAMES }, .Region { r: 0, part: .Track, v: 0 }, .Sample { t: TRACKS - 1, v: SOUNDS }, .Began(BARS - 1), .SwapRows { a: 0, b: TRACKS - 1 }, .Setting { i: LIMIT, v: 1 },
         .InnerDepth { n: INNERS - 1, k: LEVEL, v: -0.75 }, .InnerShape { n: INNERS - 1, v: PER_NOTE }, .InnerRate { n: INNERS - 1, v: 6 },
     ]
     for c in all {
@@ -83,7 +83,7 @@ test "out-of-range edits are ignored" {
         .Point { p: LANES, at: 0, v: 0 }, .Point { p: 0, at: SONG_TICKS, v: 0 }, .Point { p: 0, at: 0, v: FULL + 1 },
         .Unpoint { p: LANES, at: 0 }, .Unpoint { p: 0, at: 5 }, .Device { strip: 0, slot: 2, kind: 99 }, .Device { strip: 0, slot: SLOTS, kind: 1 },
         .InnerDepth { n: INNERS, k: 0, v: 1.0 }, .InnerDepth { n: 3, k: KNOBS, v: 1.0 }, .InnerDepth { n: 2, k: 0, v: 1.0 }, .InnerShape { n: 3, v: 8 }, .InnerRate { n: 3, v: 7 },
-        .Shape { m: 0, v: SONG_SHAPES }, .Branch { strip: 0, slot: 1, v: 1 }, .Branch { strip: 0, slot: 2, v: BRANCHES + 1 }, .Branch { strip: STRIPS, slot: 2, v: 1 }, .Group { strip: 0, slot: 1, v: 1 }, .Group { strip: 0, slot: 2, v: EFFECTS + 1 }, .Group { strip: STRIPS, slot: 2, v: 1 }, .Clip { t: 0, bar: 64, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
+        .Shape { m: 0, v: SONG_SHAPES }, .Branch { strip: 0, slot: 1, v: 1 }, .Branch { strip: 0, slot: 2, v: BRANCHES + 1 }, .Branch { strip: STRIPS, slot: 2, v: 1 }, .Group { strip: 0, slot: 1, v: 1 }, .Group { strip: 0, slot: 2, v: EFFECTS + 1 }, .Group { strip: STRIPS, slot: 2, v: 1 }, .Clip { t: 0, bar: BARS, v: 1 }, .Clip { t: 0, bar: 0, v: 9 },
     ]
     for c in bad {
         p.apply(c)
@@ -439,13 +439,13 @@ test "a version 2 song sounds the notes it stored" {
     let old = ProjectV2 {
         version: 2, tempo: 99.0, key: 5, scale: 1, devices: was.devices.clone(), params: was.params.clone()
         depth: was.depth.clone(), shape: [0, 1, 4, 5], rate: [2, 0, 5, 4], cells: Vec.filled(28672, 0)
-        timeline: Vec.filled(TRACKS * BARS, 0), mute: Vec.filled(16, false), solo: Vec.filled(16, false)
+        timeline: Vec.filled(16 * 64, 0), mute: Vec.filled(16, false), solo: Vec.filled(16, false)
     }
     // An accented clap and a plain hat; then on the bass, pattern 3, row 8, step 5, three steps long.
     old.cells[1 * 16 + 4] = 2
     old.cells[2 * 16 + 4] = 1
     old.cells[((8 + 2) * 14 + 8) * 16 + 5] = 3
-    old.timeline[BARS + 7] = 3
+    old.timeline[64 + 7] = 3
     let .Some(p) = Project.from_v2(old) else { assert false; return }
     assert p.notes[0] == [Note { start: BEAT, len: STEP, pitch: 39, vel: 127 }, Note { start: BEAT, len: STEP, pitch: 42, vel: 79 }]
     // F major from F2: row 8 is G3.
@@ -738,8 +738,8 @@ test "a version 3 song opens unchanged" {
     let was = d.as_v7()
     let old = ProjectV3 {
         version: 3, tempo: d.tempo, key: d.key, scale: d.scale, devices: was.devices.clone(), params: was.params.clone(), depth: was.depth.clone()
-        shape: d.shape.clone(), rate: d.rate.clone(), notes: d.notes.clone(), bars: d.bars.clone(), timeline: d.timeline.clone()
-        mute: d.mute.clone(), solo: d.solo.clone()
+        shape: d.shape.clone(), rate: d.rate.clone(), notes: was.notes.clone(), bars: was.bars.clone(), timeline: was.timeline.clone()
+        mute: was.mute.clone(), solo: was.solo.clone()
     }
     assert Project.from_v3(old) == .Some(d)
     old.bars.push(1)
@@ -753,8 +753,8 @@ test "a version 4 song opens unchanged" {
     let _ = knobs.pop()?
     let old = ProjectV4 {
         version: 4, tempo: d.tempo, key: d.key, scale: d.scale, devices: was.devices.clone(), params: was.params.clone(), depth: was.depth.clone(), lanes: move knobs
-        shape: d.shape.clone(), rate: d.rate.clone(), notes: d.notes.clone(), bars: d.bars.clone(), timeline: d.timeline.clone()
-        mute: d.mute.clone(), solo: d.solo.clone()
+        shape: d.shape.clone(), rate: d.rate.clone(), notes: was.notes.clone(), bars: was.bars.clone(), timeline: was.timeline.clone()
+        mute: was.mute.clone(), solo: was.solo.clone()
     }
     assert Project.from_v4(old) == .Some(d)
     old.bars.push(1)
