@@ -549,6 +549,39 @@ test "editing a section is one undo step that the engine follows, and the choice
     }
 }
 
+test "transport buttons share their top and bottom edges at normal and wide sizes" {
+    let bar = ui.key("root").child("transport")
+    let pace = bar.child("pace")
+    let pages = bar.child("pages")
+    let mode = bar.child("mode")
+    for width in [WIN_W, 1512.0f32] {
+        let s = State.new(one_bass(), "s.osso")
+        let w = ui.Scene.open<Msg>(4096, width, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        for running in [false, true] {
+            s.playing = running
+            s.recording = running
+            s.quick_help = running
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            let .Some(row) = w.rect_of(bar) else { assert false; return }
+            let end: f32 = 64.0
+            for id in [
+                bar.child("songs"), bar.child("play"), bar.child("record"), bar.child("position")
+                pace.child("slower"), pace.child("tempo"), pace.child("faster"), bar.child("key"), bar.child("scale")
+                pages.child("arrange"), pages.child("notes"), pages.child("automate"), pages.child("live"), pages.child("mixer")
+                mode.child("song"), mode.child("loop"), bar.child("click"), bar.child("undo"), bar.child("redo"), bar.child("save")
+            ] {
+                let .Some(b) = w.rect_of(id) else { assert false; return }
+                assert b.y == row.y && b.h == row.h && b.h == TRANSPORT_H
+                assert b.x >= end
+                end = b.x + b.w
+            }
+            assert (width - 14.0 - end).abs() < 0.1
+        }
+    }
+}
+
 test "the tempo steps by buttons, drags, and explains itself on a click" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(one_bass(), "s.json")
@@ -558,18 +591,6 @@ test "the tempo steps by buttons, drags, and explains itself on a click" {
         let text = ui.OutlineText {}
         let _ = w.step_with(s, mut sh, text, draw)
         let bar = ui.key("root").child("transport")
-        // Nothing along the top covers what is next to it, or runs off the window.
-        let end: f32 = 0.0
-        for id in [
-            bar.child("record"), bar.child("position"), bar.child("pace"), bar.child("key"), bar.child("scale"), bar.child("pages").child("arrange"), bar.child("pages").child("mixer")
-            bar.child("mode").child("song"), bar.child("mode").child("loop"), bar.child("click"), bar.child("undo"), bar.child("redo"), bar.child("save"),
-        ] {
-            let .Some(i) = w.slab.shown.find(id) else { assert false; return }
-            let b = w.slab.shown.presented[i]
-            assert b.x >= end
-            end = b.x + b.w
-        }
-        assert end <= WIN_W
         for (name, want) in [("faster", 121.0f32), ("slower", 120.0), ("slower", 119.0)] {
             let .Some(i) = w.slab.shown.find(bar.child("pace").child(name)) else { assert false; return }
             let b = w.slab.shown.presented[i]
@@ -1102,6 +1123,28 @@ test "a level line shift-dragged over some bars changes the tempo of those bars 
     }
 }
 
+test "mixer strips align the faders with the buses and master at both densities" {
+    let s = State.new(engine.Project.demo(), "mix.osso")
+    s.page = .Mixer
+    let mixer = ui.key("root").child("mixer")
+    for count in [6u64, engine.TRACKS] {
+        for t in 6..count { for c in s.song.add_track(t, engine.DRUMS) { s.song.apply(c) } }
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let .Some(master) = w.rect_of(mixer.child("channel${engine.MASTER}").child("fader")) else { assert false; return }
+        for t in 0..engine.STRIPS {
+            if t < engine.TRACKS && !s.song.used(t) { continue }
+            let id = mixer.child("channel$t")
+            let .Some(f) = w.rect_of(id.child("fader")) else { assert false; return }
+            let .Some(level) = w.rect_of(id.child("level")) else { assert false; return }
+            let .Some(strip) = w.rect_of(id) else { assert false; return }
+            assert (f.y - master.y).abs() < 0.1 && level.bottom() <= strip.bottom()
+        }
+    }
+}
+
 test "mixer faders edit their own channel independently of the selected rack" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(engine.Project.demo(), "mix.osso")
@@ -1173,7 +1216,19 @@ test "the timeline hit area follows each track as rows shrink" {
 test "first track opens its editor and can be undone" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(engine.Project.empty(), "empty.osso")
-        send_all(mut s, [.FirstTrack(engine.DRUMS)])
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let kinds = ui.key("root").child("middle").child("editor").child("start").child("kinds")
+        for k in 1..engine.kinds_for(1) {
+            let .Some(tile) = w.rect_of(kinds.child("first$k")) else { assert false; return }
+            assert tile.x >= 0.0 && tile.x + tile.w <= WIN_W && tile.bottom() <= WIN_H
+        }
+        let .Some(icon) = w.rect_of(kinds.child("first1").child("icon")) else { assert false; return }
+        let (x, y) = (icon.x + icon.w * 0.5, icon.y + icon.h * 0.5)
+        w.input_with(mut s, ui.Input.Down { x, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         assert s.page == .Notes && s.track == 0 && s.drums()
         send_all(mut s, [.Undo])
         assert s.song == engine.Project.empty()
