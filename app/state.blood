@@ -152,6 +152,11 @@ pub enum Msg {
     Stems
     ClipDown { t: u64, bar: u64 }
     ClipMove { t: u64, bar: u64 }
+    /// Move the bar cursor in Arrange by bars and visible rows. The first press only shows it.
+    MoveBar { dbar: i64, down: i64 }
+    /// Place the track's pattern at the bar cursor, or clear it if it is there already.
+    PutClip
+    ClearClip
     Seek(u64)
     /// A press on the ruler, then a drag over more bars to choose a section.
     RulerDown(u64)
@@ -441,6 +446,9 @@ pub struct State {
     pub cursor_on: bool = false
     priv cursor_tick: u64 = 0
     priv cursor_row: u64 = 0
+    /// The bar cursor in Arrange, on the selected track: see `State.bar_cursor`.
+    pub bar_on: bool = false
+    pub bar_at: u64 = 0
     priv scrolled: f32 = 0.0
     /// The selected notes, told apart by start and pitch. Some may be gone: see `State.picked`.
     priv sel: Vec<engine.Note> = []
@@ -601,7 +609,9 @@ priv fn ends_recording(msg: Msg) -> bool {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
-        .PutNote | .Stretch(_) | .Accent(_) => true
+        .PutNote | .Stretch(_) | .Accent(_) | .PutClip | .ClearClip => true
+        // Another row is another track.
+        .MoveBar { down, .. } => down != 0
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
         _ => false
     }
@@ -933,6 +943,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         }
         .Show(page) => {
             s.page = page
+            s.bar_on = false
             if page == .Live && !s.follow && !s.launching { begin_live(mut s) }
         }
         .LiveSpan => {
@@ -1079,7 +1090,13 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.gesture = .None
             s.notice = "Deleted $name. Press Cmd-Z to undo."
         }
+        .MoveBar { dbar, down } => if move_bar(mut s, dbar, down) { cmds.focus(clips_grid()) }
+        .PutClip => put_clip(mut s)
+        .ClearClip => clear_clip(mut s)
         .ClipDown { t, bar } => {
+            // The mouse has taken over. The cursor comes back where it was pressed.
+            s.bar_on = false
+            s.bar_at = bar
             s.held = s.fitted_bars()
             open_step(mut s)
             s.track = t
@@ -1136,6 +1153,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             _ => ()
         }
         .TapeDown { t, tick, y, grab, how } => {
+            s.bar_on = false
+            s.bar_at = tick / engine.BAR
             s.held = s.fitted_bars()
             tape_down(mut s, t, tick, y, grab, how)
         }
@@ -1214,6 +1233,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             if s.section() is .Some(_) { clear_section(mut s) }
             // The first press goes back to the note cursor, and the second puts it away.
             if s.sel.is_empty() { s.cursor_on = false }
+            s.bar_on = false
             s.sel.clear()
             s.psel.clear()
             s.picking = .None
@@ -1330,6 +1350,8 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         s.touching = false
         send(mut s, .Untouch)
     }
+    // Undo can shorten the song, and with it the bars on show.
+    if msg is .Undo || msg is .Redo { show_bar(mut s) }
     mind_input(mut s)
     let _ = mind_lesson(mut s, false)
     if s.track != s.focus {

@@ -66,6 +66,12 @@ Tab or Shift-Tab to a rack knob, mixer fader or send. Up and Right raise it by f
 
 On the **Notes** page, press an arrow key with no notes selected to show a cursor, a white outline in the grid. The arrows move it by one grid line, or one row. **Enter** writes a note there, or erases the one it is on. **Option-Left** and **Option-Right** change the note's length, and **Option-Up** and **Option-Down** its velocity. To move a note, press **Shift-Enter** to select it and use the arrows, then **Escape** to go back to the cursor. A second **Escape** hides it. The same keys write drum hits, which have no length to change.
 
+**Arrange from the keyboard**
+
+On the **Arrange** page, press an arrow key to show a cursor, a white outline around one bar of the selected track. **Left** and **Right** move it by a bar, and **Up** and **Down** to another track. Press **1–8** to choose the track's pattern, then **Enter** to place it in that bar. **Enter** on the same pattern clears it, and **Delete** clears whichever pattern is there. **Cmd-Z** undoes one press at a time. **Escape** hides the cursor. VoiceOver reads the track, bar and contents, then only what changed.
+
+Try it: build a drum part by pressing **Enter**, then **Right**, four times. On an audio track the cursor only reads out where there is audio. To move or delete a clip, click it first.
+
 ### VoiceOver in the rack and mixer
 
 Use Tab or VoiceOver navigation to find a control. Osso exposes knobs, faders and sends as buttons. Press **VO-Space** to focus one and hear its current setting and adjustment keys. Use the arrow keys to change it, holding Option for finer steps. If Quick Nav is using the arrows, turn it off first. **Cmd-Z** undoes the last step.
@@ -229,6 +235,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 | Space | Play or stop |
 | R | Record into the selected track, or stop |
 | I | Import a WAV file into the selected audio or sampler track |
+| Arrows, Enter, Delete in Arrange | Move the bar cursor, place or clear the pattern there, or clear the bar |
 | Arrows, Enter in Live | Move between scenes, pads and stops, then activate the focused control |
 | 1-8 | Launch a scene in Live, or choose the selected track's pattern elsewhere |
 | A S D F G H J K L ; | Play the selected track |
