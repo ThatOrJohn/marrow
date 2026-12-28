@@ -124,7 +124,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - **[Core]** Keep a crashing plugin from taking the song with it. That may mean running plugins in a separate process, so decide it before writing the host.
 - **[Core]** Make up for the delay that plugins add, so that tracks stay in time.
 - **[Starter]** A plugin browser with search and favorites, once the host can list what is installed.
-- **[Starter]** Extend the generic editor with units and value readouts.
+- The generic editor shows live slider values with standard and plug-in-defined units. Tested with Apple’s Low Pass Filter, including Cancel.
 
 **Done when** a song with an Audio Unit instrument and effect plays, saves, reopens and bounces the same, and killing the plugin doesn't stop the music.
 
@@ -136,7 +136,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 - Stems for tracks, buses with effects, and the shared returns. Built on 2026-12-26. A test adds them up and compares the sum with what goes into the master.
 - `app.bounce.main --lufs N` brings a bounce to a loudness target, with true peaks kept under -1 dBTP. Built on 2026-12-26. Tested with tones, and by bouncing the demo at several targets. Still to do: listen to the demo at -14 and at -9.
 - **Shipped in 0.6.0** **Export WAV** in the window can aim for a loudness, from -36 to -6 LUFS.
-- The mixer page shows channels, buses, levels and meters. **[Starter]** Show send controls when there are too many channels for them to fit side by side.
+- The mixer page shows channels, buses, levels and meters. When the knobs no longer fit side by side, the Mixer stacks draggable send values on tracks and buses, and Space and Damp on the master.
 
 **Done when** a song can be mixed through buses, and its stems add up to the mix before the master.
 

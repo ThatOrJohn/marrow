@@ -193,6 +193,10 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
         }
         v.text("value", readout(s, p), number)
     }
+    knob_drag(mut v, p)
+}
+
+fn knob_drag(mut v: ui.View<Msg>, p: u64) {
     v.on_drag { ev => match ev.kind {
         .Start => .Some(.KnobDown(p))
         .Move => .Some(.DragTo(ev.start_y - ev.y))

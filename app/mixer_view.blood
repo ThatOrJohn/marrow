@@ -47,10 +47,24 @@ priv fn channel(mut v: ui.View<Msg>, s: State, t: u64, w: f32) {
         }
         let pan = if master { 2u64 } else { 1u64 }
         knob(mut v, s, engine.param(t, 0, pan), s.song.knob_name(t, 0, pan), rgb)
-        if w >= 104.0 {
+        let first: u64 = if master { 4 } else { 2 }
+        if w >= KNOB_W * 2.0 + 6.0 {
             v.row("sends", ui.Box { w: .Hug }) { mut v =>
-                let first: u64 = if master { 4 } else { 2 }
                 for k in first..first + 2 { knob(mut v, s, engine.param(t, 0, k), s.song.knob_name(t, 0, k), rgb) }
+            }
+        } else {
+            v.col("sends", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                let label = v.style(words(11.0, ui.FACE_MEDIUM, DIM))
+                for k in first..first + 2 {
+                    let p = engine.param(t, 0, k)
+                    let edge = if s.aims_at(.KnobDown(p)) { AIM } else if !s.song.lanes[p].is_empty() { rgb } else { LINE }
+                    let box = v.style(ui.Style { bg: .Some(ink(BG)), radius: 4.0, border_w: 1.0, border: .Some(ink(edge)), pad: ui.Insets.xy(0.0, 2.0) })
+                    v.col("k$p", ui.Box { w: .Fixed(KNOB_W), align: .Center, style: box }) { mut v =>
+                        v.text("name", s.song.knob_name(t, 0, k), label)
+                        v.text("value", readout(s, p), value)
+                    }
+                    knob_drag(mut v, p)
+                }
             }
         }
         v.space()

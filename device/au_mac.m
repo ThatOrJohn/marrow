@@ -114,6 +114,53 @@ static void swapIn(Insert *a, Insert *b) {
     dispose(oldBounce);
 }
 
+static NSString *unitSuffix(AudioUnitParameterUnit unit) {
+    switch (unit) {
+        case kAudioUnitParameterUnit_Percent: return @"%";
+        case kAudioUnitParameterUnit_Seconds: return @" s";
+        case kAudioUnitParameterUnit_SampleFrames: return @" frames";
+        case kAudioUnitParameterUnit_Phase: return @"°";
+        case kAudioUnitParameterUnit_Rate: return @"×";
+        case kAudioUnitParameterUnit_Hertz: return @" Hz";
+        case kAudioUnitParameterUnit_Cents: return @" cents";
+        case kAudioUnitParameterUnit_RelativeSemiTones: return @" st";
+        case kAudioUnitParameterUnit_MIDINoteNumber: return @" note";
+        case kAudioUnitParameterUnit_MIDIController: return @" CC";
+        case kAudioUnitParameterUnit_Decibels: return @" dB";
+        case kAudioUnitParameterUnit_LinearGain: return @"×";
+        case kAudioUnitParameterUnit_Degrees: return @"°";
+        case kAudioUnitParameterUnit_Meters: return @" m";
+        case kAudioUnitParameterUnit_AbsoluteCents: return @" cents";
+        case kAudioUnitParameterUnit_Octaves: return @" oct";
+        case kAudioUnitParameterUnit_BPM: return @" BPM";
+        case kAudioUnitParameterUnit_Beats: return @" beats";
+        case kAudioUnitParameterUnit_Milliseconds: return @" ms";
+        case kAudioUnitParameterUnit_Ratio: return @":1";
+        default: return @"";
+    }
+}
+
+// Keep edits local until Apply. The field also supplies the spoken slider value.
+@interface OssoParameterSlider : NSSlider
+@property(nonatomic, strong) NSTextField *readout;
+@property(nonatomic, copy) NSString *suffix;
+@property(nonatomic) AudioUnitParameterUnit parameterUnit;
+@end
+
+@implementation OssoParameterSlider
+- (void)refresh:(id)sender {
+    if (self.parameterUnit == kAudioUnitParameterUnit_Indexed ||
+        self.parameterUnit == kAudioUnitParameterUnit_Boolean)
+        self.floatValue = roundf(self.floatValue);
+    NSString *text = self.parameterUnit == kAudioUnitParameterUnit_Boolean ?
+        (self.floatValue ? @"On" : @"Off") :
+        [NSString stringWithFormat:@"%.6g%@", self.floatValue, self.suffix];
+    self.readout.stringValue = text;
+    self.readout.toolTip = text;
+    self.accessibilityValueDescription = text;
+}
+@end
+
 // A native parameter sheet avoids assuming a plug-in supplies a custom editor.
 static bool configure(Insert *a, Insert *b, NSString *name) {
     UInt32 size = 0;
@@ -123,7 +170,7 @@ static bool configure(Insert *a, Insert *b, NSString *name) {
     AudioUnitParameterID *ids = data.mutableBytes;
     if (AudioUnitGetProperty(a->unit, kAudioUnitProperty_ParameterList, 0, 0, ids, &size)) return true;
     NSMutableArray<NSSlider *> *sliders = [NSMutableArray array];
-    NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,400,0)];
+    NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,526,0)];
     for (UInt32 i = 0; i < size / sizeof *ids && sliders.count < 48; ++i) {
         AudioUnitParameterInfo info = {0};
         UInt32 n = sizeof info;
@@ -131,13 +178,32 @@ static bool configure(Insert *a, Insert *b, NSString *name) {
         NSString *title = (info.flags & kAudioUnitParameterFlag_HasCFNameString) ?
             [(__bridge NSString *)info.cfNameString copy] : [NSString stringWithUTF8String:info.name];
         if (info.flags & kAudioUnitParameterFlag_CFNameRelease && info.cfNameString) CFRelease(info.cfNameString);
+        NSString *suffix = unitSuffix(info.unit);
+        if (info.unit == kAudioUnitParameterUnit_CustomUnit && info.unitName) {
+            suffix = [@" " stringByAppendingString:(__bridge NSString *)info.unitName];
+            if (info.flags & kAudioUnitParameterFlag_CFNameRelease) CFRelease(info.unitName);
+        }
         Float32 value;
         if (!(info.flags & kAudioUnitParameterFlag_IsWritable) || !(info.minValue < info.maxValue) ||
             AudioUnitGetParameter(a->unit, ids[i], 0, 0, &value)) continue;
         CGFloat y = sliders.count * 30;
         NSTextField *label = [NSTextField labelWithString:title ?: @"Parameter"];
         label.frame = NSMakeRect(0, y, 175, 24);
-        NSSlider *slider = [NSSlider sliderWithValue:value minValue:info.minValue maxValue:info.maxValue target:nil action:nil];
+        OssoParameterSlider *slider = [OssoParameterSlider new];
+        slider.minValue = info.minValue;
+        slider.maxValue = info.maxValue;
+        slider.floatValue = value;
+        slider.parameterUnit = info.unit;
+        slider.suffix = suffix;
+        slider.readout = [NSTextField labelWithString:@""];
+        slider.readout.frame = NSMakeRect(396, y, 120, 24);
+        slider.readout.alignment = NSTextAlignmentRight;
+        slider.readout.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightRegular];
+        slider.target = slider;
+        slider.action = @selector(refresh:);
+        slider.continuous = YES;
+        [slider refresh:nil];
+        [view addSubview:slider.readout];
         slider.accessibilityLabel = label.stringValue;
         slider.frame = NSMakeRect(180, y, 210, 24);
         slider.tag = ids[i];
@@ -146,8 +212,8 @@ static bool configure(Insert *a, Insert *b, NSString *name) {
         [view addSubview:slider];
     }
     if (!sliders.count) return true;
-    view.frame = NSMakeRect(0,0,400,sliders.count * 30);
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,422,MIN(300,view.frame.size.height))];
+    view.frame = NSMakeRect(0,0,526,sliders.count * 30);
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,548,MIN(300,view.frame.size.height))];
     scroll.documentView = view;
     scroll.hasVerticalScroller = YES;
     NSAlert *alert = [NSAlert new];
