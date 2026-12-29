@@ -119,7 +119,7 @@ An effect can only hear ones before it in the line, so there can't be a loop. `e
 
 An effect's last knob, `LEVEL`, is how loud it is, and only counts in a branch. It is an ordinary slot in `params`, so it can be modulated and automated. Installing another effect leaves it alone.
 
-`Project.group` marks neighboring effects as a group. The engine reads it only to find a group's macros: see the [plan for them](MACROS.md). A group has at least two slots and never holds part of a split, and `regroup` in `engine/group.blood` keeps it so: whatever edits a rack has to pass its commands through that last. `move_back` moves groups and splits past each other whole, and refuses a move that would make two splits touch, because they would become one.
+`Project.group` marks neighboring effects as a group. The engine reads it only to find a group's macros: see "Macros". A group has at least two slots and never holds part of a split, and `regroup` in `engine/group.blood` keeps it so: whatever edits a rack has to pass its commands through that last. `move_back` moves groups and splits past each other whole, and refuses a move that would make two splits touch, because they would become one.
 
 Slots are places, not devices. Moving an effect along copies everything in its slot, and the engine gets a new `Unit`, so what was ringing in an echo or reverb fades out. `split`, `reroute` and `take_out` in `engine/project.blood` work out those edits.
 
@@ -160,6 +160,32 @@ Every slot but the mixer's has three modulators of its own, numbered by `inner(s
 Fall and Per note are per track, not per voice. Per note draws by the note's place in the song, so it doesn't matter where playback began. Nothing draws by slot, so moving a device along the rack doesn't change its sound.
 
 The window sees the values for the selected strip only, from `TEL_INNER` on.
+
+## Macros
+
+A strip can have six groups, because each has at least two of its twelve effects. So groups are numbered 1 to 6, and a macro belongs to a group's number. Moving a group along the rack then leaves its macros alone. The format is in `engine/macros.blood`, and the window's part in `app/macros.blood`.
+
+- **The knob** is a slot in `params`, from 0 to 1, after all the rack's slots: `macro(strip, group, k)`. Automation, the song's modulators and recording work on slots, so they treat it like any other. Code that divides a slot's number to find its strip has to call `strip_of` instead.
+- **The reach** is `macro_depth[p * MACROS + k]`, from -1 to 1: how far macro `k` of the group that knob `p` is in pushes it. A `MacroDepth` command sets it. It is kept with the knob it moves, as an inner modulator's is, so `copy_slot` takes it along, and `install` and `vacate` reset it.
+- **The sound** is the knob's own value plus reach times macro. A macro at 0 changes nothing, so grouping can't change the sound.
+
+Macros are worked out after automation and the song's modulators, and before the modulators inside devices. All of them add up before anything is cut off at 0 and 1. A macro can't move another macro.
+
+`regroup` clears what an effect leaves behind when it goes, in the same undo step, so no edit to a rack can forget to. A new group starts with its macros at 0. A preset of a group, or of a whole rack, carries its macros and their reaches.
+
+## MIDI Learn
+
+`Project.learned` has a place for each of 128 controllers on 16 channels, holding the slot it moves plus one, or 0. One controller moves one slot, and one slot has one controller. `Learn { cc, v }` sets it, undone like any other edit. `copy_slot` takes along what was learned, `reset` forgets it, and `regroup` settles which of the two counts for a knob that moved. A copy of a track learns nothing, and presets leave it behind.
+
+The pedal (64) and the messages from 120 up keep their meaning and can't be learned. Neither can bank select (0 and 32), or the messages that pick a parameter by number (6, 38 and 96 to 101).
+
+1. While a knob waits to learn, `Listen` has the engine leave every knob alone. It answers with a `Learn` for the first controller that moves three steps or more, because one at rest can flicker. The window makes the edit. See `app/teach.blood`.
+2. `device_mac.c` keeps only the latest position of each controller, apart from the notes. There is no queue to fill up, so nothing can cost a note-off, or lose where a knob ended up.
+3. A controller does nothing until it reaches or passes the value its knob has, so nothing jumps. The engine glides between its 128 positions.
+4. The engine plays the new position at once, over the top of its copy of the song, and tells the window with `Turn`. Only the window edits the song. Its edit comes back like any other, followed by its answer, and once the knob has rested the engine lets go. So both copies end the same, whatever else is edited meanwhile. See `engine/turning.blood` and `app/steer.blood`.
+5. A move is one undo step, ending when the knob has rested for half a second. While automation is being recorded it uses `Touch` and `Untouch`, like a hand on the screen, and only one knob records at a time. Undo, or a hand on the same knob on the screen, takes it away from the controller, which then has to reach it again.
+
+`tools/pretend_knob.swift` is a pretend controller, for trying this without a real one.
 
 ## Changing a device
 

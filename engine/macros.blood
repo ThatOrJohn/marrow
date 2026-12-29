@@ -1,5 +1,5 @@
 /// Macros: knobs on a group of effects that each turn several of its knobs. And what a MIDI controller has
-/// learned to move. See `docs/MACROS.md`.
+/// learned to move. See "Macros" and "MIDI Learn" in `docs/ARCHITECTURE.md`.
 ///
 /// A macro is a slot in `params` like any knob, after all the racks'. It belongs to its group's number, so
 /// moving the group along the rack leaves it alone. How far it pushes a knob is kept with that knob, so it

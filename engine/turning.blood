@@ -1,4 +1,4 @@
-/// Knobs that a MIDI controller has learned to move. See `docs/MACROS.md`.
+/// Knobs that a MIDI controller has learned to move. See "MIDI Learn" in `docs/ARCHITECTURE.md`.
 ///
 /// Only the window edits the song. So the engine plays where the controller is at once, over the top of its
 /// copy of the song, and hands the same value to the window. The window makes the edit, which comes back like
