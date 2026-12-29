@@ -172,7 +172,7 @@ Why? A song that is quieter or louder than others is awkward in a playlist, and 
 
 ## Working on a song
 
-**Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
+**Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange, Notes and Mixer. Screen readers receive selection and status announcements.
 
 **Sections.** A section is a run of bars on every track at once, such as a verse. Turn one loop into a whole song by repeating it, then changing each copy. Drag across the bar numbers to choose one. It is shaded through every track as you drag, and its bars are named below the timeline, so check both before you let go. It loops when you press Play, and these buttons take the place of the pattern buttons:
 
@@ -417,7 +417,7 @@ A copy takes the place of whatever was in the stretch it lands on. Lanes play in
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
-blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section" or "starters" for a subset
+blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big" or "wide" for a subset
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.

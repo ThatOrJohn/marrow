@@ -853,7 +853,7 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
     }
     // Drums always fit, but pitches can be scrolled away.
     if !s.drums() {
-        for n in s.notes_left() { if n.pitch < s.low || n.pitch >= s.low + ROLL_ROWS { return .Some("Some of the outlines are out of sight. Scroll the notes up or down to find them.") } }
+        for n in s.notes_left() { if n.pitch < s.low || n.pitch >= s.low + s.pitches { return .Some("Some of the outlines are out of sight. Scroll the notes up or down to find them.") } }
     }
     .None
 }

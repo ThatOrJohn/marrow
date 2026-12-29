@@ -182,18 +182,18 @@ fn try_slice(mut s: State, share: f32) needs { device.Sys } {
 
 /// The whole sound under the notes, with its slices and their numbers. While the pattern is as Slice wrote it,
 /// and all of it is on show, each slice is right under its note.
-fn slice_strip(mut v: ui.View<Msg>, s: State) {
+fn slice_strip(mut v: ui.View<Msg>, s: State, g: Sheet) {
     let .Some(n) = s.sampled() else { return }
     let cuts = s.song.cuts[s.track].clone()
-    let each = std.num.max(s.waves[n].frames, 1).to_f32() / ROLL_W
+    let each = std.num.max(s.waves[n].frames, 1).to_f32() / g.w
     let lit = s.lit_slices()
     let plain = v.style(words(10.0, ui.FACE_SEMIBOLD, TEXT))
     let dark = v.style(words(10.0, ui.FACE_SEMIBOLD, BG))
-    v.stack("slices", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(VELOCITY_H) }) { mut v =>
+    v.stack("slices", ui.Box { w: .Fixed(g.w), h: .Fixed(g.lane) }) { mut v =>
         let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(1024)
-        paint_sample(s, strip_ink(s.track), ROLL_W, VELOCITY_H, mut shapes)
+        paint_sample(s, strip_ink(s.track), g.w, g.lane, mut shapes)
         v.tris(shapes)
-        v.row("numbers", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(VELOCITY_H) }) { mut v =>
+        v.row("numbers", ui.Box { w: .Fixed(g.w), h: .Fixed(g.lane) }) { mut v =>
             if cuts.len() > 0 && cuts[0] > 0 { v.spacer("before", .Fixed(cuts[0].to_f32() / each), .Fixed(1.0)) }
             for i in 0..cuts.len() {
                 let end = if i + 1 < cuts.len() { cuts[i + 1] } else { s.waves[n].frames }

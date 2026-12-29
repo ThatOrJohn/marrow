@@ -479,7 +479,7 @@ pub fn clip_at(x: f32, y: f32, bar_w: f32, row_h: f32) -> (u64, u64) {
     (bar, (std.num.max(y, 0.0) / row_h).to_u64())
 }
 
-/// Only Arrange stretches horizontally. Close-up editors use their own fixed tick scale.
+/// Of the timelines, only Arrange stretches horizontally. The roll has a `Sheet`, and other close-up editors use their own fixed tick scale.
 fn arrange_width(mut v: ui.View<Msg>, s: State) -> f32 {
     if s.page == .Arrange && s.lesson is .None { TIMELINE_W + std.num.max(0.0, v.width() - WIN_W) } else { TIMELINE_W }
 }
@@ -1679,7 +1679,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: '/' }, ui.Mods { shift: true }, .ToggleHelp)
         transport(mut v, s)
         if s.page == .Mixer { mixer(mut v, s) } else {
-            let extra = if s.page == .Arrange && s.lesson is .None { std.num.max(0.0, v.height() - WIN_H) } else { 0.0 }
+            let extra = if (s.page == .Arrange && s.lesson is .None) || s.roll_grows() { std.num.max(0.0, v.height() - WIN_H) } else { 0.0 }
             v.row("middle", ui.Box { h: .Fixed(MIDDLE_H + extra), gap: 12.0 }) { mut v =>
                 tracks(mut v, s)
                 if s.page == .Live {

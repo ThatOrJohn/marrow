@@ -8,8 +8,38 @@ const VELOCITY_H: f32 = 54.0
 /// How close to a note's end, or to a velocity bar, a press has to be.
 const GRAB: f32 = 7.0
 
-/// A flat rectangle, cut to the roll's width.
-priv fn slab(mut out: Vec<ui.engine.TriInst>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) { slab_in(mut out, ROLL_W, x, y, w, h, ink) }
+/// How much of the roll fits in the window: its size, the height of the lane under it, and the pitches.
+@derive(Copy)
+struct Sheet { w: f32, h: f32, lane: f32, rows: u64, low: u64 }
+
+/// How many pitches fit in a roll this high. In a bigger window there are more, not taller ones.
+fn pitches_in(h: f32) -> u64 { std.num.clamp((h * ROLL_ROWS.to_f32() / ROLL_H + 0.01).to_u64(), ROLL_ROWS, 128) }
+
+/// Whether the roll is on show, and may grow with the window. In a lesson it stays as the lesson describes it.
+fn State.roll_grows(s: State) -> bool { s.page == .Notes && s.track < engine.MASTER && !s.tape() && s.lesson is .None }
+
+priv fn sheet_of(mut v: ui.View<Msg>, s: State) -> Sheet {
+    let (wide, high): (f32, f32) = if s.roll_grows() { (std.num.max(0.0, v.width() - WIN_W), std.num.max(0.0, v.height() - WIN_H)) } else { (0.0, 0.0) }
+    // The lane takes a fifth of what there is to share, until it is about twice as high.
+    let more = std.num.min(high * 0.2, 60.0)
+    let h = ROLL_H + high - more
+    let rows = if s.drums() { engine.DRUM_NAMES.len() } else { pitches_in(h) }
+    Sheet { w: ROLL_W + wide, h, lane: VELOCITY_H + more, rows, low: std.num.min(s.low, 128 - rows) }
+}
+
+/// Learns from the window how many pitches it shows, so that scrolling to a note takes that into account.
+fn track_sheet(mut s: State, scene: ui.Scene<Msg>) {
+    if scene.rect_of(roll_grid()) is .Some(b) {
+        s.pitches = pitches_in(b.h)
+        s.low = std.num.min(s.low, 128 - s.pitches)
+    }
+}
+
+/// The row at a height in the roll, `0..1` from the top. Pitches rise upwards; drums read downwards.
+priv fn Sheet.row_at(g: Sheet, s: State, ratio: f32) -> u64 {
+    let i = std.num.min((engine.clamp(ratio, 0.0, 1.0) * g.rows.to_f32()).to_u64(), g.rows - 1)
+    if s.drums() { i } else { g.low + g.rows - 1 - i }
+}
 
 /// A flat rectangle, cut to between 0 and `wide`.
 fn slab_in(mut out: Vec<ui.engine.TriInst>, wide: f32, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
@@ -21,13 +51,13 @@ fn slab_in(mut out: Vec<ui.engine.TriInst>, wide: f32, x: f32, y: f32, w: f32, h
 }
 
 /// Where `tick` is across the roll, which may be off either side.
-priv fn roll_x(s: State, tick: u64) -> f32 {
-    (tick.to_f32() - s.roll_left().to_f32()) * ROLL_W / s.roll_ticks().to_f32()
+fn roll_x(s: State, g: Sheet, tick: u64) -> f32 {
+    (tick.to_f32() - s.roll_left().to_f32()) * g.w / s.roll_ticks().to_f32()
 }
 
 /// How far down the roll `row` starts, in rows. Pitches off the top come out negative.
-priv fn row_down(s: State, row: u64) -> f32 {
-    if s.drums() { row.to_f32() } else { s.low.to_f32() + ROLL_ROWS.to_f32() - 1.0 - row.to_f32() }
+fn row_down(s: State, g: Sheet, row: u64) -> f32 {
+    if s.drums() { row.to_f32() } else { g.low.to_f32() + g.rows.to_f32() - 1.0 - row.to_f32() }
 }
 
 priv fn tools(mut v: ui.View<Msg>, s: State) {
@@ -50,22 +80,22 @@ priv fn tools(mut v: ui.View<Msg>, s: State) {
 }
 
 /// The lines and shading behind the notes.
-priv fn paper(s: State, mut out: Vec<ui.engine.TriInst>) {
-    let rows = s.roll_rows()
-    let row_h = ROLL_H / rows.to_f32()
+priv fn paper(s: State, g: Sheet, mut out: Vec<ui.engine.TriInst>) {
+    let rows = g.rows
+    let row_h = g.h / rows.to_f32()
     for i in 0..rows {
-        let row = s.row_at((i.to_f32() + 0.5) / rows.to_f32())
+        let row = g.row_at(s, (i.to_f32() + 0.5) / rows.to_f32())
         let light = if s.drums() { i % 2 == 0 } else { s.song.in_scale(row) }
-        slab(mut out, 0.0, i.to_f32() * row_h, ROLL_W, row_h - 1.0, ink(if light { WELL } else { 0x212329 }))
+        slab_in(mut out, g.w, 0.0, i.to_f32() * row_h, g.w, row_h - 1.0, ink(if light { WELL } else { 0x212329 }))
     }
     // Finer lines only while there is room between them.
-    let g = std.num.max(if s.grid == 0 { engine.STEP } else { s.grid }, 1)
-    while roll_x(s, s.roll_left() + g) < 9.0 { g *= 2 }
-    let tick = s.roll_left() / g * g
+    let gap = std.num.max(if s.grid == 0 { engine.STEP } else { s.grid }, 1)
+    while roll_x(s, g, s.roll_left() + gap) < 9.0 { gap *= 2 }
+    let tick = s.roll_left() / gap * gap
     while tick <= s.roll_left() + s.roll_ticks() {
         let look: u32 = if tick % engine.BAR == 0 { 0x6B7180 } else if tick % engine.BEAT == 0 { 0x4A4F5B } else { LINE }
-        slab(mut out, roll_x(s, tick), 0.0, 1.0, ROLL_H, ink(look))
-        tick += g
+        slab_in(mut out, g.w, roll_x(s, g, tick), 0.0, 1.0, g.h, ink(look))
+        tick += gap
     }
 }
 
@@ -76,9 +106,9 @@ priv fn note_ink(rgb: u32, vel: u64, on: bool) -> ui.Color {
 }
 
 /// A slide: a wedge that opens to the right over a faint bar, cut to the roll's width.
-priv fn wedge(mut out: Vec<ui.engine.TriInst>, x: f32, y: f32, w: f32, h: f32, shade: ui.Color) {
-    slab(mut out, x, y, w, h, ui.Color.mix_srgb(ink(PANEL), shade, 0.3))
-    let (a, b) = (engine.clamp(x, 0.0, ROLL_W), engine.clamp(x + w, 0.0, ROLL_W))
+priv fn wedge(mut out: Vec<ui.engine.TriInst>, g: Sheet, x: f32, y: f32, w: f32, h: f32, shade: ui.Color) {
+    slab_in(mut out, g.w, x, y, w, h, ui.Color.mix_srgb(ink(PANEL), shade, 0.3))
+    let (a, b) = (engine.clamp(x, 0.0, g.w), engine.clamp(x + w, 0.0, g.w))
     if b <= a { return }
     let base = y + h
     let (p, q) = (base - h * (a - x) / w, base - h * (b - x) / w)
@@ -86,40 +116,40 @@ priv fn wedge(mut out: Vec<ui.engine.TriInst>, x: f32, y: f32, w: f32, h: f32, s
     out.push(ui.engine.tri_solid(a, p, b, base, a, base, shade, 1.0, ui.engine.NO_CLIP, ui.engine.TRI_SHARP_AB))
 }
 
-priv fn paint_notes(s: State, notes: Vec<(engine.Note, bool)>, mut out: Vec<ui.engine.TriInst>) {
-    let rows = s.roll_rows()
-    let row_h = ROLL_H / rows.to_f32()
+priv fn paint_notes(s: State, g: Sheet, notes: Vec<(engine.Note, bool)>, mut out: Vec<ui.engine.TriInst>) {
+    let rows = g.rows
+    let row_h = g.h / rows.to_f32()
     let rgb = strip_ink(s.track)
     for (n, on) in notes {
         let live = sounding(s, n)
-        let x = roll_x(s, n.start)
-        let w = std.num.max(roll_x(s, n.start + n.len) - x - 1.0, 3.0)
-        let down = row_down(s, s.row_of(n))
+        let x = roll_x(s, g, n.start)
+        let w = std.num.max(roll_x(s, g, n.start + n.len) - x - 1.0, 3.0)
+        let down = row_down(s, g, s.row_of(n))
         // A mark at the edge stands in for a note above or below.
         if down < 0.0 {
-            slab(mut out, x, 0.0, w, 2.0, note_ink(rgb, n.vel, on))
+            slab_in(mut out, g.w, x, 0.0, w, 2.0, note_ink(rgb, n.vel, on))
         } else if down >= rows.to_f32() {
-            slab(mut out, x, ROLL_H - 3.0, w, 2.0, note_ink(rgb, n.vel, on))
+            slab_in(mut out, g.w, x, g.h - 3.0, w, 2.0, note_ink(rgb, n.vel, on))
         } else {
             let (top, tall) = (down * row_h + 0.5, row_h - 2.0)
-            if live { slab(mut out, x - 3.0, top - 4.0, w + 8.0, tall + 8.0, ui.Color.from_rgb(rgb, 0.35)) }
+            if live { slab_in(mut out, g.w, x - 3.0, top - 4.0, w + 8.0, tall + 8.0, ui.Color.from_rgb(rgb, 0.35)) }
             let shade = if live { ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.55) } else { note_ink(rgb, n.vel, on) }
-            if n.slide && !s.drums() { wedge(mut out, x + 1.0, top, w, tall, shade) } else { slab(mut out, x + 1.0, top, w, tall, shade) }
+            if n.slide && !s.drums() { wedge(mut out, g, x + 1.0, top, w, tall, shade) } else { slab_in(mut out, g.w, x + 1.0, top, w, tall, shade) }
         }
     }
     if s.cursor() is .Some((tick, row)) {
-        let (x, w) = (roll_x(s, tick), std.num.max(roll_x(s, tick + s.cursor_step()) - roll_x(s, tick), 4.0))
-        let top = row_down(s, row) * row_h
-        if top >= 0.0 && top < ROLL_H {
-            for y in [top, top + row_h - 2.0] { slab(mut out, x, y, w, 2.0, ink(TEXT)) }
-            for side in [x, x + w - 2.0] { slab(mut out, side, top, 2.0, row_h, ink(TEXT)) }
+        let (x, w) = (roll_x(s, g, tick), std.num.max(roll_x(s, g, tick + s.cursor_step()) - roll_x(s, g, tick), 4.0))
+        let top = row_down(s, g, row) * row_h
+        if top >= 0.0 && top < g.h {
+            for y in [top, top + row_h - 2.0] { slab_in(mut out, g.w, x, y, w, 2.0, ink(TEXT)) }
+            for side in [x, x + w - 2.0] { slab_in(mut out, g.w, side, top, 2.0, row_h, ink(TEXT)) }
         }
     }
     if s.gesture is .Box { tick, row, to_tick, to_row } {
-        let (a, b) = (roll_x(s, std.num.min(tick, to_tick)), roll_x(s, std.num.max(tick, to_tick)))
-        let (p, q) = (row_down(s, row), row_down(s, to_row))
+        let (a, b) = (roll_x(s, g, std.num.min(tick, to_tick)), roll_x(s, g, std.num.max(tick, to_tick)))
+        let (p, q) = (row_down(s, g, row), row_down(s, g, to_row))
         let top = std.num.min(p, q) * row_h
-        slab(mut out, a, top, std.num.max(b - a, 1.0), std.num.max(p, q) * row_h + row_h - top, ui.Color.from_rgb(0xFFFFFF, 0.14))
+        slab_in(mut out, g.w, a, top, std.num.max(b - a, 1.0), std.num.max(p, q) * row_h + row_h - top, ui.Color.from_rgb(0xFFFFFF, 0.14))
     }
 }
 
@@ -135,10 +165,10 @@ fn sounding(s: State, n: engine.Note) -> bool {
 }
 
 /// Where the pattern is playing, across the roll, or `.None` if it isn't on show.
-priv fn playhead(s: State) -> Option<f32> {
+priv fn playhead(s: State, g: Sheet) -> Option<f32> {
     let .Some(t) = playing_tick(s) else { return .None }
-    let x = roll_x(s, t)
-    if x >= 0.0 && x < ROLL_W { .Some(x) } else { .None }
+    let x = roll_x(s, g, t)
+    if x >= 0.0 && x < g.w { .Some(x) } else { .None }
 }
 
 fn row_name(s: State, row: u64) -> str {
@@ -161,20 +191,21 @@ fn how(m: ui.Mods, button: ui.Button) -> Press {
 fn roll_grid() -> ui.Id { ui.key("root").child("middle").child("editor").child("body").child("grid") }
 
 priv fn roll(mut v: ui.View<Msg>, s: State) {
+    let g = sheet_of(mut v, s)
     let st = panel(mut v)
-    let rows = s.roll_rows()
-    let row_h = ROLL_H / rows.to_f32()
+    let rows = g.rows
+    let row_h = g.h / rows.to_f32()
     let small = v.style(words(10.5, ui.FACE_MEDIUM, DIM))
     let root = v.style(words(10.5, ui.FACE_SEMIBOLD, TEXT))
     let notes = s.preview_notes()
-    let grab = (GRAB * s.roll_ticks().to_f32() / ROLL_W).to_u64()
-    v.col("editor", ui.Box { w: .Fixed(LABEL_W + CELL_W * 16.0 + 24.0), h: .Fill, style: st }) { mut v =>
+    let grab = (GRAB * s.roll_ticks().to_f32() / g.w).to_u64()
+    v.col("editor", ui.Box { w: .Fixed(LABEL_W + g.w + 24.0), h: .Fill, style: st }) { mut v =>
         patterns(mut v, s)
         tools(mut v, s)
-        v.row("body", ui.Box { h: .Fixed(ROLL_H) }) { mut v =>
+        v.row("body", ui.Box { h: .Fixed(g.h) }) { mut v =>
             v.col("names", ui.Box { w: .Fixed(LABEL_W) }) { mut v =>
                 for i in 0..rows {
-                    let row = s.row_at((i.to_f32() + 0.5) / rows.to_f32())
+                    let row = g.row_at(s, (i.to_f32() + 0.5) / rows.to_f32())
                     // A sliced loop has no key, so there only the slices stand out.
                     let home = s.drums() || (!s.sliced() && row % 12 == s.song.key)
                     v.row("n$row", ui.Box { h: .Fixed(row_h), align: .Center }) { mut v =>
@@ -189,58 +220,58 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
                     }
                 }
             }
-            v.stack("grid", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(ROLL_H) }) { mut v =>
+            v.stack("grid", ui.Box { w: .Fixed(g.w), h: .Fixed(g.h) }) { mut v =>
                 let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(512)
-                paper(s, mut shapes)
-                paint_notes(s, notes, mut shapes)
+                paper(s, g, mut shapes)
+                paint_notes(s, g, notes, mut shapes)
                 v.tris(shapes)
-                v.canvas("head", ui.Size { w: ROLL_W, h: ROLL_H }) { mut c, _ =>
-                    if playhead(s) is .Some(x) {
-                        playline(mut c, x, ROLL_H, if s.recording { 0xF25555 } else { TEXT })
+                v.canvas("head", ui.Size { w: g.w, h: g.h }) { mut c, _ =>
+                    if playhead(s, g) is .Some(x) {
+                        playline(mut c, x, g.h, if s.recording { 0xF25555 } else { TEXT })
                     }
-                    aim_notes(mut c, s)
+                    aim_notes(mut c, s, g)
                 }
             }
             v.describe(0, grid_speech(s))
             v.on_key(.Enter, NONE, .PutNote)
             v.on_key(.Enter, ui.Mods { shift: true }, .PickNote)
             v.on_input { move e =>
-                let row = s.row_at(e.y / e.rect.h)
+                let row = g.row_at(s, e.y / e.rect.h)
                 let tick = s.tick_at(e.x / e.rect.w)
                 match e.kind {
                     .Down { button, .. } => if button == .Left || button == .Right { .Send(.RollDown { tick, row, grab, how: how(e.mods, button) }) } else { .Pass }
                     .Move => if s.gesture == .None { .Pass } else { .Send(.RollMove { tick, row }) }
                     .Up { .. } | .Cancel => .Send(.Release)
-                    .Wheel { dx, dy, .. } => .Send(.Scroll { dx: dx / ROLL_W, dy: dy / row_h })
+                    .Wheel { dx, dy, .. } => .Send(.Scroll { dx: dx / g.w, dy: dy / row_h })
                     _ => .Pass
                 }
             }
         }
         v.spacer("gap", .Fixed(1.0), .Fixed(6.0))
-        v.row("dynamics", ui.Box { h: .Fixed(VELOCITY_H) }) { mut v =>
+        v.row("dynamics", ui.Box { h: .Fixed(g.lane) }) { mut v =>
             v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => dot(mut v, s, "which", if s.pans { "Pan" } else if s.shows_slices() { "Slices" } else { "Velocity" }, 58.0, .None, .TogglePans) }
             if s.shows_slices() {
-                slice_strip(mut v, s)
+                slice_strip(mut v, s, g)
                 return
             }
-            v.stack("velocity", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(VELOCITY_H) }) { mut v =>
+            v.stack("velocity", ui.Box { w: .Fixed(g.w), h: .Fixed(g.lane) }) { mut v =>
                 let bars: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
-                slab(mut bars, 0.0, 0.0, ROLL_W, VELOCITY_H, ink(0x212329))
-                let mid = VELOCITY_H / 2.0
-                if s.pans { slab(mut bars, 0.0, mid, ROLL_W, 1.0, ink(0x4A4F5B)) }
+                slab_in(mut bars, g.w, 0.0, 0.0, g.w, g.lane, ink(0x212329))
+                let mid = g.lane / 2.0
+                if s.pans { slab_in(mut bars, g.w, 0.0, mid, g.w, 1.0, ink(0x4A4F5B)) }
                 for (n, on) in notes {
                     if s.pans {
                         // Up is right and down is left, from the line in the middle.
                         let up = (n.pan.to_f32() / engine.PAN_MID.to_f32() - 1.0) * mid
-                        slab(mut bars, roll_x(s, n.start) + 1.0, mid - std.num.max(up, 1.0), 4.0, std.num.max(up.abs(), 1.0) + 1.0, note_ink(strip_ink(s.track), 127, on))
+                        slab_in(mut bars, g.w, roll_x(s, g, n.start) + 1.0, mid - std.num.max(up, 1.0), 4.0, std.num.max(up.abs(), 1.0) + 1.0, note_ink(strip_ink(s.track), 127, on))
                         continue
                     }
-                    let h = VELOCITY_H * n.vel.to_f32() / 127.0
-                    slab(mut bars, roll_x(s, n.start) + 1.0, VELOCITY_H - h, 4.0, h, note_ink(strip_ink(s.track), n.vel, on))
+                    let h = g.lane * n.vel.to_f32() / 127.0
+                    slab_in(mut bars, g.w, roll_x(s, g, n.start) + 1.0, g.lane - h, 4.0, h, note_ink(strip_ink(s.track), n.vel, on))
                 }
                 if s.task() == .Some(.SoftHats) && !s.step_done() && s.detour() is .None && s.hats_picked() {
-                    for y in [0.0f32, VELOCITY_H - 2.0] { slab(mut bars, 0.0, y, ROLL_W, 2.0, ink(AIM)) }
-                    for x in [0.0f32, ROLL_W - 2.0] { slab(mut bars, x, 0.0, 2.0, VELOCITY_H, ink(AIM)) }
+                    for y in [0.0f32, g.lane - 2.0] { slab_in(mut bars, g.w, 0.0, y, g.w, 2.0, ink(AIM)) }
+                    for x in [0.0f32, g.w - 2.0] { slab_in(mut bars, g.w, x, 0.0, 2.0, g.lane, ink(AIM)) }
                 }
                 v.tris(bars)
             }

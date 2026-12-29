@@ -4,13 +4,19 @@
 namespace app.shot
 
 priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
+    let high = app.window_h(s)
+    shoot_at(path, move s, app.WIN_W, high)
+}
+
+/// The same, in a window of another size.
+priv fn shoot_at(path: str, move s: app.State, wide: f32, high: f32) -> bool needs { ui.WindowHost } {
     let r = ui.app.Runner.open_headless<ui.app.Main, app.Msg>()
     defer r.close()
     let ok = false
     for _ in 0..4u64 {
         let _ = r.next(
             mut s,
-            { s, mut sh => sh.window(ui.app.MAIN, "Osso", app.WIN_W, app.window_h(s)) },
+            { s, mut sh => sh.window(ui.app.MAIN, "Osso", wide, high) },
             { _, s, mut v => app.draw(s, mut v) },
             { mut _s, move _m, mut _c => () },
         )
@@ -184,6 +190,29 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
     ok
 }
 
+/// A loop cut into slices, with the pattern that plays them.
+priv fn sliced_loop() -> app.State {
+    let chopped = with_audio(mid_song(7, .Notes))
+    for c in chopped.song.add_track(7, engine.SAMPLER) { chopped.song.apply(c) }
+    chopped.song.apply(.Sample { t: 7, v: 1 })
+    let cuts: Vec<u64> = []
+    for i in 0..16u64 { cuts.push(i * 48000 + i * 7919 % 9000) }
+    for c in chopped.song.recut(7, cuts) { chopped.song.apply(c) }
+    for c in chopped.song.rewrite(engine.clip_slot(7, 0), 8, engine.loop_notes(cuts, 768000, 8)) { chopped.song.apply(c) }
+    app.show_notes(mut chopped)
+    chopped.tel[engine.TEL_CLIP + 7] = 1.0
+    chopped.tel[engine.TEL_PART + 7] = 2.0
+    move chopped
+}
+
+/// The Notes page in a window as big as a laptop's screen.
+priv fn shoot_wide(dir: str) -> bool needs { ui.WindowHost } {
+    let a = shoot_at("$dir/wide_slices.png", sliced_loop(), 1728.0, 1080.0)
+    let b = shoot_at("$dir/wide_notes.png", mid_song(3, .Notes), 1728.0, 1080.0)
+    let c = shoot_at("$dir/wide_drums.png", mid_song(0, .Notes), 1728.0, 1080.0)
+    a && b && c
+}
+
 /// A song with every track and every bar in use, on each page.
 priv fn shoot_big(dir: str) -> bool needs { ui.WindowHost } {
     let ok = true
@@ -207,13 +236,14 @@ priv fn shoot_big(dir: str) -> bool needs { ui.WindowHost } {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big") {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big]")
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big" || part == "wide") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big|wide]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
     provide { ui.WindowHost } {
         if part == "big" { return if shoot_big(args[0]) { 0 } else { 1 } }
+        if part == "wide" { return if shoot_wide(args[0]) { 0 } else { 1 } }
         if part == "help" {
             let s = mid_song(1, .Arrange)
             s.quick_help = true
@@ -382,18 +412,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         sampler.song.apply(.Param { p: engine.param(7, 1, 0), v: 0.12 })
         sampler.song.apply(.Param { p: engine.param(7, 1, 1), v: 0.7 })
         let l = shoot("${args[0]}/sampler.png", move sampler)
-        // A loop cut into slices, with the pattern that plays them.
-        let chopped = with_audio(mid_song(7, .Notes))
-        for c in chopped.song.add_track(7, engine.SAMPLER) { chopped.song.apply(c) }
-        chopped.song.apply(.Sample { t: 7, v: 1 })
-        let cuts: Vec<u64> = []
-        for i in 0..16u64 { cuts.push(i * 48000 + i * 7919 % 9000) }
-        for c in chopped.song.recut(7, cuts) { chopped.song.apply(c) }
-        for c in chopped.song.rewrite(engine.clip_slot(7, 0), 8, engine.loop_notes(cuts, 768000, 8)) { chopped.song.apply(c) }
-        app.show_notes(mut chopped)
-        chopped.tel[engine.TEL_CLIP + 7] = 1.0
-        chopped.tel[engine.TEL_PART + 7] = 2.0
-        let _ = shoot("${args[0]}/slices.png", move chopped)
+        let _ = shoot("${args[0]}/slices.png", sliced_loop())
         // Several points of a lane selected, with a box still being dragged.
         let some = mid_song(2, .Automate)
         let level = engine.param(2, 0, 0)

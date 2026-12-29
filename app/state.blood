@@ -480,6 +480,8 @@ pub struct State {
     priv left: u64 = 0
     /// The lowest pitch on show.
     pub low: u64 = 48
+    /// How many pitches it shows, which is more in a bigger window: see `track_sheet`.
+    pub pitches: u64 = 24
     /// The note cursor, for writing notes with the keyboard: see `State.cursor`.
     pub cursor_on: bool = false
     priv cursor_tick: u64 = 0
@@ -768,6 +770,15 @@ priv fn State.on_show(s: State) -> (u64, u64) {
     if s.track >= engine.MASTER { (engine.CLIPS, 0) } else { (s.slot(), s.song.device(s.track, 1)) }
 }
 
+/// Whether the selected track has notes that the song never plays, because no bar has any of its patterns.
+fn State.left_out(s: State) -> bool {
+    let t = s.track
+    if !s.follow || s.launching || s.lesson is .Some(_) || s.page == .Live || t >= engine.MASTER || !s.song.used(t) || s.tape() { return false }
+    for bar in 0..engine.BARS { if s.song.timeline[t * engine.BARS + bar] != 0 { return false } }
+    for i in 0..engine.PATTERNS { if !s.song.notes[engine.clip_slot(t, i)].is_empty() { return true } }
+    false
+}
+
 /// The first track with nothing on it.
 fn State.free_track(s: State) -> Option<u64> {
     for t in 0..engine.TRACKS { if !s.song.used(t) { return .Some(t) } }
@@ -1010,6 +1021,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             if !s.playing && s.page == .Live && !s.follow { begin_live(mut s) }
             s.playing = !s.playing
             send(mut s, .Play(s.playing))
+            if s.playing && s.left_out() { s.notice = "This track isn't in the song yet. Choose Pattern at the top to loop it, or Arrange to place it in the song." }
         }
         .Show(page) => {
             s.page = page

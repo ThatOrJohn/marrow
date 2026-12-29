@@ -94,5 +94,6 @@ fn sync_focus(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let .Some(slot) = r.take_slot(ix) else { return }
     track_focus(mut s, slot.session.scene.focused())
+    track_sheet(mut s, slot.session.scene)
     r.restore_slot(ix, move slot)
 }

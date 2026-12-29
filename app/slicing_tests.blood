@@ -321,3 +321,58 @@ test "Slice's buttons are on show when they work, and fit their card" {
         for name in ["fewer", "more", "fit"] { assert after.slab.shown.find(tools.child(name)) is .None }
     }
 }
+
+test "a bigger window shows more notes, and presses still land where they look" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice])
+        let w = ui.Scene.open<Msg>(8192, WIN_W + 400.0, WIN_H + 300.0)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        track_sheet(mut s, w)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let .Some(b) = w.rect_of(roll_grid()) else { assert false; return }
+        // 300 points more: 60 for the lane, and 240 for 17 more pitches.
+        assert b.w == ROLL_W + 400.0 && b.h == ROLL_H + 240.0 && s.pitches == 41
+        let .Some(lane) = w.rect_of(ui.key("root").child("middle").child("editor").child("dynamics").child("slices")) else { assert false; return }
+        assert lane.x == b.x && lane.w == b.w && lane.h == VELOCITY_H + 60.0
+        // Scrolling to a note counts the rows that are there now.
+        show_pitch(mut s, 100)
+        assert s.low == 60
+        s.low = 30
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        // The middle of the fifth row from the bottom, three quarters of the way along.
+        let y = b.y + b.h * 36.5 / 41.0
+        w.input_with(mut s, ui.Input.Down { x: b.x + b.w * 0.75 + 2.0, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        press(mut s, [.Release])
+        let written = false
+        for n in s.song.notes[engine.clip_slot(0, 0)] { if n.pitch == 34 && n.start == s.pattern_ticks() * 3 / 4 { written = true } }
+        assert written
+        // Scrolled to the very top, and then made taller.
+        s.low = 104
+        track_sheet(mut s, w)
+        assert s.low == 87
+    }
+}
+
+test "playing the song says so when the selected track isn't in it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.TogglePlay])
+        // An empty track has nothing to miss.
+        assert !s.notice.contains("isn't in the song")
+        press(mut s, [.TogglePlay, .Slice, .TogglePlay])
+        assert s.playing && s.notice.contains("Choose Pattern")
+        press(mut s, [.TogglePlay])
+        s.notice = ""
+        s.follow = false
+        press(mut s, [.TogglePlay])
+        assert s.notice == ""
+        press(mut s, [.TogglePlay])
+        s.follow = true
+        s.song.apply(.Clip { t: 0, bar: 3, v: 1 })
+        press(mut s, [.TogglePlay])
+        assert s.notice == ""
+    }
+}
