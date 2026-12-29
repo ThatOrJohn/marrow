@@ -48,11 +48,18 @@ Presets become version 4. A preset of a group, or of a whole rack, carries its m
 2. Built on 2026-12-29: macros in the engine, group edits and presets. `regroup` clears what a group leaves behind, so no edit to a rack can forget to.
 3. Built on 2026-12-29: macros in the window, in `app/macros.blood`. **Macros** on a group's tray shows them where the song's modulators are, and **Assign** works as it does there. Tested by pressing the real controls, once by mouse and once with only Tab, Enter and the arrow keys. Still to do: follow the steps for macros in the README, and listen, and try it with VoiceOver.
 4. Built on 2026-12-29: controllers through `device_mac.c` and the engine, with picking up, gliding and recording. Tested with simulated MIDI, from the message to the saved song.
-5. Built on 2026-12-29: **Learn** in the window, in `app/teach.blood`. Right-click a knob, or Tab to it and press Cmd-K. A panel waits for a controller to move, and Escape cancels. Then a notice says where the controller has to be to take hold. Cmd-K anywhere else, or **Mix → Learned MIDI Controllers**, lists what was learned and forgets it. What was learned follows its device along the rack, and is forgotten with it. Tested with simulated MIDI and by pressing the real keys. The right-click menu can't be tested that way, so try it by hand.
-6. Quick Help and the README for Learn, and a starter sound that uses macros. Macros have theirs.
-7. Before the release: the version in `tools/Info.plist`, `docs/releases/0.19.0.md`, `docs/COMMERCIAL-GAPS.md`, the probe on its own, and the byte comparison with 0.18.0.
+5. Built on 2026-12-29: **Learn** in the window, in `app/teach.blood`. Right-click a knob, or Tab to it and press Cmd-K. A panel waits for a controller to move, and Escape cancels. Then a notice says where the controller has to be to take hold. Cmd-K anywhere else, or **Mix → Learned MIDI Controllers**, lists what was learned and forgets it. What was learned follows its device along the rack, and is forgotten with it. Tested with simulated MIDI and by pressing the real keys. The right-click menu was tried by hand, with the pretend controller in `tools/pretend_knob.swift`.
+6. Next: Quick Help and the README for Learn, and a starter sound that uses macros. Macros have their own help and README steps.
+   - Quick Help, in `app/help.blood`: a knob's help comes from `dial_help`. Say that a right-click or Cmd-K teaches it to a controller, and what the green dot means. `editor_help` has nothing yet for the waiting panel (`teach`, where `mods` usually is) or its **Cancel**. While a knob waits, the hint without Quick Help is still the page's own once the notice goes.
+   - README: a section on Learn beside the one on macros, with what it is for, the steps by mouse and by keyboard, taking hold, **Forget**, and that one controller moves one knob, so use a macro to move several. Add Cmd-K to the keyboard section, and Learn and macros to "What works". In the steps, use **Reso** on the demo's bass. A modulator of the song already moves its **Cutoff**, so that seems to carry on after the controller stops.
+   - The starter sound, in `engine/starters.blood`: `starter_sound` makes no groups yet. Give its effects a `group`, and set `reach` and `macros`. Leave the macros at 0, so that the sound is as before until one is turned. There are four sounds for each instrument, so change one that has two effects instead of adding one. Good candidates are Space Lead and Echo Pluck. The tests in `engine/starters_tests.blood` check loudness; also check it with the macro turned all the way up. Someone has to listen to it.
+7. Before the release:
+   - The version in `tools/Info.plist`, `docs/releases/0.19.0.md` and `docs/COMMERCIAL-GAPS.md`.
+   - The README's **Recovery** paragraph still says that saving upgrades songs to format 14. It is 16 now, which 0.18.0 and earlier can't open.
+   - `app.probe.main -- full` with nothing else running, and the byte comparison with 0.18.0. Do that again although it passed after step 1, because the engine has changed since.
+   - Move what is still true here into the architecture notes, and delete this file.
 
-Still to do by hand: the README's steps for macros, listening to the result, **Save As** through its dialog, macros and Learn with VoiceOver, the right-click menu on a knob, and a real MIDI controller.
+Still to do by hand: the README's steps for macros, listening to the result, **Save As** through its dialog, macros and Learn with VoiceOver, and a real MIDI controller.
 
 ## Tests
 
