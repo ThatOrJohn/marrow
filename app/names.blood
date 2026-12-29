@@ -55,6 +55,9 @@ const NEXT: str = "Next"
 const BACK: str = "Back"
 const FINISH: str = "Finish"
 
+/// Beside a lesson in Learn, and the answer when it asks.
+const START_OVER: str = "Start over"
+
 // Devices and knobs have their names in the engine. These are the ones that lessons mention.
 const DRUMS_NAME: str = engine.INSTRUMENT_NAMES[engine.DRUMS]
 const BASS_NAME: str = engine.INSTRUMENT_NAMES[BASS]

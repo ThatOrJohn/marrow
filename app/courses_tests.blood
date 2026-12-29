@@ -252,7 +252,7 @@ test "Learn keys and pointer gestures reach the practice controls" {
             let sh = ui.FakeShell {}
             let _ = w.step_with(menu.state, mut sh, ui.OutlineText {}, draw)
             let id = if course == .Automation { "automation" } else { "mixing" }
-            let .Some(button) = w.rect_of(root.child("learn").child("lessons").child("first").child(id).child("open")) else { assert false; return }
+            let .Some(button) = w.rect_of(root.child("learn").child("lessons").child("first").child(id).child("ways").child("open")) else { assert false; return }
             assert button.y > 0.0 && button.bottom() < WIN_H
             help_input(mut w, mut menu, .Key { key: .Char { ch: key } })
             assert menu.state.next == .Some(course.destination("home"))
@@ -467,11 +467,14 @@ priv fn check_lessons(w: ui.Scene<Msg>, courses: [Listing]) {
         if i == half { last = head.bottom() }
         let row = root.child("lessons").child(if i < half { "first" } else { "second" }).child(courses[i].id)
         let .Some(card) = w.rect_of(row) else { assert false; return }
-        let .Some(button) = w.rect_of(row.child("open")) else { assert false; return }
+        let .Some(button) = w.rect_of(row.child("ways").child("open")) else { assert false; return }
         let .Some(needs) = w.rect_of(row.child("description").child("needs")) else { assert false; return }
         assert card.y > last && card.bottom() < keys.y
         assert card.x >= 0.0 && card.x + card.w <= WIN_W && (card.x > WIN_W / 2.0) == (i >= half)
         assert button.y > card.y && button.bottom() < card.bottom() && button.x + button.w < card.x + card.w
+        if w.rect_of(row.child("ways").child("over")) is .Some(over) {
+            assert over.y > button.bottom() && over.bottom() < card.bottom() && over.x + over.w < card.x + card.w
+        }
         // The goal can take two lines, and the last line still has to fit under it.
         assert needs.bottom() <= card.bottom()
         last = card.bottom()
@@ -493,6 +496,94 @@ test "the Learn screen has room for twelve lessons" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}) { s, mut v => learn_screen(mut v, s, many) }
     check_lessons(w, many)
+}
+
+/// Stands in for the Trash, which only real files can go to.
+priv fn drop_tree(folder: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.remove_tree(folder)?; true } catch { _ => false } }
+
+test "starting a lesson over puts its song away and opens a new one at the first step" {
+    provide { device.Sys, std.sys.MemFs } {
+        for x in COURSES {
+            let folder = x.course.folder("home")
+            // The Live lesson starts from the demo, so the old song needs a mark of its own.
+            let p = engine.Project.demo()
+            p.apply(.Mute { t: 0, on: true })
+            assert save(folder, p)
+            std.sys.Fs.write_atomic(x.course.marker(folder), std.json.encode(x.course.count() - 1))?
+            assert lesson_label(x.course, "home") == "Review"
+            let s = State.new(engine.Project.empty(), "other.osso")
+            s.home = "home"
+            act(mut s, [.BrowseLessons, .AskStartOver(.Some(x.course))])
+            // Asking changes nothing.
+            assert s.restart == .Some(x.course) && load("$folder/song.json") == .Some(p.clone())
+            start_over(mut s) { at => drop_tree(at) }
+            assert s.leaving && s.restart is .None && s.next == .Some(x.course.destination("home"))
+            assert lesson_label(x.course, "home") == "Start"
+            let .Ok(fresh) = open_next(x.course.destination("home")) else { assert false; return }
+            let .Some(l) = fresh.lesson else { assert false; return }
+            assert l.course == x.course && l.step == 0 && fresh.song != p && !fresh.dirty
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "starting over the lesson that is open keeps its last edits in the Trash, and never saves over the new one" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Mixing)
+        s.home = "home"
+        act(mut s, [.Save, .Edit(.Mute { t: 0, on: true }), .AskSongs, .BrowseLessons, .AskStartOver(.Some(.Mixing))])
+        assert s.dirty
+        let edited = s.song.clone()
+        // The song can't be moved: it stays, and so does the question.
+        start_over(mut s) { _ => false }
+        assert !s.leaving && s.restart == .Some(.Mixing) && s.warned
+        start_over(mut s) { at =>
+            assert load("$at/song.json") == .Some(edited.clone())
+            drop_tree(at)
+        }
+        assert s.leaving && !s.asking && !s.dirty
+        assert !(std.sys.Fs.exists(Course.Mixing.folder("home"))?)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "starting a lesson over still asks about edits to another song" {
+    provide { device.Sys, std.sys.MemFs } {
+        assert save(Course.Beats.folder("home"), beat_song())
+        let s = State.new(engine.Project.demo(), "mine.osso")
+        s.home = "home"
+        act(mut s, [.Edit(.Mute { t: 0, on: true }), .BrowseLessons, .AskStartOver(.Some(.Beats))])
+        start_over(mut s) { at => drop_tree(at) }
+        assert s.asking && !s.leaving && s.dirty
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Start over shows only beside a lesson that was begun, and Escape goes back to the list" {
+    provide { device.Sys, std.sys.MemFs } {
+        for x in COURSES { if x.course != .First { assert save(x.course.folder("home"), x.course.song()) } }
+        let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.osso") }
+        menu.state.home = "home"
+        act(mut menu.state, [.BrowseLessons])
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(menu.state, mut sh, ui.OutlineText {}, draw)
+        check_lessons(w, COURSES)
+        let rows = ui.key("root").child("learn").child("lessons").child("first")
+        assert w.rect_of(rows.child("first").child("ways").child("over")) is .None
+        let .Some(over) = w.rect_of(rows.child("recording").child("ways").child("over")) else { assert false; return }
+        let (x, y) = (over.x + 8.0, over.y + 8.0)
+        help_input(mut w, mut menu, .Down { x, y })
+        help_input(mut w, mut menu, .Up { x, y })
+        assert menu.state.restart == .Some(.Recording)
+        // The lessons' keys do nothing while it asks, and neither does Enter.
+        for key in [ui.KeyIn.Char { ch: '1' }, .Enter] { help_input(mut w, mut menu, .Key { key }) }
+        assert menu.state.restart == .Some(.Recording) && menu.state.next is .None
+        help_input(mut w, mut menu, .Key { key: .Escape })
+        assert menu.state.restart is .None && menu.state.learning && menu.state.next is .None
+        while device.Sys.cmd_pop() != 0 {}
+    }
 }
 
 test "the lesson list keeps the names that players' files have" {

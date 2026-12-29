@@ -309,6 +309,9 @@ pub enum Msg {
     /// Show the songs to start from, or start from one, by its number in `engine.SONG_STARTS`.
     BrowseStarts
     StartFrom(u64)
+    /// Ask whether to begin a lesson again with a new practice song, or go back to the list. Then do it.
+    AskStartOver(Option<Course>)
+    StartOver
     BackHome
     NewSong
     OpenSong
@@ -428,6 +431,8 @@ pub struct State {
     pub starting: bool = false
     /// What the buttons on the Learn screen say, in the order of `COURSES`. Without one, a button says "Start".
     pub labels: Vec<str> = []
+    /// Asking whether to start this lesson over. Nothing else can be done until that is answered.
+    pub restart: Option<Course> = .None
     /// Where the player's songs are kept, unless they choose another place.
     pub home: str = ""
     /// The WAV file being made. Nothing else can be done until it is finished or stopped.
@@ -773,7 +778,7 @@ pub fn State.song_name(s: State) -> str {
     parts[parts.len() - 1].clone()
 }
 
-priv fn save_song(mut s: State) -> bool needs { std.sys.Fs } {
+fn save_song(mut s: State) -> bool needs { std.sys.Fs } {
     let ok = write_rest(mut s) && save(s.path, s.song)
     if ok { s.dirty = false; clear_snapshot(mut s); bookmark_lesson(mut s) }
     // Only the name: a whole path is too long for the line it shares with the hint.
@@ -1173,6 +1178,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .Cancel => {
             s.picking = .None
             s.asking = false
+            s.restart = .None
             s.next = .None
             s.songs = false
             s.welcome = false
@@ -1513,6 +1519,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             s.gesture = .None
             s.picking = .None
             s.naming = .None
+            s.restart = .None
             s.next = .None
             if s.dirty || s.taking || s.sweeping { s.asking = true } else { close(mut s, mut cmds) }
         }
@@ -1533,6 +1540,11 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             s.songs = true
             s.labels = lesson_labels(s.home)
         }
+        .AskStartOver(course) => {
+            s.restart = course
+            s.labels = lesson_labels(s.home)
+        }
+        .StartOver => start_over(mut s) { folder => device.Sys.trash(std.bytes.of_str(folder)) == 1 }
         .BackHome => { s.learning = false; s.starting = false }
         .NewSong => ask_for_new(mut s)
         .OpenSong => ask_for_song(mut s)

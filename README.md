@@ -127,6 +127,8 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 
 Each lesson has its own practice song in `Music/Osso`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 
+To begin a lesson again with a new practice song, press **Start over** below **Resume** or **Review**. Osso asks first, then moves the old song to the Trash. To keep it, take it out of the Trash and give it another name.
+
 ### Compare two sounds
 
 Click **A** or **B** in the lesson strip to start a listening example. Switch back and forth without restarting the loop. The highlighted button shows what you hear. Both settings are examples. **My mix** restores your own setting while playback continues. Stopping, editing or leaving the step also restores it.

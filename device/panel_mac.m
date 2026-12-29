@@ -202,6 +202,16 @@ int32_t daw_mic_allowed(void) {
   }
 }
 
+// Moves a file or folder to the Trash, where the player can get it back. Returns 1, or 0 if it is still where it
+// was. Only takes a full path, so that a test with a made-up folder can't reach a real one.
+int32_t daw_trash(const uint8_t *path, size_t n) {
+  @autoreleasepool {
+    NSString *s = [[NSString alloc] initWithBytes:path length:n encoding:NSUTF8StringEncoding];
+    if (![s hasPrefix:@"/"]) return 0;
+    return [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:s] resultingItemURL:nil error:nil] ? 1 : 0;
+  }
+}
+
 // `alone` = tracks as they are before their buses, and not stems.
 uint64_t daw_stem_folder(const uint8_t *home, size_t n, uint32_t alone, uint8_t *path, size_t cap) {
   @autoreleasepool {

@@ -44,6 +44,7 @@ pub shareable extern service Sys {
     fn mark(frame: u32) = "daw_mark"
     fn pick_wav(mut path: [u8]) -> u64 = "daw_pick_wav"
     fn pick_song(home: [u8], mut path: [u8]) -> u64 = "daw_pick_song"
+    fn trash(path: [u8]) -> i32 = "daw_trash"
     fn stem_folder(home: [u8], alone: u32, mut path: [u8]) -> u64 = "daw_stem_folder"
     fn name_song(home: [u8], mut path: [u8]) -> u64 = "daw_name_song"
     fn name_copy(home: [u8], name: [u8], mut path: [u8]) -> u64 = "daw_name_copy"
@@ -286,5 +287,11 @@ test "the input is never played through speakers" {
         for x in listen_through(48000.0, 0.0, 0.5, 0.0) { assert x == 0.0 }
         Sys.hear_stop()
         Sys.hear_pretend(0)
+    }
+}
+
+test "what isn't there, or has no full path, can't go to the Trash" {
+    provide { Sys } {
+        for path in ["", "home/Macros.osso", "/no/such/folder/Macros.osso"] { assert Sys.trash(std.bytes.of_str(path)) == 0 }
     }
 }

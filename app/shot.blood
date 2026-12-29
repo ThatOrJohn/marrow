@@ -129,6 +129,9 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
     menu.learning = true
     menu.labels = ["Resume  ·  7 / 20", "Start", "Resume  ·  4 / 8", "Start", "Review"]
     if !shoot("$dir/learn.png", move menu) { ok = false }
+    let over = app.State.new(engine.Project.empty(), "song.osso")
+    over.restart = .Some(.Macros)
+    if !shoot("$dir/start_over.png", move over) { ok = false }
     for (name, course) in [("automation", app.Course.Automation), ("mixing", app.Course.Mixing)] {
         let .Ok(s) = app.open_next(course.destination("home")) else { return false }
         s.lesson = .Some(app.Lesson { course, step: 3, clock: 110 })

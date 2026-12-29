@@ -1295,6 +1295,25 @@ priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+/// Takes the whole window, like `ask_to_save`. Enter does nothing by itself, because this moves the player's work.
+priv fn ask_to_start_over(mut v: ui.View<Msg>, s: State, course: Course) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.all(20.0) })
+    let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
+    let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("over", ui.Box { w: .Fixed(420.0), gap: 14.0, style: st }) { mut v =>
+            v.text("title", "Start ${course.title()} over?", title)
+            v.text("why", if s.notice.len() > 0 { s.notice.clone() } else { "Your practice song moves to the Trash, and the lesson opens at its first step with a new one. To keep the old one, take it out of the Trash and give it another name." }, if s.notice.len() > 0 { loud_words(mut v, s) } else { dim })
+            v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
+                v.space()
+                chip(mut v, s, "cancel", "Cancel", 80.0, .None, .AskStartOver(.None))
+                chip(mut v, s, "start", START_OVER, 96.0, .Some(MASTER_INK), .StartOver)
+            }
+        }
+    }
+}
+
 priv fn symbol(mut v: ui.View<Msg>, key: str, name: str, size: f32, rgb: u32) {
     v.icon(key, name, ui.Size { w: size, h: size }, ui.IconSpec { weight: 1, tint: .Color { color: ink(rgb) } })
 }
@@ -1437,7 +1456,11 @@ priv fn course_row(mut v: ui.View<Msg>, s: State, i: u64, x: Listing) {
             v.text("goal", x.goal, small)
             v.text("needs", "${x.course.count()} steps   ·   ${x.needs}", index)
         }
-        chip(mut v, s, "open", s.labels.get_cloned(i) ?? "Start", 124.0, .Some(x.color), .Go(x.course.destination(s.home)))
+        let label = s.labels.get_cloned(i) ?? "Start"
+        v.col("ways", ui.Box { w: .Fixed(124.0), gap: 6.0 }) { mut v =>
+            chip(mut v, s, "open", label, 124.0, .Some(x.color), .Go(x.course.destination(s.home)))
+            if can_start_over(label) { chip(mut v, s, "over", START_OVER, 124.0, .None, .AskStartOver(.Some(x.course))) }
+        }
     }
 }
 
@@ -1580,6 +1603,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Escape, NONE, .StopNaming)
         v.key(.Enter, NONE, .SavePreset)
         ask_for_name(mut v, s, name)
+        return
+    }
+    if s.restart is .Some(course) {
+        v.key(.Escape, NONE, .AskStartOver(.None))
+        ask_to_start_over(mut v, s, course)
         return
     }
     if s.songs && s.learning {

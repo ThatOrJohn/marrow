@@ -345,6 +345,34 @@ fn lesson_label(c: Course, home: str) -> str needs { std.sys.Fs } {
     if find_song(folder).file is .Some(_) || (std.sys.Fs.exists("$folder/.recovery/song.json") ?? false) { "Resume" } else { "Start" }
 }
 
+/// Whether there is anything to start over from, by what the lesson's button says.
+fn can_start_over(label: str) -> bool { label != "Start" }
+
+/// Puts the practice song of `s.restart` away with `bin`, which says whether it could, and opens the lesson from its
+/// first step with a new one. The bookmark is in the same folder, so it goes too.
+fn start_over(mut s: State, bin: (str) -> bool) needs { std.sys.Fs } {
+    let .Some(course) = s.restart else { return }
+    let folder = find_song(course.folder(s.home)).folder
+    // The lesson can be the song that is open. Its last edits go to the Trash with the rest, so that none are lost.
+    if folder == s.path {
+        if s.unfinished() {
+            warn(mut s, "Still finishing the recording. Try again.")
+            return
+        }
+        if s.dirty && !save_song(mut s) {
+            warn(mut s, "Couldn't save your latest edits, so nothing was moved.")
+            return
+        }
+    }
+    if !bin(folder) {
+        warn(mut s, "Couldn't move it to the Trash, so your practice song is still there.")
+        return
+    }
+    s.restart = .None
+    // Another song that is open still gets to ask about its own edits.
+    go(mut s, course.destination(s.home))
+}
+
 /// What each button on the Learn screen says, in the order of `COURSES`.
 fn lesson_labels(home: str) -> Vec<str> needs { std.sys.Fs } {
     let labels: Vec<str> = []
