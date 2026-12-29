@@ -1,6 +1,6 @@
 # Audio that follows the tempo
 
-The plan for the main feature of 0.20.0. Steps 1 and 2 are done: the stretcher, which sounded good enough to go on, and the song format. Nothing in the window makes a clip follow yet, and the engine would still play one unstretched. Step 3 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for the main feature of 0.20.0. Steps 1 to 3 are done: the stretcher, which sounded good enough to go on, the song format, and the engine, which plays clips that follow. Nothing in the window makes a clip follow yet. Step 4 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -30,7 +30,7 @@ Today the engine notes the frame a clip began on and counts from there. A clip t
 
 **Swing must not bend audio.** `tick_at` undoes swing, so using it here would speed up and slow down every other sixteenth of a recording. Clips start on the swung place, as now, and from there run on straight time: `frame_with` and `tick_with` with a swing of 0, and the same in the engine.
 
-Two helpers in `engine/regions.blood`, `place_in` and `tick_in`, turn a tick into a place in the sound and back. `region_end`, `cut`, `trimmed`, `hold_at`, `paint_region` and the fade handles all go through them, and nothing else may assume that a frame of sound is a frame of song. `clear_stretch`, `reorder_audio` and `print_audio` follow from `cut` and `region_end`. In the engine, `locate`, `cut_region` and `gather` still make that assumption, for step 3 to change.
+Two helpers in `engine/regions.blood`, `place_in` and `tick_in`, turn a tick into a place in the sound and back. `region_end`, `cut`, `trimmed`, `hold_at`, `paint_region` and the fade handles all go through them, and nothing else may assume that a frame of sound is a frame of song. `clear_stretch`, `reorder_audio` and `print_audio` follow from `cut` and `region_end`. The engine places clips by its own clock instead: `Engine.lay_line` turns the frames of a block into ticks without swing, `origin` holds the one each clip started on, and `gather` works out its place from the two.
 
 ## Stretching
 
@@ -40,9 +40,10 @@ Two helpers in `engine/regions.blood`, `place_in` and `tick_in`, turn a tick int
 
 - **At its own tempo, a clip plays the exact samples it does today.** So following costs nothing until the tempo changes.
 - **Hits.** On a slowed loop, a grain that repeats an attack sounds like a double hit. A grain that would do so starts exactly on the hit instead, unshifted. `hear_hits` finds them already, in sounds of up to a minute. Hits are worked out from the sound, not saved, and have to be there before a song plays or is exported, or two bounces could differ.
-- **State.** Each sounding clip that follows needs to know its last two grains, and a hit that is fading in over them. That lives in its `Lane`, made up front, so rendering doesn't allocate and tracks still share nothing. There is room for eight at once on a track. With more, the lowest clip numbers win, so that the result never depends on timing.
-- **Cuts.** Splitting a clip, moving a section and Live capture all leave clips that carry on where another stops. Such a clip takes over the grains of the one before, so that a cut can't be heard. One that is cut off fades out over the grains it already has.
-- **Cost.** Finding the shift is the expensive part, and falls in one block of about 1.3 ms. It searches coarsely first, which takes about 25 microseconds in the slowest block measured. Clips mustn't all do it in the same block, and hits on the same beat line them up, so step 3 has to spread them out.
+- **State.** A `Stream` in `engine/streams.blood` is one place in one sound, being stretched: its last two grains, and a hit that is fading in over them. Each track's `Lane` has sixteen, made up front, so rendering doesn't allocate and tracks still share nothing. Eight clips that follow can sound at once on a track, and the other eight streams are for ones that are fading out. With more clips, the lowest clip numbers win, so that the result never depends on timing.
+- **Cuts.** A stream belongs to a place in a sound, not to a clip. `Lane.join` gives every clip that is at that place the same one. So where a clip was split, or a section or a Live take was joined, the next clip goes on with the same grains, and the cut can't be heard. An edit fades from the old gain to the new one in the same way.
+- **When hits are found.** `Lanes.listen` does it, for the sounds that a clip stretches. A bounce calls it before it starts. In the window, `hand_over` calls it, and `flush` holds back clip edits until it has, so the engine never stretches a sound without its hits.
+- **Cost.** Finding the shift is the expensive part, and falls in one block of about 1.3 ms. It searches coarsely first, which takes about 25 microseconds in the slowest block measured. Clips mustn't all do it in the same block, and hits on the same beat line them up. So each stream puts off its first grain, and the one after each hit, by zero to seven blocks, depending on its track and number.
 
 Between about three quarters and one and a half times the original speed this should sound good on drums and single voices. Chords and full mixes will show it first, and extremes will sound rough. The clip stays in time regardless.
 
@@ -60,7 +61,7 @@ The row of tools above the clips is full. The selected clip gets a second row, w
 
 1. **Done.** The stretcher alone, in `engine/stretch.blood`, and a small program that writes a WAV file stretched by a given amount. Listen to a busy loop, a sparse loop, a voice and a chord, at 75%, 90%, 110% and 150% of their speed, beside the library's vocoder. Measure the slowest block. The program is `app.stretch.main`.
 2. **Done.** The format: both fields, version 17 and its conversion, and the two helpers with everything that has to use them. The tests are in `engine/following_tests.blood`.
-3. **[Core]** Clips that follow, in the engine: Song, Live, seeking, cutting, tails and exports, with hits ready in time.
+3. **Done.** Clips that follow, in the engine: Song, Live, seeking, cutting, tails and exports, with hits ready in time. The tests are in `engine/flowing_tests.blood`.
 4. **[Core]** Recording a take's tempo, and guessing a loop's.
 5. **[Starter]** The second row of tools, the keyboard and VoiceOver. Pattern: **Gain** in `app/tape_view.blood`, and `app/tape_keys.blood`.
 6. **[Starter]** Quick Help, the README, which now says that clips don't stretch, and the release notes. Say if a lesson is left for later.
@@ -76,7 +77,7 @@ The row of tools above the clips is full. The selected clip gets a second row, w
 - Trimming, splitting, clearing a stretch, moving a section and Live capture keep a clip that follows on the same beats.
 - Reopened and bounced, a song gives the same samples, with one thread and with four.
 - Playing and editing clips that follow never allocates in the engine.
-- `app.probe.main -- full` reports no dropouts with a clip that follows on every track. 32 full tracks without any already reach about 77% on an M1, so this may force a cheaper search.
+- `app.probe.main -- clips` reports no dropouts. It is `full` with a slowed clip on 25 of the tracks instead of their instruments, all starting together, and reached 45% on 2026-12-29. `full` itself reached 75%.
 
 Tests can't say whether it sounds good. Someone has to listen to real loops and takes, slower and faster.
 

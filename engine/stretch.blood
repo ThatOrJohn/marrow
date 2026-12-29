@@ -36,6 +36,11 @@ pub struct Stretch {
     priv hit_age: u64 = 64
     /// The next of the sound's hits.
     priv next: u64 = 0
+    /// Frames that the first grain, and the one after each hit, are put off. Clips that play the same beat would
+    /// otherwise all look for their next grain in one block. Less than `OVERLAP`.
+    pub late: u64 = 0
+    /// It has to `begin` before it can play.
+    stopped: bool = true
     /// How `new` fades in.
     priv rise: Vec<f32>
     /// Averages of the sound where the last grain goes on, and around where the next could start.
@@ -49,17 +54,27 @@ pub fn Stretch.new() -> Stretch {
     Stretch { rise: move rise, want: Vec.filled(OVERLAP / COARSE * 2, 0.0), near: Vec.filled((OVERLAP + 2 * REACH) / COARSE * 2, 0.0) }
 }
 
+@budget(max_heap_allocs: 0)
+fn Stretch.stop(mut s: Stretch) { s.stopped = true }
+
 /// Starts anew at frame `at` of the sound. `hits` are the frames where its hits begin, in order.
 @budget(max_heap_allocs: 0)
 pub fn Stretch.begin(mut s: Stretch, hits: [u64], at: f64) {
+    s.stopped = false
     s.new = std.f64.round(at).to_i64()
     s.old = s.new
     s.age = OVERLAP
-    s.left = OVERLAP
     s.alike = 1.0
     s.hit_age = EDGE
     s.next = 0
     while s.next < hits.len() && hits[s.next].to_i64() <= s.new { s.next += 1 }
+    s.left = OVERLAP + s.wait(hits)
+}
+
+/// How long to put off the next grain: `late`, unless what plays until then would run into the next hit.
+@budget(max_heap_allocs: 0)
+priv fn Stretch.wait(s: Stretch, hits: [u64]) -> u64 {
+    if s.next < hits.len() && hits[s.next].to_i64() < s.new + (2 * OVERLAP + s.late).to_i64() { 0 } else { s.late }
 }
 
 /// Fills the first `frames` of `out` with the sound from frame `at`, at `speed` times its own. `sound` and `out` are
@@ -71,8 +86,9 @@ pub fn Stretch.play(mut s: Stretch, sound: [f32], hits: [u64], at: f64, speed: f
         if s.next < hits.len() && hits[s.next].to_f64() <= now {
             let h = hits[s.next].to_i64()
             s.next += 1
-            // Nothing to do if the sound has just come to the hit by itself, as it does at normal speed.
-            if (s.age < OVERLAP || s.new != h) && s.hit_age >= EDGE {
+            // Nothing to do if the sound has just come to the hit by itself, as it does at normal speed. Where a clip
+            // was cut it can be a frame out.
+            if (s.age < OVERLAP || (s.new - h).abs() > 1) && s.hit_age >= EDGE {
                 s.hit = h
                 s.hit_age = 0
             }
@@ -90,7 +106,7 @@ pub fn Stretch.play(mut s: Stretch, sound: [f32], hits: [u64], at: f64, speed: f
             if s.hit_age == EDGE {
                 s.new = s.hit
                 s.age = OVERLAP
-                s.left = OVERLAP - EDGE
+                s.left = OVERLAP - EDGE + s.wait(hits)
             }
         } else {
             s.left -= 1
@@ -130,8 +146,11 @@ priv fn Stretch.follow(mut s: Stretch, sound: [f32], hits: [u64], now: f64, spee
     s.left = OVERLAP
     s.alike = 1.0
     if speed == 1.0 {
-        s.new = std.f64.round(now).to_i64()
-        if s.new != s.old { s.alike = likeness(sound, s.old, s.new) }
+        // Less than a frame out is as near as it gets, and moving would only be heard.
+        if (now - s.old.to_f64()).abs() >= 1.0 {
+            s.new = std.f64.round(now).to_i64()
+            s.alike = likeness(sound, s.old, s.new)
+        }
         return
     }
     // The middle of the grain, where it is loudest, belongs on the beat.

@@ -381,3 +381,30 @@ test "a clip that follows trims, fades and splits on its beats at another tempo,
         assert old.version == 17 && old.regions[0] == engine.Region { tempo: 0, follow: 0, ..first }
     }
 }
+
+test "a clip isn't told to follow the tempo before the engine has its sound's hits" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = beat()
+        p.sounds = ["a.wav"]
+        for c in p.reshape(0, engine.Region { track: 1, len: 9600, tempo: 100 * engine.OWN }) { p.apply(c) }
+        let s = State.new(p, "song.osso")
+        let lanes = engine.Lanes.new(s.song)
+        s.bring([Vec.filled(19200, 0.1)])
+        hand_over(mut s, lanes)
+        let ask = engine.Cmd.Region { r: 0, part: .Follow, v: 1 }
+        let louder = engine.Cmd.Region { r: 0, part: .Gain, v: 620 }
+        // Nothing follows yet, so nothing waits.
+        s.song.apply(louder)
+        send(mut s, louder)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(louder)
+        s.song.apply(ask)
+        send(mut s, ask)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) is .None
+        hand_over(mut s, lanes)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(ask)
+        // From then on it goes straight through.
+        send(mut s, louder)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(louder)
+        lanes.close()
+    }
+}

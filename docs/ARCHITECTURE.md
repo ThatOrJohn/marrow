@@ -110,7 +110,7 @@ Tests can't say whether the cuts are musical. After changing how hits are found,
 
 ## Audio
 
-`Project.regions` holds the clips on audio tracks. Each `Region` plays `len` frames of a sound, starting `from` frames into it, at tick `at`. Editing one never changes the sound. Its slot number never moves, and `len` 0 means the slot is free. A region's place is in ticks and its length in frames, so changing the tempo moves clips but doesn't stretch them.
+`Project.regions` holds the clips on audio tracks. Each `Region` plays `len` frames of a sound, starting `from` frames into it, at tick `at`. Editing one never changes the sound. Its slot number never moves, and `len` 0 means the slot is free. A region's place is in ticks and its length in frames, so changing the tempo moves clips but doesn't stretch them, unless they follow the tempo: see the [plan](TEMPO-AUDIO.md) while that is being built.
 
 `Project.sounds` lists file names. Only the window uses them, so they aren't edited through `Cmd`. The samples go to the engine through `Lanes.put`, always as stereo at 48 kHz. A sound number means the same thing on both sides. Sounds that nothing uses are dropped from the list when a song is opened, never while it is open, because undo may need them. Their files are never deleted.
 

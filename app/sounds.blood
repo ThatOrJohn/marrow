@@ -59,6 +59,9 @@ pub fn State.bring(mut s: State, move sounds: Vec<Vec<f32>>) {
 pub fn hand_over(mut s: State, lanes: engine.Lanes) needs { device.Sys } {
     for i in 0..s.arrivals.len() { lanes.put(s.arrivals[i].slot, std.mem.take(mut s.arrivals[i].samples)) }
     s.arrivals.clear()
+    lanes.listen(s.song)
+    while s.listened.len() < s.song.sounds.len() { s.listened.push(false) }
+    for r in s.song.regions { if r.len > 0 && r.follows() && r.sound < s.listened.len() { s.listened[r.sound] = true } }
     lanes.sweep()
     while !s.outbox.is_empty() {
         s.supplied = s.supplied || lanes.supply(s.outbox[0])

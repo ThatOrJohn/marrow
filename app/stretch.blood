@@ -41,7 +41,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
 
 /// The stretched sound, and the slowest and the average block in nanoseconds.
 priv fn by_grains(sound: [f32], speed: f64) -> (Vec<f32>, u64, u64) {
-    let hits = engine.find_hits(sound, 0.5)
+    let hits = engine.stretch_hits(sound)
     let frames = ((sound.len() / 2).to_f64() / speed).to_u64()
     let blocks = frames / engine.BLOCK
     let out: Vec<f32> = Vec.filled(blocks * engine.BLOCK * 2, 0.0)

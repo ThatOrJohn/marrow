@@ -114,7 +114,7 @@ pub fn Region.follows(r: Region) -> bool { r.follow != 0 && r.tempo != 0 }
 
 /// How many frames of its sound a tick takes, at the tempo it was made at.
 @budget(max_heap_allocs: 0)
-priv fn Region.tick_frames(r: Region) -> f64 { SR.to_f64() * 60.0 * OWN.to_f64() / (r.tempo.to_f64() * BEAT.to_f64()) }
+fn Region.tick_frames(r: Region) -> f64 { SR.to_f64() * 60.0 * OWN.to_f64() / (r.tempo.to_f64() * BEAT.to_f64()) }
 
 /// How many frames into `r` the song is at `tick`, counting from where `r` starts, which can be before it or
 /// past its end. One that follows starts on the swung place and runs on straight time from there, because swing
@@ -221,41 +221,74 @@ pub struct Voice {
     /// Where playback came in, if that was partway through, and where it was cut off.
     pub rise: i64
     pub fall: i64
+    /// For one that follows the tempo: how many frames of its sound have gone by where the block starts, and
+    /// where it comes in if that is later, and how many go by in each frame of the block.
+    pub place: f64 = 0.0
+    pub enter: f64 = 0.0
+    pub speed: f64 = 1.0
+    /// Which of the lane's streams it is heard through: see `Lane.join`.
+    stream: u64 = 16
 }
 
+/// How loud it is `x` frames into its sound and `now` frames after it started. Those are the same unless it follows.
 @budget(max_heap_allocs: 0)
-fn Voice.level(v: Voice, x: i64) -> f32 {
+fn Voice.level(v: Voice, x: f64, now: i64) -> f32 {
     let r = v.what
-    let edge = EDGE.to_f32()
-    let len = r.len.to_i64()
+    let edge = v.edge()
+    let len = r.len.to_f64()
     let a: f32 = 1.0
-    if x < r.fade_in.to_i64() {
+    if x < r.fade_in.to_f64() {
         a = x.to_f32() / r.fade_in.to_f32()
-    } else if r.fade_in == 0 && r.from > 0 && x < EDGE.to_i64() {
+    } else if r.fade_in == 0 && r.from > 0 && x < edge {
         // It starts partway through the sound, so ease in while whatever was cut there eases out.
-        a = x.to_f32() / edge
+        a = x.to_f32() / edge.to_f32()
     }
     if x >= len {
-        a *= if r.fade_out > 0 { 0.0 } else { 1.0 - (x - len).to_f32() / edge }
-    } else if len - x < r.fade_out.to_i64() {
+        a *= if r.fade_out > 0 { 0.0 } else { 1.0 - (x - len).to_f32() / edge.to_f32() }
+    } else if len - x < r.fade_out.to_f64() {
         a *= (len - x).to_f32() / r.fade_out.to_f32()
     }
-    if v.rise > 0 { a *= clamp((x - v.rise).to_f32() / edge, 0.0, 1.0) }
-    a * clamp(1.0 - (x - v.fall).to_f32() / edge, 0.0, 1.0)
+    if v.rise > 0 { a *= clamp((now - v.rise).to_f32() / EDGE.to_f32(), 0.0, 1.0) }
+    a * clamp(1.0 - (now - v.fall).to_f32() / EDGE.to_f32(), 0.0, 1.0)
 }
+
+/// How many frames of the sound a cut fades over. Sped up, more of them, so that it takes no less time.
+@budget(max_heap_allocs: 0)
+fn Voice.edge(v: Voice) -> f64 { edge_at(v.speed) }
+
+@budget(max_heap_allocs: 0)
+fn edge_at(speed: f64) -> f64 { EDGE.to_f64() * std.num.max(speed, 1.0) }
+
+@budget(max_heap_allocs: 0)
+priv fn Voice.gain(v: Voice) -> f32 { audio.db_to_lin((v.what.gain.to_f32() - UNITY.to_f32()) / 10.0) }
 
 /// Adds the voice's next `frames` to `out`. `data` is its whole sound, as interleaved stereo.
 @budget(max_heap_allocs: 0)
 fn Voice.play(v: Voice, data: [f32], mut out: [f32], frames: u64) {
-    let gain = audio.db_to_lin((v.what.gain.to_f32() - UNITY.to_f32()) / 10.0)
+    let gain = v.gain()
     let end = std.num.min((v.what.len + EDGE).to_i64(), (data.len() / 2).to_i64() - v.what.from.to_i64())
     for n in 0..frames {
         let x = v.local + n.to_i64()
         if x < 0 { continue }
         if x >= end { break }
         let at = (v.what.from + x.to_u64()) * 2
-        let g = gain * v.level(x)
+        let g = gain * v.level(x.to_f64(), x)
         out[n * 2] += data[at] * g
         out[n * 2 + 1] += data[at + 1] * g
+    }
+}
+
+/// The same for one that follows. `grains` is this block of its sound, already stretched.
+@budget(max_heap_allocs: 0)
+fn Voice.shape(v: Voice, grains: [f32], mut out: [f32], frames: u64) {
+    let gain = v.gain()
+    let end = v.what.len.to_f64() + v.edge()
+    for n in 0..frames {
+        let x = v.place + n.to_f64() * v.speed
+        if x < 0.0 { continue }
+        if x >= end { break }
+        let g = gain * v.level(x, v.local + n.to_i64())
+        out[n * 2] += grains[n * 2] * g
+        out[n * 2 + 1] += grains[n * 2 + 1] * g
     }
 }

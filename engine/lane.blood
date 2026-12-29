@@ -34,6 +34,8 @@ pub struct Lane {
     pub cuts: Vec<u64>
     /// The regions sounding in this block.
     pub voices: Vec<Voice>
+    /// What the ones that follow the tempo are heard through.
+    streams: Vec<Stream>
     /// This strip's controls after modulation, set before each block.
     pub p: [f32; 112] = [0.0; 112]
     pub tempo: f32 = 120.0
@@ -60,7 +62,7 @@ pub fn Lane.new(strip: u64, p: Project) -> Lane {
     let rack: Vec<Place> = []
     for slot in 1..SLOTS { rack.push(Place.new(Unit.new(strip, slot, p.device(strip, slot)))) }
     Lane {
-        rack: move rack, wires: Wires.new(p.branches(strip)), nodes: Vec.filled(NODES * BLOCK * 2, 0.0), events: Vec.with_capacity(EVENTS), voices: Vec.with_capacity(VOICES), cuts: Vec.with_capacity(CUTS)
+        rack: move rack, wires: Wires.new(p.branches(strip)), nodes: Vec.filled(NODES * BLOCK * 2, 0.0), events: Vec.with_capacity(EVENTS), voices: Vec.with_capacity(VOICES), cuts: Vec.with_capacity(CUTS), streams: streams_of(strip)
         out: Vec.filled(BLOCK * 2, 0.0), part: Vec.filled(BLOCK * 2, 0.0)
         apart: if p.device(strip, 1) == DRUMS { 1.0 } else { 0.0 }
     }

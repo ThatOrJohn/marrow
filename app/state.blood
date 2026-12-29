@@ -393,6 +393,8 @@ pub struct State {
     /// One for each of the song's sounds.
     pub waves: Vec<Wave> = []
     pub arrivals: Vec<Arrival> = []
+    /// Per sound: whether the engine has its hits, which it needs to stretch it.
+    listened: Vec<bool> = []
     pub unwritten: Vec<Unwritten> = []
     /// The hits in the last sound that was sliced, and which sound that is.
     heard: Option<engine.Hits> = .None
@@ -581,6 +583,7 @@ fn flush(mut s: State) needs { device.Sys } {
     let sent: u64 = 0
     for c in s.outbox {
         if c is .Device { .. } && !s.supplied { break }
+        if c is .Region { .. } && s.unheard() { break }
         if device.Sys.cmd_push(c.encode()) == 0 { break }
         s.supplied = false
         sent += 1
@@ -590,6 +593,12 @@ fn flush(mut s: State) needs { device.Sys } {
     } else if sent > 0 {
         s.outbox = s.outbox.slice(sent, s.outbox.len())
     }
+}
+
+/// Whether a clip that follows the tempo plays a sound whose hits the engine doesn't have yet. `hand_over` sees to it.
+priv fn State.unheard(s: State) -> bool {
+    for r in s.song.regions { if r.len > 0 && r.follows() && (r.sound >= s.listened.len() || !s.listened[r.sound]) { return true } }
+    false
 }
 
 fn send(mut s: State, c: engine.Cmd) needs { device.Sys } {
