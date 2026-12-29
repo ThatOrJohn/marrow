@@ -1,4 +1,4 @@
-# Beat slicing: the plan for 0.18.0
+# Beat slicing
 
 A loop can be sliced, played and rearranged, and the cuts moved by hand. A lesson is still to come. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
