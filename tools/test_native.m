@@ -135,6 +135,10 @@ int main(void) {
         assert([midi.title isEqual:@"Export MIDI…"]);
         [actions choose:midi];
         assert(daw_menu_next(1) == 6);
+        NSMenuItem *copy = [[NSApp.mainMenu itemWithTitle:@"File"].submenu itemWithTag:8];
+        assert([copy.title isEqual:@"Save As…"] && [copy.keyEquivalent isEqual:@"S"] && copy.enabled);
+        [actions choose:copy];
+        assert(daw_menu_next(1) == 8);
         assert(daw_menu_next(0) == 0);
         assert(![tracks itemWithTag:18].enabled);
 

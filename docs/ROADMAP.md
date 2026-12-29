@@ -50,6 +50,7 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 
 - **[Core]** Macros: four knobs on a group that each turn several of its effects' knobs. The [plan](MACROS.md) has the design. The song and preset formats change. Built on 2026-12-29. Still to do: follow the steps for macros in the README, and listen.
 - **[Core]** MIDI Learn: move a knob or slider on a controller to choose what it moves, and save that with the song.
+- **Save As** copies the open song and its sounds under a new name, and carries on in the copy. Built on 2026-12-29. Still to do: choose a name in the dialog by hand.
 
 **Done when** a controller moves a macro that turns two knobs in opposite directions, a recorded move of it plays back and bounces the same, and all of it survives saving and reopening.
 

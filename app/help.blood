@@ -149,7 +149,7 @@ fn quick_hint(s: State, root: ui.Id, hover: ui.Id) -> str {
     if hover == bar.child("pace").child("faster") { return "Faster  ·  Add one beat per minute to the tempo. Drag the number for bigger changes." }
     if hover == bar.child("key") || hover == bar.child("scale") { return "Key and scale  ·  Click to cycle through choices. Use the scale as a guide when writing a melody." }
     if hover == bar.child("songs") { return "Home  ·  Open a song, start a new one or choose a lesson in Learn." }
-    if hover == bar.child("save") { return "Save  ·  Cmd-S keeps your edits. The star means the song has unsaved changes." }
+    if hover == bar.child("save") { return "Save  ·  Cmd-S keeps your edits, and Shift-Cmd-S saves them as a new song. The star means there are unsaved changes." }
     if hover == bar.child("undo") || hover == bar.child("redo") { return "Undo and Redo  ·  Try an edit, then compare with Cmd-Z and Shift-Cmd-Z." }
     if hover == bar.child("mode").child("song") { return "Song  ·  Follow the bars in Arrange. A track with no clips on the timeline will be silent." }
     if hover == bar.child("mode").child("loop") { return "Pattern  ·  Loop a part while you work on it. Press 1–8 to choose a pattern or launch a scene in Live." }

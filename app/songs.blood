@@ -86,6 +86,76 @@ pub fn start_from(mut s: State, path: str, song: engine.Project) needs { std.sys
     go(mut s, .Song(folder))
 }
 
+/// A name for a copy that nothing in the songs folder has: "Mine 2" for "Mine", and "Mine 3" for "Mine 2".
+fn State.copy_name(s: State) -> str needs { std.sys.Fs } {
+    let stem = s.plain_song_name()
+    let end = stem.len()
+    while end > 0 && std.text.is_ascii_digit(std.bytes.of_str(stem)[end - 1]) { end -= 1 }
+    if end > 1 && end < stem.len() && std.bytes.of_str(stem)[end - 1] == 32 { stem = stem[0..end - 1].clone() }
+    for n in 2..1000u64 {
+        let name = "$stem $n"
+        if !(std.sys.Fs.exists(if s.home.len() > 0 { "${s.home}/$name.osso" } else { "$name.osso" }) ?? true) { return name }
+    }
+    stem
+}
+
+/// Asks what to call a copy of the song, and where to keep it.
+fn ask_for_copy(mut s: State) needs { device.Sys, std.sys.Fs } {
+    if s.taking || s.sweeping {
+        warn(mut s, "Still finishing the recording. Try again.")
+        return
+    }
+    let home = std.bytes.of_str(s.home)
+    let suggested = s.copy_name()
+    let name = std.bytes.of_str(suggested)
+    if path_from({ mut buf => device.Sys.name_copy(home, name, mut buf) }) is .Some(path) { save_as(mut s, path) }
+}
+
+/// Takes away a copy that couldn't be finished, so that its name can be tried again. Only for a folder that
+/// `save_as` has just made itself.
+priv fn drop_copy(folder: str) needs { std.sys.Fs } { try { std.sys.Fs.remove_tree(folder)? } catch { _ => {} } }
+
+/// Saves the song and its sounds at `path`, and carries on there. The song that was open keeps what was last
+/// saved in it. If anything can't be written, that one stays open, with its edits.
+pub fn save_as(mut s: State, path: str) needs { std.sys.Fs } {
+    let folder = if path.ends_with(".osso") { path.clone() } else { "$path.osso" }
+    // Never over anything: what is there could be a song.
+    if std.sys.Fs.exists(folder) ?? true {
+        warn(mut s, "There is already something called that. Choose another name.")
+        return
+    }
+    let missing: u64 = 0
+    for name in s.song.sounds.clone() {
+        let bytes = s.sound_file(name)
+        if bytes.is_empty() && !(std.sys.Fs.exists("${s.path}/audio/$name") ?? true) {
+            // It was silent before, and still is.
+            missing += 1
+            continue
+        }
+        if bytes.is_empty() || !write_sound(folder, name, bytes) {
+            drop_copy(folder)
+            warn(mut s, "Couldn't copy $name, so this is still ${s.song_name()}. Your edits are still here.")
+            return
+        }
+    }
+    // Last: without it the folder isn't a song.
+    if !save(folder, s.song) {
+        drop_copy(folder)
+        warn(mut s, "Couldn't write to $folder, so this is still ${s.song_name()}. Your edits are still here.")
+        return
+    }
+    let old = s.song_name()
+    // The edits are safe in the copy, so the old song shouldn't offer to recover them.
+    clear_snapshot(mut s)
+    s.path = folder
+    s.unwritten = []
+    s.dirty = false
+    bookmark_lesson(mut s)
+    s.status = "Saved ${s.song_name()}"
+    s.notice = "This is now ${s.song_name()}. $old stays as you last saved it."
+    if missing > 0 { warn(mut s, "Saved ${s.song_name()}, but $missing of its sounds were already missing.") }
+}
+
 /// Opens what was double-clicked in Finder, if anything was.
 fn mind_finder(mut s: State) needs { device.Sys, std.sys.Fs } {
     // It waits there until the WAV file is finished.

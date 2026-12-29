@@ -1710,6 +1710,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'z' }, cmd, .Undo)
         v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
         v.key(.Char { ch: 's' }, cmd, .Save)
+        v.key(.Char { ch: 's' }, ui.Mods { cmd: true, shift: true }, .SaveAs)
         v.key(.Char { ch: 'n' }, cmd, .NewSong)
         v.key(.Char { ch: 'o' }, cmd, .OpenSong)
         v.key(.Char { ch: 'e' }, cmd, .Export)

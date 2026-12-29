@@ -13,6 +13,7 @@ fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
         5 => .Some(.Stems)
         6 => .Some(.ExportMidi)
         7 => .Some(.TracksAlone)
+        8 => .Some(.SaveAs)
         10 => .Some(.Ask(.NewTrack))
         18 => if s.track < engine.MASTER { .Some(.RemoveTrack) } else { .None }
         n => .Some(.Command(n.to_u64()))

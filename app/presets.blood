@@ -144,7 +144,7 @@ fn save_preset(mut s: State) needs { std.sys.Fs } {
 }
 
 /// The WAV file of one of the song's sounds, or nothing if it can't be read.
-priv fn State.sound_file(s: State, name: str) -> Vec<u8> needs { std.sys.Fs } {
+fn State.sound_file(s: State, name: str) -> Vec<u8> needs { std.sys.Fs } {
     for x in s.unwritten { if x.name == name { return x.bytes.clone() } }
     try { std.sys.Fs.read("${s.path}/audio/$name")? } catch { _ => [] }
 }

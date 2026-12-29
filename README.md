@@ -266,6 +266,9 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 | W | Record knobs as you move them, or stop doing so |
 | C | Turn the metronome on or off |
 | Cmd-Z, Shift-Cmd-Z, Cmd-S | Undo, redo, save |
+| Shift-Cmd-S | Save as a new song, and carry on in it |
+
+**File → Save As** is for trying something without risking the song you have. It copies the song and its sounds under a new name, and you carry on in the copy. The first song stays as you last saved it, without the changes you made since. It never replaces a song that is already there.
 
 To delete a whole track, click its name and then **Delete** beside **Add track**. In the Mixer, select a channel and click **Delete track** on its instrument card. Master stays in every song. Delete without Cmd still edits the selection in the editor.
 

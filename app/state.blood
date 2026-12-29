@@ -279,6 +279,8 @@ pub enum Msg {
     Undo
     Redo
     Save
+    /// Asks for a new name, and carries on in a copy of the song that has it.
+    SaveAs
     /// The window's close button, or Quit. Work that isn't saved is asked about first.
     Close
     /// The answers. `Cancel` carries on working.
@@ -684,7 +686,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .TracksAlone | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
+        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
         .PutNote | .Stretch(_) | .TrimStart(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
@@ -1458,6 +1460,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         }
         .Redo => if !s.taking && !s.sweeping { travel(mut s, false) }
         .Save => { let _ = save_song(mut s) }
+        .SaveAs => ask_for_copy(mut s)
         .Close => {
             // Whatever a drag was doing is dropped, and a take still coming in counts as unsaved.
             s.gesture = .None

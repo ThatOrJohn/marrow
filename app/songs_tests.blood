@@ -122,3 +122,55 @@ test "Home leads to the starter songs and back, and all of both screens fit" {
         while device.Sys.cmd_pop() != 0 {}
     }
 }
+
+test "Save As carries on in a copy, sounds and all, and leaves the first song as it was saved" {
+    provide { device.Sys, std.sys.MemFs } {
+        let tone: Vec<f32> = Vec.filled(4800, 0.25)
+        let wav = audio.encode_wav_mono_i16(tone, 48000)?
+        let s = State.new(one_bass(), "home/Mine.osso")
+        s.home = "home"
+        let _ = add_sound(mut s, "loop", wav.clone(), decode_sound(wav) ?? [])
+        // Opening a song forgets sounds that nothing plays.
+        s.song.samples[0] = 1
+        send_all(mut s, [.Save])
+        let first = s.song.clone()
+        send_all(mut s, [.Edit(.Mute { t: 0, on: true })])
+        assert save("home/Mine.osso/.recovery", s.song)
+        assert s.copy_name() == "Mine 2"
+        save_as(mut s, "home/Mine 2")
+        assert s.path == "home/Mine 2.osso" && !s.dirty && s.notice.contains("Mine.osso stays as you last saved it")
+        assert load("home/Mine.osso/song.json") == .Some(first.clone()) && load("home/Mine 2.osso/song.json") == .Some(s.song.clone())
+        assert !(std.sys.Fs.exists("home/Mine.osso/.recovery/song.json")?)
+        assert std.sys.Fs.read("home/Mine 2.osso/audio/${s.song.sounds[0]}")? == wav
+        assert s.copy_name() == "Mine 3"
+        // Later saves, and undo, belong to the copy.
+        send_all(mut s, [.Undo, .Edit(.Tempo(99.0)), .Save])
+        assert load("home/Mine.osso/song.json") == .Some(first) && load("home/Mine 2.osso/song.json") == .Some(s.song.clone())
+        // Never over a song, its own included.
+        send_all(mut s, [.Edit(.Tempo(98.0))])
+        for path in ["home/Mine", "home/Mine 2.osso"] {
+            s.notice = ""
+            save_as(mut s, path)
+            assert s.path == "home/Mine 2.osso" && s.dirty && s.notice.contains("already something")
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Save As that can't copy a sound stays in the song, with its edits" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(one_bass(), "a.osso")
+        let tone: Vec<f32> = Vec.filled(4800, 0.25)
+        let wav = audio.encode_wav_mono_i16(tone, 48000)?
+        for _ in 0..2u64 { let _ = add_sound(mut s, "loop", wav.clone(), decode_sound(wav) ?? []) }
+        // An empty file is there, but can't be copied as a sound.
+        std.sys.Fs.write("a.osso/audio/${s.song.sounds[1]}", [])?
+        save_as(mut s, "b")
+        assert s.path == "a.osso" && s.dirty && !(std.sys.Fs.exists("b.osso")?)
+        // One that was gone already doesn't stand in the way.
+        std.sys.Fs.remove("a.osso/audio/${s.song.sounds[1]}")?
+        save_as(mut s, "c")
+        assert s.path == "c.osso" && !s.dirty && s.notice.contains("already missing")
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
