@@ -252,7 +252,7 @@ pub struct Engine {
     /// playback stops, so a fade-out doesn't spring back during the tail.
     pub spot: f64 = 0.0
     /// The control a hand is on, or `PARAMS` for none, and whether its moves are being recorded.
-    priv touched: u64 = 3920
+    priv touched: u64 = 4760
     priv writing: bool = false
     priv sweep: Sweep
     /// Where the hand was last seen, or -1 before the first look, with what value, and when that changed.
@@ -694,7 +694,7 @@ priv fn Engine.keep(mut e: Engine, x: Point) { e.hand_over(.Point { p: e.touched
 @budget(max_heap_allocs: 0)
 priv fn Engine.watch(mut e: Engine) {
     if !e.writing { return }
-    let at = if e.playing { e.row_at(std.num.min(MASTER, e.touched / (SLOTS * KNOBS)), e.tick_at(e.lag)) } else { -1.0 }
+    let at = if e.playing { e.row_at(std.num.min(MASTER, strip_of(e.touched)), e.tick_at(e.lag)) } else { -1.0 }
     if at < 0.0 {
         e.end_sweep()
         return
@@ -1044,7 +1044,7 @@ priv fn Engine.control(mut e: Engine, frames: u64) {
     if !e.playing || e.clock >= e.begin { e.beats += frames.to_f64() * e.tempo.to_f64() / (60.0 * SR.to_f64()) }
     e.kick_env *= 0.9905
     for p in 0..PARAMS {
-        let t = p / (SLOTS * KNOBS)
+        let t = strip_of(p)
         let spot = if (!e.playing && (e.follow || e.live_span == 0)) || t >= MASTER { e.spot } else { e.track_spot[t] }
         let own = spot < 0.0 || p == e.touched || e.project.lanes[p].is_empty()
         e.eff[p] = if own { e.project.params[p] } else { value_at(e.project.lanes[p], spot) }
@@ -1054,6 +1054,7 @@ priv fn Engine.control(mut e: Engine, frames: u64) {
         e.mods[m] = x
         for p in 0..PARAMS { e.eff[p] += e.project.depth[m * PARAMS + p] * x }
     }
+    e.move_macros()
     for s in 0..STRIPS { for k in 0..KNOBS { e.eff[param(s, 0, k)] = clamp(e.eff[param(s, 0, k)], 0.0, 1.0) } }
     let m = param(MASTER, 0, 0)
     e.delay.set_params(45000.0 / e.tempo, e.eff[m + 6] * 0.8)

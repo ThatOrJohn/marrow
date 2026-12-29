@@ -1,0 +1,269 @@
+/// Macros, what controllers learned, and songs from before there were either.
+namespace engine
+
+/// A song that uses what moved when macros came: groups, modulation, automation and a tempo lane.
+priv fn grouped() -> Project {
+    let p = Project.demo()
+    for strip in [0u64, MASTER, BUS + 1] {
+        for i in 0..4u64 { for c in p.install(strip, 2 + i, 1 + i) { p.apply(c) } }
+        for slot in [3u64, 5] { for c in p.group_back(strip, slot) { p.apply(c) } }
+        p.apply(.Depth { m: 3, p: param(strip, 3, 1), v: -0.4 })
+        p.apply(.Point { p: param(strip, 2, 0), at: BAR, v: 40000 })
+    }
+    p.apply(.Point { p: TEMPO, at: 3 * BAR, v: 100 * BPM })
+    p
+}
+
+test "a version 15 or 14 song opens with everything where it was" {
+    let p = grouped()
+    let old = p.as_v15()
+    assert old.params.len() == 3920 && old.depth.len() == 15680 && old.lanes.len() == 3921 && old.lanes[3920].len() == 1
+    assert Project.from_v15(old) == .Some(p.clone())
+    assert Project.from_v14(p.as_v14()) == .Some(p.clone())
+    assert Project.from_v15(p) is .None
+    for i in 0..4u64 {
+        let x = old.clone()
+        match i {
+            0 => x.params.push(0.0)
+            1 => x.depth.truncate(9)
+            2 => x.lanes.push([])
+            _ => x.group.truncate(9)
+        }
+        assert Project.from_v15(x) is .None
+    }
+}
+
+test "groups with numbers past the last get ones that are free" {
+    let p = grouped()
+    let old = p.as_v15()
+    for slot in 2..4u64 { old.group[slot] = 12 }
+    old.group[4] = 1
+    old.group[5] = 1
+    let .Some(now) = Project.from_v15(old) else { assert false; return }
+    assert now.group_of(0, 2) == 2 && now.group_of(0, 3) == 2 && now.group_of(0, 4) == 1 && now.group_of(0, 5) == 1
+}
+
+test "every control is on its strip" {
+    let at = RACK
+    for strip in 0..STRIPS {
+        assert strip_of(param(strip, 0, 0)) == strip && strip_of(param(strip, SLOTS - 1, KNOBS - 1)) == strip
+        for g in 1..GROUPS + 1 {
+            for k in 0..MACROS {
+                assert macro(strip, g, k) == at && strip_of(at) == strip
+                at += 1
+            }
+        }
+    }
+    assert at == PARAMS && TEMPO == PARAMS && LANES == PARAMS + 1 && strip_of(TEMPO) == STRIPS
+}
+
+test "macro and learning edits survive the queue and undo exactly" {
+    let p = grouped()
+    let before = p.clone()
+    let last = param(STRIPS - 1, SLOTS - 1, KNOBS - 1)
+    for c in [Cmd.MacroDepth { p: last, k: MACROS - 1, v: -0.75 }, .Learn { cc: 15 * CONTROLS + 119, v: PARAMS }, .Param { p: PARAMS - 1, v: 0.5 }] {
+        assert Cmd.decode(c.encode()) == .Some(c)
+        let .Some(back) = p.inverse(c) else { assert false; return }
+        p.apply(c)
+        assert p != before && p.valid()
+        p.apply(back)
+        assert p == before
+    }
+}
+
+test "macros push only effects, and controllers with a meaning of their own can't be learned" {
+    let p = grouped()
+    let before = p.clone()
+    for c in [
+        Cmd.MacroDepth { p: param(0, 0, 0), k: 0, v: 0.5 }, .MacroDepth { p: param(0, 1, 0), k: 0, v: 0.5 }
+        .MacroDepth { p: macro(0, 1, 0), k: 0, v: 0.5 }, .MacroDepth { p: param(0, 2, 0), k: MACROS, v: 0.5 }
+        .Learn { cc: 64, v: 1 }, .Learn { cc: 3 * CONTROLS + 123, v: 1 }, .Learn { cc: 99, v: 1 }, .Learn { cc: LEARNABLE + 1, v: 1 }
+        .Learn { cc: 1, v: PARAMS + 1 },
+    ] {
+        assert p.inverse(c) is .None || c == Cmd.Learn { cc: 1, v: PARAMS + 1 }
+        p.apply(c)
+        assert p == before
+    }
+}
+
+test "a control has one controller, and a controller one control" {
+    let p = grouped()
+    for (cc, at) in [(1u64, 5u64), (2, 5), (2, 9)] { for c in p.learn(cc, at) { p.apply(c) } }
+    assert p.valid() && p.learned[1] == 0 && p.learned[2] == 10
+    for c in p.unlearn(9) { p.apply(c) }
+    assert p == grouped()
+}
+
+/// A bass whose filter and drive are a group, with one macro that opens the filter and backs off the drive.
+priv fn pushed() -> Project {
+    let p = Project.empty()
+    for c in p.add_track(0, 2) { p.apply(c) }
+    for (slot, kind) in [(2u64, 1u64), (3, 2), (4, 4), (5, 3)] { for c in p.install(0, slot, kind) { p.apply(c) } }
+    for c in p.group_back(0, 3) { p.apply(c) }
+    p.apply(.Param { p: param(0, 2, 0), v: 0.3 })
+    p.apply(.Param { p: param(0, 3, 0), v: 0.8 })
+    p.apply(.MacroDepth { p: param(0, 2, 0), k: 1, v: 0.6 })
+    p.apply(.MacroDepth { p: param(0, 3, 0), k: 1, v: -0.5 })
+    for i in 0..4u64 { p.apply(.Note { at: 0, n: Note { start: i * BEAT, len: BEAT / 2, pitch: 36 + i * 5, vel: 100 } }) }
+    for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    p
+}
+
+/// Whether every reach is on an effect in a group, and every macro that isn't at rest belongs to one.
+priv fn sound_macros(p: Project) -> bool {
+    let there: [bool; 7] = [false; 7]
+    for slot in 2..SLOTS {
+        let g = p.group_of(0, slot)
+        there[g] = true
+        for i in 0..KNOBS { for k in 0..MACROS { if g == 0 && p.macro_reach(param(0, slot, i), k) != 0.0 { return false } } }
+    }
+    for g in 1..GROUPS + 1 { for k in 0..MACROS { if !there[g] && p.params[macro(0, g, k)] != 0.0 { return false } } }
+    true
+}
+
+test "one macro moves two knobs in opposite directions, by hand and along its lane" {
+    let p = pushed()
+    let at = macro(0, 1, 1)
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    defer lanes.close()
+    for v in [0.0f32, 0.25, 1.0] {
+        e.apply(lanes, .Param { p: at, v })
+        e.prepare(lanes, BLOCK)
+        assert (e.eff[param(0, 2, 0)] - (0.3 + 0.6 * v)).abs() < 0.0001
+        assert (e.eff[param(0, 3, 0)] - (0.8 - 0.5 * v)).abs() < 0.0001
+    }
+    e.apply(lanes, .Param { p: at, v: 0.0 })
+    e.apply(lanes, .Point { p: at, at: 0, v: 0 })
+    e.apply(lanes, .Point { p: at, at: BAR, v: FULL })
+    e.apply(lanes, .Follow(true))
+    e.apply(lanes, .Play(true))
+    let was: f32 = -1.0
+    for _ in 0..1000u64 {
+        e.prepare(lanes, BLOCK)
+        let v = e.eff[at]
+        assert v > was
+        was = v
+        assert (e.eff[param(0, 2, 0)] - (0.3 + 0.6 * v)).abs() < 0.0001
+        assert (e.eff[param(0, 3, 0)] - (0.8 - 0.5 * v)).abs() < 0.0001
+    }
+    assert was > 0.5
+}
+
+test "a macro at 0 changes no sample, and turned up it can be heard" {
+    let p = pushed()
+    let bare = p.clone()
+    for i in [2u64, 3] { bare.apply(.MacroDepth { p: param(0, i, 0), k: 1, v: 0.0 }) }
+    let a = bounce(p)
+    assert a.samples == bounce(bare).samples
+    p.apply(.Param { p: macro(0, 1, 1), v: 0.7 })
+    assert a.samples != bounce(p).samples
+}
+
+test "macros go where their group goes, and end with it" {
+    let p = pushed()
+    p.apply(.Param { p: macro(0, 1, 1), v: 0.7 })
+    let was = p.clone()
+    let .Some(from) = p.move_back(0, 4) else { assert false; return }
+    both_ways(mut p, p.rearrange(0, from))
+    assert p.group_of(0, 3) == 1 && p.macro_reach(param(0, 3, 0), 1) == 0.6 && p.macro_reach(param(0, 4, 0), 1) == -0.5
+    assert p.macro_reach(param(0, 2, 0), 1) == 0.0 && p.params[macro(0, 1, 1)] == 0.7
+    both_ways(mut p, p.ungroup(0, 3))
+    assert sound_macros(p) && p.params[macro(0, 1, 1)] == 0.0
+    // Joining another group leaves behind what its own macros did.
+    let q = was.clone()
+    for c in q.group_back(0, 5) { q.apply(c) }
+    q.apply(.MacroDepth { p: param(0, 5, 0), k: 0, v: 0.5 })
+    q.apply(.Param { p: macro(0, 2, 0), v: 0.5 })
+    both_ways(mut q, q.group_back(0, 4))
+    assert q.group_of(0, 5) == 1 && q.macro_reach(param(0, 5, 0), 0) == 0.0 && q.macro_reach(param(0, 2, 0), 1) == 0.6 && sound_macros(q)
+    // Another device in a slot starts without them, and so does a new track.
+    let r = was.clone()
+    both_ways(mut r, r.install(0, 2, 5))
+    assert r.macro_reach(param(0, 2, 0), 1) == 0.0 && r.macro_reach(param(0, 3, 0), 1) == -0.5
+    for c in r.add_track(0, 3) { r.apply(c) }
+    assert sound_macros(r)
+}
+
+test "whatever is done to a rack, no macro is left without its group" {
+    let p = pushed()
+    let x: u64 = 777
+    let done: u64 = 0
+    for _ in 0..600u64 {
+        x = (x * 1103515245 + 12345) % 2147483648
+        let slot = 2 + x / 65536 % 12
+        let g = p.group_of(0, slot)
+        let cmds: Vec<Cmd> = match x / 1024 % 10 {
+            0 => p.install(0, std.num.min(slot, p.last_effect(0) + 1), 1 + slot % 8)
+            1 => p.reroute(0, slot) ?? []
+            2 => if slot % 3 == 0 { p.take_out(0, slot) } else { [] }
+            3 => p.group_back(0, slot)
+            4 => if slot % 3 == 0 { p.ungroup(0, slot) } else { [] }
+            5 => if p.move_back(0, slot) is .Some(from) { p.rearrange(0, from) } else { [] }
+            6 => if slot % 4 == 0 { p.take_out_group(0, slot) } else { [] }
+            7 => {
+                let got: Vec<Cmd> = []
+                if p.preset_of(0, 2 + slot % 5) is .Some(y) { if p.use_effects(0, std.num.min(slot, p.last_effect(0) + 1), y) is .Some((some, _)) { got = some.clone() } }
+                got
+            }
+            _ => if g > 0 { [.MacroDepth { p: param(0, slot, x % 7), k: x % 4, v: 0.5 }, .Param { p: macro(0, g, x % 4), v: 0.4 }] } else { [] }
+        }
+        if cmds.is_empty() { continue }
+        done += 1
+        both_ways(mut p, cmds)
+        assert p.valid() && sound_macros(p)
+    }
+    assert done > 200
+}
+
+test "a preset of a group, or of a track, takes its macros to another song" {
+    let p = pushed()
+    p.apply(.Param { p: macro(0, 1, 1), v: 0.7 })
+    let .Some(group) = p.preset_of(0, 2) else { assert false; return }
+    let .Some(rack) = p.preset_of(0, 1) else { assert false; return }
+    assert group.macros == [0.0, 0.7, 0.0, 0.0] && rack.macros.len() == GROUPS * MACROS && rack.macros[1] == 0.7
+    let q = Project.empty()
+    for c in q.add_track(4, 3) { q.apply(c) }
+    both_ways(mut q, q.use_rack(4, rack, 0))
+    assert q.preset_of(4, 1) == .Some(rack.clone()) && q.valid()
+    let r = Project.empty()
+    for c in r.add_track(0, 2) { r.apply(c) }
+    let .Some((cmds, first)) = r.use_effects(0, 2, group) else { assert false; return }
+    both_ways(mut r, cmds)
+    assert first == 2 && r.preset_of(0, 2) == .Some(group.clone())
+    // In place of a group whose macros did something else.
+    r.apply(.MacroDepth { p: param(0, 2, 1), k: 3, v: 1.0 })
+    r.apply(.Param { p: macro(0, 1, 3), v: 1.0 })
+    let .Some((again, _)) = r.use_effects(0, 3, group) else { assert false; return }
+    both_ways(mut r, again)
+    assert r.preset_of(0, 2) == .Some(group.clone())
+}
+
+test "a duplicated track has macros of its own" {
+    let p = pushed()
+    p.apply(.Param { p: macro(0, 1, 1), v: 0.7 })
+    p.apply(.Point { p: macro(0, 1, 2), at: 9, v: 500 })
+    let .Some(cmds) = p.duplicate(0, 3) else { assert false; return }
+    both_ways(mut p, cmds)
+    assert p.preset_of(3, 1) == p.preset_of(0, 1) && p.lanes[macro(3, 1, 2)].len() == 1
+}
+
+test "a preset from before macros opens, and one that is wrong doesn't" {
+    let .Some(now) = pushed().preset_of(0, 1) else { assert false; return }
+    let old = now.clone()
+    old.version = 3
+    old.devices[1].group = 9
+    old.devices[2].group = 9
+    old.renew()
+    assert old.valid() && old.version == 4 && old.devices[1].group == 1 && old.devices[2].group == 1 && old.devices[1].reach.is_empty()
+    for i in 0..4u64 {
+        let x = now.clone()
+        match i {
+            0 => x.macros = [0.5]
+            1 => x.macros = Vec.filled(GROUPS * MACROS, 1.5)
+            2 => x.devices[1].reach = [0.5]
+            _ => x.devices[0].reach = Vec.filled(KNOBS * MACROS, 0.1)
+        }
+        assert !x.valid()
+    }
+}

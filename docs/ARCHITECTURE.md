@@ -119,7 +119,7 @@ An effect can only hear ones before it in the line, so there can't be a loop. `e
 
 An effect's last knob, `LEVEL`, is how loud it is, and only counts in a branch. It is an ordinary slot in `params`, so it can be modulated and automated. Installing another effect leaves it alone.
 
-`Project.group` marks neighboring effects as a group. The engine never reads it. A group has at least two slots and never holds part of a split, and `regroup` in `engine/group.blood` keeps it so: whatever edits a rack has to pass its commands through that last. `move_back` moves groups and splits past each other whole, and refuses a move that would make two splits touch, because they would become one.
+`Project.group` marks neighboring effects as a group. The engine reads it only to find a group's macros: see the [plan for them](MACROS.md). A group has at least two slots and never holds part of a split, and `regroup` in `engine/group.blood` keeps it so: whatever edits a rack has to pass its commands through that last. `move_back` moves groups and splits past each other whole, and refuses a move that would make two splits touch, because they would become one.
 
 Slots are places, not devices. Moving an effect along copies everything in its slot, and the engine gets a new `Unit`, so what was ringing in an echo or reverb fades out. `split`, `reroute` and `take_out` in `engine/project.blood` work out those edits.
 

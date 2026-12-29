@@ -46,7 +46,12 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 
 **Done when** you can chop a drum loop, rearrange it, change the tempo, and have it reopen and bounce the same, and when a track on a bus with effects can be exported on its own.
 
-Knobs on a MIDI controller and knobs on a group come after this, together.
+### 0.19.0: turn real knobs
+
+- **[Core]** Macros: four knobs on a group that each turn several of its effects' knobs. The [plan](MACROS.md) has the design. The song and preset formats change. They work in the engine since 2026-12-29, and the window doesn't show them yet.
+- **[Core]** MIDI Learn: move a knob or slider on a controller to choose what it moves, and save that with the song.
+
+**Done when** a controller moves a macro that turns two knobs in opposite directions, a recorded move of it plays back and bounces the same, and all of it survives saving and reopening.
 
 ### First: an app to download
 

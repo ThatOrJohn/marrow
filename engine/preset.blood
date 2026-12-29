@@ -16,11 +16,14 @@ pub struct PresetDevice {
     pub shape: Vec<u64>
     pub rate: Vec<u64>
     pub depth: Vec<f32>
+    /// `reach[knob * MACROS + k]`: how far its group's macro `k` pushes a knob, or nothing if none do.
+    @std.Json(omit_empty: true)
+    pub reach: Vec<f32> = []
 }
 
 @derive(Eq, Show, std.Json)
 pub struct Preset {
-    pub version: u64 = 3
+    pub version: u64 = 4
     /// The first device is an instrument, and the rest are all of its track's effects. Otherwise it is one
     /// effect, or a group of them.
     pub instrument: bool
@@ -30,6 +33,9 @@ pub struct Preset {
     /// Where that sound's slices start, or nothing to play it whole. Before version 3 there were none.
     @std.Json(omit_empty: true)
     pub cuts: Vec<u64> = []
+    /// Where the macros are: one group's, or with an instrument all `GROUPS` groups'. Nothing if all are at 0.
+    @std.Json(omit_empty: true)
+    pub macros: Vec<f32> = []
 }
 
 /// Brings a preset from an earlier version up to date.
@@ -38,6 +44,28 @@ pub fn Preset.renew(mut x: Preset) {
     if x.version == 2 {
         x.version = 3
         x.cuts.clear()
+    }
+    if x.version == 3 {
+        x.version = 4
+        x.macros.clear()
+        for i in 0..x.devices.len() { x.devices[i].reach.clear() }
+        x.renumber()
+    }
+}
+
+/// Before version 4 groups could have any number up to 12, although no rack has room for more than `GROUPS`.
+priv fn Preset.renumber(mut x: Preset) {
+    for i in 0..x.devices.len() {
+        let was = x.devices[i].group
+        if was <= GROUPS { continue }
+        let v: u64 = 1
+        while v < GROUPS {
+            let taken = false
+            for d in x.devices { if d.group == v { taken = true } }
+            if !taken { break }
+            v += 1
+        }
+        for j in i..x.devices.len() { if x.devices[j].group == was { x.devices[j].group = v } }
     }
 }
 
@@ -55,7 +83,7 @@ priv fn Preset.renew_ducks(mut x: Preset) {
 
 /// Whether it can be put in a song. A file must pass before anything else looks at it.
 pub fn Preset.valid(x: Preset) -> bool {
-    if x.version != 3 || x.devices.is_empty() { return false }
+    if x.version != 4 || x.devices.is_empty() { return false }
     // Track 0 stands for any: every track can hold the same.
     let first: u64 = if x.instrument { 1 } else { 2 }
     if first + x.devices.len() > SLOTS { return false }
@@ -68,9 +96,13 @@ pub fn Preset.valid(x: Preset) -> bool {
         for v in d.shape { if v >= SHAPE_NAMES.len() { return false } }
         for v in d.rate { if v >= RATE_NAMES.len() { return false } }
         for v in d.depth { if !(v >= -1.0 && v <= 1.0) { return false } }
+        if d.reach.len() != 0 && (d.reach.len() != KNOBS * MACROS || (i == 0 && x.instrument)) { return false }
+        for v in d.reach { if !(v >= -1.0 && v <= 1.0) { return false } }
         if d.kind > 0 { any = true }
     }
     if x.instrument && x.devices[0].kind == 0 { return false }
+    if x.macros.len() != 0 && x.macros.len() != (if x.instrument { GROUPS * MACROS } else { MACROS }) { return false }
+    for v in x.macros { if !(v >= 0.0 && v <= 1.0) { return false } }
     // The name becomes part of a path.
     if x.sound.len() > 0 && !(x.instrument && x.devices[0].kind == SAMPLER && sound_name_fits(x.sound)) { return false }
     if !cuts_fit(x.cuts) || (!x.cuts.is_empty() && x.sound.is_empty()) { return false }
@@ -94,6 +126,13 @@ priv fn Project.take_down(p: Project, strip: u64, slot: u64) -> PresetDevice {
         d.rate.push(p.inner_rate[n])
         for k in 0..KNOBS { d.depth.push(p.inner_depth[n * KNOBS + k]) }
     }
+    let pushed = false
+    for i in 0..KNOBS * MACROS {
+        let v = p.macro_reach(param(strip, slot, i / MACROS), i % MACROS)
+        if v != 0.0 { pushed = true }
+        d.reach.push(v)
+    }
+    if !pushed { d.reach.clear() }
     d
 }
 
@@ -108,8 +147,10 @@ pub fn Project.preset_of(p: Project, strip: u64, slot: u64) -> Option<Preset> {
             out.sound = p.sounds[p.samples[strip] - 1].clone()
             out.cuts = p.cuts[strip].clone()
         }
+        for g in 1..GROUPS + 1 { out.take_macros(p, strip, g) }
     } else {
         let (a, b) = p.group_span(strip, slot)
+        if a < b { out.take_macros(p, strip, p.group_of(strip, slot)) }
         for i in a..b + 1 {
             let d = p.take_down(strip, i)
             // It gets a group of its own where it goes. One effect says nothing about the split it was in.
@@ -118,7 +159,14 @@ pub fn Project.preset_of(p: Project, strip: u64, slot: u64) -> Option<Preset> {
             out.devices.push(move d)
         }
     }
+    let still = true
+    for v in out.macros { if v != 0.0 { still = false } }
+    if still { out.macros.clear() }
     if out.valid() { .Some(out) } else { .None }
+}
+
+priv fn Preset.take_macros(mut x: Preset, p: Project, strip: u64, group: u64) {
+    for k in 0..MACROS { x.macros.push(p.params[macro(strip, group, k)]) }
 }
 
 /// The edits that make a slot exactly what `d` says, with nothing of the song's moving its knobs.
@@ -134,6 +182,11 @@ priv fn Project.put_device(p: Project, strip: u64, slot: u64, d: PresetDevice, b
         out.push(.InnerShape { n, v: d.shape[i] })
         out.push(.InnerRate { n, v: d.rate[i] })
         for k in 0..KNOBS { out.push(.InnerDepth { n, k, v: d.depth[i * KNOBS + k] }) }
+    }
+    for i in 0..KNOBS * MACROS {
+        let at = param(strip, slot, i / MACROS)
+        let v = if i < d.reach.len() { d.reach[i] } else { 0.0 }
+        if v != 0.0 || p.macro_reach(at, i % MACROS) != 0.0 { out.push(.MacroDepth { p: at, k: i % MACROS, v }) }
     }
     out
 }
@@ -156,6 +209,7 @@ pub fn Project.use_rack(p: Project, t: u64, x: Preset, sample: u64) -> Vec<Cmd> 
         out.append_copy(p.recut(t, if sample > 0 { x.cuts.clone() } else { none }))
         out.push(.Sample { t, v: sample })
     }
+    for i in 0..GROUPS * MACROS { out.append_copy(p.reset(macro(t, 1, i), if i < x.macros.len() { x.macros[i] } else { 0.0 })) }
     p.regroup(t, mut out)
     out
 }
@@ -167,17 +221,17 @@ pub fn Project.use_effects(p: Project, strip: u64, slot: u64, x: Preset) -> Opti
     if x.instrument || slot < 2 || slot >= SLOTS { return .None }
     let branch = if p.group_of(strip, slot) > 0 { 0 } else { p.branch_of(strip, slot) }
     if branch > 0 && x.splits() { return .None }
-    p.replace(strip, slot, x.devices, branch)
+    p.replace(strip, slot, x.devices, x.macros, branch)
 }
 
 /// The edits that take away the whole group that `slot` is in.
 pub fn Project.take_out_group(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
     let none: [PresetDevice] = []
-    if p.replace(strip, slot, none, 0) is .Some((cmds, _)) { cmds } else { [] }
+    if p.replace(strip, slot, none, [], 0) is .Some((cmds, _)) { cmds } else { [] }
 }
 
 /// Puts `with` in place of `slot`'s effect or group. With `branch`, all of it goes in that branch.
-priv fn Project.replace(p: Project, strip: u64, slot: u64, with: [PresetDevice], branch: u64) -> Option<(Vec<Cmd>, u64)> {
+priv fn Project.replace(p: Project, strip: u64, slot: u64, with: [PresetDevice], macros: [f32], branch: u64) -> Option<(Vec<Cmd>, u64)> {
     let last = p.last_effect(strip)
     let (first, b) = p.group_span(strip, slot)
     // Past the end there is nothing to replace.
@@ -195,7 +249,10 @@ priv fn Project.replace(p: Project, strip: u64, slot: u64, with: [PresetDevice],
     if to != next { for i in 0..rest { out.append_copy(p.copy_slot(strip, to + i, next + i)) } }
     if lead > 0 { out.append_copy(p.vacate(strip, first)) }
     if trail > 0 { out.append_copy(p.vacate(strip, to - 1)) }
-    let group = if n > 1 && branch == 0 { p.free_group(strip) } else { 0 }
+    // A group in place of another takes its number, because there may be no other left.
+    let was = if slot > last { 0 } else { p.group_of(strip, slot) }
+    let group = if n < 2 || branch > 0 { 0 } else if was > 0 { was } else { p.free_group(strip) }
+    if group > 0 { for k in 0..MACROS { out.append_copy(p.reset(macro(strip, group, k), if k < macros.len() { macros[k] } else { 0.0 })) } }
     for i in 0..n {
         let d = with[i].clone()
         if branch > 0 {

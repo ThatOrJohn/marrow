@@ -1,0 +1,129 @@
+/// Macros: knobs on a group of effects that each turn several of its knobs. And what a MIDI controller has
+/// learned to move. See `docs/MACROS.md`.
+///
+/// A macro is a slot in `params` like any knob, after all the racks'. It belongs to its group's number, so
+/// moving the group along the rack leaves it alone. How far it pushes a knob is kept with that knob, so it
+/// goes wherever the device does.
+namespace engine
+
+/// How many groups a strip can have, since each takes two of its effects, and how many macros a group has.
+pub const GROUPS: u64 = 6
+pub const MACROS: u64 = 4
+/// How many slots in `params` belong to racks. The macros come after them.
+pub const RACK: u64 = 3920
+/// Every controller on every MIDI channel: `channel * CONTROLS + number`.
+pub const CONTROLS: u64 = 128
+pub const LEARNABLE: u64 = 2048
+
+/// The slot of macro `k` of group `group`, which counts from 1.
+@budget(max_heap_allocs: 0)
+pub fn macro(strip: u64, group: u64, k: u64) -> u64 { RACK + (strip * GROUPS + group - 1) * MACROS + k }
+
+/// The strip that control `p` is on, or `STRIPS` for the tempo.
+@budget(max_heap_allocs: 0)
+pub fn strip_of(p: u64) -> u64 {
+    if p < RACK { p / (SLOTS * KNOBS) } else if p < PARAMS { (p - RACK) / (GROUPS * MACROS) } else { STRIPS }
+}
+
+/// Whether control `p` is one a macro can push: a knob of an effect.
+@budget(max_heap_allocs: 0)
+pub fn macro_fits(p: u64) -> bool { p < RACK && p / KNOBS % SLOTS >= 2 }
+
+/// Whether controller `cc` can be learned. The pedal, the channel's own messages, bank select and the ones that
+/// pick a parameter by number mean something else.
+@budget(max_heap_allocs: 0)
+pub fn can_learn(cc: u64) -> bool {
+    let n = cc % CONTROLS
+    cc < LEARNABLE && n < 120 && n != 64 && n != 0 && n != 32 && n != 6 && n != 38 && !(n >= 96 && n <= 101)
+}
+
+/// Macros that push nothing, and nothing learned.
+fn Project.bare_macros(mut p: Project) {
+    p.macro_depth = Vec.filled(RACK * MACROS, 0.0)
+    p.learned = Vec.filled(LEARNABLE, 0)
+}
+
+fn Project.macros_valid(p: Project) -> bool {
+    if p.macro_depth.len() != RACK * MACROS || p.learned.len() != LEARNABLE { return false }
+    for i in 0..p.macro_depth.len() {
+        let x = p.macro_depth[i]
+        if !(x >= -1.0 && x <= 1.0) || (x != 0.0 && !macro_fits(i / MACROS)) { return false }
+    }
+    for cc in 0..LEARNABLE { if p.learned[cc] > PARAMS || (p.learned[cc] > 0 && !can_learn(cc)) { return false } }
+    true
+}
+
+/// How far macro `k` of its group pushes knob `at`.
+@budget(max_heap_allocs: 0)
+pub fn Project.macro_reach(p: Project, at: u64, k: u64) -> f32 { if macro_fits(at) { p.macro_depth[at * MACROS + k] } else { 0.0 } }
+
+/// The edits that make macros push the knobs in slot `to` of strip `s` as they do those in `from` of strip `of`.
+fn Project.copy_reaches(p: Project, s: u64, to: u64, of: u64, from: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for i in 0..KNOBS {
+        for k in 0..MACROS {
+            let (x, y) = (param(s, to, i), param(of, from, i))
+            let v = p.macro_reach(y, k)
+            if v != 0.0 || p.macro_reach(x, k) != 0.0 { out.push(.MacroDepth { p: x, k, v }) }
+        }
+    }
+    out
+}
+
+/// The edits after which no macro pushes anything in a slot.
+fn Project.reset_reaches(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for i in 0..KNOBS {
+        let at = param(strip, slot, i)
+        for k in 0..MACROS { if p.macro_reach(at, k) != 0.0 { out.push(.MacroDepth { p: at, k, v: 0.0 }) } }
+    }
+    out
+}
+
+/// The edits that put a group's macros at 0 with nothing moving them, for whichever group has its number next.
+fn Project.reset_macros(p: Project, strip: u64, group: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for k in 0..MACROS {
+        let at = macro(strip, group, k)
+        let moved = p.params[at] != 0.0 || !p.lanes[at].is_empty()
+        for m in 0..MODS { if p.depth[m * PARAMS + at] != 0.0 { moved = true } }
+        if moved { out.append_copy(p.reset(at, 0.0)) }
+    }
+    out
+}
+
+/// Adds what the macros push to the knobs in their groups. Automation and the song's modulators have moved the
+/// macros by now. What is inside the devices comes after, and only then is anything cut off at 0 and 1.
+@budget(max_heap_allocs: 0)
+fn Engine.move_macros(mut e: Engine) {
+    for p in RACK..PARAMS { e.eff[p] = clamp(e.eff[p], 0.0, 1.0) }
+    for s in 0..STRIPS {
+        for slot in 2..SLOTS {
+            let group = e.project.group_of(s, slot)
+            if group == 0 { continue }
+            for k in 0..MACROS {
+                let x = e.eff[macro(s, group, k)]
+                if x == 0.0 { continue }
+                for i in 0..KNOBS {
+                    let at = param(s, slot, i)
+                    e.eff[at] += e.project.macro_depth[at * MACROS + k] * x
+                }
+            }
+        }
+    }
+}
+
+/// The edits that make controller `cc` move control `p`, and nothing else move it.
+pub fn Project.learn(p: Project, cc: u64, at: u64) -> Vec<Cmd> {
+    if !can_learn(cc) || at >= PARAMS { return [] }
+    let out = p.unlearn(at)
+    out.push(.Learn { cc, v: at + 1 })
+    out
+}
+
+/// The edits after which no controller moves control `at`.
+pub fn Project.unlearn(p: Project, at: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for cc in 0..LEARNABLE { if p.learned[cc] == at + 1 { out.push(.Learn { cc, v: 0 }) } }
+    out
+}

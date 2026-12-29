@@ -1,5 +1,5 @@
-/// Groups: neighboring effects that move, leave and are saved as one. A group is only a mark on rack slots,
-/// so the engine never looks at it, and grouping can't change the sound.
+/// Groups: neighboring effects that move, leave and are saved as one. A group is only a mark on rack slots.
+/// The engine looks at it for nothing but its macros, which start at 0, so grouping can't change the sound.
 ///
 /// Neighbors with the same number are a group. It has at least two slots, and holds splits whole: one that
 /// held half a split couldn't be moved or saved without changing what the rest hears. Every edit to a rack
@@ -9,7 +9,7 @@ namespace engine
 /// Whether `slot` can be in group `v`. Only effects can.
 @budget(max_heap_allocs: 0)
 pub fn group_fits(strip: u64, slot: u64, v: u64) -> bool {
-    strip < STRIPS && slot < SLOTS && (v == 0 || (slot >= 2 && v <= EFFECTS))
+    strip < STRIPS && slot < SLOTS && (v == 0 || (slot >= 2 && v <= GROUPS))
 }
 
 /// The group `slot` is in, or `0`.
@@ -41,7 +41,7 @@ priv fn Project.block(p: Project, strip: u64, slot: u64) -> (u64, u64) {
 @budget(max_heap_allocs: 0)
 fn Project.free_group(p: Project, strip: u64) -> u64 {
     let v: u64 = 1
-    while v < EFFECTS {
+    while v < GROUPS {
         let taken = false
         for slot in 2..SLOTS { if p.group_of(strip, slot) == v { taken = true } }
         if !taken { break }
@@ -73,7 +73,9 @@ priv fn settled(kind: [u64; 14], branch: [u64; 14], group: [u64; 14]) -> [u64; 1
     out
 }
 
-/// Adds to `cmds`, which are about to be applied to `strip`, whatever its groups need to stay sound.
+/// Adds to `cmds`, which are about to be applied to `strip`, whatever its groups need to stay sound. An effect
+/// that ends up in no group, or in another than `cmds` put it in, loses its macros' reaches, and a group that is
+/// gone leaves its macros at 0.
 fn Project.regroup(p: Project, strip: u64, mut cmds: Vec<Cmd>) {
     let kind: [u64; 14] = [0; 14]
     let branch = p.branches(strip)
@@ -82,16 +84,34 @@ fn Project.regroup(p: Project, strip: u64, mut cmds: Vec<Cmd>) {
         kind[slot] = p.device(strip, slot)
         group[slot] = p.group_of(strip, slot)
     }
+    let first = param(strip, 0, 0)
+    let reach: Vec<f32> = []
+    for i in first * MACROS..(first + SLOTS * KNOBS) * MACROS { reach.push(p.macro_depth[i]) }
     for c in cmds {
         match c {
             .Device { slot, kind: v, .. } => kind[slot] = v
             .Branch { slot, v, .. } => branch[slot] = v
             .Group { slot, v, .. } => group[slot] = v
+            .MacroDepth { p: at, k, v } => reach[(at - first) * MACROS + k] = v
             _ => ()
         }
     }
     let want = settled(kind, branch, group)
-    for slot in 2..SLOTS { if want[slot] != group[slot] { cmds.push(.Group { strip, slot, v: want[slot] }) } }
+    for slot in 2..SLOTS {
+        if want[slot] != group[slot] { cmds.push(.Group { strip, slot, v: want[slot] }) }
+        if want[slot] > 0 && want[slot] == group[slot] { continue }
+        for i in 0..KNOBS {
+            for k in 0..MACROS { if reach[(slot * KNOBS + i) * MACROS + k] != 0.0 { cmds.push(.MacroDepth { p: param(strip, slot, i), k, v: 0.0 }) } }
+        }
+    }
+    for g in 1..GROUPS + 1 {
+        let (was, is) = (false, false)
+        for slot in 2..SLOTS {
+            if p.group_of(strip, slot) == g { was = true }
+            if want[slot] == g { is = true }
+        }
+        if was && !is { cmds.append_copy(p.reset_macros(strip, g)) }
+    }
 }
 
 /// The edits that put `slot` in one group with the effect before it, and with whatever either of them is
@@ -104,7 +124,11 @@ pub fn Project.group_back(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
     if v == 0 { v = p.group_of(strip, slot) }
     if v == 0 { v = p.free_group(strip) }
     let out: Vec<Cmd> = []
-    for i in a..b + 1 { out.push(.Group { strip, slot: i, v }) }
+    for i in a..b + 1 {
+        // What another group's macros did means nothing to this one's.
+        if p.group_of(strip, i) != v { out.append_copy(p.reset_reaches(strip, i)) }
+        out.push(.Group { strip, slot: i, v })
+    }
     p.regroup(strip, mut out)
     out
 }
@@ -114,6 +138,7 @@ pub fn Project.ungroup(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
     let (a, b) = p.group_span(strip, slot)
     let out: Vec<Cmd> = []
     for i in a..b + 1 { out.push(.Group { strip, slot: i, v: 0 }) }
+    p.regroup(strip, mut out)
     out
 }
 
