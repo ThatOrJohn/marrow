@@ -1,0 +1,62 @@
+/// Slices: a sampler's sound cut into parts, each on a key of its own.
+///
+/// `Project.cuts` holds, for each track, where its slices start, in frames and in order. Slice `i` runs from
+/// cut `i` to the next, or to the end of the sound. A track without cuts plays its sound whole.
+namespace engine
+
+/// The most slices a track can have.
+pub const CUTS: u64 = 64
+
+/// Where a cut at frame `at` is in `cuts`, or would go, and whether it is there.
+@budget(max_heap_allocs: 0)
+pub fn find_cut(cuts: [u64], at: u64) -> (u64, bool) {
+    let lo: u64 = 0
+    let hi = cuts.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if cuts[mid] < at { lo = mid + 1 } else { hi = mid }
+    }
+    (lo, lo < cuts.len() && cuts[lo] == at)
+}
+
+/// Whether a track can have these cuts.
+fn cuts_fit(cuts: [u64]) -> bool {
+    if cuts.len() > CUTS { return false }
+    for i in 0..cuts.len() { if cuts[i] >= SOUND_FRAMES || (i > 0 && cuts[i - 1] >= cuts[i]) { return false } }
+    true
+}
+
+/// Adds or removes one cut. A full track takes no more.
+fn Project.chop(mut p: Project, t: u64, at: u64, on: bool) {
+    if t >= TRACKS || at >= SOUND_FRAMES { return }
+    let (i, there) = find_cut(p.cuts[t], at)
+    if there && !on {
+        let _ = p.cuts[t].try_remove(i)
+    } else if on && !there && p.cuts[t].len() < CUTS {
+        p.cuts[t].insert_copy(i, at) ?? ()
+    }
+}
+
+/// What takes a `Cut` back: the same command if it changes nothing, or `.None` if there is no room.
+fn Project.unchop(p: Project, t: u64, at: u64, on: bool) -> Option<Cmd> {
+    if t >= TRACKS || at >= SOUND_FRAMES { return .None }
+    let there = find_cut(p.cuts[t], at).1
+    if on && !there && p.cuts[t].len() >= CUTS { return .None }
+    .Some(.Cut { t, at, on: there })
+}
+
+/// The edits that turn track `t`'s cuts into `now`.
+pub fn Project.recut(p: Project, t: u64, now: [u64]) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    // Take away first, so a full track has room for what is new.
+    for at in p.cuts[t] { if !find_cut(now, at).1 { out.push(.Cut { t, at, on: false }) } }
+    for at in now { if !find_cut(p.cuts[t], at).1 { out.push(.Cut { t, at, on: true }) } }
+    out
+}
+
+/// The edits that give track `t`'s sampler sound `v - 1`, or none, whole. Cuts mean nothing in another sound.
+pub fn Project.resample(p: Project, t: u64, v: u64) -> Vec<Cmd> {
+    let out = p.recut(t, [])
+    out.push(.Sample { t, v })
+    out
+}

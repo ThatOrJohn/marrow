@@ -20,18 +20,29 @@ pub struct PresetDevice {
 
 @derive(Eq, Show, std.Json)
 pub struct Preset {
-    pub version: u64 = 2
+    pub version: u64 = 3
     /// The first device is an instrument, and the rest are all of its track's effects. Otherwise it is one
     /// effect, or a group of them.
     pub instrument: bool
     pub devices: Vec<PresetDevice>
     /// The file name of the sound its sampler plays, or nothing.
     pub sound: str = ""
+    /// Where that sound's slices start, or nothing to play it whole. Before version 3 there were none.
+    @std.Json(omit_empty: true)
+    pub cuts: Vec<u64> = []
+}
+
+/// Brings a preset from an earlier version up to date.
+pub fn Preset.renew(mut x: Preset) {
+    if x.version == 1 { x.renew_ducks() }
+    if x.version == 2 {
+        x.version = 3
+        x.cuts.clear()
+    }
 }
 
 /// Version 1's Duck had one knob, so whatever is on the two that came later doesn't count.
-pub fn Preset.renew(mut x: Preset) {
-    if x.version != 1 { return }
+priv fn Preset.renew_ducks(mut x: Preset) {
     x.version = 2
     for i in 0..x.devices.len() {
         if (i == 0 && x.instrument) || x.devices[i].kind != DUCK { continue }
@@ -44,7 +55,7 @@ pub fn Preset.renew(mut x: Preset) {
 
 /// Whether it can be put in a song. A file must pass before anything else looks at it.
 pub fn Preset.valid(x: Preset) -> bool {
-    if x.version != 2 || x.devices.is_empty() { return false }
+    if x.version != 3 || x.devices.is_empty() { return false }
     // Track 0 stands for any: every track can hold the same.
     let first: u64 = if x.instrument { 1 } else { 2 }
     if first + x.devices.len() > SLOTS { return false }
@@ -62,6 +73,7 @@ pub fn Preset.valid(x: Preset) -> bool {
     if x.instrument && x.devices[0].kind == 0 { return false }
     // The name becomes part of a path.
     if x.sound.len() > 0 && !(x.instrument && x.devices[0].kind == SAMPLER && sound_name_fits(x.sound)) { return false }
+    if !cuts_fit(x.cuts) || (!x.cuts.is_empty() && x.sound.is_empty()) { return false }
     any
 }
 
@@ -92,7 +104,10 @@ pub fn Project.preset_of(p: Project, strip: u64, slot: u64) -> Option<Preset> {
     let out = Preset { instrument: slot == 1, devices: [] }
     if slot == 1 {
         for i in 1..p.last_effect(strip) + 1 { out.devices.push(p.take_down(strip, i)) }
-        if strip < TRACKS && p.device(strip, 1) == SAMPLER && p.samples[strip] > 0 { out.sound = p.sounds[p.samples[strip] - 1].clone() }
+        if strip < TRACKS && p.device(strip, 1) == SAMPLER && p.samples[strip] > 0 {
+            out.sound = p.sounds[p.samples[strip] - 1].clone()
+            out.cuts = p.cuts[strip].clone()
+        }
     } else {
         let (a, b) = p.group_span(strip, slot)
         for i in a..b + 1 {
@@ -135,7 +150,12 @@ pub fn Project.use_rack(p: Project, t: u64, x: Preset, sample: u64) -> Vec<Cmd> 
             out.append_copy(p.vacate(t, slot))
         }
     }
-    if x.devices[0].kind == SAMPLER { out.push(.Sample { t, v: sample }) }
+    if x.devices[0].kind == SAMPLER {
+        // Without its sound, it has nothing to slice.
+        let none: Vec<u64> = []
+        out.append_copy(p.recut(t, if sample > 0 { x.cuts.clone() } else { none }))
+        out.push(.Sample { t, v: sample })
+    }
     p.regroup(t, mut out)
     out
 }

@@ -58,6 +58,7 @@ pub enum Page {
 
 const FULL: str = "This pattern can't hold any more notes"
 const TEMPO_HELD: str = "The tempo follows its lane. Change it on the Automate page, or clear the lane there."
+const CUTS_FULL: str = "This sound can't be cut into any more slices"
 const LANE_FULL: str = "This lane can't hold any more points"
 
 /// A modulator that knobs can be assigned to: one of the song's, or one inside a device, by `engine.inner`.
@@ -533,6 +534,7 @@ priv fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.S
     let .Some(back) = s.song.inverse(c) else {
         if c is .Note { .. } { s.notice = FULL }
         if c is .Point { .. } { s.notice = LANE_FULL }
+        if c is .Cut { .. } { s.notice = CUTS_FULL }
         return .None
     }
     if back == c { return .None }

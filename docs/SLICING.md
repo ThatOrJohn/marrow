@@ -1,6 +1,6 @@
 # Beat slicing: the plan for 0.18.0
 
-Nothing here is built yet. When it is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+Only the song format is built so far. When the rest is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -21,7 +21,7 @@ Nothing here is built yet. When it is, move what is still true into the [archite
 - One new command, `Cut { t, at, on }`, adds or removes a cut. A frame needs 25 bits for a ten-minute sound, and the command has 32 for it. Its inverse is the same command with `on` turned around. Adding a cut that is there, removing one that isn't, or adding a 65th changes nothing.
 - Moving a cut is a removal and an addition in one undo step.
 - Songs become version 15. A version 14 song gets no cuts, and must render the same samples as before.
-- Choosing another sound for the track clears its cuts, in the same undo step. Duplicating a track copies them. Removing a track clears them.
+- Choosing another sound for the track clears its cuts, in the same undo step. Duplicating a track copies them. They stay with a removed track, as its sound does, so that undo brings them back, and a new track in its place starts without any.
 - A sampler preset carries its cuts, because they mean nothing without the sound. Presets become version 3.
 
 ## Playing a slice
@@ -54,7 +54,7 @@ A slice isn't stretched. Slower than the original, there are small gaps between 
 
 ## Order of work
 
-1. **[Core]** `Project.cuts`, `Cut`, version 15, the conversion, and presets.
+1. Built on 2026-12-28: `Project.cuts`, `Cut`, version 15, the conversion, and presets, in `engine/slices.blood`. A song saved by 0.17.0 with a sampler renders the same bytes. Nothing plays or shows slices yet.
 2. **[Core]** Playing slices.
 3. **[Core]** Finding the hits.
 4. **[Core]** Writing the pattern, and **Slice** in the window.

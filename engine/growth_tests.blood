@@ -58,7 +58,7 @@ test "a version 13 song of the wrong size doesn't open" {
             4 => x.inner_rate.push(0)
             5 => x.notes.truncate(127)
             6 => x.branch.truncate(5)
-            _ => x.version = 14
+            _ => x.version = 15
         }
         assert Project.from_v13(x) is .None
     }

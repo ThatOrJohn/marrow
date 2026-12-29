@@ -171,7 +171,7 @@ pub fn import(mut s: State, path: str) needs { device.Sys, std.sys.Fs } {
     let stem = if std.text.ascii_lower_str(file).ends_with(".wav") { file[0..file.len() - 4].clone() } else { file.clone() }
     let slot = add_sound(mut s, stem, move bytes, move samples)
     if s.samples() {
-        edit_all(mut s, [.Sample { t: s.track, v: slot + 1 }])
+        edit_all(mut s, s.song.resample(s.track, slot + 1))
         return
     }
     let r = s.song.free_regions(1)[0]

@@ -84,7 +84,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 14
+    pub version: u64 = 15
     @std.Json(omit_empty: true)
     pub order: Vec<u64> = []
     @std.Json(omit_empty: true)
@@ -143,6 +143,10 @@ pub struct Project {
     pub regions: Vec<Region>
     /// Per track: the sound its sampler plays plus one, or zero.
     pub samples: Vec<u64>
+    /// Per track: where the slices of that sound start, or nothing to play it whole. See `engine/slices.blood`.
+    /// Songs from before version 15 leave it out.
+    @std.Json(omit_empty: true)
+    pub cuts: Vec<Vec<u64>> = []
     /// The sounds the song carries, by file name. The list only grows while a song is open, and only
     /// the window keeps it, so it isn't edited by `Cmd`: the engine has the audio itself in `Lanes`.
     pub sounds: Vec<str>
@@ -190,6 +194,8 @@ pub enum Cmd {
     Region { r: u64, part: Part, v: u64 }
     /// Give track `t`'s sampler sound `v - 1`, or none.
     Sample { t: u64, v: u64 }
+    /// Start a slice of track `t`'s sound at frame `at`, or with `on` false, take that cut away.
+    Cut { t: u64, at: u64, on: bool }
     // Transport: changes what plays, not the song.
     Play(bool)
     /// Follow the timeline, or loop whichever patterns are launched.
@@ -286,6 +292,7 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Untouch => 26
         .Region { r, part, v } => pack(27, part.code(), r, v.to_u32())
         .Sample { t, v } => pack(28, t, 0, v.to_u32())
+        .Cut { t, at, on } => pack(43, t, if on { 1 } else { 0 }, at.to_u32())
         .Began(bar) => pack(29, 0, 0, bar.to_u32())
         .Branch { strip, slot, v } => pack(30, strip, slot, v.to_u32())
         .InnerDepth { n, k, v } => pack(31, k, n, v.to_bits())
@@ -335,6 +342,7 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         27 => if b < PARTS.len() { .Some(.Region { r: a, part: PARTS[b], v: hi }) } else { .None }
         28 => .Some(.Sample { t: b, v: hi })
         29 => .Some(.Began(hi))
+        43 => .Some(.Cut { t: b, at: hi, on: a != 0 })
         30 => .Some(.Branch { strip: b, slot: a, v: hi })
         31 => .Some(.InnerDepth { n: a, k: b, v: f })
         32 => .Some(.InnerShape { n: a, v: hi })
@@ -366,6 +374,8 @@ pub fn Project.empty() -> Project {
     for _ in 0..CLIPS { notes.push([]) }
     let lanes: Vec<Vec<Point>> = []
     for _ in 0..LANES { lanes.push([]) }
+    let cuts: Vec<Vec<u64>> = []
+    for _ in 0..TRACKS { cuts.push([]) }
     let p = Project {
         devices: Vec.filled(STRIPS * SLOTS, 0)
         branch: Vec.filled(STRIPS * SLOTS, 0)
@@ -382,6 +392,7 @@ pub fn Project.empty() -> Project {
         solo: Vec.filled(TRACKS, false)
         regions: Vec.filled(REGIONS, Region {})
         samples: Vec.filled(TRACKS, 0)
+        cuts: move cuts
         sounds: []
     }
     p.init_session()
@@ -472,7 +483,7 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 14 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 15 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != LANES { return false }
@@ -485,6 +496,8 @@ pub fn Project.valid(p: Project) -> bool {
     if p.regions.len() != REGIONS || p.samples.len() != TRACKS || p.sounds.len() > SOUNDS { return false }
     for r in p.regions { if !r.sound_enough() || (r.len > 0 && r.sound >= p.sounds.len()) { return false } }
     for x in p.samples { if x > p.sounds.len() { return false } }
+    if p.cuts.len() != TRACKS { return false }
+    for t in 0..TRACKS { if !cuts_fit(p.cuts[t]) { return false } }
     for x in p.sounds { if !sound_name_fits(x) { return false } }
     for i in 0..p.devices.len() { if !device_fits(i / SLOTS, i % SLOTS, p.devices[i]) { return false } }
     if p.branch.len() != STRIPS * SLOTS { return false }
@@ -559,8 +572,8 @@ priv fn Project.pin(mut p: Project, at: u64, x: Point) {
     if at == TEMPO { p.retime_near(x.at) }
 }
 
-/// Applies an edit. Out-of-range edits and transport commands leave the song alone. Only a new note
-/// or point can allocate, and not in a song that `make_room` prepared.
+/// Applies an edit. Out-of-range edits and transport commands leave the song alone. Only a new note,
+/// point or cut can allocate, and not in a song that `make_room` prepared.
 pub fn Project.apply(mut p: Project, c: Cmd) {
     match c {
         .SwapRows { a, b } => if a < TRACKS && b < TRACKS {
@@ -595,11 +608,12 @@ pub fn Project.apply(mut p: Project, c: Cmd) {
         }
         .Region { r, part, v } => if r < REGIONS && v <= part.top() { p.regions[r].set(part, v) }
         .Sample { t, v } => if t < TRACKS && v <= SOUNDS { p.samples[t] = v }
+        .Cut { t, at, on } => p.chop(t, at, on)
         _ => ()
     }
 }
 
-/// Sets aside space for every note and point the song could hold.
+/// Sets aside space for every note, point and cut the song could hold.
 pub fn Project.make_room(mut p: Project) {
     for at in 0..CLIPS {
         let spare = NOTES - p.notes[at].len()
@@ -609,13 +623,17 @@ pub fn Project.make_room(mut p: Project) {
         let spare = POINTS - p.lanes[at].len()
         p.lanes[at].reserve(spare)
     }
+    for t in 0..TRACKS {
+        let spare = CUTS - p.cuts[t].len()
+        p.cuts[t].reserve(spare)
+    }
     let spare = SONG_STEPS + 1 - p.starts.len()
     p.starts.reserve(spare)
     p.paces.reserve(spare)
 }
 
 /// The edit that puts back what `c` is about to replace, or `.None` if `c` isn't an edit or
-/// its pattern or lane is full.
+/// its pattern, lane or track is full.
 pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
     match c {
         .SwapRows { a, b } => if a < TRACKS && b < TRACKS && a != b { .Some(.SwapRows { a: b, b: a }) } else { .None }
@@ -656,6 +674,7 @@ pub fn Project.inverse(p: Project, c: Cmd) -> Option<Cmd> {
         }
         .Region { r, part, .. } => if r < REGIONS { .Some(.Region { r, part, v: p.regions[r].get(part) }) } else { .None }
         .Sample { t, .. } => if t < TRACKS { .Some(.Sample { t, v: p.samples[t] }) } else { .None }
+        .Cut { t, at, on } => p.unchop(t, at, on)
         _ => .None
     }
 }
@@ -790,6 +809,7 @@ pub fn Project.add_track(p: Project, t: u64, kind: u64) -> Vec<Cmd> {
     }
     for bar in 0..BARS { if p.timeline[t * BARS + bar] != 0 { out.push(.Clip { t, bar, v: 0 }) } }
     for r in 0..REGIONS { if p.regions[r].track == t && p.regions[r].len > 0 { out.push(.Region { r, part: .Len, v: 0 }) } }
+    out.append_copy(p.recut(t, []))
     if p.samples[t] != 0 { out.push(.Sample { t, v: 0 }) }
     if p.mute[t] { out.push(.Mute { t, on: false }) }
     if p.solo[t] { out.push(.Solo { t, on: false }) }

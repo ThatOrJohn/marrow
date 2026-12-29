@@ -1,0 +1,136 @@
+/// Storing and editing a sampler's slices. How they sound is tested elsewhere.
+namespace engine
+
+/// The demo with a sampler on the last track, playing a sound with these cuts.
+priv fn chopped(cuts: [u64]) -> Project {
+    let p = Project.demo()
+    let t = TRACKS - 1
+    p.sounds.push("Loop.wav")
+    for c in p.add_track(t, SAMPLER) { p.apply(c) }
+    p.apply(.Sample { t, v: 1 })
+    for c in p.recut(t, cuts) { p.apply(c) }
+    p
+}
+
+/// Applies `cmds`, takes them back and checks that nothing is left of them, then applies them again.
+priv fn there_and_back(mut p: Project, cmds: [Cmd]) {
+    let was = p.clone()
+    let back: Vec<Cmd> = []
+    for c in cmds {
+        if p.inverse(c) is .Some(b) { back.push(b) }
+        p.apply(c)
+    }
+    assert p.valid()
+    let now = p.clone()
+    back.reverse()
+    for c in back { p.apply(c) }
+    assert p == was
+    for c in cmds { p.apply(c) }
+    assert p == now
+}
+
+test "cuts stay in order, and each edit undoes exactly" {
+    let t = TRACKS - 1
+    let p = chopped([])
+    there_and_back(mut p, [.Cut { t, at: 900, on: true }, .Cut { t, at: 0, on: true }, .Cut { t, at: 400, on: true }])
+    assert p.cuts[t] == [0, 400, 900] && p.cuts[0].is_empty()
+    // One that is there already, and one that isn't, change nothing.
+    for c in [Cmd.Cut { t, at: 400, on: true }, .Cut { t, at: 401, on: false }] {
+        assert p.inverse(c) == .Some(c)
+        there_and_back(mut p, [c])
+        assert p.cuts[t] == [0, 400, 900]
+    }
+    there_and_back(mut p, p.recut(t, [0, 500, 900, 1200]))
+    assert p.cuts[t] == [0, 500, 900, 1200]
+    let was = p.clone()
+    for c in [Cmd.Cut { t: TRACKS, at: 1, on: true }, .Cut { t, at: SOUND_FRAMES, on: true }] {
+        assert p.inverse(c) is .None
+        p.apply(c)
+    }
+    assert p == was
+}
+
+test "a track holds 64 cuts and no more, and can swap them all" {
+    let t = TRACKS - 1
+    let (a, b): (Vec<u64>, Vec<u64>) = ([], [])
+    for i in 0..CUTS { a.push(i * 1000); b.push(i * 1000 + 7) }
+    let p = chopped(a)
+    assert p.cuts[t] == a && p.valid()
+    assert p.inverse(.Cut { t, at: 5, on: true }) is .None
+    p.apply(.Cut { t, at: 5, on: true })
+    assert p.cuts[t] == a
+    there_and_back(mut p, p.recut(t, b))
+    assert p.cuts[t] == b
+}
+
+test "another sound clears the cuts, and a copied track keeps them" {
+    let t = TRACKS - 1
+    let p = chopped([0, 400])
+    p.sounds.push("Other.wav")
+    let .Some(copy) = p.duplicate(t, t - 1) else { assert false; return }
+    there_and_back(mut p, copy)
+    assert p.cuts[t - 1] == [0, 400]
+    there_and_back(mut p, p.resample(t, 2))
+    assert p.samples[t] == 2 && p.cuts[t].is_empty() && p.cuts[t - 1] == [0, 400]
+    // A removed track leaves its cuts for undo, and a new one there starts without them.
+    p.apply(.Device { strip: t - 1, slot: 1, kind: 0 })
+    assert p.cuts[t - 1] == [0, 400]
+    there_and_back(mut p, p.add_track(t - 1, SAMPLER))
+    assert p.cuts[t - 1].is_empty()
+}
+
+test "a song with cuts out of order, out of reach or for too few tracks is refused" {
+    let t = TRACKS - 1
+    let p = chopped([0, 400])
+    assert p.valid()
+    let many: Vec<u64> = []
+    for i in 0..CUTS + 1 { many.push(i) }
+    let bad: Vec<Vec<u64>> = [[400, 0], [5, 5], [0, SOUND_FRAMES], move many]
+    for cuts in bad {
+        let q = p.clone()
+        q.cuts[t] = cuts.clone()
+        assert !q.valid()
+    }
+    p.cuts.truncate(t)
+    assert !p.valid()
+}
+
+test "a version 14 song opens unchanged, without slices" {
+    let p = chopped([])
+    p.apply(.Point { p: TEMPO, at: 0, v: 20000 })
+    let old = p.as_v14()
+    assert !old.valid() && Project.from_v14(old) == .Some(p.clone())
+    // Cuts can't have come from version 14.
+    old.cuts = [[1, 2]]
+    assert Project.from_v14(old) == .Some(p.clone())
+    old.lanes.push([])
+    assert Project.from_v14(old) is .None
+    assert Project.from_v14(p) is .None
+}
+
+test "a sampler's preset carries its cuts, and ones from before have none" {
+    let t = TRACKS - 1
+    let p = chopped([0, 400])
+    let .Some(x) = p.preset_of(t, 1) else { assert false; return }
+    assert x.cuts == [0, 400] && x.valid()
+    p.apply(.Cut { t: 0, at: 9, on: true })
+    there_and_back(mut p, p.use_rack(0, x, 1))
+    assert p.cuts[0] == [0, 400] && p.samples[0] == 1
+    // Its sound couldn't be found.
+    there_and_back(mut p, p.use_rack(0, x, 0))
+    assert p.cuts[0].is_empty() && p.samples[0] == 0
+
+    for v in [1u64, 2] {
+        let old = x.clone()
+        old.version = v
+        assert !old.valid()
+        old.renew()
+        assert old.valid() && old.cuts.is_empty() && old.sound == "Loop.wav"
+    }
+    let odd = x.clone()
+    odd.cuts = [400, 0]
+    assert !odd.valid()
+    let bare = x.clone()
+    bare.sound = ""
+    assert !bare.valid()
+}
