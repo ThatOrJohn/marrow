@@ -1,6 +1,6 @@
 # Beat slicing: the plan for 0.18.0
 
-Only the song format is built so far. When the rest is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The song format and the sound of slices are built so far. When the rest is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -29,7 +29,7 @@ Only the song format is built so far. When the rest is, move what is still true 
 - Key 36 plays slice 0 at the pitch it was recorded at, key 37 plays slice 1, and so on up to 99. A key with no slice is silent.
 - **Tune**, slides, **Attack**, **Release** and **Cutoff** work as they do now. **Start** and **End** become shares of each slice, so neither knob goes dead.
 - A note finds its slice when it starts, and keeps it. Editing the cuts never moves a note that is sounding.
-- Each slice runs `EDGE` frames (64) into the next and fades out over them, while the next fades in over the same frames. The two gains add up to one, so slices played back to back don't click or dip.
+- Each slice runs `EDGE` frames (64) into the next and fades out over them, while the next fades in over the same frames. The two gains add up to one, so slices played back to back don't click or dip. Where the sound itself ends there is nothing to run into, so the last slice fades out before that.
 - The engine sets aside room for 64 cuts on every track up front. `Lane` gets a copy with the rest of its block, so rendering still doesn't allocate.
 
 ## Finding the hits
@@ -54,10 +54,10 @@ A slice isn't stretched. Slower than the original, there are small gaps between 
 
 ## Order of work
 
-1. Built on 2026-12-28: `Project.cuts`, `Cut`, version 15, the conversion, and presets, in `engine/slices.blood`. A song saved by 0.17.0 with a sampler renders the same bytes. Nothing plays or shows slices yet.
-2. **[Core]** Playing slices.
+1. Built on 2026-12-28: `Project.cuts`, `Cut`, version 15, the conversion, and presets, in `engine/slices.blood`. A song saved by 0.17.0 with a sampler renders the same bytes.
+2. Built on 2026-12-28: playing slices, in `engine/sampler.blood`, tested in `engine/slice_sound_tests.blood`. Nothing in the window makes or shows slices yet.
 3. **[Core]** Finding the hits.
-4. **[Core]** Writing the pattern, and **Slice** in the window.
+4. **[Core]** Writing the pattern, and **Slice** in the window. The computer's keys have to start from C1 on a sliced sampler, where they now start from middle C, which is slice 25.
 5. **[Starter]** Adding, dragging and erasing cuts by mouse and by keyboard. Pattern: `app/lane_keys.blood`.
 6. **[Starter]** Quick Help, the README, and a lesson if there is time.
 

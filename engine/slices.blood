@@ -6,6 +6,17 @@ namespace engine
 
 /// The most slices a track can have.
 pub const CUTS: u64 = 64
+/// The key that plays the first slice. The others follow it upwards.
+pub const FIRST_SLICE: u64 = 36
+
+/// The frames that key `midi` plays, from and to, of a sound `count` long. None if it has no slice.
+@budget(max_heap_allocs: 0)
+pub fn slice_of(cuts: [u64], midi: u64, count: u64) -> Option<(u64, u64)> {
+    if midi < FIRST_SLICE || midi - FIRST_SLICE >= cuts.len() { return .None }
+    let i = midi - FIRST_SLICE
+    let to = if i + 1 < cuts.len() { std.num.min(cuts[i + 1], count) } else { count }
+    if cuts[i] < to { .Some((cuts[i], to)) } else { .None }
+}
 
 /// Where a cut at frame `at` is in `cuts`, or would go, and whether it is there.
 @budget(max_heap_allocs: 0)

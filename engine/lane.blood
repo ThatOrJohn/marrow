@@ -30,6 +30,8 @@ pub struct Lane {
     priv nodes: Vec<f32>
     /// The sampler's sound plus one, or zero, set before each block.
     pub sample: u64 = 0
+    /// Where its slices start, set along with it. Never grows past the room it is made with.
+    pub cuts: Vec<u64>
     /// The regions sounding in this block.
     pub voices: Vec<Voice>
     /// This strip's controls after modulation, set before each block.
@@ -58,7 +60,7 @@ pub fn Lane.new(strip: u64, p: Project) -> Lane {
     let rack: Vec<Place> = []
     for slot in 1..SLOTS { rack.push(Place.new(Unit.new(strip, slot, p.device(strip, slot)))) }
     Lane {
-        rack: move rack, wires: Wires.new(p.branches(strip)), nodes: Vec.filled(NODES * BLOCK * 2, 0.0), events: Vec.with_capacity(EVENTS), voices: Vec.with_capacity(VOICES)
+        rack: move rack, wires: Wires.new(p.branches(strip)), nodes: Vec.filled(NODES * BLOCK * 2, 0.0), events: Vec.with_capacity(EVENTS), voices: Vec.with_capacity(VOICES), cuts: Vec.with_capacity(CUTS)
         out: Vec.filled(BLOCK * 2, 0.0), part: Vec.filled(BLOCK * 2, 0.0)
         apart: if p.device(strip, 1) == DRUMS { 1.0 } else { 0.0 }
     }
@@ -92,12 +94,12 @@ fn Lane.configure(mut l: Lane) {
 priv fn Lane.handle(mut l: Lane, kind: EventKind, sample_len: u64) {
     if kind is .Kick { .. } {
         for i in 1..l.rack.len() {
-            l.rack[i].now.handle(kind, 0)
-            if !l.rack[i].was.is_empty() { l.rack[i].was[0].handle(kind, 0) }
+            l.rack[i].now.handle(kind, 0, [])
+            if !l.rack[i].was.is_empty() { l.rack[i].was[0].handle(kind, 0, []) }
         }
     } else if l.rack[0].current() {
         // Notes are meant for the instrument the song has, not for one that is leaving.
-        l.rack[0].now.handle(kind, sample_len)
+        l.rack[0].now.handle(kind, sample_len, l.cuts)
     }
 }
 

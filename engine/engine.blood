@@ -1122,7 +1122,11 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
     for s in 0..STRIPS {
         lanes.all[s].with { mut l =>
             l[0].keys = e.keys
-            if s < TRACKS { l[0].sample = e.project.samples[s] }
+            if s < TRACKS {
+                l[0].sample = e.project.samples[s]
+                l[0].cuts.clear()
+                for at in e.project.cuts[s] { l[0].cuts.push(at) }
+            }
             for v in e.voices { if v.what.track == s && l[0].voices.len() < VOICES { l[0].voices.push(v) } }
             for k in 0..SLOTS * KNOBS { l[0].p[k] = e.eff[s * SLOTS * KNOBS + k] }
             l[0].wires.set(e.project.branches(s))

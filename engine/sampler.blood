@@ -1,4 +1,5 @@
-/// Plays one sound at any pitch. Middle C is the pitch it was recorded at.
+/// Plays one sound at any pitch. Middle C is the pitch it was recorded at. A track with cuts plays one slice
+/// of it per key instead, each at the pitch it was recorded at.
 namespace engine
 
 const SAMPLER_VOICES: u64 = 8
@@ -12,6 +13,10 @@ struct Grain {
     /// Where it is in the sound, in frames, and how far each frame moves it.
     pos: f64 = 0.0
     step: f64 = 1.0
+    /// The slice it plays, which stays the same when the cuts change. Without one it plays the whole sound.
+    sliced: bool = false
+    from: f64 = 0.0
+    to: f64 = 0.0
     env: f32 = 0.0
     /// How loud it is on each side.
     l: f32 = 1.0
@@ -41,9 +46,16 @@ fn between(data: [f32], count: u64, pos: f64, side: u64) -> f32 {
     cubic(a, b, c, d, x)
 }
 
-/// Starts a note in a free voice, or the quietest one.
+/// Starts a note in a free voice, or the quietest one. A key without a slice does nothing.
 @budget(max_heap_allocs: 0)
-fn Unit.sample_on(mut u: Unit, midi: f32, vel: f32, pan: f32, count: u64) {
+fn Unit.sample_on(mut u: Unit, midi: f32, vel: f32, pan: f32, count: u64, cuts: [u64]) {
+    let sliced = !cuts.is_empty()
+    let (from, to): (u64, u64) = (0, count)
+    if sliced {
+        let .Some(s) = slice_of(cuts, midi.to_u64(), count) else { return }
+        from = s.0
+        to = s.1
+    }
     let at: u64 = 0
     let least: f32 = 2.0
     for i in 0..SAMPLER_VOICES {
@@ -55,13 +67,14 @@ fn Unit.sample_on(mut u: Unit, midi: f32, vel: f32, pan: f32, count: u64) {
     }
     let start = u.p[0]
     // Only a sound played from its very start keeps its attack untouched.
-    let whole = start < 0.002 && u.p[3] < 0.002
+    let whole = from == 0 && start < 0.002 && u.p[3] < 0.002
     // Exactly as recorded, in the middle.
     let (l, r): (f32, f32) = if pan == 0.0 { (1.0, 1.0) } else { audio.equal_power_pan(pan) }
     u.begin(at, midi)
     u.grains[at] = Grain {
-        on: true, held: true, midi, vel, pos: (start.to_f64() * count.to_f64())
-        step: audio.fast_exp2((midi - 60.0 + (u.p[2] - 0.5) * 24.0) / 12.0).to_f64()
+        on: true, held: true, midi, vel, pos: from.to_f64() + start.to_f64() * (to - from).to_f64()
+        step: audio.fast_exp2(((if sliced { 0.0 } else { midi - 60.0 }) + (u.p[2] - 0.5) * 24.0) / 12.0).to_f64()
+        sliced, from: from.to_f64(), to: to.to_f64()
         env: if whole { 1.0 } else { 0.0 }, l, r
     }
 }
@@ -70,7 +83,7 @@ fn Unit.sample_on(mut u: Unit, midi: f32, vel: f32, pan: f32, count: u64) {
 @budget(max_heap_allocs: 0)
 fn Unit.play_samples(mut u: Unit, mut out: [f32], data: [f32], from: u64, to: u64) {
     let count = data.len() / 2
-    let end = u.p[1].to_f64() * count.to_f64()
+    let whole_end = u.p[1].to_f64() * count.to_f64()
     let rise = 1.0 / std.num.max(48.0 * audio.fast_exp2(u.p[3] * 11.0), EDGE.to_f32())
     let fall = audio.fast_exp2(-10.0 / (240.0 * audio.fast_exp2(u.p[4] * 10.0)))
     // All the way up, notes play to the end however short they are.
@@ -79,15 +92,24 @@ fn Unit.play_samples(mut u: Unit, mut out: [f32], data: [f32], from: u64, to: u6
         if !u.grains[i].on { continue }
         let g = u.grains[i]
         let t = u.tones[i]
+        let end = if g.sliced { g.from + u.p[1].to_f64() * (g.to - g.from) } else { whole_end }
         let step = if t.bend == 0.0 { g.step } else { g.step * t.ratio().to_f64() }
         for n in from..to {
-            if g.pos >= end || g.pos >= count.to_f64() {
+            // How much of the fade at its end is left, in shares of `EDGE` frames.
+            let left = (end - g.pos) / (step * EDGE.to_f64())
+            if g.sliced {
+                // A slice fades out just after its end, while the next one fades in, and the two add up to one.
+                // The sound itself may stop there, so then it fades out before.
+                left = std.num.min(left + 1.0 - 1.0 / EDGE.to_f64(), (count.to_f64() - g.pos) / (step * EDGE.to_f64()))
+            }
+            if left <= 0.0 || g.pos >= count.to_f64() {
                 g.on = false
                 break
             }
             if g.held || through {
                 g.env = std.num.min(g.env + rise, 1.0)
-            } else {
+            } else if !g.sliced || g.pos < end {
+                // Past its end a slice is fading out already.
                 g.env *= fall
                 if g.env < 0.0005 {
                     g.on = false
@@ -98,7 +120,7 @@ fn Unit.play_samples(mut u: Unit, mut out: [f32], data: [f32], from: u64, to: u6
                 t.advance(1)
                 step = g.step * t.ratio().to_f64()
             }
-            let a = g.env * g.vel * clamp(((end - g.pos) / (step * EDGE.to_f64())).to_f32(), 0.0, 1.0)
+            let a = g.env * g.vel * clamp(left.to_f32(), 0.0, 1.0)
             out[n * 2] += between(data, count, g.pos, 0) * a * g.l
             out[n * 2 + 1] += between(data, count, g.pos, 1) * a * g.r
             g.pos += step
