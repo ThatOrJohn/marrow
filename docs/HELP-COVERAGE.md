@@ -5,8 +5,8 @@ The plan for keeping Quick Help and lessons complete as Osso changes, and for fi
 | Step | What | Status | Needs |
 |---|---|---|---|
 | 1 | The feature list and its report | Done | |
-| 2 | **[Starter]** A test that every control has help | To do | 1 |
-| 3 | **[Starter]** Shared names for controls | To do | 2 |
+| 2 | **[Starter]** A test that every control has help | Done | 1 |
+| 3 | **[Starter]** Shared names for controls | Done | 2 |
 | 4 | **[Starter]** Room for more lessons in Learn | To do | 1 |
 | 5 | **[Core]** A lesson on slicing a loop | To do | 4 |
 | 6 | **[Starter]** A lesson on macros | To do | 4, and 5 as the pattern |
@@ -42,51 +42,32 @@ Things that cost time before:
 
 ## Step 1: the feature list
 
-Done. `FEATURES` in `app/features.blood` has 59 features, 34 of them without a lesson. **Show me how** follows it, through `lesson_about` in `app/help.blood`. `app/features_tests.blood` checks that topics are unique, that lesson steps exist, and that every knob and effect is listed.
+Done. `FEATURES` in `app/features.blood` had 59 features then, 34 of them without a lesson. **Show me how** follows it, through `lesson_about` in `app/help.blood`. `app/features_tests.blood` checks that topics are unique, that lesson steps exist, and that every knob and effect is listed.
 
 A topic is the name before the first `  ·  ` in a hint. Two controls can share a name, such as Rate on a modulator and on a Chorus, and then they share a feature. Record is the exception: on a track without audio, `lesson_about` looks up "Record notes".
 
 ## Step 2: every control has help
 
-**Why:** `editor_help` in `app/help.blood` is a chain of conditions. A new control that nobody adds to it gets general text, and nothing says so.
+Done. The "Tab finds help" tests in `app/help_tests.blood` press Tab through each view and check that every stop has a name, that `FEATURES` has it, and that the words fit. There are no exceptions. What only takes a mouse is checked by hand-written lines in the test after them.
 
-**What is known.** A trial walked seven views with Tab: Arrange, Notes, Automate, Mixer, Live, an audio track's Notes, and the master. It reached between 87 and 166 controls in each, and the whole run took nine seconds, build included. 151 stops showed a hint with no name. They were these, over and over:
+What the next steps need to know:
 
-- Tab stops that VoiceOver reads only as "group", about nine in most views. Find out what they are first. They may be track rows.
-- Track names in the track list, channel names in the Mixer, and device names on the rack's cards.
-- **Use pattern 1 on every track**, **Quantize as I record**, and the **Velocity** switch under the notes.
-- **Stop** on each row in Live.
-- **Presets** under **INSERT FX**, **No sound?** and **Hide help**.
-
-Most of these have a sentence already, and only lack a name in front of it.
-
-**Do this**
-
-1. In `app/help_tests.blood`, write a helper that takes a `State`, opens a scene with Quick Help on, and presses Tab until the focus is none or comes back to a control it has seen. At each stop, call `track_help`, invalidate and step the scene, as `help_after` does, then take the name from the panel's title. The title is `Quick Help   /   NAME`, and can have more after six spaces: see `help_lines`.
-2. Assert that each stop has a name, and that `feature_of(name)` finds it. Call the hint function for the name if parsing the title gets awkward. Record needs the exception above.
-3. Allow exceptions in one short list, by control, each with a reason. **Hide help** is a fair one.
-4. Give the controls above names, and add the names to `FEATURES`. Keep each hint short enough for its line. A test in the same file checks the fit.
-5. Cover the views that the trial didn't: a sliced sampler, an audio track with clips, a chosen section on the ruler, a group's macros, the modulators inside a device, a knob waiting for a controller, and both pickers, for an instrument and an effect. Split them over several tests, so that a failure says which view it was.
-6. Tab doesn't reach what only takes a mouse, such as bars, clips and the bars under the notes. Check those by hand with `check_point`, and say in a comment that a new one needs adding.
-7. In the architecture notes, change point 2 of "What has help and a lesson", which says that other controls aren't checked.
-
-**Done when** removing any one hint from `editor_help` or `tool_help` for a control that Tab reaches makes a test fail. Try it with three hints on different pages, then put them back.
+- The stops that VoiceOver reads only as "group" are areas that take scrolling or a press anywhere: the track list and its rows, the Mixer, the Live grid, the ruler and the bars under the notes. The toolkit makes a Tab stop of each. They have hints now, but VoiceOver still says only "group".
+- A page's general hint used to hide a missing one, because it has a name too. `area` in `app/help.blood` leaves that name out when the focus is on a control with no hint of its own.
+- The tests' font is wider than the real one, so `fits` is too strict for a knob's hint. The walks count letters instead: see `HINT_ROOM`.
+- The buttons of **No sound?** aren't covered. That panel takes the place of Quick Help while it is open.
 
 ## Step 3: shared names
 
-**Why:** a lesson says "press Duplicate", the button says Duplicate, and the hint starts with Duplicate, each typed separately. Renaming the button leaves the other two wrong, and no test notices.
+Done. `app/names.blood` has a constant for each button and page that a lesson tells the player to press. The button, its hint, `FEATURES` and the lessons all use it. Renaming one changes all four, and no words changed for players.
 
-**Do this**
+What the next steps need to know:
 
-1. Make `app/names.blood` with a constant for each button and page that `words_of` in `app/lesson.blood` tells the player to press. Among them are Add track, Add effect, Arrange, Notes, Automate, Mixer, Live, Song, Pattern, Play, Stop, Record, Save, Duplicate, Capture to song, Import WAV and Hear input.
-2. Use each constant in three places: the button's label in the view, the start of its hint in `app/help.blood`, and the lesson's words, as `"Press ${NAME}."`.
-3. Knobs, instruments and effects have names already, in `engine/devices.blood`. In lesson words, take them from there with `engine.EFFECT_NAMES`, `engine.INSTRUMENT_NAMES` and `engine.knob_name`, by the constants in `app/lesson.blood` and `app/courses.blood`, such as `CHORUS` and `BELL_EQ`.
-4. Topics in `FEATURES` can stay as text if a constant can't be built from others. The test from step 2 fails when they no longer match.
-5. Leave other names alone. Converting every string is a lot of change for little gain.
-
-No words that a player sees should change. Before you start, save the output of a small temporary program that prints `words_of` for every `Task`. Compare it at the end, then delete the program.
-
-**Done when** the printed words are identical, and changing one constant, such as Duplicate, changes the button, the hint and the lesson together.
+- In a new lesson, write `"Press ${DUPLICATE}."`, not the name itself. If a button has no constant yet, such as Slice, Macros or Assign, add one and use it in all four places.
+- Devices and knobs have constants there too, such as `BELLS_NAME` and `CUTOFF_NAME`, which take the name from `engine/devices.blood`. A `const` can be built from others, even with `engine.knob_name` or `"${A}, ${B}"`.
+- Two knobs can share a name today and not tomorrow. The Gain on Bell EQ is `GAIN_NAME` and the Gain on Squeeze is `MAKEUP_NAME`.
+- The button says "Capture to song" but its hint starts with "Capture", so that hint and its topic are still text.
+- Some names in the lessons are still text: drum rows such as Kick, and Master, Mix, To Master, To Bus A and INSERT FX.
 
 ## Step 4: room for more lessons
 

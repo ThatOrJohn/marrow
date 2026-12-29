@@ -227,7 +227,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         what = "The starting point is missing. Click the high yellow circle first, then the low one."
     }
     if task == .StopPractice && !s.playing {
-        what = "Playback is stopped. Press Next to save, or Space to listen again."
+        what = "Playback is stopped. Press ${NEXT} to save, or Space to listen again."
     }
     if task == .CutTake && s.taping {
         what = if s.recording { "Speak or clap along after the count-in. Press Space to stop and keep the take." } else { "Finishing the take…" }
@@ -264,9 +264,9 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
             v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
                 let last = l.step + 1 == l.course.count()
                 let read = task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
-                chip(mut v, s, "next", if last { "Finish" } else if read { "Next" } else { "Skip this step" }, 132.0, .None, .NextStep)
+                chip(mut v, s, "next", if last { FINISH } else if read { NEXT } else { "Skip this step" }, 132.0, .None, .NextStep)
                 v.row("less", ui.Box { gap: 6.0 }) { mut v =>
-                    if l.step > 0 { chip(mut v, s, "back", "Back", 50.0, .None, .LastStep) }
+                    if l.step > 0 { chip(mut v, s, "back", BACK, 50.0, .None, .LastStep) }
                     if !last { chip(mut v, s, "leave", "Leave", 60.0, .None, .EndLesson) }
                 }
             }

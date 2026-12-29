@@ -23,64 +23,67 @@ pub struct Feature {
     lesson: Taught
 }
 
-pub const FEATURES: [Feature; 59] = [
-    Feature { name: "Start or open a song", topics: "Home", lesson: .NotNeeded("Home says what each choice does.") }
-    Feature { name: "Save a song", topics: "Save", lesson: .Taught { course: .First, step: .SaveIt } }
+pub const FEATURES: [Feature; 62] = [
+    Feature { name: "Start or open a song", topics: HOME, lesson: .NotNeeded("Home says what each choice does.") }
+    Feature { name: "Follow a lesson", topics: "${NEXT}, ${BACK}, Leave, Compare, My mix", lesson: .NotNeeded("Each step says what to do.") }
+    Feature { name: "Save a song", topics: SAVE, lesson: .Taught { course: .First, step: .SaveIt } }
     Feature { name: "Save a copy with Save As", place: "the File menu, and the hint on Save", lesson: .NotNeeded("It is one dialog, and the hint on Save explains it.") }
-    Feature { name: "Undo and redo", topics: "Undo and Redo", lesson: .NotNeeded("Lessons use it along the way, and its hint is enough.") }
-    Feature { name: "Play the song", topics: "Play / Stop, Song", lesson: .Taught { course: .First, step: .Listen } }
+    Feature { name: "Undo and redo", topics: "${UNDO} and ${REDO}", lesson: .NotNeeded("Lessons use it along the way, and its hint is enough.") }
+    Feature { name: "Play the song", topics: "${PLAY} / ${STOP}, ${SONG}", lesson: .Taught { course: .First, step: .Listen } }
     Feature { name: "Export a WAV", place: "Home and the File menu", lesson: .Gap }
     Feature { name: "Export stems and separate tracks", place: "the File menu", lesson: .Gap }
     Feature { name: "Export MIDI", place: "the File menu", lesson: .Gap }
-    Feature { name: "Find out why there is no sound", place: "Help ? and No sound?", lesson: .NotNeeded("It explains itself as it checks.") }
-    Feature { name: "Add tracks", topics: "Add track", lesson: .Taught { course: .First, step: .AddDrums } }
+    Feature { name: "Find out why there is no sound", topics: "Help, No sound?", lesson: .NotNeeded("It explains itself as it checks.") }
+    Feature { name: "Add tracks", topics: "${ADD_TRACK}, First track", lesson: .Taught { course: .First, step: .AddDrums } }
     Feature { name: "Rename, reorder, duplicate and delete tracks", topics: "Delete track", place: "the Track menu", lesson: .NotNeeded("These are plain menu commands.") }
+    Feature { name: "Choose a track to work on", topics: "Tracks, Track, Channel, More tracks", lesson: .NotNeeded("Clicking a name is enough, and its hint gives the keys.") }
     Feature { name: "Mute and solo", topics: "Mute, Solo", lesson: .Gap }
-    Feature { name: "Choose a starter sound", topics: "Plain", lesson: .Gap }
-    Feature { name: "Write notes", topics: "Notes", lesson: .Taught { course: .First, step: .Kick } }
-    Feature { name: "Choose and loop patterns", topics: "Pattern", lesson: .Taught { course: .Beats, step: .LoopBeat } }
+    Feature { name: "Choose a starter sound", topics: "Plain, Sound, Saved presets", lesson: .Gap }
+    Feature { name: "Write notes", topics: NOTES, lesson: .Taught { course: .First, step: .Kick } }
+    Feature { name: "Choose and loop patterns", topics: "Pattern, Same pattern", lesson: .Taught { course: .Beats, step: .LoopBeat } }
     Feature { name: "Set pattern length, grid and zoom", topics: "Length, Grid, Zoom", lesson: .Gap }
     Feature { name: "Change how hard notes land", topics: "Velocity", lesson: .Taught { course: .Beats, step: .SoftHats } }
-    Feature { name: "Pan single notes", place: "the panel under the notes", lesson: .Gap }
+    Feature { name: "Pan single notes", topics: "Velocity and pan", place: "the panel under the notes", lesson: .Gap }
     Feature { name: "Add swing", topics: "Swing", lesson: .Taught { course: .Beats, step: .Swing } }
-    Feature { name: "Quantize notes", topics: "Quantize", lesson: .Gap }
+    Feature { name: "Quantize notes", topics: "Quantize, Quantize as I record", lesson: .Gap }
     Feature { name: "Slide between notes", topics: "Slide", lesson: .Gap }
     Feature { name: "Choose a key and scale", topics: "Key and scale", lesson: .Gap }
     Feature { name: "Change the tempo", topics: "Tempo, Slower, Faster", lesson: .Gap }
     Feature { name: "Record a keyboard", topics: "Record notes, Click", lesson: .Gap }
-    Feature { name: "Lay patterns along the timeline", topics: "Arrange, Timeline", lesson: .Taught { course: .First, step: .LayDrums } }
-    Feature { name: "Loop and duplicate a section", topics: "Ruler, Duplicate", lesson: .Taught { course: .Arranging, step: .ChooseLoop } }
-    Feature { name: "Insert, move and delete sections", topics: "Insert empty bars, Move to cue, Delete bars, Clear", lesson: .Gap }
+    Feature { name: "Lay patterns along the timeline", topics: "${ARRANGE}, Timeline", lesson: .Taught { course: .First, step: .LayDrums } }
+    Feature { name: "Loop and duplicate a section", topics: "Ruler, ${DUPLICATE}", lesson: .Taught { course: .Arranging, step: .ChooseLoop } }
+    Feature { name: "Insert, move and delete sections", topics: "Insert empty bars, Move to cue, Delete bars, ${CLEAR}", lesson: .Gap }
     Feature { name: "Name and find markers", place: "the Arrange menu", lesson: .Gap }
-    Feature { name: "Record audio", topics: "Audio, Input, Hear input, Record", lesson: .Taught { course: .Recording, step: .CutTake } }
-    Feature { name: "Import a WAV", topics: "Import WAV", lesson: .Gap }
+    Feature { name: "Record audio", topics: "${AUDIO_PAGE}, Input, ${HEAR_INPUT}, ${RECORD}", lesson: .Taught { course: .Recording, step: .CutTake } }
+    Feature { name: "Import a WAV", topics: IMPORT_WAV, lesson: .Gap }
     Feature { name: "Edit audio clips", topics: "Clip gain", lesson: .Gap }
     Feature { name: "Play a WAV in the Sampler", topics: "Start, End", lesson: .Gap }
     Feature { name: "Slice a drum loop", topics: "Slice, Slices, Fewer slices, More slices, Loop fills", lesson: .Gap }
-    Feature { name: "Draw automation", topics: "Automate, Automation", lesson: .Taught { course: .Automation, step: .FadeStart } }
+    Feature { name: "Draw automation", topics: "${AUTOMATE}, Automation", lesson: .Taught { course: .Automation, step: .FadeStart } }
     Feature { name: "Record knob moves and clear lanes", topics: "Write, Clear lane", lesson: .Gap }
-    Feature { name: "Move knobs with modulators", topics: "Assign, Shape, Rate, Mod", lesson: .Gap }
+    Feature { name: "Move knobs with modulators", topics: "Assign, Shape, Rate, Mod, Song's", lesson: .Gap }
     Feature { name: "Turn several knobs with a macro", topics: "Macros, Macro", lesson: .Gap }
     Feature { name: "Teach a MIDI controller", topics: "Learn, Cancel", lesson: .Gap }
     Feature { name: "Shape an instrument", topics: "Cutoff, Attack, Release, Filter", lesson: .Taught { course: .Sound, step: .Darken } }
     Feature { name: "Shape an instrument further", topics: "Reso, Env, Detune, Sub, Tone, Ratio, Decay, Sustain, Growl, Pick", lesson: .Gap }
     Feature { name: "Shape the drums", topics: "Tune, Punch, Tight, Bright", lesson: .Gap }
-    Feature { name: "Add effects", topics: "Add effect, Chorus", lesson: .Taught { course: .Sound, step: .AddChorus } }
+    Feature { name: "Add effects", topics: "${ADD_EFFECT}, Effect, Chorus", lesson: .Taught { course: .Sound, step: .AddChorus } }
+    Feature { name: "Swap, move and remove devices", topics: "Device, Move earlier, Remove, Close", lesson: .NotNeeded("The picker says what each choice does.") }
     Feature { name: "Add an echo", topics: "Echo, Time, Repeat", lesson: .Taught { course: .First, step: .AddEcho } }
     Feature { name: "Roughen a sound", topics: "Drive, Warm, Crush, Bits", lesson: .Gap }
     Feature { name: "Sweep with a Phaser", topics: "Phaser, Depth", lesson: .Gap }
     Feature { name: "Duck one part under another", topics: "Duck, Amount, Key, Sense", lesson: .Gap }
-    Feature { name: "Blend effects or run them side by side", topics: "Mix, Dry", lesson: .Gap }
-    Feature { name: "Group effects and save presets", place: "the picker that a device's name opens", lesson: .Gap }
-    Feature { name: "Balance, pan and send to reverb", topics: "Mixer, Level, Pan, Reverb", lesson: .Taught { course: .Mixing, step: .Balance } }
+    Feature { name: "Blend effects or run them side by side", topics: "Mix, Dry, Split and join", lesson: .Gap }
+    Feature { name: "Group effects and save presets", topics: "Presets, Preset, More presets, Save preset, Group, Ungroup, Remove group", place: "the picker that a device's name opens", lesson: .Gap }
+    Feature { name: "Balance, pan and send to reverb", topics: "${MIXER}, Level, Pan, Reverb", lesson: .Taught { course: .Mixing, step: .Balance } }
     Feature { name: "Set the shared delay and the size of a room", topics: "Delay, Space, Size, Damp", lesson: .Gap }
     Feature { name: "Cut and boost with EQ", topics: "Bell EQ, Freq, Q", lesson: .Taught { course: .Shaping, step: .CutMud } }
     Feature { name: "Compress a track", topics: "Squeeze, Gain", lesson: .Taught { course: .Shaping, step: .EvenOut } }
     Feature { name: "Mix tracks through a bus", topics: "Output", lesson: .Taught { course: .Shaping, step: .GroupStrings } }
     Feature { name: "Finish the master", topics: "Limiter, Width, Pump, Glue", lesson: .Gap }
     Feature { name: "Put an Audio Unit on the master", place: "the Mix menu", lesson: .Gap }
-    Feature { name: "Launch scenes and pads", topics: "Live, Scene, Pad", lesson: .Taught { course: .Performance, step: .LiveBeat } }
-    Feature { name: "Stop loops and set scene length", topics: "Stop all, Scene length", lesson: .Gap }
+    Feature { name: "Launch scenes and pads", topics: "${LIVE}, Scene, Pad", lesson: .Taught { course: .Performance, step: .LiveBeat } }
+    Feature { name: "Stop loops and set scene length", topics: "Stop all, Stop, Scene length", lesson: .Gap }
     Feature { name: "Capture a performance", topics: "Capture, Finish capture", lesson: .Taught { course: .Performance, step: .LiveStart } }
     Feature { name: "Choose where a capture goes", topics: "Capture place", lesson: .Gap }
 ]

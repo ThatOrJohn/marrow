@@ -265,8 +265,9 @@ To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If 
 `FEATURES` in `app/features.blood` lists what a player can do, the names that start its hints in Quick Help, and the lesson step that teaches it. **Show me how** follows it. `blood run app.coverage.main` prints it, gaps first.
 
 1. A new feature needs an entry. If it has no lesson yet, say `.Gap`. If it can do without one, say `.NotNeeded` and why.
-2. A new knob or effect needs its name in an entry, or a test fails. Other controls aren't checked yet, so add the names of their hints by hand.
-3. When a feature changes, read its hints and its lesson again. Before a release, do this for everything in the release notes. No test can tell that a sentence is no longer true.
+2. A new control needs a hint in `app/help.blood` that starts with a name, and that name in an entry. The "Tab finds help" tests in `app/help_tests.blood` press Tab through each view and fail if either is missing. A new view needs a walk there. What only takes a mouse, such as bars, clips and notes, needs a line in the test after them. A hint for a whole area goes through `area`, which leaves out its name on a control that has none of its own.
+3. If a lesson mentions a button, page, device or knob, its name is a constant in `app/names.blood`. Use it for the button, the start of the hint, the topic in `FEATURES` and the lesson's words, so that renaming it changes them all.
+4. When a feature changes, read its hints and its lesson again. Before a release, do this for everything in the release notes. No test can tell that a sentence is no longer true.
 
 ## Adding a device
 

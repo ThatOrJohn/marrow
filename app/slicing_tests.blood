@@ -25,7 +25,7 @@ priv fn drum_loop() -> Vec<f32> {
 }
 
 /// A song with a sampler that has just been given that loop.
-priv fn with_loop() -> State needs { device.Sys, std.sys.Fs } {
+fn with_loop() -> State needs { device.Sys, std.sys.Fs } {
     std.sys.Fs.make_dir_all("/tmp/x") ?? ()
     let bytes: Vec<u8> = try { audio.encode_wav_f32(audio.Buffer { sample_rate: 48000, samples: drum_loop() })? } catch { _ => [] }
     std.sys.Fs.write("/tmp/x/Loop.wav", bytes) ?? ()

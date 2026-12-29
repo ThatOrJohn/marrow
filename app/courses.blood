@@ -396,23 +396,23 @@ fn State.shape_detour(s: State, task: Task) -> Option<(Msg, str)> {
         .AddEq | .FindMud | .CutMud | .AddSqueeze | .EvenOut => {
             let kind = instrument_of(task)
             let name = engine.INSTRUMENT_NAMES[kind].clone()
-            let .Some(t) = s.track_of(kind) else { return .Some((.Undo, "The $name track isn't there. Press Undo until it comes back.")) }
+            let .Some(t) = s.track_of(kind) else { return .Some((.Undo, "The $name track isn't there. Press ${UNDO} until it comes back.")) }
             if s.track != t { return .Some((.Track(t), "Press $name to see its effects in the rack.")) }
             if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the rack.")) }
             if task != .AddEq && task != .AddSqueeze && s.shape_knob(task) is .None {
-                return .Some((.LastStep, "The ${if task == .EvenOut { "Squeeze" } else { "Bell EQ" }} isn't there. Press Back until the lesson asks you to add it."))
+                return .Some((.LastStep, "The ${if task == .EvenOut { SQUEEZE_NAME } else { BELL_EQ_NAME }} isn't there. Press ${BACK} until the lesson asks you to add it."))
             }
         }
         .GroupStrings | .GroupBells | .MoveGroup => {
-            if s.page != .Mixer { return .Some((.Show(.Mixer), "Press Mixer to see every channel and both buses.")) }
+            if s.page != .Mixer { return .Some((.Show(.Mixer), "Press ${MIXER} to see every channel and both buses.")) }
             if task == .MoveGroup && !(s.on_bus(STRINGS) && s.on_bus(BELLS)) {
-                return .Some((.LastStep, "Strings and Bells aren't both on Bus A. Press Back to route them."))
+                return .Some((.LastStep, "${STRINGS_NAME} and ${BELLS_NAME} aren't both on Bus A. Press ${BACK} to route them."))
             }
-            if s.track_of(STRINGS) is .None || s.track_of(BELLS) is .None { return .Some((.Undo, "A track is missing. Press Undo until it comes back.")) }
+            if s.track_of(STRINGS) is .None || s.track_of(BELLS) is .None { return .Some((.Undo, "A track is missing. Press ${UNDO} until it comes back.")) }
         }
         _ => return .None
     }
-    if !s.playing { return .Some((.TogglePlay, "Press Play to hear each change as you make it.")) }
+    if !s.playing { return .Some((.TogglePlay, "Press ${PLAY} to hear each change as you make it.")) }
     .None
 }
 
@@ -569,15 +569,15 @@ fn State.live_transition(s: State) -> Option<u64> {
 
 fn State.live_detour(s: State, task: Task) -> Option<(Msg, str)> {
     if task == .LiveReplay {
-        if s.live_transition() is .None { return .Some((.LastStep, "The change is missing. Press Back to try the take again.")) }
-        if !s.follow { return .Some((.Follow(true), "Choose Song to hear your take instead of the looping pads.")) }
+        if s.live_transition() is .None { return .Some((.LastStep, "The change is missing. Press ${BACK} to try the take again.")) }
+        if !s.follow { return .Some((.Follow(true), "Choose ${SONG} to hear your take instead of the looping pads.")) }
         return .None
     }
     if task == .LiveFinish || task == .SaveIt || task == .LiveStop || task == .OpenLive { return .None }
-    if s.page != .Live { return .Some((.Show(.Live), "Open Live to see the scene headings and pads.")) }
+    if s.page != .Live { return .Some((.Show(.Live), "Open ${LIVE} to see the scene headings and pads.")) }
     if s.capturing { return .None }
     if task == .LiveChange || task == .LiveEnd {
-        return .Some((.LastStep, "Press Back until you reach Start a take. Launch scene 2 and capture the change again."))
+        return .Some((.LastStep, "Press ${BACK} until you reach Start a take. Launch scene 2 and capture the change again."))
     }
     if task == .LiveStart && !s.live_scene(2, false) {
         return .Some((.Fire { t: engine.MASTER, v: 2 }, "Launch scene 2 and wait for the kick before starting capture."))
@@ -585,7 +585,7 @@ fn State.live_detour(s: State, task: Task) -> Option<(Msg, str)> {
     if task == .LiveLead && !s.live_scene(2, false) {
         for t in 0..6u64 {
             if t != 3 && (!s.playing || s.follow || s.stopped[t] || s.pattern[t] != 1) {
-                return .Some((.Fire { t: engine.MASTER, v: 2 }, "Launch scene 2 again, then click just the pink Lead pad in column 3."))
+                return .Some((.Fire { t: engine.MASTER, v: 2 }, "Launch scene 2 again, then click just the pink ${LEAD_NAME} pad in column 3."))
             }
         }
     }

@@ -138,9 +138,9 @@ priv fn tape_tools(mut v: ui.View<Msg>, s: State) {
     while GRIDS[grid] != s.grid { grid += 1 }
     v.row("tools", ui.Box { h: .Fixed(28.0), gap: 6.0 }) { mut v =>
         v.row("which", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("title", strip_name(s.song, s.track), title) }
-        dot(mut v, s, "import", "Import WAV", 84.0, .None, .Import)
+        dot(mut v, s, "import", IMPORT_WAV, 84.0, .None, .Import)
         dot(mut v, s, "input", INPUT_NAMES[s.input], 74.0, .None, .NextInput)
-        dot(mut v, s, "hear", "Hear input", 74.0, if s.hearing { .Some(strip_ink(s.track)) } else { .None }, .ToggleHear)
+        dot(mut v, s, "hear", HEAR_INPUT, 74.0, if s.hearing { .Some(strip_ink(s.track)) } else { .None }, .ToggleHear)
         dot(mut v, s, "span", s.span_name(), 84.0, .None, .NextSpan)
         dot(mut v, s, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
         if s.delay >= 0.0 { v.text("delay", "${(s.delay + 0.5).to_u64()} ms late", dim) }

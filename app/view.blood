@@ -332,11 +332,11 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
     v.row("transport", ui.Box { gap: 4.0, align: .Center, h: .Fixed(TRANSPORT_H) }) { mut v =>
         // Leave room for the native window controls and draggable title strip.
         v.spacer("lights", .Fixed(52.0), .Fixed(1.0))
-        tool(mut v, s, "songs", "Home", "house.fill", false, 36.0, .None, .AskSongs)
-        tool(mut v, s, "play", if s.playing { "Stop" } else { "Play" }, if s.playing { "stop.fill" } else { "play.fill" }, false, 42.0, .Some(INKS[1]), .TogglePlay)
+        tool(mut v, s, "songs", HOME, "house.fill", false, 36.0, .None, .AskSongs)
+        tool(mut v, s, "play", if s.playing { STOP } else { PLAY }, if s.playing { "stop.fill" } else { "play.fill" }, false, 42.0, .Some(INKS[1]), .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
         let counting = s.recording && left > 0
-        tool(mut v, s, "record", if counting { "In $left" } else if s.recording { "Stop recording" } else { "Record" }, if counting { "" } else { "record.circle" }, counting, 40.0, if s.recording { .Some(0xFF7088) } else { .None }, .Record)
+        tool(mut v, s, "record", if counting { "In $left" } else if s.recording { "Stop recording" } else { RECORD }, if counting { "" } else { "record.circle" }, counting, 40.0, if s.recording { .Some(0xFF7088) } else { .None }, .Record)
         let bar = if s.capturing && s.printed > s.printed_from { s.printed - 1 } else if s.playing && (s.follow || s.page == .Live) { s.tel[engine.TEL_BAR].to_u64() } else { s.cue }
         let beat = if s.playing { s.tel[engine.TEL_STEP].to_u64() / 4 % 4 } else { 0 }
         let clock = v.style(words(16.0, ui.FACE_TABULAR_MONO, MASTER_INK))
@@ -363,22 +363,22 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         let group = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 7.0 })
         v.space()
         v.row("pages", ui.Box { w: .Hug, style: group }) { mut v =>
-            tool(mut v, s, "arrange", "Arrange", "rectangle.3.group.fill", true, 84.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
-            tool(mut v, s, "notes", if s.tape() { "Audio" } else { "Notes" }, if s.tape() { "waveform" } else { "pianokeys" }, true, 68.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
-            tool(mut v, s, "automate", "Automate", "point.3.connected.trianglepath.dotted", true, 90.0, if s.write { .Some(0xFF7088) } else if s.page == .Automate { .Some(MASTER_INK) } else { .None }, .Show(.Automate))
-            tool(mut v, s, "live", "Live", "square.grid.2x2.fill", true, 56.0, if s.page == .Live { .Some(MASTER_INK) } else { .None }, .Show(.Live))
-            tool(mut v, s, "mixer", "Mixer", "slider.vertical.3", true, 66.0, if s.page == .Mixer { .Some(MASTER_INK) } else { .None }, .Show(.Mixer))
+            tool(mut v, s, "arrange", ARRANGE, "rectangle.3.group.fill", true, 84.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
+            tool(mut v, s, "notes", if s.tape() { AUDIO_PAGE } else { NOTES }, if s.tape() { "waveform" } else { "pianokeys" }, true, 68.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
+            tool(mut v, s, "automate", AUTOMATE, "point.3.connected.trianglepath.dotted", true, 90.0, if s.write { .Some(0xFF7088) } else if s.page == .Automate { .Some(MASTER_INK) } else { .None }, .Show(.Automate))
+            tool(mut v, s, "live", LIVE, "square.grid.2x2.fill", true, 56.0, if s.page == .Live { .Some(MASTER_INK) } else { .None }, .Show(.Live))
+            tool(mut v, s, "mixer", MIXER, "slider.vertical.3", true, 66.0, if s.page == .Mixer { .Some(MASTER_INK) } else { .None }, .Show(.Mixer))
         }
         v.space()
         v.row("mode", ui.Box { w: .Hug, style: group }) { mut v =>
-            tool(mut v, s, "song", "Song", "", true, 48.0, if s.follow { .Some(MASTER_INK) } else { .None }, .Follow(true))
-            tool(mut v, s, "loop", "Pattern", "", true, 58.0, if !s.follow { .Some(MASTER_INK) } else { .None }, .Follow(false))
+            tool(mut v, s, "song", SONG, "", true, 48.0, if s.follow { .Some(MASTER_INK) } else { .None }, .Follow(true))
+            tool(mut v, s, "loop", PATTERN, "", true, 58.0, if !s.follow { .Some(MASTER_INK) } else { .None }, .Follow(false))
         }
         tool(mut v, s, "click", "Click", "metronome.fill", false, 36.0, if s.metronome { .Some(INKS[1]) } else { .None }, .ToggleMetronome)
         v.space()
-        tool(mut v, s, "undo", "Undo", "arrow.uturn.backward", false, 34.0, .None, .Undo)
-        tool(mut v, s, "redo", "Redo", "arrow.uturn.forward", false, 34.0, .None, .Redo)
-        tool(mut v, s, "save", if s.dirty { "Save *" } else { "Save" }, "", true, 58.0, if s.dirty { .Some(MASTER_INK) } else { .None }, .Save)
+        tool(mut v, s, "undo", UNDO, "arrow.uturn.backward", false, 34.0, .None, .Undo)
+        tool(mut v, s, "redo", REDO, "arrow.uturn.forward", false, 34.0, .None, .Redo)
+        tool(mut v, s, "save", if s.dirty { "${SAVE} *" } else { SAVE }, "", true, 58.0, if s.dirty { .Some(MASTER_INK) } else { .None }, .Save)
     }
 }
 
@@ -463,7 +463,7 @@ priv fn tracks(mut v: ui.View<Msg>, s: State) {
             v.text("title", s.rows_text() ?? "Tracks ${track_count(s.song)}", dim)
             v.space()
             if s.track < engine.MASTER { dot(mut v, s, "delete", "Delete", 46.0, .None, .RemoveTrack) }
-            if s.free_track() is .Some(_) { dot(mut v, s, "add", "+ Add track", 70.0, if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) } else { v.spacer("full", .Fixed(70.0), .Fixed(1.0)) }
+            if s.free_track() is .Some(_) { dot(mut v, s, "add", "+ ${ADD_TRACK}", 70.0, if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) } else { v.spacer("full", .Fixed(70.0), .Fixed(1.0)) }
         }
         for t in s.rows() { track_line(mut v, s, t) }
         v.space()
@@ -786,7 +786,7 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
         if track_count(s.song) == 0 { v.text("empty", "Add a track, then write a pattern or import audio to start.", dim) }
         v.space()
         v.row("capture", ui.Box { h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
-            chip(mut v, s, "take", if s.capturing { "End capture" } else { "Capture to song" }, 128.0, .Some(if s.capturing { 0xFA777A } else { MASTER_INK }), .Capture)
+            chip(mut v, s, "take", if s.capturing { "End capture" } else { CAPTURE_TO_SONG }, 128.0, .Some(if s.capturing { 0xFA777A } else { MASTER_INK }), .Capture)
             chip(mut v, s, "write", "Write", 54.0, if s.write { .Some(0xFA777A) } else { .None }, .ToggleWrite)
             chip(mut v, s, "span", if s.live_span == 1 { "1 bar / scene" } else { "${s.live_span} bars / scene" }, 110.0, .None, .LiveSpan)
             if s.lesson is .None && !s.capturing { chip(mut v, s, "where", if s.capture_after { "After the song" } else { "From bar 1" }, 108.0, .None, .CaptureWhere) }
@@ -913,13 +913,13 @@ priv fn section_tools(mut v: ui.View<Msg>, s: State, from: u64, to: u64) {
     v.row("section", ui.Box { h: .Fixed(HEAD_H), gap: 6.0 }) { mut v =>
         v.text("label", bars_name(from, to), name)
         v.spacer("s", .Fixed(20.0), .Fixed(1.0))
-        dot(mut v, s, "duplicate", "Duplicate", 84.0, .None, .Command(40))
+        dot(mut v, s, "duplicate", DUPLICATE, 84.0, .None, .Command(40))
         dot(mut v, s, "insert", "Insert empty bars", 124.0, .None, .Command(41))
         let there = s.cue < from || s.cue > to
         dot(mut v, s, "move", if there { "Move to bar ${s.cue + 1}" } else { "Move to cue" }, 106.0, .None, .Command(42))
         dot(mut v, s, "delete", "Delete bars", 90.0, .None, .Command(43))
         v.space()
-        dot(mut v, s, "clear", "Clear", 56.0, .None, .Command(22))
+        dot(mut v, s, "clear", CLEAR, 56.0, .None, .Command(22))
     }
 }
 
@@ -992,7 +992,7 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                 if slot == 1 && !s.samples() { ribbon(mut v, rgb); v.space() }
                 if slot == 1 && s.samples() {
                     let n = s.song.samples[s.track]
-                    let name = if n == 0 { "Import WAV" } else { s.song.sounds[n - 1].clone() }
+                    let name = if n == 0 { IMPORT_WAV } else { s.song.sounds[n - 1].clone() }
                     if name.len() > 20 { name = "${name[0..name.floor_char_boundary(18)]}..." }
                     dot(mut v, s, "sound", name, 130.0, .None, .Import)
                     if n > 0 { dot(mut v, s, "slice", "Slice", 44.0, if s.sliced() { .Some(rgb) } else { .None }, .Slice) }
@@ -1070,7 +1070,7 @@ priv fn path(mut v: ui.View<Msg>, s: State) {
         if last + 1 < engine.SLOTS {
             let next: Pick = .Slot { strip: s.track, slot: last + 1 }
             v.text("more", ">", dim)
-            dot(mut v, s, "add", "Add effect", 66.0, if s.picking == .Some(next) { .Some(MASTER_INK) } else { .None }, .Ask(next))
+            dot(mut v, s, "add", ADD_EFFECT, 66.0, if s.picking == .Some(next) { .Some(MASTER_INK) } else { .None }, .Ask(next))
         }
     }
 }
@@ -1397,7 +1397,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
         }
         v.space()
         v.col("songs", ui.Box { w: .Fixed(502.0), gap: 12.0 }) { mut v =>
-            v.text("title", if s.welcome { "Welcome" } else { "Home" }, v.style(words(32.0, ui.FACE_SEMIBOLD, TEXT)))
+            v.text("title", if s.welcome { "Welcome" } else { HOME }, v.style(words(32.0, ui.FACE_SEMIBOLD, TEXT)))
             if s.notice.len() > 0 { v.text("why", s.notice, loud_words(mut v, s)) }
             way(mut v, "new", "New song", "plus", MASTER_INK, "Start with an empty session.", "⌘ N", .NewSong)
             way(mut v, "starts", "Starter songs", "square.grid.2x2", INKS[5], "Make one of four arrangements your own.", "", .BrowseStarts)
@@ -1406,7 +1406,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             way(mut v, "demo", "Demo", "waveform", INKS[3], "Explore a finished song and its instruments.", "", if s.welcome { .Cancel } else { .Go(.Demo("${s.home}/Demo.osso")) })
             if !s.welcome {
                 way(mut v, "stems", "Export stems", "slider.horizontal.3", INKS[4], "Save the parts as WAV files that add up to your mix.", "", .Stems)
-                way(mut v, "export", "Export WAV", "square.and.arrow.up", MASTER_INK, "Render the current song to an audio file.", "⌘ E", .Export)
+                way(mut v, "export", EXPORT_WAV, "square.and.arrow.up", MASTER_INK, "Render the current song to an audio file.", "⌘ E", .Export)
                 v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                     let name = s.song_name()
                     v.text("song", if name.len() > 40 { "${name[0..name.floor_char_boundary(38)]}..." } else { name.clone() }, dim)
@@ -1455,7 +1455,7 @@ priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Learn", title)
                 v.space()
-                chip(mut v, s, "back", "Home  ·  Esc", 108.0, .None, .BackHome)
+                chip(mut v, s, "back", "${HOME}  ·  Esc", 108.0, .None, .BackHome)
             }
             v.text("intro", "Start anywhere. Each lesson has its own practice song. Save before leaving to keep your work.", dim)
             course_row(mut v, s, .First, s.first_label)
@@ -1491,7 +1491,7 @@ priv fn starts_screen(mut v: ui.View<Msg>, s: State) {
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Starter songs", title)
                 v.space()
-                chip(mut v, s, "back", "Home  ·  Esc", 108.0, .None, .BackHome)
+                chip(mut v, s, "back", "${HOME}  ·  Esc", 108.0, .None, .BackHome)
             }
             v.text("intro", if s.notice.len() > 0 { s.notice.clone() } else { "Choose one, name your copy, then change whatever you like: the notes, the sounds or the order." }, if s.notice.len() > 0 { loud_words(mut v, s) } else { dim })
             for i in 0..engine.SONG_STARTS.len() {
