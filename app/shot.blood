@@ -257,10 +257,16 @@ priv fn shoot_learn(dir: str) -> bool needs { ui.WindowHost } {
     done.notice = "Controller 21, channel 1 now moves Strings, Filter + Drive Macro 1, not Strings, Filter + Drive Macro 2. Turn it to where the knob is, 40 percent, to take hold."
     s.teaching = .Some(engine.param(2, 2, 0))
     s.notice = "Waiting for a controller to learn Strings, Filter Cutoff. No MIDI controller is connected. Plug one in, then move a knob or slider on it. Escape cancels."
+    let help = mid_song(2, .Notes)
+    help.song = s.song.clone()
+    help.macros = .Some(1)
+    help.quick_help = true
+    help.teaching = .Some(engine.param(2, 2, 0))
+    let d = shoot("$dir/teach_help.png", move help)
     let a = shoot("$dir/teach_wait.png", move s)
     let b = shoot("$dir/teach_done.png", move done)
     let c = shoot("$dir/teach_list.png", move list)
-    a && b && c
+    a && b && c && d
 }
 
 /// The Notes page in a window as big as a laptop's screen.

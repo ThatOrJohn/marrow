@@ -63,7 +63,7 @@ When a lesson covers what you are pointing at, Quick Help shows **Show me how**.
 
 **Keyboard adjustments**
 
-Tab or Shift-Tab to a rack knob, mixer fader or send. Up and Right raise it by five percentage points. Down and Left lower it. Hold Option for one point at a time. On the selected track, Enter selects the automation lane without changing the value. With Assign active, the arrows adjust modulation depth. Each press can be undone with Cmd-Z. While you record a knob with **W**, presses less than half a second apart make one move and undo together. **Escape** leaves the knob, so that the arrows go back to your notes.
+Tab or Shift-Tab to a rack knob, mixer fader or send. Up and Right raise it by five percentage points. Down and Left lower it. Hold Option for one point at a time. On the selected track, Enter selects the automation lane without changing the value. With Assign active, the arrows adjust modulation depth. **Cmd-K** teaches the knob to [a MIDI controller](#knobs-on-a-midi-controller). Each press can be undone with Cmd-Z. While you record a knob with **W**, presses less than half a second apart make one move and undo together. **Escape** leaves the knob, so that the arrows go back to your notes.
 
 **Notes from the keyboard**
 
@@ -106,6 +106,8 @@ Osso also comes with 24 sounds, four for each instrument from Drums to Pluck. To
 5. Press **Close** to keep the last one.
 
 What you have now is lit. **Plain** is the instrument with its starting settings and no effects. If you have saved presets, **Saved presets** shows them.
+
+**Space Lead** comes with a macro, a knob that turns several others. Press **Macros** on the line above the rack, then drag **Macro 1** up from 0 while the lead plays. It moves further away, with more echoes in a bigger room.
 
 ## Learn
 
@@ -224,6 +226,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Up to 32 tracks. Each holds one instrument (drums, bass, strings, lead, bells, pluck or sampler), or audio clips, and up to twelve effects (filter, drive, chorus, echo, reverb, squeeze, crush, duck, Bell EQ or phaser). The master and both buses take twelve effects too.
 - Effects in a chain, or split into as many as four branches that play side by side, each with its own level.
 - Groups of effects that move, leave and are saved as one.
+- Macros: each group has four knobs that can each turn several of its knobs at once, either way.
 - Presets of an effect, a group, or a track's instrument with all its effects, which any song can use.
 - Eight patterns per track, each 1, 2, 4 or 8 bars long. A note can have any pitch, start, length and velocity, and its own place between left and right.
 - Slides: a note can glide to another pitch while it sounds, and a chord to another chord.
@@ -238,6 +241,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - A sampler that plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
 - **Slice**, on the sampler's card, cuts a drum loop of up to a minute at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order at the song's tempo. Move, copy or erase its notes to make a new beat. **Fewer** and **More** change how many slices there are, and **Loop fills** how many bars the loop takes. Under the notes is the whole loop with its slices numbered. Click one to hear it. Drag a line to move it, Shift-click to add one, and Control-click a line to remove it. Notes you have moved around keep playing the same sounds. From the keyboard, Tab to the waveform: Left and Right go from slice to slice, Option-Left and Option-Right move the line by 10 ms, or 1 ms with Shift, Enter cuts the slice in half, and Delete joins it to the one before. The button beside it switches to velocity and pan.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
+- **Learn**: the knobs and sliders of a MIDI controller can move any knob in the song, and what they do can be recorded as automation.
 - A metronome (**Click**), which exports leave out.
 - Arrange shows the notes inside each pattern when the rows are tall enough. Choose a pattern below the timeline, then drag across bars to place it.
 - Mixer puts every channel and the master side by side. On narrow channels, drag up or down on the stacked Reverb and Delay values to adjust sends. Space and Damp work the same way on the master. Drag a fader to set its level or click a channel name to see its rack. Click an effect in Insert FX to append it, or use Add effect to browse presets.
@@ -265,6 +269,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 | A S D F G H J K L ; | Play the selected track |
 | W | Record knobs as you move them, or stop doing so |
 | C | Turn the metronome on or off |
+| Cmd-K | Teach the knob you reached with Tab to a MIDI controller. Anywhere else, list what controllers have learned |
 | Cmd-Z, Shift-Cmd-Z, Cmd-S | Undo, redo, save |
 | Shift-Cmd-S | Save as a new song, and carry on in it |
 
@@ -326,6 +331,8 @@ Effects that belong together can be a group. Press the name of the second one, t
 | An effect's name, then **Ungroup** | Leave the effects where they are, but apart |
 | An effect's name, then **Remove group** | Take all of them out |
 
+### Macros
+
 A macro is one knob that turns several, each as far as you like and either way. Why use one? Some changes only sound right together, such as opening a filter while easing off the drive. To make one, on the demo:
 
 1. Press **Bass** in the track list, then **Add effect**, then **Filter**. Press **Add effect** again, then **Drive**.
@@ -335,6 +342,25 @@ A macro is one knob that turns several, each as far as you like and either way. 
 5. Press Space, and drag **Macro 1** up from 0. The bass opens up as the drive backs off.
 
 At 0 a macro changes nothing. Macros can be automated, and moved by the song's modulators, like any knob. Without a mouse, Tab reaches them and **Assign**, and the arrow keys turn them. Taking a group apart takes its macros with it.
+
+### Knobs on a MIDI controller
+
+If your MIDI keyboard or controller has knobs or sliders, they can move the ones on the screen. Why? You can listen while you turn, without looking for the pointer, and record the move as automation. To try it on the demo:
+
+1. Plug in the controller. The bottom right of the window says **1 MIDI input**.
+2. Press **Bass** in the track list. On the **Bass** card, right-click **Reso** and choose **Learn MIDI Controller**.
+3. Move a knob or slider on the controller. A green dot appears beside **Reso**, and a message says which controller it learned.
+4. Press Space, then turn the controller slowly from one end to the other. Nothing happens until it reaches the value of the knob on the screen. Then it takes hold, and the knob follows. That way the sound never jumps.
+
+Without a mouse, press **Tab** until you reach the knob, then **Cmd-K**, and move the controller. **Escape** cancels.
+
+If you move the knob on the screen, or undo, the controller lets go. Turn it to where the knob is now to take hold again.
+
+One controller moves one knob, and each knob has one controller. If a controller already moved another knob, it leaves that one for the new one. To move several knobs together, teach it a [macro](#macros).
+
+To take a knob away from its controller, right-click it and choose **Forget MIDI Controller**. **Mix → Learned MIDI Controllers** lists everything learned in this song, with **Forget** beside each. What was learned is saved with the song. The sustain pedal can't be taught, because it already holds notes.
+
+### Presets
 
 A preset is a sound you keep, to use in any song. Press a device's name to save one or to choose one:
 

@@ -44,6 +44,32 @@ test "starter strings and leads are about as loud as the plain ones" { for kind 
 
 test "starter bells and plucks are about as loud as the plain ones" { for kind in 5..7u64 { check_family(kind) } }
 
+test "a starter sound's macro changes it, both ways, without getting much louder or clipping" {
+    let found: u64 = 0
+    for i in 0..STARTER_NAMES.len() {
+        let x = starter_sound(i)
+        if x.devices.len() < 2 || x.devices[1].reach.is_empty() { continue }
+        found += 1
+        // At rest, so choosing the sound is choosing what its knobs say.
+        assert x.macros.is_empty()
+        let p = tryout(x.devices[0].kind)
+        for c in p.use_rack(0, x, 0) { p.apply(c) }
+        assert p.macros_push(0, 1)
+        let (up, down) = (false, false)
+        for v in p.macro_depth { if v > 0.0 { up = true } else if v < 0.0 { down = true } }
+        assert up && down
+        let rest = bounce(p)
+        let usual = audio.measure_lufs(rest.samples, rest.sample_rate).integrated_lufs
+        for v in [0.5f32, 1.0] {
+            p.apply(.Param { p: macro(0, 1, 0), v })
+            let buf = bounce(p)
+            assert buf.samples != rest.samples && top_of(buf.samples) < 0.95
+            assert (audio.measure_lufs(buf.samples, buf.sample_rate).integrated_lufs - usual).abs() < 3.0
+        }
+    }
+    assert found == 1
+}
+
 test "starter names are all different" {
     assert STARTER_NAMES.len() == STARTER_KINDS * STARTERS_EACH
     for i in 0..STARTER_NAMES.len() { for j in 0..i { assert STARTER_NAMES[i] != STARTER_NAMES[j] } }

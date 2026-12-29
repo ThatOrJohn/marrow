@@ -1770,6 +1770,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             s.notice.clone()
         } else if !help.is_empty() {
             help
+        } else if s.teaching is .Some(_) {
+            "${teach_words(s)} Escape cancels."
         } else if s.armed is .Some(.Inner(_)) {
             "Drag a knob on the same card to set how far this modulator moves it. Fall and Per note follow the track's notes. Click Done when you're finished."
         } else if s.armed is .Some(_) {
@@ -1879,7 +1881,7 @@ priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, more: Option<Course>, d
     let body = v.style(words(13.0, if notice { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if notice { lead } else { TEXT }))
     let rule = v.style(ui.Style { bg: .Some(ink(LINE)) })
     let (title, detail) = help_lines(hint, notice)
-    if more is .Some(course) { title = "$title      Show me how: Cmd-L opens the ${course.title()} lesson" }
+    if more is .Some(course) { title = "$title      Show me how: Cmd-L opens ${course.title()}" }
     v.row("foot", ui.Box { h: .Fixed(54.0), gap: 12.0, align: .Center, style: box }) { mut v =>
         if s.sound_check {
             let issue = diagnose(s)

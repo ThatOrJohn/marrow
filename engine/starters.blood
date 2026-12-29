@@ -70,6 +70,16 @@ priv fn starter_effects(i: u64) -> Vec<(u64, [f32; 3])> {
     }
 }
 
+/// How far macro 1 of a sound pushes its effects' first three knobs, or nothing for a sound without a macro. Such a
+/// sound's effects are one group. The macro starts at 0, so the sound is what its knobs say until it is turned.
+priv fn starter_reaches(i: u64) -> Vec<[f32; 3]> {
+    match i {
+        // Space Lead moves away: more echoes and a bigger room, which gets brighter so that it isn't lost.
+        14 => [[0.0, 0.2, 0.25], [0.3, -0.25, 0.35]]
+        _ => []
+    }
+}
+
 priv fn starter_device(kind: u64) -> PresetDevice {
     let d = PresetDevice { kind, knobs: Vec.filled(KNOBS, 0.0), shape: [], rate: [], depth: Vec.filled(INNER * KNOBS, 0.0) }
     for n in 0..INNER {
@@ -84,11 +94,18 @@ pub fn starter_sound(i: u64) -> Preset {
     let first = starter_device(i / STARTERS_EACH + 1)
     for k in 0..KNOBS { first.knobs[k] = STARTER_KNOBS[i][k] }
     let out = Preset { instrument: true, devices: [move first] }
+    let reaches = starter_reaches(i)
     for (kind, knobs) in starter_effects(i) {
         let d = starter_device(kind)
         for k in 0..3u64 { d.knobs[k] = knobs[k] }
         // Slots outside a branch keep it here, as `reroute` leaves it.
         d.knobs[LEVEL] = 0.5
+        let n = out.devices.len() - 1
+        if n < reaches.len() {
+            d.group = 1
+            d.reach = Vec.filled(KNOBS * MACROS, 0.0)
+            for k in 0..3u64 { d.reach[k * MACROS] = reaches[n][k] }
+        }
         out.devices.push(move d)
     }
     out

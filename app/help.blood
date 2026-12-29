@@ -158,6 +158,7 @@ fn quick_hint(s: State, root: ui.Id, hover: ui.Id) -> str {
     if hover == pages.child("automate") { return "Automate  ·  Cmd-3 opens automation. Draw a gradual change in level to fade a part out." }
     if hover == pages.child("mixer") { return "Mixer  ·  Cmd-4 shows channel levels. Lower a loud part to hear the quieter instruments." }
     if hover == pages.child("live") { return "Live  ·  Cmd-5 opens the grid. Launch scenes with 1–8 and listen for the change on the next bar." }
+    if s.teaching is .Some(_) { return teach_hint(s) }
     sound_hint(s) ?? "Point at a control or use Tab and Shift-Tab to explore. Select a track to check for playback problems."
 }
 
@@ -178,11 +179,11 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
             if h == buttons.child("solo") { return "Solo  ·  Listen to just the tracks with S lit. Turn off every S to hear the full mix again." }
             if h == row.child("route") { return ROUTE_HELP }
             if h == row.child("limit") { return LIMIT_HELP }
-            if h == row.child("fader") { return "Level  ·  Drag or use arrows to balance the channel. Option-arrow makes smaller changes." }
+            if h == row.child("fader") { return with_midi(s, h, engine.param(t, 0, 0), "Level  ·  Drag or use arrows to balance the channel. Option-arrow makes smaller changes.") }
             if desk {
                 for k in 1..6u64 {
                     let p = engine.param(t, 0, k)
-                    if h == row.child("k$p") || h == row.child("sends").child("k$p") { return dial_help(s, t, 0, k) }
+                    if h == row.child("k$p") || h == row.child("sends").child("k$p") { return with_midi(s, h, p, dial_help(s, t, 0, k)) }
                 }
             }
             return if t >= engine.MASTER { "Select this channel to see its effects and mix controls in the rack." } else { "Select the track to edit its sound. Cmd-Up and Cmd-Down move between tracks." }
@@ -210,7 +211,13 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         if s.macros is .Some(_) {
             if h == mods.child("whose").child("back") { return "Return to the song modulators. The macros keep working." }
             for k in 0..engine.MACROS { if h == mods.child("m$k").child("arm") { return "Assign  ·  Click, then drag knobs in this group to set how far the macro turns each one. Down turns it the other way." } }
-            return "Macro  ·  One knob that turns several in its group. Assign some first, then drag this up from 0 or use arrows."
+            let what = "Macro  ·  One knob that turns several in its group. Assign some first, then drag this up from 0 or use arrows."
+            let .Some(group) = s.macros else { return what }
+            for k in 0..engine.MACROS {
+                let p = engine.macro(s.track, group, k)
+                if h == mods.child("m$k").child("k$p") { return with_midi(s, h, p, what) }
+            }
+            return what
         }
         if h == mods.child("whose").child("back") { return "Return to the song modulators. Device assignments keep working." }
         for i in 0..engine.MODS {
@@ -220,6 +227,7 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         }
         return "Assign  ·  Click, then drag a knob to set how far it moves. Click Done to return to normal editing."
     }
+    if h == root.child("teach").child("cancel") { return "Cancel  ·  Stop waiting. The knob keeps its setting, and any controller it had. Escape does the same." }
     let path = root.child("path")
     if within(s, h, path, mut v) { for slot in 2..engine.SLOTS { if h == path.child("g$slot").child("macros") { return "Macros  ·  Show four knobs that can each turn several of this group’s knobs at once." } }
         return if h == path.child("add") { "Add effect  ·  Choose a processor to put at the end of the chain." } else { "Select an effect to bring its controls into view. Arrows show signal order and + marks parallel paths." } }
@@ -321,7 +329,7 @@ priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         if h == head.child("slice") { return if s.sliced() { "Slice  ·  Put the sound back together. Cmd-Z brings the slices back." } else { "Slice  ·  Cut a drum loop at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order." } }
         for k in 0..engine.KNOBS {
             let p = engine.param(s.track, slot, k)
-            if h == card.child("knobs").child("k$p") { return dial_help(s, s.track, slot, k) }
+            if h == card.child("knobs").child("k$p") { return with_midi(s, h, p, dial_help(s, s.track, slot, k)) }
         }
         return "Open this device’s picker to change the sound or save its settings as a preset."
     }
@@ -352,6 +360,17 @@ priv fn dial_help(s: State, t: u64, slot: u64, k: u64) -> str {
     let detail = dial_detail(name, s.song.device(t, slot), t, slot)
     "$name  ·  $detail Drag or use arrows. Option-arrow for fine control."
 }
+
+/// Adds to a knob's help how to teach it to a MIDI controller, or which one moves it. Cmd-K only works on the knob
+/// that has the focus, so this names it only when `h` is that one.
+priv fn with_midi(s: State, h: ui.Id, p: u64, help: str) -> str {
+    if s.teaching == .Some(p) { return teach_hint(s) }
+    if s.armed is .Some(_) { return help.clone() }
+    if s.song.controller_of(p) is .Some(cc) { return "$help  ·  Green dot: ${controller_name(cc)}" }
+    if h == s.help_target.focus { "$help  ·  Cmd-K teaches a MIDI controller" } else { "$help  ·  Right-click to teach a MIDI controller" }
+}
+
+fn teach_hint(s: State) -> str { "Learn  ·  ${teach_words(s)} Escape cancels." }
 
 priv fn dial_detail(name: str, kind: u64, strip: u64, slot: u64) -> str {
     if name == "Level" {
@@ -433,13 +452,18 @@ fn lesson_about(s: State, hint: str) -> Option<Course> {
     .None
 }
 
-/// Existing hints use a middle dot between the control name and the explanation.
+/// Hints have a middle dot between the control name and the explanation. A knob's has another before what to say
+/// about MIDI, which goes beside the name because the explanation can fill its line.
 fn help_lines(hint: str, notice: bool) -> (str, str) {
     if notice { return ("Notice", hint.clone()) }
     let sep = "  ·  "
     let i = hint.find(sep) ?? hint.len()
     if i < hint.len() {
-        return ("Quick Help   /   ${hint[0..i]}", hint[i + sep.len()..hint.len()].clone())
+        let rest = hint[i + sep.len()..hint.len()]
+        let title = "Quick Help   /   ${hint[0..i]}"
+        let j = rest.find(sep) ?? rest.len()
+        if j < rest.len() { return ("$title      ${rest[j + sep.len()..rest.len()]}", rest[0..j].clone()) }
+        return (title, rest.clone())
     }
     ("Quick Help", hint.clone())
 }
