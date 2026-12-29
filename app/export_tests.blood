@@ -130,3 +130,44 @@ test "stems print aligned tracks and apply the bus level before Master" {
         assert std.sys.Fs.exists("Again/2 - Bus A.wav")? && !(std.sys.Fs.exists("Again/2 - Bass 2.wav")?)
     }
 }
+
+test "every track can be exported as it is before its bus" {
+    provide { device.Sys, std.sys.MemFs, std.tasks.PoolTasks } {
+        let song = short_song()
+        let .Some(commands) = song.duplicate(0, 1) else { assert false; return }
+        for c in commands { song.apply(c) }
+        // The second track's bus has an effect, and is turned all the way down.
+        song.settings[engine.ROUTE + 1] = 1
+        song.params[engine.param(engine.BUS, 0, 0)] = 0.0
+        song.params[engine.param(0, 0, 2)] = 0.5
+        song.mute[1] = true
+        for c in song.install(engine.BUS, 2, 2) { song.apply(c) }
+        let s = State.new(song.clone(), "a.osso")
+        let lanes = engine.Lanes.new(song)
+        defer lanes.close()
+        let x = Exporter.new()
+        defer x.close()
+        s.export = .Some(Export { path: "Tracks", stems: true, alone: true })
+        mind_export(mut s, x)
+        work(x, lanes)
+        mind_export(mut s, x)
+        assert s.export is .None && !s.warned && s.notice.starts_with("Made the folder Tracks.") && s.notice.contains("may not add up")
+        let a = audio.decode_wav(std.sys.Fs.read("Tracks/1 - Bass.wav")?)?
+        let b = audio.decode_wav(std.sys.Fs.read("Tracks/2 - Bass 2.wav")?)?
+        // They start and end together, and neither the bus nor Mute counts.
+        assert a.frames() == b.frames()
+        let heard = s.song.clone()
+        heard.mute[1] = false
+        let want = engine.bounce_strip(heard, engine.ALONE + 1, [], SLICE, { _, _ => true })
+        assert std.sys.Fs.read("Tracks/2 - Bass 2.wav")? == audio.encode_wav_i24(want ?? audio.Buffer.silent(48000, 0))?
+        assert std.sys.Fs.read("Tracks/2 - Bass 2.wav")? != audio.encode_wav_i24(audio.Buffer.silent(48000, a.frames()))?
+        assert audio.decode_wav(std.sys.Fs.read("Tracks/3 - Delay and Reverb.wav")?)?.frames() == a.frames()
+        assert !(std.sys.Fs.exists("Tracks/2 - Bus A.wav")?)
+
+        s.export = .Some(Export { path: "Stems", stems: true })
+        mind_export(mut s, x)
+        work(x, lanes)
+        mind_export(mut s, x)
+        assert s.notice.contains("add up to your mix") && std.sys.Fs.exists("Stems/2 - Bus A.wav")?
+    }
+}

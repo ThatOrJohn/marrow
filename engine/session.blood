@@ -83,6 +83,15 @@ pub fn Project.stems(p: Project) -> Vec<u64> {
     out
 }
 
+/// What to print for a file of each track as it is before its bus, with what the shared Delay and Reverb give
+/// back last. These add up to the mix only while no bus changes anything: `Project.stems` has files that always do.
+pub fn Project.tracks_alone(p: Project) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in p.order { if p.used(t) { out.push(ALONE + t) } }
+    if p.sends() { out.push(RETURNS) }
+    out
+}
+
 /// Copy from the original into an unused slot. Reuse the audio files, with independent regions.
 /// Work against the old slot throughout so undo can restore even a previously deleted track.
 pub fn Project.duplicate(p: Project, src: u64, t: u64) -> Option<Vec<Cmd>> {

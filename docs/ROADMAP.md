@@ -40,7 +40,7 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 ### 0.18.0: chop a loop
 
 - **[Core]** Slice a drum loop in the Sampler: find the hits, put each on its own key, and write a pattern that plays them in order. The [slicing plan](SLICING.md) has the design. The song format changes.
-- **[Core]** Export every track before its bus, as a second choice in the File menu. Each file has the track's effects, fader and pan, but not the bus's effects or fader. Today's stems stay as they are, and the window says which set adds up to the mix.
+- Export every track before its bus, as a second choice in the File menu. Each file has the track's effects, fader and pan, but not the bus's effects or fader. The stems stay as they were, and the window says which set adds up to the mix. Built on 2026-12-28. Still to do: open the files in another program and check that they start together.
 - **[Starter]** Move and trim audio clips from the keyboard, as listed under "Window basics" below. This goes first if the release gets too big.
 - Go through the starter sounds in the [listening checklist](listening-checklist.md) before the release.
 

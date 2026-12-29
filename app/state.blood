@@ -154,7 +154,10 @@ pub enum Msg {
     RemoveTrack
     Context(u64)
     Command(u64)
+    /// Export files that add up to the mix.
     Stems
+    /// Export every track as it is before its bus.
+    TracksAlone
     ExportMidi
     /// Scroll the tracks and the timeline.
     Browse { bars: f32, rows: f32 }
@@ -669,7 +672,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
 /// Whether `msg` would get in a recording's way, so that it has to end first.
 priv fn ends_recording(msg: Msg) -> bool {
     match msg {
-        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .ExportMidi | .Context(_) => true
+        .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .TracksAlone | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
         .PutNote | .Stretch(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
@@ -1193,7 +1196,8 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         }
         .ShowSlot(slot) => show_slot(mut s, slot)
         .Command(n) => command(mut s, n)
-        .Stems => ask_stems(mut s)
+        .Stems => ask_stems(mut s, false)
+        .TracksAlone => ask_stems(mut s, true)
         .ExportMidi => ask_for_midi(mut s)
         .Context(t) => if t < engine.TRACKS && s.song.used(t) {
             s.track = t
@@ -1465,7 +1469,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .OpenSong => ask_for_song(mut s)
         .Go(to) => go(mut s, to.clone())
         .Export => ask_for_wav(mut s)
-        .StopExport => if s.export is .Some(x) { s.export = .Some(Export { lufs: x.lufs, stems: x.stems, path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }
+        .StopExport => if s.export is .Some(x) { s.export = .Some(Export { lufs: x.lufs, stems: x.stems, alone: x.alone, path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }
         .Tick => {
             mind_finder(mut s)
             flush(mut s)

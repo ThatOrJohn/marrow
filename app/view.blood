@@ -1365,7 +1365,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             way(mut v, "learn", "Learn", "book", INKS[1], "Nine lessons from your first beat to a clearer mix.", "", .BrowseLessons)
             way(mut v, "demo", "Demo", "waveform", INKS[3], "Explore a finished song and its instruments.", "", if s.welcome { .Cancel } else { .Go(.Demo("${s.home}/Demo.osso")) })
             if !s.welcome {
-                way(mut v, "stems", "Export stems", "slider.horizontal.3", INKS[4], "Save one WAV per track before Master effects.", "", .Stems)
+                way(mut v, "stems", "Export stems", "slider.horizontal.3", INKS[4], "Save the parts as WAV files that add up to your mix.", "", .Stems)
                 way(mut v, "export", "Export WAV", "square.and.arrow.up", MASTER_INK, "Render the current song to an audio file.", "⌘ E", .Export)
                 v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                     let name = s.song_name()
@@ -1486,6 +1486,7 @@ priv fn show_export(mut v: ui.View<Msg>, s: State, x: Export) {
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
         v.col("export", ui.Box { w: .Fixed(420.0), gap: 14.0, style: st }) { mut v =>
             v.text("title", if x.stopping { "Stopping" } else { "Making $name" }, title)
+            if x.stems { v.text("sum", adds_up(x.alone), dim) }
             v.row("bar", ui.Box { w: .Fixed(380.0), h: .Fixed(8.0), style: back }) { mut v =>
                 v.rect("made", ui.Box { w: .Fixed(380.0 * engine.clamp(x.made, 0.0, 1.0)), h: .Fill, style: fill })
             }

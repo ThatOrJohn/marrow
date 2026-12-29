@@ -16,6 +16,8 @@ const TAILS: u64 = 64
 /// that goes into the master. The second is the sum of the others.
 pub const RETURNS: u64 = 35
 pub const SUM: u64 = 36
+/// From here on, track `stem - ALONE` as it is before its bus.
+pub const ALONE: u64 = 64
 /// Devices waiting for the engine to put them in place, and ones it is done with. The second is never
 /// full: `supply` empties it first, and by the next time no more can be done with than were waiting,
 /// changing or next in line.
@@ -1222,7 +1224,7 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
                 let x = raw * gains[to + i]
                 // Moves over while one instrument gives way to another.
                 if i % 2 == 0 && apart != goal { apart = clamp(apart + (goal * 2.0 - 1.0) / CHANGE.to_f32(), 0.0, 1.0) }
-                if e.stem == t { out[i] = x }
+                if e.stem == t { out[i] = x } else if e.stem == ALONE + t { out[i] = raw }
                 drums[to + i] += raw * apart
                 rest[to + i] += raw * (1.0 - apart)
                 // A track's sends leave before the bus's effects, but follow its fader.

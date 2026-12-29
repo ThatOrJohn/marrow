@@ -220,7 +220,10 @@ priv fn shoot_notices(dir: str) -> bool needs { ui.WindowHost } {
     let a = shoot("$dir/notice_bad.png", move bad)
     let b = shoot("$dir/notice_good.png", move good)
     let c = shoot("$dir/notice_help.png", move help)
-    a && b && c
+    let making = sliced_loop()
+    making.export = .Some(app.Export { path: "Tracks", stems: true, alone: true, made: 0.4, sent: true })
+    let d = shoot("$dir/notice_export.png", move making)
+    a && b && c && d
 }
 
 /// The Notes page in a window as big as a laptop's screen.

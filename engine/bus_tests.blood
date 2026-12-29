@@ -64,6 +64,31 @@ test "stems add up to what goes into the master, with effects on a bus and sends
     assert height(sum) > 0.1 && most(added, sum) < 0.00001
 }
 
+test "a track printed on its own leaves out everything its bus does" {
+    let p = bussed()
+    p.apply(.Param { p: param(2, 0, 0), v: 0.6 })
+    p.apply(.Param { p: param(2, 0, 1), v: 0.2 })
+    for c in p.install(2, 2, 2) { p.apply(c) }
+    // What the tracks would be with no buses at all.
+    let plain = p.clone()
+    for t in 0..TRACKS { plain.apply(.Setting { i: ROUTE + t, v: 0 }) }
+    for c in p.install(BUS, 2, 2) { p.apply(c) }
+    p.apply(.Param { p: param(BUS, 0, 0), v: 0.2 })
+    p.apply(.Param { p: param(BUS, 0, 1), v: 0.9 })
+    p.apply(.Param { p: param(BUS + 1, 0, 0), v: 0.0 })
+    // The bass is silent in these bars.
+    for t in [0u64, 2] {
+        let alone = part(p, ALONE + t)
+        assert most(alone, part(plain, t)) == 0.0
+        assert height(alone) > 0.01 && most(alone, part(p, t)) > 0.01
+    }
+    // Every track gets a file, and no bus does.
+    let list = p.tracks_alone()
+    for t in 0..TRACKS { assert list.contains(ALONE + t) == p.used(t) }
+    for b in 0..BUSES { assert !list.contains(BUS + b) }
+    assert list.contains(RETURNS) == p.stems().contains(RETURNS)
+}
+
 test "a bus's effects work on all of its tracks at once, and on nothing else" {
     let p = bussed()
     let (bass, bus) = (part(p, 2), part(p, BUS))
