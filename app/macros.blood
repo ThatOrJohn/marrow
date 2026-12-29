@@ -1,0 +1,99 @@
+/// The macros of a group of effects, in the row where the song's modulators are otherwise.
+namespace app
+
+/// What a group is called: its effects, or the first of them if there are more than two.
+pub fn group_name(p: engine.Project, strip: u64, group: u64) -> str {
+    let .Some((a, b)) = p.find_group(strip, group) else { return "" }
+    let first = effect_name(p, strip, a)
+    if b == a + 1 { "$first + ${effect_name(p, strip, b)}" } else { "$first + ${b - a} more" }
+}
+
+/// "Macro 1", or nothing if control `p` isn't a macro of a group that is there.
+fn macro_name(p: engine.Project, at: u64) -> str {
+    let .Some((group, k)) = engine.macro_at(at) else { return "" }
+    if p.find_group(engine.strip_of(at), group) is .Some(_) { "Macro ${k + 1}" } else { "" }
+}
+
+/// Shows a group's macros, or goes back to the song's modulators.
+fn look_at_macros(mut s: State, group: u64) {
+    let now = s.macros
+    close_inside(mut s)
+    s.armed = .None
+    s.macros = if now == .Some(group) || s.song.find_group(s.track, group) is .None { .None } else { .Some(group) }
+}
+
+/// Closes the macros on show once their group is gone, or another strip is selected.
+fn mind_macros(mut s: State, was_on: u64) {
+    let .Some(group) = s.macros else { return }
+    if s.track != was_on || s.song.find_group(s.track, group) is .None { close_macros(mut s) }
+}
+
+fn close_macros(mut s: State) {
+    s.macros = .None
+    if s.armed is .Some(.Macro(_)) { s.armed = .None }
+}
+
+/// Why knob `p` can't be assigned to what is armed. Two cards can have a knob of the same name, such as Cutoff
+/// on a bass and on its filter, so this says which card `p` is on and which ones to use.
+fn refusal(s: State, x: Source, p: u64) -> str {
+    if x is .Macro(at) {
+        let .Some((group, _)) = engine.macro_at(at) else { return "" }
+        "Not in this macro's group: ${s.lane_title(p)}. Use the knobs that aren't grey, on ${group_name(s.song, engine.strip_of(at), group)}."
+    } else { "A modulator inside a device only moves that device's own knobs. Click Done first to turn this one." }
+}
+
+/// A knob low enough for the row, with its name and value beside it, and the button that assigns knobs to it.
+priv fn macro_card(mut v: ui.View<Msg>, s: State, p: u64, k: u64) {
+    let x = Source.Macro(p)
+    let armed = s.armed == .Some(x)
+    let rgb = source_ink(x)
+    let st = v.style(ui.Style {
+        bg: .Some(ink(PANEL)), gradient: faceplate(rgb, 0.08), radius: 9.0, pad: ui.Insets.all(12.0)
+        border_w: 1.0, border: .Some(ink(if armed { rgb } else { PANEL }))
+    })
+    v.row("m$k", ui.Box { w: .Fixed(228.0), gap: 6.0, align: .Center, style: st }) { mut v =>
+        v.row("k$p", ui.Box { w: .Fixed(118.0), h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            let value = s.reads(p)
+            v.canvas("dial", ui.Size { w: 28.0, h: 28.0 }) { mut c, _ =>
+                let mid = ui.canvas.Pt.new(14.0, 14.0)
+                let a0: f32 = 2.356
+                let sweep: f32 = 4.712
+                c.arc(mid, 4.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 8.0, ink: ink(0x30394F) })
+                c.arc(mid, 10.5, a0, a0 + sweep, ui.canvas.StrokeStyle { width: 2.5, ink: ink(LINE) })
+                if value > 0.004 { c.arc(mid, 10.5, a0, a0 + sweep * value, ui.canvas.StrokeStyle { width: 3.0, ink: ink(rgb) }) }
+                // As on the other knobs: this one has a lane.
+                if !s.song.lanes[p].is_empty() { c.line(ui.canvas.Pt.new(11.0, 25.0), ui.canvas.Pt.new(17.0, 25.0), ui.canvas.StrokeStyle { width: 3.0, ink: ink(rgb) }) }
+                let live = value
+                for m in 0..engine.MODS {
+                    let d = reach(s.song, .Song(m), p)
+                    if d.abs() < 0.004 { continue }
+                    live += d * s.tel[engine.TEL_MOD + m]
+                    c.arc(mid, 13.0, a0 + sweep * engine.clamp(value - d.abs(), 0.0, 1.0), a0 + sweep * engine.clamp(value + d.abs(), 0.0, 1.0), ui.canvas.StrokeStyle { width: 1.5, ink: ink(source_ink(.Song(m))) })
+                }
+                let a = a0 + sweep * engine.clamp(live, 0.0, 1.0)
+                c.line(ui.canvas.Pt.new(14.0 + 2.0 * std.f32.cos(a), 14.0 + 2.0 * std.f32.sin(a)), ui.canvas.Pt.new(14.0 + 7.5 * std.f32.cos(a), 14.0 + 7.5 * std.f32.sin(a)), ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) })
+            }
+            v.decorative()
+            v.text("name", "Macro ${k + 1}", v.style(words(11.0, ui.FACE_MEDIUM, DIM)))
+            v.decorative()
+            v.text("value", readout(s, p), v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(by) { if can_reach(s.song, by, p) { source_ink(by) } else { DIM } } else { rgb })))
+            v.decorative()
+        }
+        knob_control(mut v, s, p, "k$p")
+        v.space()
+        chip(mut v, s, "arm", if armed { "Done" } else { "Assign" }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
+        v.describe(if armed { ui.SELECTED } else { 0u8 }, if armed { "Done assigning Macro ${k + 1}" } else { "Assign Macro ${k + 1}" })
+    }
+}
+
+/// The macros of `group` on the selected strip.
+fn macro_row(mut v: ui.View<Msg>, s: State, group: u64) {
+    let st = panel(mut v)
+    let title = v.style(words(12.5, ui.FACE_SEMIBOLD, strip_ink(s.track)))
+    v.row("whose", ui.Box { w: .Fixed(196.0), gap: 6.0, align: .Center, style: st }) { mut v =>
+        v.text("name", group_name(s.song, s.track, group), title)
+        v.space()
+        chip(mut v, s, "back", "Song's", 56.0, .None, .LookAtMacros { group })
+    }
+    for k in 0..engine.MACROS { macro_card(mut v, s, engine.macro(s.track, group, k), k) }
+}

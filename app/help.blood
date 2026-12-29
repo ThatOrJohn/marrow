@@ -207,6 +207,11 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if within(s, h, ed, mut v) { return tool_help(s, ed, h, mut v) }
     let mods = root.child("mods")
     if within(s, h, mods, mut v) {
+        if s.macros is .Some(_) {
+            if h == mods.child("whose").child("back") { return "Return to the song modulators. The macros keep working." }
+            for k in 0..engine.MACROS { if h == mods.child("m$k").child("arm") { return "Assign  ·  Click, then drag knobs in this group to set how far the macro turns each one. Down turns it the other way." } }
+            return "Macro  ·  One knob that turns several in its group. Assign some first, then drag this up from 0 or use arrows."
+        }
         if h == mods.child("whose").child("back") { return "Return to the song modulators. Device assignments keep working." }
         for i in 0..engine.MODS {
             let m = mods.child("m$i")
@@ -216,7 +221,8 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         return "Assign  ·  Click, then drag a knob to set how far it moves. Click Done to return to normal editing."
     }
     let path = root.child("path")
-    if within(s, h, path, mut v) { return if h == path.child("add") { "Add effect  ·  Choose a processor to put at the end of the chain." } else { "Select an effect to bring its controls into view. Arrows show signal order and + marks parallel paths." } }
+    if within(s, h, path, mut v) { for slot in 2..engine.SLOTS { if h == path.child("g$slot").child("macros") { return "Macros  ·  Show four knobs that can each turn several of this group’s knobs at once." } }
+        return if h == path.child("add") { "Add effect  ·  Choose a processor to put at the end of the chain." } else { "Select an effect to bring its controls into view. Arrows show signal order and + marks parallel paths." } }
     let pick = root.child("pick")
     if within(s, h, pick, mut v) { return picker_help(pick, h) }
     let rack = root.child("rack")
@@ -342,7 +348,7 @@ fn effect_help(kind: u64) -> str {
 
 priv fn dial_help(s: State, t: u64, slot: u64, k: u64) -> str {
     let name = s.song.knob_name(t, slot, k)
-    if s.armed is .Some(_) { return "$name  ·  Drag or use arrows to set modulation depth. The colored arc shows how far the knob moves." }
+    if s.armed is .Some(_) { return "$name  ·  Drag or use arrows to set how far this is moved. The colored arc shows how far the knob moves." }
     let detail = dial_detail(name, s.song.device(t, slot), t, slot)
     "$name  ·  $detail Drag or use arrows. Option-arrow for fine control."
 }

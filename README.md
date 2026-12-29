@@ -319,8 +319,19 @@ Effects that belong together can be a group. Press the name of the second one, t
 | On a group, press | To |
 |---|---|
 | **<** on its first effect | Move the whole group past what comes before it. On its other effects, **<** only moves them inside the group |
+| **Macros** at the end of its tray | See its four macros, or go back to the song's modulators. It is lit when they turn something |
 | An effect's name, then **Ungroup** | Leave the effects where they are, but apart |
 | An effect's name, then **Remove group** | Take all of them out |
+
+A macro is one knob that turns several, each as far as you like and either way. Why use one? Some changes only sound right together, such as opening a filter while easing off the drive. To make one, on the demo:
+
+1. Press **Bass** in the track list, then **Add effect**, then **Filter**. Press **Add effect** again, then **Drive**.
+2. Press **Drive** on its card, then **Group with Filter**, then **Close**. Both names now sit in one tray, which ends in **Macros**.
+3. On the **Filter** card, turn **Cutoff** down to about 20. The bass gets dull. The Bass card has a Cutoff too: leave that one.
+4. Press **Macros**. In the row above, press **Assign** beside **Macro 1**. The knobs it can't turn go grey, and the numbers under the others now say how far the macro turns them, from -100 to +100. Drag the Filter card's **Cutoff** up to about +60, and the Drive card's **Drive** down to about -30. Then press **Done**, and the numbers show the knobs' own settings again.
+5. Press Space, and drag **Macro 1** up from 0. The bass opens up as the drive backs off.
+
+At 0 a macro changes nothing. Macros can be automated, and moved by the song's modulators, like any knob. Without a mouse, Tab reaches them and **Assign**, and the arrow keys turn them. Taking a group apart takes its macros with it.
 
 A preset is a sound you keep, to use in any song. Press a device's name to save one or to choose one:
 
@@ -330,7 +341,7 @@ A preset is a sound you keep, to use in any song. Press a device's name to save 
 | An effect | That effect | That effect |
 | An effect in a group | The whole group | The whole group |
 
-**Add track** and **Add effect** offer presets too. For a track with an instrument from Drums to Pluck, press **Saved presets** to see them. A preset holds every knob on its cards, what is behind **Mod**, and a sampler's sound. It leaves out the song's four modulators, automation and the **Mix** card, because those belong to the song.
+**Add track** and **Add effect** offer presets too. For a track with an instrument from Drums to Pluck, press **Saved presets** to see them. A preset holds every knob on its cards, what is behind **Mod**, a group's macros, and a sampler's sound. It leaves out the song's four modulators, automation and the **Mix** card, because those belong to the song.
 
 Why use them? Building a good sound takes a while, and you will want it again. To try it on the demo:
 

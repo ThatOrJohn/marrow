@@ -19,6 +19,38 @@ pub const LEARNABLE: u64 = 2048
 @budget(max_heap_allocs: 0)
 pub fn macro(strip: u64, group: u64, k: u64) -> u64 { RACK + (strip * GROUPS + group - 1) * MACROS + k }
 
+/// The group and number of the macro that control `p` is, or `.None` if it isn't one.
+@budget(max_heap_allocs: 0)
+pub fn macro_at(p: u64) -> Option<(u64, u64)> {
+    if p < RACK || p >= PARAMS { .None } else { .Some(((p - RACK) / MACROS % GROUPS + 1, (p - RACK) % MACROS)) }
+}
+
+/// The first and last slot of a strip's group `group`, or `.None` if it has no such group.
+@budget(max_heap_allocs: 0)
+pub fn Project.find_group(p: Project, strip: u64, group: u64) -> Option<(u64, u64)> {
+    if group == 0 { return .None }
+    for slot in 2..SLOTS { if p.group_of(strip, slot) == group { return .Some(p.group_span(strip, slot)) } }
+    .None
+}
+
+/// Whether the macro that control `at` is can push knob `p`, which has to be in its group.
+@budget(max_heap_allocs: 0)
+pub fn Project.macro_can(p: Project, at: u64, knob: u64) -> bool {
+    let .Some((group, _)) = macro_at(at) else { return false }
+    macro_fits(knob) && strip_of(knob) == strip_of(at) && p.group[knob / KNOBS] == group
+}
+
+/// Whether any of a group's macros pushes anything.
+pub fn Project.macros_push(p: Project, strip: u64, group: u64) -> bool {
+    let .Some((a, b)) = p.find_group(strip, group) else { return false }
+    for i in param(strip, a, 0) * MACROS..param(strip, b + 1, 0) * MACROS { if p.macro_depth[i] != 0.0 { return true } }
+    false
+}
+
+/// Macro `i` of the strip that `focus` names, counting through all its groups, for the window to draw.
+@budget(max_heap_allocs: 0)
+pub fn Engine.shown_macro(e: Engine, i: u64) -> f32 { e.eff[macro(e.focus, 1, i)] }
+
 /// The strip that control `p` is on, or `STRIPS` for the tempo.
 @budget(max_heap_allocs: 0)
 pub fn strip_of(p: u64) -> u64 {

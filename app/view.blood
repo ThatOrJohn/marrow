@@ -26,6 +26,8 @@ const MASTER_INK: u32 = 0xFFB98D
 const BUS_INKS: [u32; 2] = [0xC4D86A, 0x8FB3C9]
 const MOD_INKS: [u32; 4] = [0xF7D154, 0xA78BFA, 0x5EEAD4, 0xFB7185]
 /// The ones inside a device.
+/// A group's macros.
+const MACRO_INKS: [u32; 4] = [0xFFB454, 0x4FD6BE, 0xC79BFF, 0xFF7A90]
 const INNER_INKS: [u32; 3] = [0x9BE564, 0x5CB8FF, 0xFF8AD8]
 const BG: u32 = 0x0A0C14
 const PANEL: u32 = 0x161A27
@@ -118,7 +120,7 @@ pub fn percent(x: f32) -> str { "${(x * 100.0 + 0.5).to_u32()}" }
 pub fn readout(s: State, p: u64) -> str {
     if s.armed is .Some(x) {
         // Out of its reach, so there is nothing to set here.
-        if !can_reach(x, p) { return "-" }
+        if !can_reach(s.song, x, p) { return "-" }
         let d = reach(s.song, x, p)
         let n = percent(d.abs())
         return if n == "0" { "0" } else if d < 0.0 { "-$n" } else { "+$n" }
@@ -128,6 +130,7 @@ pub fn readout(s: State, p: u64) -> str {
 
 /// How value `x` of control `p` reads: a percentage, or for a Duck's Key the track it listens to.
 pub fn reads_as(song: engine.Project, p: u64, x: f32) -> str {
+    if p >= engine.RACK { return percent(x) }
     let (strip, slot, k) = (p / engine.KNOBS / engine.SLOTS, p / engine.KNOBS % engine.SLOTS, p % engine.KNOBS)
     if strip >= engine.BUS && slot == 0 && k == 0 { return percent(engine.bus_gain(x)) }
     if slot >= 2 && k == 1 && song.device(strip, slot) == engine.DUCK {
@@ -140,27 +143,38 @@ pub fn reads_as(song: engine.Project, p: u64, x: f32) -> str {
     percent(x)
 }
 
-priv fn source_ink(x: Source) -> u32 {
+fn source_ink(x: Source) -> u32 {
     match x {
         .Song(m) => MOD_INKS[m]
         .Inner(n) => INNER_INKS[n % engine.INNER]
+        .Macro(at) => MACRO_INKS[(at - engine.RACK) % engine.MACROS]
     }
 }
 
 /// Everything that could move control `p` besides a hand and a lane, with its value now.
-priv fn sources(s: State, p: u64) -> [(Source, f32); 7] {
-    let out: [(Source, f32); 7] = [(.Song(0), 0.0); 7]
+priv fn sources(s: State, p: u64) -> [(Source, f32); 11] {
+    let out: [(Source, f32); 11] = [(.Song(0), 0.0); 11]
     for m in 0..engine.MODS { out[m] = (.Song(m), s.tel[engine.TEL_MOD + m]) }
     let place = p / engine.KNOBS
     for i in 0..engine.INNER { out[engine.MODS + i] = (.Inner(place * engine.INNER + i), s.tel[engine.TEL_INNER + place % engine.SLOTS * engine.INNER + i]) }
+    let first = engine.MODS + engine.INNER
+    for k in 0..engine.MACROS {
+        // Out of a group no macro reaches it, whichever this names.
+        let group = std.num.max(s.song.group[place], 1)
+        let at = engine.macro(engine.strip_of(p), group, k)
+        out[first + k] = (.Macro(at), if engine.strip_of(p) == s.track { s.tel[engine.TEL_MACRO + (group - 1) * engine.MACROS + k] } else { 0.0 })
+    }
     out
 }
 
-priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
+priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, color: u32) {
+    // While something is being assigned, the knobs it can't move are grey.
+    let out = if s.armed is .Some(x) { !can_reach(s.song, x, p) } else { false }
+    let rgb = if out { 0x4A536B } else { color }
     let value = s.reads(p)
     let has_lane = !s.song.lanes[p].is_empty()
-    let label = v.style(words(11.0, ui.FACE_MEDIUM, DIM))
-    let number = v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(x) { if can_reach(x, p) { source_ink(x) } else { DIM } } else { rgb }))
+    let label = v.style(words(11.0, ui.FACE_MEDIUM, if out { 0x6B7590 } else if s.armed is .Some(_) { TEXT } else { DIM }))
+    let number = v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(x) { if can_reach(s.song, x, p) { source_ink(x) } else { DIM } } else { rgb }))
     let aim = v.style(if s.aims_at(.KnobDown(p)) { ui.Style { border_w: 2.0, border: .Some(ink(AIM)), radius: 6.0, pad: ui.Insets.xy(0.0, 2.0) } } else { ui.Style {} })
     v.col("k$p", ui.Box { w: .Fixed(KNOB_W), gap: 3.0, align: .Center, style: aim }) { mut v =>
         v.text("name", name, label)
@@ -195,13 +209,15 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, rgb: u32) {
                 if d.abs() < 0.004 { continue }
                 any = true
                 live += d * now
-                let lo = engine.clamp(value - d.abs(), 0.0, 1.0)
-                let hi = engine.clamp(value + d.abs(), 0.0, 1.0)
+                // A macro only pushes one way.
+                let one_way = x is .Macro(_)
+                let lo = engine.clamp(if one_way && d > 0.0 { value } else { value - d.abs() }, 0.0, 1.0)
+                let hi = engine.clamp(if one_way && d < 0.0 { value } else { value + d.abs() }, 0.0, 1.0)
                 c.arc(mid, 20.5, a0 + sweep * lo, a0 + sweep * hi, ui.canvas.StrokeStyle { width: 2.0, ink: ink(source_ink(x)) })
             }
             let a = a0 + sweep * engine.clamp(if any { live } else { value }, 0.0, 1.0)
             let tip = ui.canvas.Pt.new(22.0 + 11.0 * std.f32.cos(a), 22.0 + 11.0 * std.f32.sin(a))
-            c.line(ui.canvas.Pt.new(22.0 + 4.0 * std.f32.cos(a), 22.0 + 4.0 * std.f32.sin(a)), tip, ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) })
+            c.line(ui.canvas.Pt.new(22.0 + 4.0 * std.f32.cos(a), 22.0 + 4.0 * std.f32.sin(a)), tip, ui.canvas.StrokeStyle { width: 2.0, ink: ink(if out { 0x6B7590 } else { TEXT }) })
         }
         v.text("value", readout(s, p), number)
         v.decorative()
@@ -389,6 +405,11 @@ fn limiter_dot(mut v: ui.View<Msg>, s: State, w: f32) {
     v.describe(0, if on { "Master limiter on" } else { "Master limiter off" })
 }
 
+/// Chooses a track as its name is pressed. A button waits for the release, and loses it if the pointer slips off.
+priv fn choose_on_press(mut v: ui.View<Msg>, strip: u64) {
+    v.on_drag { ev => if ev.kind is .Start { .Some(.Track(strip)) } else { .None } }
+}
+
 priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
     let label = strip_name(s.song, strip)
     if label.len() > 13 { label = "${label[0..label.floor_char_boundary(11)]}…" }
@@ -409,21 +430,23 @@ priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
                 v.decorative()
                 v.col("info", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
                     v.button_box("name", label, .Fill, .Fixed(23.0), name, .Track(strip))
+                    choose_on_press(mut v, strip)
                     meter(mut v, s.tel[engine.TEL_PEAK + strip], 84.0, rgb)
                 }
             } else {
                 v.button_box("name", label, .Fill, .Fixed(20.0), name, .Track(strip))
+                choose_on_press(mut v, strip)
                 meter(mut v, s.tel[engine.TEL_PEAK + strip], if master { 88.0 } else { 28.0 }, rgb)
             }
             if !master { switches(mut v, s, strip) }
         }
-        if !master {
-            v.on_input { move ev => match ev.kind {
-                .Down { button: .Right, .. } => .Send(.Context(strip))
-                .Wheel { dy, .. } => .Send(.Browse { bars: 0.0, rows: dy / h })
-                _ => .Pass
-            } }
-        }
+        // The whole row chooses the track, because all of it lights up. M and S take their own presses.
+        v.on_input { move ev => match ev.kind {
+            .Down { button: .Left, .. } => .Send(.Track(strip))
+            .Down { button: .Right, .. } => if master { .Pass } else { .Send(.Context(strip)) }
+            .Wheel { dy, .. } => if master { .Pass } else { .Send(.Browse { bars: 0.0, rows: dy / h }) }
+            _ => .Pass
+        } }
     }
 }
 
@@ -1002,7 +1025,7 @@ priv fn step_sign(mut v: ui.View<Msg>, s: State, slot: u64, look: ui.StyleId) {
 priv fn stop(mut v: ui.View<Msg>, s: State, slot: u64, on_show: bool) {
     let b = s.song.branch_of(s.track, slot)
     let name = effect_name(s.song, s.track, slot)
-    dot(mut v, s, "e$slot", if b > 0 { "${BRANCH_NAMES[b]} $name" } else { name }, 62.0, if on_show { .Some(strip_ink(s.track)) } else { .None }, .ShowSlot(slot))
+    dot(mut v, s, "e$slot", if b > 0 { "${BRANCH_NAMES[b]} $name" } else { name }, if s.song.last_effect(s.track) > 9 { 56.0 } else { 62.0 }, if on_show { .Some(strip_ink(s.track)) } else { .None }, .ShowSlot(slot))
 }
 
 /// The way through the selected strip's effects: ">" leads on, and "+" is between branches that play side
@@ -1024,6 +1047,14 @@ priv fn path(mut v: ui.View<Msg>, s: State) {
                     for i in slot..to + 1 {
                         if i > slot { step_sign(mut v, s, i, dim) }
                         stop(mut v, s, i, i >= first && i < end)
+                    }
+                    // The tutorial takes the place of what this would show.
+                    if s.lesson is .None {
+                        let group = s.song.group_of(s.track, slot)
+                        let lit: Option<u32> = if s.macros == .Some(group) { .Some(MASTER_INK) } else if s.song.macros_push(s.track, group) { .Some(MACRO_INKS[0]) } else { .None }
+                        // A full rack leaves less room.
+                        dot(mut v, s, "macros", if last > 9 { "M" } else { "Macros" }, if last > 9 { 18.0 } else { 46.0 }, lit, .LookAtMacros { group })
+                        v.describe(if s.macros == .Some(group) { ui.SELECTED } else { 0u8 }, "Macros of ${group_name(s.song, s.track, group)}")
                     }
                 }
             } else {
@@ -1159,7 +1190,7 @@ priv fn modulator(mut v: ui.View<Msg>, s: State, x: Source, now: f32, shape: u64
         bg: .Some(ink(PANEL)), gradient: faceplate(rgb, 0.08), radius: 9.0, pad: ui.Insets.all(12.0)
         border_w: 1.0, border: .Some(ink(if armed { rgb } else { PANEL }))
     })
-    let i = match x { .Song(m) => m, .Inner(n) => n % engine.INNER }
+    let i = match x { .Song(m) => m, .Inner(n) => n % engine.INNER, .Macro(_) => 0 }
     v.row("m$i", ui.Box { w: .Fixed(280.0), gap: 6.0, align: .Center, style: st }) { mut v =>
         v.canvas("wave", ui.Size { w: 42.0, h: 28.0 }) { mut c, _ =>
             let grid = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(rgb, 0.13) }
@@ -1198,9 +1229,13 @@ priv fn modulator(mut v: ui.View<Msg>, s: State, x: Source, now: f32, shape: u64
     }
 }
 
-/// The song's modulators, or the ones inside the device being looked into.
+/// The song's modulators, the ones inside the device being looked into, or a group's macros.
 priv fn modulators(mut v: ui.View<Msg>, s: State) {
     v.row("mods", ui.Box { gap: 12.0 }) { mut v =>
+        if s.macros is .Some(group) {
+            macro_row(mut v, s, group)
+            return
+        }
         let .Some(slot) = s.inside else {
             for m in 0..engine.MODS {
                 let (shape, rate) = (s.song.shape[m], s.song.rate[m])
@@ -1722,7 +1757,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.armed is .Some(.Inner(_)) {
             "Drag a knob on the same card to set how far this modulator moves it. Fall and Per note follow the track's notes. Click Done when you're finished."
         } else if s.armed is .Some(_) {
-            "Drag any knob to set how far this modulator moves it. Click Done when you're finished."
+            (if s.armed is .Some(.Macro(_)) { "Drag a knob that isn't grey: up to add, down to take away. The knob itself stays put until you turn the macro. Then click Done." } else { "Drag any knob to set how far this modulator moves it. Click Done when you're finished." })
         } else if s.page == .Live {
             "1–8 launch scenes. Pads loop the bars above with their automation. Yellow waits for the next bar. W writes knobs."
         } else if s.page == .Mixer {

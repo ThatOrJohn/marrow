@@ -10,6 +10,15 @@ fn channel_title(s: State, t: u64) -> str {
 /// Read the same position as the dial, including automation and lesson comparisons.
 /// An assigned knob edits signed depth instead of the underlying parameter.
 fn knob_description(s: State, p: u64) -> str {
+    if engine.macro_at(p) is .Some((group, _)) {
+        let t = engine.strip_of(p)
+        let title = "${channel_title(s, t)}, ${group_name(s.song, t, group)}, ${macro_name(s.song, p)}"
+        if s.armed is .Some(x) {
+            if !can_reach(s.song, x, p) { return "$title, unavailable while assigning" }
+            return "$title, modulation depth ${knob_value(s, p)}"
+        }
+        return "$title, ${knob_value(s, p)}"
+    }
     let t = p / engine.KNOBS / engine.SLOTS
     let slot = p / engine.KNOBS % engine.SLOTS
     let k = p % engine.KNOBS
@@ -21,8 +30,8 @@ fn knob_description(s: State, p: u64) -> str {
     } else { channel }
     let title = "$device, ${s.song.knob_name(t, slot, k)}"
     if s.armed is .Some(x) {
-        if !can_reach(x, p) { return "$title, unavailable for this modulator" }
-        return "$title, modulation depth ${knob_value(s, p)}"
+        if !can_reach(s.song, x, p) { return "$title, unavailable for this ${if x is .Macro(_) { "macro" } else { "modulator" }}" }
+        return "$title, ${if x is .Macro(_) { "macro" } else { "modulation" }} depth ${knob_value(s, p)}"
     }
     "$title, ${knob_value(s, p)}"
 }
@@ -41,6 +50,7 @@ fn knob_value(s: State, p: u64) -> str {
 
 /// How a screen reader says value `value` of knob `p`.
 fn value_words(s: State, p: u64, value: f32) -> str {
+    if p >= engine.RACK { return "${percent(value)} percent" }
     let t = p / engine.KNOBS / engine.SLOTS
     let slot = p / engine.KNOBS % engine.SLOTS
     let k = p % engine.KNOBS

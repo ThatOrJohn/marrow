@@ -88,6 +88,19 @@ priv fn group_again(from: app.State) -> app.State {
     s
 }
 
+/// `s` with the macros of its first group on show, and the first of them being assigned.
+priv fn with_macros(move s: app.State) -> app.State {
+    let group = s.song.group_of(3, 3)
+    let m = engine.macro(3, group, 0)
+    s.song.apply(.Param { p: m, v: 0.6 })
+    s.song.apply(.MacroDepth { p: engine.param(3, 3, 0), k: 0, v: 0.5 })
+    s.song.apply(.MacroDepth { p: engine.param(3, 3, 1), k: 0, v: -0.4 })
+    s.tel[engine.TEL_MACRO + (group - 1) * engine.MACROS] = 0.6
+    s.macros = .Some(group)
+    s.armed = .Some(.Macro(m))
+    move s
+}
+
 /// The tutorial at step `task`, with everything before it done.
 priv fn learning(task: app.Task, page: app.Page) -> app.State needs { device.Sys, std.sys.Fs } {
     let s = app.State.new(engine.Project.empty(), "first-song.osso")
@@ -484,6 +497,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             if group.song.preset_of(3, 3) is .Some(what) { group.shelf.push(app.Shelved { name: name.clone(), what: what.clone() }) }
         }
         let trays = shoot("${args[0]}/groups.png", group_again(group))
+        let turned = shoot("${args[0]}/macros.png", with_macros(group_again(group)))
         group.picking = .Some(.Slot { strip: 3, slot: 7 })
         let shelf = shoot("${args[0]}/presets.png", group_again(group))
         group.naming = .Some("Wide")
@@ -506,6 +520,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && blank && grid && console && packed && b && c && d && e && f && g && h && cursor && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs && export && buses && ducks { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && blank && grid && console && packed && b && c && d && e && f && g && h && cursor && i && j && k && l && m && n && o && q && w && x && trays && turned && shelf && naming && hello && songs && export && buses && ducks { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

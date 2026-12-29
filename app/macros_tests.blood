@@ -1,0 +1,149 @@
+/// A group's macros in the window: shown, assigned, turned, recorded and taken away, by mouse and by keyboard.
+namespace app
+
+/// A bass with a filter and a drive in one group.
+priv fn paired() -> engine.Project {
+    let p = one_bass()
+    for (slot, kind) in [(2u64, 1u64), (3, 2), (4, 4)] { for c in p.install(0, slot, kind) { p.apply(c) } }
+    for c in p.group_back(0, 3) { p.apply(c) }
+    p
+}
+
+test "a macro is assigned two knobs in opposite directions, and saved with the song" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(paired(), "m.osso")
+        let m = engine.macro(0, 1, 0)
+        let (cut, drive, echo) = (engine.param(0, 2, 0), engine.param(0, 3, 0), engine.param(0, 4, 0))
+        send_all(mut s, [.LookAtMacros { group: 1 }, .Arm(.Macro(m)), .KnobDown(cut), .DragTo(80.0), .Release, .KnobDown(drive), .DragTo(-48.0), .Release])
+        assert s.song.macro_reach(cut, 0) == 0.5 && (s.song.macro_reach(drive, 0) + 0.3).abs() < 0.0001
+        assert s.song.params[cut] == paired().params[cut] && readout(s, cut) == "+50" && readout(s, drive) == "-30" && readout(s, echo) == "-"
+        // Neither an effect outside the group nor another macro.
+        let set = s.song.clone()
+        for p in [echo, engine.param(0, 1, 0), engine.param(0, 0, 0), engine.macro(0, 1, 1)] {
+            send_all(mut s, [.KnobDown(p), .DragTo(80.0)])
+            assert s.song == set && s.notice.contains("Not in this macro's group") && s.notice.contains("on Filter + Drive")
+            send_all(mut s, [.Release])
+        }
+        // Both the bass and the filter have a Cutoff, so it says which one this was.
+        send_all(mut s, [.KnobDown(engine.param(0, 1, 0)), .Release])
+        assert s.notice.contains("group: Bass, Cutoff.")
+        send_all(mut s, [.Arm(.Macro(m)), .KnobDown(m), .DragTo(80.0), .Release, .Save])
+        assert s.song.params[m] == 0.5 && load("m.osso/song.json") == .Some(s.song.clone())
+        assert engine_copy_with_devices(mut s, paired()) == s.song
+        send_all(mut s, [.Undo, .Undo, .Undo])
+        assert s.song == paired()
+        let _ = engine_copy_with_devices(mut s, paired())
+    }
+}
+
+test "the macros on show close with their group, and give way to what is inside a device" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(paired(), "m.osso")
+        let m = engine.macro(0, 1, 0)
+        send_all(mut s, [.LookAtMacros { group: 2 }])
+        assert s.macros is .None
+        send_all(mut s, [.LookAtMacros { group: 1 }, .Arm(.Macro(m)), .MoveBack { slot: 4 }])
+        // The group moved along, and its number with it.
+        assert s.macros == .Some(1) && s.song.group_of(0, 3) == 1 && can_reach(s.song, .Macro(m), engine.param(0, 4, 0))
+        send_all(mut s, [.Ungroup { slot: 3 }])
+        assert s.macros is .None && s.armed is .None
+        send_all(mut s, [.Undo, .LookAtMacros { group: 1 }, .LookInside { slot: 3 }])
+        assert s.macros is .None && s.inside == .Some(3)
+        send_all(mut s, [.LookAtMacros { group: 1 }])
+        assert s.macros == .Some(1) && s.inside is .None
+        send_all(mut s, [.LookAtMacros { group: 1 }])
+        assert s.macros is .None
+        send_all(mut s, [.LookAtMacros { group: 1 }, .Arm(.Macro(m)), .Track(engine.MASTER)])
+        assert s.macros is .None && s.armed is .None
+        let _ = engine_copy_with_devices(mut s, paired())
+    }
+}
+
+test "a macro has a lane, with its name, while its group is there" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(paired(), "m.osso")
+        let m = engine.macro(0, 1, 2)
+        send_all(mut s, [.LookAtMacros { group: 1 }, .KnobDown(m), .DragTo(16.0), .Release, .Show(.Automate)])
+        assert s.lane() == m && s.lane_title(m) == "Bass, Filter + Drive Macro 3"
+        send_all(mut s, [.Edit(.Point { p: m, at: 0, v: 9000 })])
+        s.knob = 0
+        assert s.lane() == 0
+        send_all(mut s, [.Ungroup { slot: 2 }])
+        assert s.song.lanes[m].is_empty()
+        s.knob = m
+        assert s.lane() == engine.param(0, 0, 0)
+        let _ = engine_copy_with_devices(mut s, paired())
+    }
+}
+
+test "real presses show, assign and turn a macro, and then the keyboard does it alone" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(paired(), "m.osso")
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let root = ui.key("root")
+        let open = root.child("path").child("g2").child("macros")
+        let mods = root.child("mods")
+        let m = engine.macro(0, 1, 0)
+        let (cut, drive) = (engine.param(0, 2, 0), engine.param(0, 3, 0))
+        let dial = mods.child("m0").child("k$m")
+        let knob = root.child("rack").child("d2").child("knobs").child("k$cut")
+        // Press the button, press Assign, drag Cutoff, press Done, drag the macro.
+        for (at, up) in [(open, 0.0f32), (mods.child("m0").child("arm"), 0.0), (knob, 48.0), (mods.child("m0").child("arm"), 0.0), (dial, 80.0)] {
+            let .Some(i) = w.slab.shown.find(at) else { assert false; return }
+            let b = w.slab.shown.presented[i]
+            let (x, y) = (b.x + 9.0, b.y + 9.0)
+            w.input_with(mut s, .Down { x, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            if up > 0.0 { for n in 1..9u64 { w.input_with(mut s, .Move { x, y: y - up * n.to_f32() / 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c } } }
+            w.input_with(mut s, .Up { x, y: y - up }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, text, draw)
+        }
+        assert s.macros == .Some(1) && s.armed is .None
+        assert s.song.macro_reach(cut, 0) > 0.2 && s.song.params[m] > 0.4 && s.song.params[cut] == paired().params[cut]
+        assert w.a11y.speak(dial).contains("Track 1, Bass, Filter + Drive, Macro 1")
+        // All four fit in the window.
+        let .Some(last) = w.slab.shown.find(mods.child("m3")) else { assert false; return }
+        assert w.slab.shown.presented[last].x + w.slab.shown.presented[last].w <= WIN_W - 13.0
+
+        // Again on a fresh song, with Tab, Enter and the arrows.
+        let _ = engine_copy_with_devices(mut s, paired())
+        let k = State.new(paired(), "k.osso")
+        let z = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        z.prefer(.Instant)
+        let _ = z.step_with(k, mut sh, text, draw)
+        let from_filter = root.child("rack").child("d3").child("knobs").child("k$drive")
+        for (at, key, times) in [(open, 0u64, 1u64), (mods.child("m0").child("arm"), 0, 1), (from_filter, 1, 4), (mods.child("m0").child("arm"), 0, 1), (dial, 2, 3)] {
+            let tries: u64 = 0
+            while z.focused() != at && tries < 400 {
+                z.input_with(mut k, .Key { key: .Tab }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+                let _ = z.step_with(k, mut sh, text, draw)
+                tries += 1
+            }
+            assert z.focused() == at
+            for _ in 0..times { z.input_with(mut k, if key == 0 { .Key { key: .Enter } } else if key == 1 { .Key { key: .Down } } else { .Key { key: .Up } }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c } }
+            let _ = z.step_with(k, mut sh, text, draw)
+        }
+        assert (k.song.macro_reach(drive, 0) + 0.2).abs() < 0.0001 && (k.song.params[m] - 0.15).abs() < 0.0001
+        assert k.song.params[drive] == paired().params[drive]
+        let _ = engine_copy_with_devices(mut k, paired())
+    }
+}
+
+test "a full rack of six groups keeps its line in the window" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = one_bass()
+        for slot in 2..engine.SLOTS { for c in p.install(0, slot, 1 + slot % 8) { p.apply(c) } }
+        for i in 0..engine.GROUPS { for c in p.group_back(0, 3 + i * 2) { p.apply(c) } }
+        let s = State.new(p.clone(), "m.osso")
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let .Some(i) = w.slab.shown.find(ui.key("root").child("path").child("g12").child("macros")) else { assert false; return }
+        let b = w.slab.shown.presented[i]
+        assert p.group_of(0, 13) == 6 && b.w >= 17.0 && b.x + b.w <= WIN_W - 13.0
+    }
+}

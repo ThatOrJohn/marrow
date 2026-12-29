@@ -63,11 +63,13 @@ const TEMPO_HELD: str = "The tempo follows its lane. Change it on the Automate p
 const CUTS_FULL: str = "This sound can't be cut into any more slices"
 const LANE_FULL: str = "This lane can't hold any more points"
 
-/// A modulator that knobs can be assigned to: one of the song's, or one inside a device, by `engine.inner`.
+/// What knobs can be assigned to: one of the song's modulators, one inside a device, by `engine.inner`, or a
+/// group's macro, by `engine.macro`.
 @derive(Copy, Eq)
 pub enum Source {
     Song(u64)
     Inner(u64)
+    Macro(u64)
 }
 
 /// How far `x` pushes control `p`.
@@ -75,14 +77,16 @@ pub fn reach(song: engine.Project, x: Source, p: u64) -> f32 {
     match x {
         .Song(m) => song.depth[m * engine.PARAMS + p]
         .Inner(n) => song.inner_reach(n, p)
+        .Macro(at) => if song.macro_can(at, p) { song.macro_reach(p, (at - engine.RACK) % engine.MACROS) } else { 0.0 }
     }
 }
 
 /// Whether `x` can move control `p` at all.
-pub fn can_reach(x: Source, p: u64) -> bool {
+pub fn can_reach(song: engine.Project, x: Source, p: u64) -> bool {
     match x {
         .Song(_) => true
         .Inner(n) => n / engine.INNER == p / engine.KNOBS
+        .Macro(at) => song.macro_can(at, p)
     }
 }
 
@@ -176,6 +180,8 @@ pub enum Msg {
     Arm(Source)
     /// Show what is inside a device in place of the song's modulators, or go back to those.
     LookInside { slot: u64 }
+    /// The same for a group's macros.
+    LookAtMacros { group: u64 }
     KnobDown(u64)
     /// A VoiceOver press can arrive without keyboard focus.
     FocusKnob { p: u64, id: ui.Id }
@@ -366,6 +372,8 @@ pub struct State {
     pub armed: Option<Source> = .None
     /// The slot of the selected strip whose own modulators are on show, instead of the song's.
     pub inside: Option<u64> = .None
+    /// The group of the selected strip whose macros are on show in the same place.
+    pub macros: Option<u64> = .None
     pub gesture: Gesture = .None
     /// One for each of the song's sounds.
     pub waves: Vec<Wave> = []
@@ -434,7 +442,7 @@ pub struct State {
     supplied: bool = false
     pub ticking: bool = false
     priv quiet_ticks: u64 = 0
-    pub tel: [f32; 182] = [0.0; 182]
+    pub tel: [f32; 206] = [0.0; 206]
     /// Recording, as far as the player is concerned.
     pub recording: bool = false
     /// From pressing Record until the engine has handed over the last note.
@@ -945,8 +953,8 @@ priv fn capture(mut s: State) needs { device.Sys } {
 priv fn start_knob(mut s: State, p: u64) {
     // The drag has to stay with this knob, or a refused one would carry on moving the last.
     s.gesture = .None
-    if s.armed is .Some(x) && !can_reach(x, p) {
-        warn(mut s, "A modulator inside a device only moves that device's own knobs. Click Done first to turn this one.")
+    if s.armed is .Some(x) && !can_reach(s.song, x, p) {
+        warn(mut s, refusal(s, x, p))
     } else {
         open_step(mut s)
         s.knob = p
@@ -961,6 +969,7 @@ priv fn move_knob(mut s: State, p: u64, from: f32, delta: f32) needs { device.Sy
     match s.armed {
         .Some(.Song(m)) => edit(mut s, .Depth { m, p, v: push })
         .Some(.Inner(n)) => edit(mut s, .InnerDepth { n, k: p % engine.KNOBS, v: push })
+        .Some(.Macro(at)) => edit(mut s, .MacroDepth { p, k: (at - engine.RACK) % engine.MACROS, v: push })
         .None => turn(mut s, p, from, engine.clamp(v, 0.0, 1.0))
     }
 }
@@ -990,7 +999,7 @@ priv fn step_knob(mut s: State, p: u64, by: i32) needs { device.Sys, std.sys.Fs 
     let now = if s.key_hold > 0 { s.reads(p) } else { from }
     let step = by.to_f32() / 100.0
     let (strip, slot) = (p / engine.KNOBS / engine.SLOTS, p / engine.KNOBS % engine.SLOTS)
-    if s.armed is .None && slot >= 2 && p % engine.KNOBS == 1 && s.song.device(strip, slot) == engine.DUCK {
+    if s.armed is .None && p < engine.RACK && slot >= 2 && p % engine.KNOBS == 1 && s.song.device(strip, slot) == engine.DUCK {
         // A Duck's Key goes from track to track, so that none is passed over.
         let all = engine.TRACKS.to_f32()
         step = (engine.key_of(now).to_f32() + (if by < 0 { -1.0 } else { 1.0 })) / all - now
@@ -1163,7 +1172,10 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             }
         }
         .MoveBack { slot } => move_back(mut s, slot)
-        .GroupBack { slot } => edit_all(mut s, s.song.group_back(s.track, slot))
+        .GroupBack { slot } => {
+            edit_all(mut s, s.song.group_back(s.track, slot))
+            if s.song.group_of(s.track, slot) > 0 { s.notice = "Press Close, then Macros in the line above the rack, for knobs that turn several of the group's at once." }
+        }
         .Ungroup { slot } => edit_all(mut s, s.song.ungroup(s.track, slot))
         .TakeOutGroup { slot } => {
             edit_all(mut s, s.song.take_out_group(s.track, slot))
@@ -1248,13 +1260,15 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .Arm(x) => s.armed = if s.armed == .Some(x) { .None } else { .Some(x) }
         .LookInside { slot } => {
             s.inside = if s.inside == .Some(slot) { .None } else { .Some(slot) }
+            s.macros = .None
             s.armed = .None
         }
+        .LookAtMacros { group } => look_at_macros(mut s, group)
         .KnobDown(p) => start_knob(mut s, p)
         .FocusKnob { p, id } => if s.gesture == .None {
             cmds.focus(id)
-            if s.armed is .Some(x) && !can_reach(x, p) {
-                warn(mut s, "This modulator only moves knobs on its own device. Choose Done first.")
+            if s.armed is .Some(x) && !can_reach(s.song, x, p) {
+                warn(mut s, refusal(s, x, p))
             } else {
                 s.knob = p
                 s.notice = "${knob_description(s, p)}. Use arrows to adjust, Option-arrow for fine control."
@@ -1523,6 +1537,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         s.lane_v = .None
     }
     mind_inside(mut s, was_on, msg)
+    mind_macros(mut s, was_on)
     // Whatever chose another track, or moved this one, it stays on show.
     if s.track != was_on || rows_were != track_count(s.song) || msg is .Command(_) || msg is .Undo || msg is .Redo { show_track(mut s, s.track) }
     // However the drag ended, the engine has to hear that the hand is gone.

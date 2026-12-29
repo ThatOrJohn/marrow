@@ -1,6 +1,6 @@
 # Macros and MIDI Learn
 
-The plan for 0.19.0. Macros work in the engine, but nothing in the window shows them yet. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for 0.19.0. Macros work. MIDI Learn isn't built yet. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -44,7 +44,7 @@ Presets become version 4. A preset of a group, or of a whole rack, carries its m
 
 1. Built on 2026-12-29: the format, in `engine/macros.blood`: macro slots, `macro_depth`, `learned`, both commands, version 16 and its conversion. The demo, and a version 15 song with groups, a tempo lane and automation, export to the same bytes as in 0.18.0.
 2. Built on 2026-12-29: macros in the engine, group edits and presets. `regroup` clears what a group leaves behind, so no edit to a rack can forget to.
-3. Macros in the window: four knobs on a group, **Assign**, and the keyboard. `app/access.blood`, `app/lane.blood`, `app/state.blood` and `app/view.blood` still find a knob's strip by dividing, which is wrong for a macro.
+3. Built on 2026-12-29: macros in the window, in `app/macros.blood`. **Macros** on a group's tray shows them where the song's modulators are, and **Assign** works as it does there. Tested by pressing the real controls, once by mouse and once with only Tab, Enter and the arrow keys. Still to do: follow the steps for macros in the README, and listen, and try it with VoiceOver.
 4. **[Core]** Controllers through `device_mac.c` and the engine, with picking up, gliding and recording.
 5. **Learn** in the window, by mouse and by keyboard, and a list of what is learned. What a controller learned has to follow a device that moves along the rack, and be forgotten when the device or its group goes. Nothing does that yet.
 6. Quick Help, the README, and a starter sound that uses macros.

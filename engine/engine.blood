@@ -46,7 +46,9 @@ pub const TEL_SPOT: u64 = 107
 /// The modulators inside the focused strip's devices, by slot: see `Engine.shown_inner`.
 pub const TEL_INNER: u64 = 108
 pub const TEL_TRACK_SPOT: u64 = 150
-pub const TEL_COUNT: u64 = 182
+/// Every macro on the selected strip, where automation and modulation have it.
+pub const TEL_MACRO: u64 = 182
+pub const TEL_COUNT: u64 = 206
 
 /// A sounding note, and what keeps it going: `ticks` more sequencer ticks, `frames` more frames of
 /// a preview, a `key` held down, or the `pedal`. It ends once none of them do.
