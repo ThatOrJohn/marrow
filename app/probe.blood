@@ -10,6 +10,8 @@ namespace app.probe
 
 /// The knob the probe moves.
 const KNOB: u64 = 232
+/// What the controller moves: the third track's level.
+const TURNED: u64 = engine.param(2, 0, 0)
 /// The track it records audio on, which is always the last.
 const TAPE: u64 = 31
 
@@ -50,6 +52,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let song = if args.len() > 0 && args[0] == "full" { full_song(std.num.clamp(many, 6, engine.TRACKS)) } else { engine.Project.demo() }
         song.apply(.Param { p: engine.param(engine.MASTER, 0, 0), v: 0.0 })
         for c in song.add_track(TAPE, engine.AUDIO) { song.apply(c) }
+        for c in song.learn(21, TURNED) { song.apply(c) }
         let _ = device.Sys.cmd_push(engine.Cmd.Seek(12).encode())
         let peak_load: f32 = 0.0
         let moved = false
@@ -86,6 +89,11 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
                 if i == 40 { let _ = device.Sys.cmd_push(engine.Cmd.Touch { p: KNOB, write: true }.encode()) }
                 if i > 40 && i <= 50 { let _ = device.Sys.cmd_push(engine.Cmd.Param { p: KNOB, v: (i - 40).to_f32() * 0.1 }.encode()) }
                 if i == 60 { let _ = device.Sys.cmd_push(engine.Cmd.Untouch.encode()) }
+                // A controller's knob, as fast as one can send, around a note that has to end.
+                if i == 70 { device.Sys.midi_feed([0x20903C40]) }
+                if i >= 70 && i < 90 { for x in 0..200u32 { device.Sys.midi_feed([0x20B01500 | (x * 7 + i.to_u32()) % 128]) } }
+                if i == 80 { device.Sys.midi_feed([0x20803C00]) }
+                if i == 90 { device.Sys.midi_feed([0x20B0157F]) }
                 // Sixty-four new effects in under two seconds, made here as the window would.
                 if i > 62 && i < 95 {
                     for t in 0..2u64 {
@@ -137,12 +145,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let points: Vec<engine.Point> = []
         let let_go = false
         let taped = false
+        let turned: f32 = 0.0
         while engine.Cmd.decode(device.Sys.take_pop()) is .Some(c) {
             match c {
                 .Note { n, .. } => take.push(n)
                 .Record { .. } => ended = true
                 .Point { at, v, .. } => points.push(engine.Point { at, v })
                 .Untouch => let_go = true
+                .Turn { p, v, .. } => if p == TURNED { turned = v }
                 .Began(bar) => taped = bar == 12
                 _ => ()
             }
@@ -160,7 +170,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let timing = if lead == std.i64.MIN { "no timing mark" } else { "${off / 48} ms after a bar" }
         let lined_up = taped && off > 0 && off < 4800
         let late = device.Sys.underruns() - early
-        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), audio take lined up: $lined_up ($timing), effects swapped: $swaps, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
-        if swaps == 64 && quiet && heard && moved && kept && moves && lined_up && late == 0 { 0 } else { 1 }
+        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), controller followed: ${turned == 1.0}, audio take lined up: $lined_up ($timing), effects swapped: $swaps, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        if swaps == 64 && quiet && heard && moved && kept && moves && turned == 1.0 && lined_up && late == 0 { 0 } else { 1 }
     }
 }

@@ -25,7 +25,7 @@ audio input ──ring──> CoreAudio callback
 - **Engine thread:** applies commands between blocks of 64 frames, decides which notes start when, shares out the tracks, and mixes.
 - **Helpers:** render tracks. While a block renders, tracks share nothing, so the result is the same samples whichever thread renders what.
 - **Export thread:** renders WAV files, with an engine and helpers of its own. See "Exporting".
-- **CoreMIDI:** calls us on its own thread, which only queues notes, the pedal and all-notes-off. The engine thread reads them itself, so the window can't delay a note. Changes to what is plugged in are only reported while the main thread runs its run loop, so `midi_start` belongs there.
+- **CoreMIDI:** calls us on its own thread, which only queues notes, the pedal and all-notes-off, and keeps the latest position of every other controller. The engine thread reads them itself, so the window can't delay a note. Changes to what is plugged in are only reported while the main thread runs its run loop, so `midi_start` belongs there.
 - **CoreAudio callback:** copies finished audio, and mixes in the input when the player asked to hear it. It is C only.
 
 ## Rules

@@ -1,0 +1,77 @@
+/// Knobs that a MIDI controller moves. The engine plays them at once and says where they are. This makes the edits,
+/// and answers: see `engine/turning.blood`.
+namespace app
+
+/// Hears from the engine that a controller moved control `p` to `v`, or has rested.
+fn steer(mut s: State, p: u64, v: f32, rest: bool) needs { device.Sys } {
+    if v < 0.0 {
+        // Everything it said before we took the knob away has come by now.
+        s.taken_back.retain { x => x != p }
+        return
+    }
+    if s.taken_back.contains(p) { return }
+    let held = if s.gesture is .Knob { p: hand, .. } { hand == p } else { false }
+    if held || !s.song.has_knob(p) {
+        take_back(mut s, p)
+        return
+    }
+    if rest {
+        let_go(mut s, p)
+    } else {
+        if !s.steered.contains(p) { take_up(mut s, p) }
+        if make(mut s, .Param { p, v }) is .Some(back) {
+            if s.sweeping && s.steer_writes == .Some(p) { s.sweep.push(back) } else { s.moves.push(back) }
+        }
+    }
+    send(mut s, .Turn { p, v, rest })
+}
+
+/// A controller has picked up knob `p`. Its moves are recorded as a hand's on the screen would be, one knob at
+/// a time.
+priv fn take_up(mut s: State, p: u64) needs { device.Sys } {
+    s.steered.push(p)
+    let runs = s.control_spot(p) >= 0.0
+    if s.write && s.playing && (s.follow || (s.launching && runs)) {
+        if s.touching || s.sweeping || s.steer_writes is .Some(_) {
+            warn(mut s, "Only one knob records at a time. Let go of the first, then turn this one.")
+            return
+        }
+        s.sweeping = true
+        s.steer_writes = .Some(p)
+        send(mut s, .Touch { p, write: true })
+    } else if s.playing && runs && !s.song.lanes[p].is_empty() {
+        s.notice = "This knob follows its lane again when you let go. Press W to record your moves."
+    }
+}
+
+/// The controller is done with knob `p`, for now.
+priv fn let_go(mut s: State, p: u64) needs { device.Sys } {
+    if !s.steered.contains(p) { return }
+    s.steered.retain { x => x != p }
+    if s.steer_writes == .Some(p) {
+        s.steer_writes = .None
+        send(mut s, .Untouch)
+    }
+    if s.steered.is_empty() { settle_moves(mut s) }
+}
+
+/// Takes knob `p` away from a controller, and ignores what it was still saying.
+fn take_back(mut s: State, p: u64) needs { device.Sys } {
+    let_go(mut s, p)
+    if s.taken_back.contains(p) { return }
+    s.taken_back.push(p)
+    send(mut s, .Turn { p, v: -1.0, rest: true })
+}
+
+/// Takes every knob away from the controllers, so that undoing a move isn't followed by more of it.
+fn take_all_back(mut s: State) needs { device.Sys } { for p in s.steered.clone() { take_back(mut s, p) } }
+
+/// Makes the controllers' moves so far one undo step. It goes under the step of a drag that is still going on,
+/// because that one isn't finished.
+fn settle_moves(mut s: State) {
+    if s.moves.is_empty() { return }
+    let step = std.mem.replace(mut s.moves, [])
+    let open: Option<Vec<engine.Cmd>> = if s.gesture is .None { .None } else { (try s.undo.pop()).ok() }
+    s.undo.push(move step)
+    if move open is .Some(last) { s.undo.push(move last) }
+}

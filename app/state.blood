@@ -480,7 +480,14 @@ pub struct State {
     /// The knob they are for.
     pub sweep_of: u64 = 0
     /// The edits that take the move back: its undo step once it is over.
-    priv sweep: Vec<engine.Cmd> = []
+    sweep: Vec<engine.Cmd> = []
+    /// The knobs that MIDI controllers are moving, the one of them being recorded, and the edits that take back
+    /// what isn't: see `steer`.
+    pub steered: Vec<u64> = []
+    steer_writes: Option<u64> = .None
+    moves: Vec<engine.Cmd> = []
+    /// The knobs just taken away from a controller, until the engine says that it has heard.
+    taken_back: Vec<u64> = []
     /// The curve being drawn in a lane.
     pub stroke: Vec<engine.Point> = []
     /// Where the selected points of the lane on show are. Some may be gone: see `State.picked_points`.
@@ -577,10 +584,13 @@ fn send(mut s: State, c: engine.Cmd) needs { device.Sys } {
 }
 
 /// Starts an undo step. Edits until the next one undo together.
-fn open_step(mut s: State) { s.undo.push([]) }
+fn open_step(mut s: State) {
+    settle_moves(mut s)
+    s.undo.push([])
+}
 
 /// Makes an edit here and in the engine. Returns what takes it back, or `.None` if nothing changed.
-priv fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.Sys } {
+fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.Sys } {
     let .Some(back) = s.song.inverse(c) else {
         if c is .Note { .. } { warn(mut s, FULL) }
         if c is .Point { .. } { warn(mut s, LANE_FULL) }
@@ -639,6 +649,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
             }
             .Point { p, at, v } => sweep_on(mut s, p, engine.Point { at, v })
             .Untouch => sweep_over(mut s)
+            .Turn { p, v, rest } => steer(mut s, p, v, rest)
             .Clip { bar, .. } | .Source { bar, .. } => if s.capturing {
                 s.printed = bar + 1
                 s.performance.push(c)
@@ -697,6 +708,7 @@ priv fn ends_recording(msg: Msg) -> bool {
 
 /// Plays back the newest step of one history and records its opposite in the other.
 priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
+    settle_moves(mut s)
     let step: Vec<engine.Cmd> = []
     let free = s.free_track()
     // A press that changed nothing leaves an empty step: skip it.
@@ -1455,10 +1467,15 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .Undo => if s.taking || s.sweeping {
             s.undo_take = true
             if s.sweeping { s.gesture = .None }
+            take_all_back(mut s)
         } else {
+            take_all_back(mut s)
             travel(mut s, true)
         }
-        .Redo => if !s.taking && !s.sweeping { travel(mut s, false) }
+        .Redo => if !s.taking && !s.sweeping {
+            take_all_back(mut s)
+            travel(mut s, false)
+        }
         .Save => { let _ = save_song(mut s) }
         .SaveAs => ask_for_copy(mut s)
         .Close => {
@@ -1509,7 +1526,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             let loud = listen(mut s)
             mind_input(mut s)
             let teaching = mind_lesson(mut s, true)
-            s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || s.key_hold > 0 || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || !s.steered.is_empty() || s.key_hold > 0 || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)
             } else {
@@ -1525,7 +1542,9 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .Look => {
             mind_finder(mut s)
             let loud = listen(mut s)
-            if !mind_lesson(mut s, false) && !loud { return }
+            // A controller can start to move while nothing plays.
+            collect(mut s)
+            if !mind_lesson(mut s, false) && !loud && s.steered.is_empty() { return }
         }
     }
     if s.on_show() != shown {

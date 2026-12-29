@@ -219,7 +219,7 @@ pub struct Engine {
     /// Per track, the pattern playing and the one launched next, each plus one; zero is silence.
     pub clip: [u64; 32] = [0; 32]
     capture_bar: u64
-    priv live_span: u64 = 0
+    live_span: u64 = 0
     priv scene: u64 = 1
     priv restart: [bool; 33] = [false; 33]
     // Each row has its own source clock. The last clock drives the master, buses and tempo.
@@ -254,9 +254,12 @@ pub struct Engine {
     /// playback stops, so a fade-out doesn't spring back during the tail.
     pub spot: f64 = 0.0
     /// The control a hand is on, or `PARAMS` for none, and whether its moves are being recorded.
-    priv touched: u64 = 4760
+    touched: u64 = 4760
     priv writing: bool = false
     priv sweep: Sweep
+    /// The knobs that MIDI controllers hold, and where each controller last was, or -1 if it hasn't moved yet.
+    grips: Vec<Grip>
+    wheels: Vec<f32>
     /// Where the hand was last seen, or -1 before the first look, with what value, and when that changed.
     priv seen: f64 = -1.0
     priv hand: f32 = 0.0
@@ -326,6 +329,8 @@ pub fn Engine.new(project: Project) -> Engine {
         skips: Vec.with_capacity(TAKES)
         taken: Vec.with_capacity(TAKEN)
         sweep: Sweep.new(0.0, 0.0)
+        grips: Vec.with_capacity(GRIPS)
+        wheels: Vec.filled(LEARNABLE, -1.0)
         eff: project.params.clone()
         delay: Repeats.new()
         reverb: audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45)
@@ -364,7 +369,7 @@ priv fn Engine.next_source(e: Engine, t: u64) -> f64 {
 priv fn Engine.next_spot(e: Engine) -> f64 { e.next_source(MASTER) }
 
 @budget(max_heap_allocs: 0)
-priv fn Engine.row_at(e: Engine, t: u64, when: f64) -> f64 {
+fn Engine.row_at(e: Engine, t: u64, when: f64) -> f64 {
     if e.clock <= e.begin || (e.clock % BAR == 0 && when >= e.clock.to_f64()) { return e.next_source(t) }
     let into = when - e.bar_clock.to_f64()
     if into >= 0.0 { return if e.source[t] < 0.0 { -1.0 } else { e.source[t] + into } }
@@ -469,6 +474,7 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             e.end_sweep()
             e.touched = PARAMS
         }
+        .Turn { p, v, rest } => e.answered(p, v, rest)
         .Device { strip, slot, kind } => {
             if device_fits(strip, slot, kind) && slot > 0 {
                 if slot == 1 { e.clear_out(strip) }
@@ -696,20 +702,25 @@ priv fn Engine.keep(mut e: Engine, x: Point) { e.hand_over(.Point { p: e.touched
 @budget(max_heap_allocs: 0)
 priv fn Engine.watch(mut e: Engine) {
     if !e.writing { return }
-    let at = if e.playing { e.row_at(std.num.min(MASTER, strip_of(e.touched)), e.tick_at(e.lag)) } else { -1.0 }
+    let at = e.heard_spot(e.touched)
     if at < 0.0 {
         e.end_sweep()
         return
     }
-    let v = e.project.params[e.touched]
+    let v = e.hand_at(e.touched)
     // Far back means the song went around, or the cue moved. A little is only the clock settling.
     if e.seen < 0.0 || at < e.seen - BEAT.to_f64() {
         if e.seen >= 0.0 { e.close_sweep() }
-        e.sweep = Sweep.new(at, v)
-        e.keep(Point.new(at, v))
+        // A controller had the knob a moment before the window could say to record it.
+        let (since, from) = if e.seen < 0.0 { e.taken_up(at) } else { (at, v) }
+        e.sweep = Sweep.new(since, from)
+        e.keep(Point.new(since, from))
+        if since < at { if e.sweep.add(at, v) is .Some(x) { e.keep(x) } }
         e.turned = at
     } else {
         at = std.num.max(at, e.seen)
+        // A glide moves in every block, which can be less than a tick. What doesn't fit waits for the next one.
+        if at - e.turned < 1.0 { v = e.hand }
         if v != e.hand {
             // After a rest, hold the old value up to now instead of sloping away from it.
             if at - e.turned > STEP.to_f64() { if e.sweep.add(e.seen, e.hand) is .Some(x) { e.keep(x) } }
@@ -735,7 +746,7 @@ priv fn Engine.end_sweep(mut e: Engine) {
     e.writing = false
     if e.seen >= 0.0 {
         // The knob may have moved since the last block.
-        let v = e.project.params[e.touched]
+        let v = e.hand_at(e.touched)
         if v != e.hand { if e.sweep.add(e.seen, e.hand) is .Some(x) { e.keep(x) } }
         e.hand = v
         e.close_sweep()
@@ -1051,6 +1062,8 @@ priv fn Engine.control(mut e: Engine, frames: u64) {
         let own = spot < 0.0 || p == e.touched || e.project.lanes[p].is_empty()
         e.eff[p] = if own { e.project.params[p] } else { value_at(e.project.lanes[p], spot) }
     }
+    e.mind_grips(frames)
+    for g in e.grips { e.eff[g.p] = g.now }
     for m in 0..MODS {
         let x = mod_value(e.project.shape[m], RATE_BEATS[e.project.rate[m]], e.beats, e.kick_env, m)
         e.mods[m] = x

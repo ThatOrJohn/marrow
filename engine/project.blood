@@ -242,6 +242,10 @@ pub enum Cmd {
     Touch { p: u64, write: bool }
     /// The hand let go. The engine sends this back when a recorded move is over.
     Untouch
+    /// A MIDI controller moved control `p` to `v`, or with `rest`, has stopped moving it. The engine tells the
+    /// window, which edits the song and then sends it back as its answer. With `v` below 0, the window takes
+    /// the knob away from the controller, and the engine answers.
+    Turn { p: u64, v: f32, rest: bool }
     /// From the engine only: an audio recording starts here, at this bar.
     Began(u64)
 }
@@ -312,6 +316,7 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .InnerRate { n, v } => pack(33, 0, n, v.to_u32())
         .MacroDepth { p, k, v } => pack(44, k, p, v.to_bits())
         .Learn { cc, v } => pack(45, 0, cc, v.to_u32())
+        .Turn { p, v, rest } => pack(46, if rest { 1 } else { 0 }, p, v.to_bits())
         .Group { strip, slot, v } => pack(34, strip, slot, v.to_u32())
     }
 }
@@ -363,6 +368,7 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         33 => .Some(.InnerRate { n: a, v: hi })
         44 => .Some(.MacroDepth { p: a, k: b, v: f })
         45 => .Some(.Learn { cc: a, v: hi })
+        46 => .Some(.Turn { p: a, v: f, rest: b != 0 })
         35 => .Some(.SwapRows { a, b })
         36 => .Some(.Setting { i: a, v: hi })
         38 => .Some(.Scene(hi))

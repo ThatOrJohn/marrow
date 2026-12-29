@@ -85,6 +85,13 @@ pub fn bus_gain(knob: f32) -> f32 { knob * 1.5 }
 @budget(max_heap_allocs: 0)
 pub fn key_of(knob: f32) -> u64 { std.num.min((clamp(knob, 0.0, 1.0) * TRACKS.to_f32() + 0.5).to_u64(), TRACKS) }
 
+/// Whether that kind of device has a knob `k`.
+@budget(max_heap_allocs: 0)
+fn knob_there(strip: u64, slot: u64, kind: u64, k: u64) -> bool {
+    if slot == 0 { return if strip == MASTER { MASTER_KNOBS[k].len() > 0 } else { TRACK_KNOBS[k].len() > 0 } }
+    if slot == 1 { INSTRUMENT_KNOBS[kind * KNOBS + k].len() > 0 } else { EFFECT_KNOBS[kind * KNOBS + k].len() > 0 }
+}
+
 /// The name of knob `k` in rack `slot` of `strip`, given the kind of device there.
 pub fn knob_name(strip: u64, slot: u64, kind: u64, k: u64) -> str {
     if slot == 0 { return if strip == MASTER { MASTER_KNOBS[k].clone() } else { TRACK_KNOBS[k].clone() } }

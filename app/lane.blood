@@ -55,6 +55,7 @@ pub fn State.reads(s: State, p: u64) -> f32 {
     if s.preview_side is .Some(_) && p == s.preview_knob { return s.preview_value }
     let spot = s.control_spot(p)
     if s.song.lanes[p].is_empty() || spot < 0.0 { return s.song.params[p] }
+    if s.steered.contains(p) { return s.song.params[p] }
     if s.gesture is .Knob { p: held, .. } { if held == p && s.touching { return s.song.params[p] } }
     engine.value_at(s.song.lanes[p], spot.to_f64())
 }
@@ -88,6 +89,7 @@ pub fn State.in_lane(s: State) -> bool {
 priv fn turn(mut s: State, p: u64, from: f32, v: f32) needs { device.Sys, std.sys.Fs } {
     if !s.touching {
         if v == from { return }
+        if s.steered.contains(p) { take_back(mut s, p) }
         // An earlier move may still be on its way.
         collect(mut s)
         s.sweeping = s.write && s.playing && (s.follow || (s.launching && s.control_spot(p) >= 0.0)) && !s.sweeping && s.tel[engine.TEL_LOAD] >= 0.0

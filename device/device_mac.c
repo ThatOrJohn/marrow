@@ -345,8 +345,45 @@ static _Atomic uint64_t note_w, note_r;
 // Set when a message was dropped or a source went away: a note-off may never come.
 static _Atomic int notes_lost;
 
-// Drops notes that nobody took.
+// Where each controller's knob or slider is, by `channel * 128 + number`. A knob can send hundreds of messages
+// a second, so these keep apart from the notes. Only the latest position matters, so there is no queue to fill
+// up: `turn_new` has a bit for each one that has news, and `turn_any` a bit for each of its words that isn't 0.
+static _Atomic uint8_t turn_at[2048];
+static _Atomic uint32_t turn_new[64];
+static _Atomic uint64_t turn_any;
+// The engine thread's place in them: the word it is in, and that word's bits still to hand out.
+static uint32_t turn_word, turn_bits;
+
+// The controllers that a song can learn. `can_learn` in engine/macros.blood says why not the others.
+static int can_learn(uint32_t cc) {
+  return cc < 120 && cc != 64 && cc != 0 && cc != 32 && cc != 6 && cc != 38 && !(cc >= 96 && cc <= 101);
+}
+
+static void turn_put(uint32_t which, uint8_t at) {
+  atomic_store_explicit(&turn_at[which], at, memory_order_relaxed);
+  // The bits in this order, so that whoever sees the last one finds the others.
+  atomic_fetch_or_explicit(&turn_new[which / 32], 1u << which % 32, memory_order_release);
+  atomic_fetch_or_explicit(&turn_any, 1ull << which / 32, memory_order_release);
+}
+
+// Engine thread. A controller that has moved, as `1 << 31 | which << 8 | position`, or 0 if none has. One that
+// moved more than once since the last look comes once, where it is now.
+uint32_t daw_turn_pop(void) {
+  while (!turn_bits) {
+    uint64_t any = atomic_load_explicit(&turn_any, memory_order_acquire);
+    if (!any) return 0;
+    turn_word = (uint32_t)__builtin_ctzll(any);
+    atomic_fetch_and_explicit(&turn_any, ~(1ull << turn_word), memory_order_acq_rel);
+    turn_bits = atomic_exchange_explicit(&turn_new[turn_word], 0, memory_order_acq_rel);
+  }
+  uint32_t which = turn_word * 32 + (uint32_t)__builtin_ctz(turn_bits);
+  turn_bits &= turn_bits - 1;
+  return 1u << 31 | which << 8 | atomic_load_explicit(&turn_at[which], memory_order_relaxed);
+}
+
+// Drops notes and moves that nobody took.
 static void daw_midi_forget(void) {
+  while (daw_turn_pop()) {}
   atomic_store(&note_r, atomic_load(&note_w));
   atomic_store(&notes_lost, 0);
 }
@@ -368,6 +405,7 @@ static void midi_take(const uint32_t *ump, size_t n, uint64_t when) {
   for (size_t i = 0; i < n; i += LEN[ump[i] >> 28]) {
     uint32_t msg = ump[i] & 0xFFFFFF, op = msg >> 20, cc = (msg >> 8) & 127;
     if (ump[i] >> 28 != 2) continue;
+    if (op == 11 && can_learn(cc)) turn_put((msg >> 16 & 15) * 128 + cc, msg & 127);
     // Controllers: 64 is the sustain pedal, 120 and 123 stop every note.
     if (op != 8 && op != 9 && !(op == 11 && (cc == 64 || cc == 120 || cc == 123))) continue;
     uint64_t w = atomic_load_explicit(&note_w, memory_order_relaxed);

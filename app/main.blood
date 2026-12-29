@@ -57,6 +57,11 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
             if msg == 0 { break }
             e.midi((msg & 0xFFFF_FFFF).to_u32(), (msg >> 32).to_f64() + late)
         }
+        while true {
+            let x = device.Sys.turn_pop().to_u64()
+            if x == 0 { break }
+            e.turn(x >> 8 & 0x7FFF, x & 127)
+        }
         e.prepare(lanes, engine.BLOCK)
         device.Sys.jobs_open(engine.TRACKS.to_u32())
         render_jobs(lanes)

@@ -24,6 +24,7 @@ pub shareable extern service Sys {
     fn midi_sources() -> u32 = "daw_midi_sources"
     fn midi_feed(ump: [u32]) = "daw_midi_feed"
     fn midi_pop() -> u64 = "daw_midi_pop"
+    fn turn_pop() -> u32 = "daw_turn_pop"
     fn in_check() -> i32 = "daw_in_check"
     fn in_start() -> i32 = "daw_in_start"
     fn in_stop() = "daw_in_stop"
@@ -79,13 +80,13 @@ test "after a reset nothing is left of the song before" {
         for round in 0..3u64 {
             assert Sys.cmd_push(7) == 1 && Sys.take_push(8) == 1
             Sys.tel_set(3, 0.5)
-            Sys.midi_feed([0x20903C64])
+            Sys.midi_feed([0x20903C64, 0x20B00140])
             Sys.jobs_open(1)
             Sys.stop()
             // Stopped: the engine and its helpers are told to end.
             assert Sys.wait(64) == 0 && Sys.helper_wait() == 0
             Sys.reset()
-            assert Sys.cmd_pop() == 0 && Sys.take_pop() == 0 && Sys.midi_pop() == 0 && Sys.jobs_take() == -1
+            assert Sys.cmd_pop() == 0 && Sys.take_pop() == 0 && Sys.midi_pop() == 0 && Sys.turn_pop() == 0 && Sys.jobs_take() == -1
             assert Sys.tel_get(3) == 0.0
             assert Sys.wait(64) == 1
             assert round < 3
@@ -128,6 +129,26 @@ test "only notes, the sustain pedal and all-notes-off come through from MIDI" {
         assert Sys.midi_pop() == 0x853C00
         assert Sys.midi_pop() == 0xB07B00
         assert Sys.midi_pop() == 0
+    }
+}
+
+test "controllers come through by their latest position, and never crowd out a note" {
+    provide { Sys } {
+        while Sys.turn_pop() != 0 {}
+        // The mod wheel on channel 1 and a knob on channel 16, thousands of times, around one note.
+        Sys.midi_feed([0x20903C64])
+        for i in 0..5000u32 { Sys.midi_feed([0x20B00100 | i % 128, 0x20BF7700 | (i + 1) % 128]) }
+        Sys.midi_feed([0x20803C00])
+        assert Sys.midi_pop() == 0x903C64
+        assert Sys.midi_pop() == 0x803C00
+        assert Sys.midi_pop() == 0
+        assert Sys.turn_pop() == 0x80000100 | 4999 % 128
+        assert Sys.turn_pop() == 0x80000000 | (15 * 128 + 0x77) << 8 | 5000 % 128
+        assert Sys.turn_pop() == 0
+        // The pedal, bank select, a parameter's number and all notes off mean something else.
+        Sys.midi_feed([0x20B0407F, 0x20B00001, 0x20B02001, 0x20B06301, 0x20B07B00])
+        assert Sys.turn_pop() == 0
+        while Sys.midi_pop() != 0 {}
     }
 }
 

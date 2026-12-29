@@ -39,7 +39,7 @@ test "commands survive the queue encoding" {
         .Preview { t: TRACKS - 1, pitch: 127 }, .Device { strip: MASTER, slot: SLOTS - 1, kind: 8 }, .Branch { strip: MASTER, slot: SLOTS - 1, v: BRANCHES }, .Group { strip: MASTER, slot: SLOTS - 1, v: EFFECTS }, .Clip { t: TRACKS - 1, bar: BARS - 1, v: 8 },
         .Live(8), .Source { t: MASTER, bar: BARS - 1, from: BARS }, .Scene(8), .Capture(true), .Capture(false), .CaptureAt(BARS - 1), .Launch { t: TRACKS - 1, v: 8 }, .Seek(BARS - 1), .Cycle { start: BARS - 1, end: BARS }, .Cycle { start: 0, end: 0 }, .Metronome(true), .Focus(MASTER),
         .Point { p: PARAMS - 1, at: SONG_TICKS - 1, v: FULL }, .Point { p: 0, at: 0, v: 0 }, .Unpoint { p: PARAMS - 1, at: SONG_TICKS - 1 },
-        .Touch { p: PARAMS - 1, write: true }, .Touch { p: 0, write: false }, .Untouch,
+        .Touch { p: PARAMS - 1, write: true }, .Touch { p: 0, write: false }, .Untouch, .Turn { p: PARAMS - 1, v: 0.25, rest: true }, .Turn { p: 0, v: -1.0, rest: false },
         .Region { r: REGIONS - 1, part: .Len, v: SOUND_FRAMES }, .Region { r: 0, part: .Track, v: 0 }, .Sample { t: TRACKS - 1, v: SOUNDS }, .Cut { t: TRACKS - 1, at: SOUND_FRAMES - 1, on: true }, .Cut { t: 0, at: 0, on: false }, .Began(BARS - 1), .SwapRows { a: 0, b: TRACKS - 1 }, .Setting { i: LIMIT, v: 1 },
         .InnerDepth { n: INNERS - 1, k: LEVEL, v: -0.75 }, .InnerShape { n: INNERS - 1, v: PER_NOTE }, .InnerRate { n: INNERS - 1, v: 6 },
     ]
