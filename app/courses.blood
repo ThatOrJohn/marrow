@@ -2,7 +2,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros }
 
 const LIVE_RETURN_STEP: u64 = 5
 const LIVE_REPLAY_STEP: u64 = 9
@@ -19,6 +19,13 @@ const SHAPE_STEPS: [Task; 13] = [
 const SLICE_STEPS: [Task; 12] = [
     .SliceIntro, .HearLoop, .CutLoop, .HearSlices, .TrySlice, .ClearBeat, .Stutter,
     .NewTempo, .PlaceBeat, .StopPractice, .SaveIt, .SliceFinish,
+]
+
+/// Where the macros lesson opens the macros.
+const MACROS_STEP: u64 = 4
+const MACRO_STEPS: [Task; 10] = [
+    .MacroIntro, .AddPair, .GroupPair, .LowerCutoff, .OpenMacros, .AssignMacro, .TurnMacro,
+    .StopPractice, .SaveIt, .MacroFinish,
 ]
 
 const RECORD_STEPS: [Task; 8] = [
@@ -74,7 +81,7 @@ pub struct Listing {
 ///
 /// A new lesson needs a `Course`, an entry here, and its steps in `Course.count` and `Lesson.current`. Without a song of
 /// its own in `Course.song`, it starts from the practice song.
-pub const COURSES: [Listing; 10] = [
+pub const COURSES: [Listing; 11] = [
     Listing {
         course: .First, id: "first", title: "Make your first song", folder: "First song.osso", bookmark: ".first-song-step"
         goal: "Write a beat and melody, arrange them and mix."
@@ -125,6 +132,11 @@ pub const COURSES: [Listing; 10] = [
         goal: "Cut up a drum loop and make a new beat from it."
         needs: "Drum loop ready to slice", color: 0xE8C15A
     }
+    Listing {
+        course: .Macros, id: "macros", title: "Macros", folder: "Macros.osso", bookmark: ".macros-step"
+        goal: "Turn two knobs with one, in opposite directions."
+        needs: "Drums and bass ready to play", color: 0xFFB454
+    }
 ]
 
 fn Course.place(c: Course) -> u64 {
@@ -150,6 +162,7 @@ fn Course.count(c: Course) -> u64 {
         .Performance => LIVE_STEPS.len()
         .Shaping => SHAPE_STEPS.len()
         .Slicing => SLICE_STEPS.len()
+        .Macros => MACRO_STEPS.len()
     }
 }
 
@@ -165,6 +178,7 @@ fn Lesson.current(l: Lesson) -> Task {
         .Performance => LIVE_STEPS[l.step]
         .Shaping => SHAPE_STEPS[l.step]
         .Slicing => SLICE_STEPS[l.step]
+        .Macros => MACRO_STEPS[l.step]
     }
 }
 
@@ -192,7 +206,7 @@ fn practice_song() -> engine.Project {
 }
 
 /// The song that a course starts from.
-fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else { practice_song() } }
+fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else if c == .Macros { macro_song() } else { practice_song() } }
 
 /// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
 fn beat_song() -> engine.Project {
@@ -256,6 +270,8 @@ fn bookmark_lesson(mut s: State) needs { std.sys.Fs } {
     } catch { _ => warn(mut s, "Couldn't remember this step. Learn can still use the saved song.") }
 }
 
+/// Goes to where the player was. It can select another track, but leaves `s.focus` alone, so that `update` still tells
+/// the engine which one: the engine plays the keyboard there, and reports its modulators and macros.
 fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
     if course == .First {
         begin_lesson(mut s)
@@ -272,7 +288,6 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         let step: u64 = 0
         if s.track_of(engine.AUDIO) is .Some(t) {
             s.track = t
-            s.focus = t
             s.page = .Notes
             step = if s.has_take() { 4 } else { 2 }
         }
@@ -297,13 +312,17 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
     if course == .Shaping && s.lesson is .Some(l) && l.step >= 7 { s.page = .Mixer }
     if course == .Slicing && s.track_of(engine.SAMPLER) is .Some(t) {
         s.track = t
-        s.focus = t
         s.page = .Notes
         if s.sliced() {
             s.pattern[t] = BEAT_PATTERN
             s.slice_lane = true
         }
         show_notes(mut s)
+    }
+    if course == .Macros && s.track_of(BASS) is .Some(t) {
+        s.track = t
+        // The steps after they are opened need them on show.
+        if s.lesson is .Some(l) && l.step > MACROS_STEP { s.macros = s.pair_group() }
     }
     if course == .Arranging {
         s.page = .Arrange
@@ -313,7 +332,6 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         s.page = if course == .Automation { .Automate } else if course == .Mixing { .Mixer } else { s.page }
         if s.track_of(STRINGS) is .Some(t) {
             s.track = t
-            s.focus = t
             s.knob = engine.param(t, 0, 0)
         }
     }
@@ -342,6 +360,7 @@ priv fn practice_trace(task: Task) -> bool {
         .Darken | .Swell | .Ring | .AddChorus => true
         .AddEq | .FindMud | .CutMud | .AddSqueeze | .EvenOut | .GroupStrings | .GroupBells | .MoveGroup => true
         .CutLoop | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => true
+        .AddPair | .GroupPair | .LowerCutoff | .AssignMacro | .TurnMacro => true
         .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
     }

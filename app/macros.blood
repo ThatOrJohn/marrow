@@ -11,7 +11,7 @@ pub fn group_name(p: engine.Project, strip: u64, group: u64) -> str {
 /// "Macro 1", or nothing if control `p` isn't a macro of a group that is there.
 fn macro_name(p: engine.Project, at: u64) -> str {
     let .Some((group, k)) = engine.macro_at(at) else { return "" }
-    if p.find_group(engine.strip_of(at), group) is .Some(_) { "Macro ${k + 1}" } else { "" }
+    if p.find_group(engine.strip_of(at), group) is .Some(_) { "${MACRO} ${k + 1}" } else { "" }
 }
 
 /// Shows a group's macros, or goes back to the song's modulators.
@@ -39,7 +39,7 @@ fn refusal(s: State, x: Source, p: u64) -> str {
     if x is .Macro(at) {
         let .Some((group, _)) = engine.macro_at(at) else { return "" }
         "Not in this macro's group: ${s.lane_title(p)}. Use the knobs that aren't grey, on ${group_name(s.song, engine.strip_of(at), group)}."
-    } else { "A modulator inside a device only moves that device's own knobs. Click Done first to turn this one." }
+    } else { "A modulator inside a device only moves that device's own knobs. Click ${DONE} first to turn this one." }
 }
 
 /// A knob low enough for the row, with its name and value beside it, and the button that assigns knobs to it.
@@ -51,8 +51,9 @@ priv fn macro_card(mut v: ui.View<Msg>, s: State, p: u64, k: u64) {
         bg: .Some(ink(PANEL)), gradient: faceplate(rgb, 0.08), radius: 9.0, pad: ui.Insets.all(12.0)
         border_w: 1.0, border: .Some(ink(if armed { rgb } else { PANEL }))
     })
+    let aim = v.style(if s.aims_at(.KnobDown(p)) { ui.Style { border_w: 2.0, border: .Some(ink(AIM)), radius: 6.0 } } else { ui.Style {} })
     v.row("m$k", ui.Box { w: .Fixed(228.0), gap: 6.0, align: .Center, style: st }) { mut v =>
-        v.row("k$p", ui.Box { w: .Fixed(118.0), h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+        v.row("k$p", ui.Box { w: .Fixed(118.0), h: .Fixed(28.0), gap: 8.0, align: .Center, style: aim }) { mut v =>
             let value = s.reads(p)
             v.canvas("dial", ui.Size { w: 28.0, h: 28.0 }) { mut c, _ =>
                 let mid = ui.canvas.Pt.new(14.0, 14.0)
@@ -76,14 +77,14 @@ priv fn macro_card(mut v: ui.View<Msg>, s: State, p: u64, k: u64) {
                 c.line(ui.canvas.Pt.new(14.0 + 2.0 * std.f32.cos(a), 14.0 + 2.0 * std.f32.sin(a)), ui.canvas.Pt.new(14.0 + 7.5 * std.f32.cos(a), 14.0 + 7.5 * std.f32.sin(a)), ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) })
             }
             v.decorative()
-            v.text("name", "Macro ${k + 1}", v.style(words(11.0, ui.FACE_MEDIUM, DIM)))
+            v.text("name", "${MACRO} ${k + 1}", v.style(words(11.0, ui.FACE_MEDIUM, DIM)))
             v.decorative()
             v.text("value", readout(s, p), v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(by) { if can_reach(s.song, by, p) { source_ink(by) } else { DIM } } else { rgb })))
             v.decorative()
         }
         knob_control(mut v, s, p, "k$p")
         v.space()
-        chip(mut v, s, "arm", if armed { "Done" } else { "Assign" }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
+        chip(mut v, s, "arm", if armed { DONE } else { ASSIGN }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
         v.describe(if armed { ui.SELECTED } else { 0u8 }, if armed { "Done assigning Macro ${k + 1}" } else { "Assign Macro ${k + 1}" })
     }
 }

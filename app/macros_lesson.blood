@@ -1,0 +1,163 @@
+/// The macros lesson's song and how its steps are judged. The words are in `app/lesson.blood`.
+namespace app
+
+const FILTER: u64 = 1
+const DRIVE: u64 = 2
+
+/// Drums and a bass on plain instruments. Nothing else moves a knob, so whatever the player hears is the macro.
+fn macro_song() -> engine.Project {
+    let from = engine.loop_song()
+    let p = engine.Project.empty()
+    p.tempo = from.tempo
+    p.key = from.key
+    for t in 0..2u64 {
+        for cmd in p.add_track(t, from.device(t, 1)) { p.apply(cmd) }
+        let at = engine.clip_slot(t, 0)
+        p.apply(.Length { at, bars: from.bars[at] })
+        for n in from.notes[at] { p.apply(.Note { at, n }) }
+        for bar in 0..LOOP_BARS { p.apply(.Clip { t, bar, v: 1 }) }
+    }
+    p
+}
+
+/// Whether a group's macros can be on show. A lesson takes their row, so there only the lesson about them makes
+/// room for both, on Arrange, where the few tracks of its song leave space.
+fn State.macros_fit(s: State) -> bool {
+    let .Some(l) = s.lesson else { return true }
+    l.course == .Macros && s.page == .Arrange
+}
+
+/// How high the track list and the timeline are. They give up a row for the macros under the lesson.
+fn State.middle_h(s: State) -> f32 {
+    if s.lesson is .Some(_) && s.macros is .Some(_) && s.macros_fit() { MIDDLE_H - MODS_H - s.root_gap() } else { MIDDLE_H }
+}
+
+/// The track with the bass, and the slots of its filter and its drive.
+priv fn State.pair(s: State) -> Option<(u64, u64, u64)> {
+    let .Some((t, filter)) = s.effect_at(BASS, FILTER) else { return .None }
+    let .Some((_, drive)) = s.effect_at(BASS, DRIVE) else { return .None }
+    .Some((t, filter, drive))
+}
+
+/// The group that the filter and the drive share, if they do.
+fn State.pair_group(s: State) -> Option<u64> {
+    let .Some((t, filter, drive)) = s.pair() else { return .None }
+    let group = s.song.group_of(t, filter)
+    if group > 0 && group == s.song.group_of(t, drive) { .Some(group) } else { .None }
+}
+
+/// The first macro of that group.
+priv fn State.pair_macro(s: State) -> Option<u64> {
+    let .Some((t, _, _)) = s.pair() else { return .None }
+    let .Some(group) = s.pair_group() else { return .None }
+    .Some(engine.macro(t, group, 0))
+}
+
+/// How far the first macro turns the filter's Cutoff and the drive's Drive.
+priv fn State.pair_reach(s: State) -> (f32, f32) {
+    let .Some((t, filter, drive)) = s.pair() else { return (0.0, 0.0) }
+    (s.song.macro_reach(engine.param(t, filter, 0), 0), s.song.macro_reach(engine.param(t, drive, 0), 0))
+}
+
+fn State.macros_done(s: State, task: Task) -> bool {
+    match task {
+        .AddPair => s.pair() is .Some(_)
+        .GroupPair => s.pair_group() is .Some(_)
+        .LowerCutoff => {
+            let .Some((t, filter)) = s.effect_at(BASS, FILTER) else { return false }
+            s.song.params[engine.param(t, filter, 0)] <= 0.28
+        }
+        .OpenMacros => s.track_of(BASS) == .Some(s.track) && s.pair_group() is .Some(group) && s.macros == .Some(group) && s.macros_fit()
+        .AssignMacro => {
+            let (cutoff, drive) = s.pair_reach()
+            s.pair_group() is .Some(_) && cutoff >= 0.4 && drive <= -0.15 && s.armed is .None
+        }
+        .TurnMacro => {
+            let .Some(m) = s.pair_macro() else { return false }
+            s.song.params[m] >= 0.7
+        }
+        _ => false
+    }
+}
+
+/// What the lesson's button or knob sends, once nothing is in the way.
+fn State.macros_aim(s: State, task: Task) -> Option<Msg> {
+    let .Some(t) = s.track_of(BASS) else { return .None }
+    if task == .AddPair { return .Some(.InsertEffect(if s.effect_at(BASS, FILTER) is .None { FILTER } else { DRIVE })) }
+    if task == .LowerCutoff {
+        let .Some((_, slot)) = s.effect_at(BASS, FILTER) else { return .None }
+        return .Some(.KnobDown(engine.param(t, slot, 0)))
+    }
+    let .Some((_, filter, drive)) = s.pair() else { return .None }
+    if task == .GroupPair {
+        // Whichever comes second has the button.
+        let slot = std.num.max(filter, drive)
+        let card: Pick = .Slot { strip: t, slot }
+        return .Some(if s.picking == .Some(card) { .GroupBack { slot } } else { .Ask(card) })
+    }
+    let .Some(m) = s.pair_macro() else { return .None }
+    match task {
+        .OpenMacros => .Some(.LookAtMacros { group: s.pair_group() ?? 0 })
+        .AssignMacro => {
+            let (cutoff, amount) = s.pair_reach()
+            // A drag can pass what is enough on its way to what the step asks for. The outline waits for the release.
+            if s.armed is .Some(_) && s.gesture is .Knob { p, .. } {
+                if p == engine.param(t, filter, 0) || p == engine.param(t, drive, 0) { return .Some(.KnobDown(p)) }
+            }
+            if s.armed is .None { .Some(.Arm(.Macro(m))) }
+            else if cutoff < 0.4 { .Some(.KnobDown(engine.param(t, filter, 0))) }
+            else if amount > -0.15 { .Some(.KnobDown(engine.param(t, drive, 0))) }
+            else { .Some(.Arm(.Macro(m))) }
+        }
+        .TurnMacro => .Some(.KnobDown(m))
+        _ => .None
+    }
+}
+
+fn State.macros_detour(s: State, task: Task) -> Option<(Msg, str)> {
+    if instrument_of(task) != BASS { return .None }
+    let .Some(t) = s.track_of(BASS) else { return .Some((.Undo, "The ${BASS_NAME} track isn't there. Press ${UNDO} until it comes back.")) }
+    if s.track != t { return .Some((.Track(t), "Press ${BASS_NAME} in the track list to see its effects in the rack.")) }
+    let grouping = false
+    if task == .GroupPair && s.pair() is .Some((_, filter, drive)) {
+        let late = std.num.max(filter, drive)
+        if late - std.num.min(filter, drive) > 1 { return .Some((.Undo, "Another effect is between ${FILTER_NAME} and ${DRIVE_NAME}. Press ${UNDO} until they are side by side.")) }
+        grouping = s.picking == .Some(.Slot { strip: t, slot: late })
+    }
+    if s.picking is .Some(_) && !grouping { return .Some((.Cancel, "Press Close to see the rack again.")) }
+    let row = task == .OpenMacros || task == .AssignMacro || task == .TurnMacro
+    if (row || s.armed is .Some(_)) && s.page != .Arrange { return .Some((.Show(.Arrange), "There is only room for the macros on one page. Press ${ARRANGE}.")) }
+    if task == .GroupPair && s.pair() is .None { return .Some((.LastStep, "An effect is missing. Press ${BACK} to add it.")) }
+    if task == .LowerCutoff && s.effect_at(BASS, FILTER) is .None { return .Some((.LastStep, "The ${FILTER_NAME} isn't there. Press ${BACK} until the lesson asks you to add it.")) }
+    if row {
+        let .Some(group) = s.pair_group() else { return .Some((.LastStep, "${FILTER_NAME} and ${DRIVE_NAME} aren't in a group. Press ${BACK} until the lesson asks you to group them.")) }
+        if task != .OpenMacros && s.macros != .Some(group) { return .Some((.LookAtMacros { group }, "Press ${MACROS_NAME} on the line above the rack to see them.")) }
+    }
+    if s.armed is .Some(x) {
+        if task != .AssignMacro { return .Some((.Arm(x), "Knobs are still being assigned. Press ${DONE} first.")) }
+        if s.pair_macro() is .Some(m) { if x != .Macro(m) { return .Some((.Arm(.Macro(m)), "This is another macro. Press ${ASSIGN} beside ${MACRO} 1.")) } }
+    }
+    if (task == .LowerCutoff || task == .TurnMacro) && !s.playing { return .Some((.TogglePlay, "Press ${PLAY} to hear the change as you make it.")) }
+    .None
+}
+
+/// A knob that was dragged the wrong way, or before anything was being assigned.
+fn State.macros_warning(s: State, task: Task) -> Option<str> {
+    if task != .AssignMacro || s.step_done() || !(s.gesture is .None) { return .None }
+    let (cutoff, drive) = s.pair_reach()
+    if cutoff < 0.0 { return .Some("The macro would close the filter. Drag ${FILTER_CUTOFF_NAME} up until it reads about +60.") }
+    if drive > 0.0 { return .Some("The macro would add drive. Drag ${DRIVE_KNOB_NAME} down until it reads about -30.") }
+    if s.armed is .None && s.effect_at(BASS, FILTER) is .Some((t, slot)) && s.song.params[engine.param(t, slot, 0)] > 0.4 {
+        return .Some("${FILTER_CUTOFF_NAME} itself has moved. Press ${UNDO}, then press ${ASSIGN} before you drag it.")
+    }
+    .None
+}
+
+/// How far `follow_step` drags knob `p`, in points.
+fn State.lesson_drag(s: State, p: u64) -> f32 {
+    match s.task() {
+        .Some(.AssignMacro) => if s.effect_at(BASS, FILTER) is .Some((t, slot)) && p == engine.param(t, slot, 0) { 96.0 } else { -48.0 }
+        .Some(.TurnMacro) => 160.0
+        _ => -30.0
+    }
+}

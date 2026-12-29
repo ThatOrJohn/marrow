@@ -390,10 +390,13 @@ fn track_count(p: engine.Project) -> u64 {
     count
 }
 
+/// The space between the rows of the window. The expanded footer needs some of it.
+fn State.root_gap(s: State) -> f32 { if s.quick_help { 4.0 } else { 11.0 } }
+
 /// Leave a row for the master and pattern controls. Automation has one compact reference lane.
 fn State.row_height(s: State) -> f32 {
     let count = std.num.clamp(track_count(s.song), 1, ROWS)
-    std.num.min(64.0, (MIDDLE_H - 24.0 - HEAD_H - 30.0) / count.to_f32())
+    std.num.min(64.0, (s.middle_h() - 24.0 - HEAD_H - 30.0) / count.to_f32())
 }
 
 fn switches(mut v: ui.View<Msg>, s: State, strip: u64) {
@@ -1055,12 +1058,12 @@ priv fn path(mut v: ui.View<Msg>, s: State) {
                         if i > slot { step_sign(mut v, s, i, dim) }
                         stop(mut v, s, i, i >= first && i < end)
                     }
-                    // The tutorial takes the place of what this would show.
-                    if s.lesson is .None {
+                    // Most lessons take the place of what this would show.
+                    if s.macros_fit() {
                         let group = s.song.group_of(s.track, slot)
                         let lit: Option<u32> = if s.macros == .Some(group) { .Some(MASTER_INK) } else if s.song.macros_push(s.track, group) { .Some(MACRO_INKS[0]) } else { .None }
                         // A full rack leaves less room.
-                        dot(mut v, s, "macros", if last > 9 { "M" } else { "Macros" }, if last > 9 { 18.0 } else { 46.0 }, lit, .LookAtMacros { group })
+                        dot(mut v, s, "macros", if last > 9 { "M" } else { MACROS_NAME }, if last > 9 { 18.0 } else { 46.0 }, lit, .LookAtMacros { group })
                         v.describe(if s.macros == .Some(group) { ui.SELECTED } else { 0u8 }, "Macros of ${group_name(s.song, s.track, group)}")
                     }
                 }
@@ -1109,7 +1112,7 @@ priv fn shelf(mut v: ui.View<Msg>, s: State, slot: u64, new: bool) {
         if new { return }
         let grouped = s.song.group_of(s.track, slot)
         if slot > 2 && slot <= s.song.last_effect(s.track) && (grouped == 0 || grouped != s.song.group_of(s.track, slot - 1)) {
-            chip(mut v, s, "group", "Group with ${effect_name(s.song, s.track, slot - 1)}", 142.0, .None, .GroupBack { slot })
+            chip(mut v, s, "group", "${GROUP_WITH} ${effect_name(s.song, s.track, slot - 1)}", 142.0, .None, .GroupBack { slot })
         }
         if slot > 1 && grouped > 0 {
             chip(mut v, s, "ungroup", "Ungroup", 70.0, .None, .Ungroup { slot })
@@ -1232,7 +1235,7 @@ priv fn modulator(mut v: ui.View<Msg>, s: State, x: Source, now: f32, shape: u64
         // The kick follower and the draw have no rate: the kick and the notes set it.
         if shape != 5 && shape != engine.PER_NOTE { chip(mut v, s, "rate", engine.RATE_NAMES[rate], 60.0, .None, .Edit(next_rate)) }
         v.space()
-        chip(mut v, s, "arm", if armed { "Done" } else { "Assign" }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
+        chip(mut v, s, "arm", if armed { DONE } else { ASSIGN }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
     }
 }
 
@@ -1615,7 +1618,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
     let root = v.style(ui.Style { bg: .Some(ink(BG)), pad: ui.Insets.all(14.0) })
     // Five gaps give the expanded footer 35 extra points without shrinking any editor.
-    v.col("root", ui.Box { h: .Fill, gap: if s.quick_help { 4.0 } else { 11.0 }, style: root }) { mut v =>
+    v.col("root", ui.Box { h: .Fill, gap: s.root_gap(), style: root }) { mut v =>
         let cmd = ui.Mods { cmd: true }
         v.key(.Char { ch: '1' }, cmd, .Show(.Arrange))
         v.key(.Char { ch: '2' }, cmd, .Show(.Notes))
@@ -1731,7 +1734,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         transport(mut v, s)
         if s.page == .Mixer { mixer(mut v, s) } else {
             let extra = if (s.page == .Arrange && s.lesson is .None) || s.roll_grows() { std.num.max(0.0, v.height() - WIN_H) } else { 0.0 }
-            v.row("middle", ui.Box { h: .Fixed(MIDDLE_H + extra), gap: 12.0 }) { mut v =>
+            v.row("middle", ui.Box { h: .Fixed(s.middle_h() + extra), gap: 12.0 }) { mut v =>
                 tracks(mut v, s)
                 if s.page == .Live {
                     live_grid(mut v, s)
@@ -1747,6 +1750,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
         }
         if s.teaching is .Some(p) { teach_row(mut v, s, p) } else if s.lesson is .Some(l) { lesson_strip(mut v, s, l) } else { modulators(mut v, s) }
+        // Under the lesson, not in its place.
+        if s.lesson is .Some(_) && s.macros is .Some(_) && s.macros_fit() { modulators(mut v, s) }
         path(mut v, s)
         rack(mut v, s)
         let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
@@ -1765,9 +1770,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.teaching is .Some(_) {
             "${teach_words(s)} Escape cancels."
         } else if s.armed is .Some(.Inner(_)) {
-            "Drag a knob on the same card to set how far this modulator moves it. Fall and Per note follow the track's notes. Click Done when you're finished."
+            "Drag a knob on the same card to set how far this modulator moves it. Fall and Per note follow the track's notes. Click ${DONE} when you're finished."
         } else if s.armed is .Some(_) {
-            (if s.armed is .Some(.Macro(_)) { "Drag a knob that isn't grey: up to add, down to take away. The knob itself stays put until you turn the macro. Then click Done." } else { "Drag any knob to set how far this modulator moves it. Click Done when you're finished." })
+            (if s.armed is .Some(.Macro(_)) { "Drag a knob that isn't grey: up to add, down to take away. The knob itself stays put until you turn the macro. Then click ${DONE}." } else { "Drag any knob to set how far this modulator moves it. Click ${DONE} when you're finished." })
         } else if s.page == .Live {
             "1–8 launch scenes. Pads loop the bars above with their automation. Yellow waits for the next bar. W writes knobs."
         } else if s.page == .Mixer {

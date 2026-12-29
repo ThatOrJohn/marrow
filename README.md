@@ -111,7 +111,7 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 
 ## Learn
 
-**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **9** to open a lesson from the keyboard, or **0** for the tenth.
+**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **9** to open a lesson from the keyboard, or **0** for the tenth. Later ones open with their button.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
@@ -123,6 +123,7 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 - **Live Performance** takes 13 steps. Launch one pad, switch whole scenes and capture the change from scene 2 to scene 3. Play it back in Song mode and save your take.
 - **EQ, Compression & Buses** takes 13 steps. Cut the crowded part of the strings with Bell EQ, even out the drums with Squeeze, then send the strings and bells to Bus A and move them on one fader.
 - **Slice a Loop** takes 12 steps. Hear a drum loop drift from the beat, slice it into time, repeat one of its claps, change the tempo and put your new beat in the song. Osso makes the loop itself, so you don't need one.
+- **Macros** takes 10 steps. Group a filter and a drive on the bass, then make one knob that opens the filter as the drive backs off.
 
 Each lesson has its own practice song in `Music/Osso`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 

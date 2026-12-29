@@ -38,6 +38,15 @@ const EXPORT_WAV: str = "Export WAV"
 const SLICE_LOOP: str = "Slice"
 /// The lane under the notes that shows the whole loop.
 const SLICES: str = "Slices"
+/// Shows the macros of a group.
+const MACROS_NAME: str = "Macros"
+/// One of them, before its number.
+const MACRO: str = "Macro"
+/// Chooses what a macro or a modulator turns, and what the same button says until that is finished.
+const ASSIGN: str = "Assign"
+const DONE: str = "Done"
+/// Before the name of the effect it groups with.
+const GROUP_WITH: str = "Group with"
 /// What stands beside the tempo.
 const BPM: str = "BPM"
 
@@ -54,6 +63,8 @@ const LEAD_NAME: str = engine.INSTRUMENT_NAMES[4]
 const BELLS_NAME: str = engine.INSTRUMENT_NAMES[BELLS]
 const AUDIO_NAME: str = engine.INSTRUMENT_NAMES[engine.AUDIO]
 const SAMPLER_NAME: str = engine.INSTRUMENT_NAMES[engine.SAMPLER]
+const FILTER_NAME: str = engine.EFFECT_NAMES[FILTER]
+const DRIVE_NAME: str = engine.EFFECT_NAMES[DRIVE]
 const CHORUS_NAME: str = engine.EFFECT_NAMES[CHORUS]
 const ECHO_NAME: str = engine.EFFECT_NAMES[ECHO]
 const REVERB_NAME: str = engine.EFFECT_NAMES[5]
@@ -62,6 +73,9 @@ const BELL_EQ_NAME: str = engine.EFFECT_NAMES[BELL_EQ]
 const CUTOFF_NAME: str = engine.knob_name(0, 1, STRINGS, 0)
 const RELEASE_NAME: str = engine.knob_name(0, 1, STRINGS, 3)
 const ATTACK_NAME: str = engine.knob_name(0, 1, STRINGS, 4)
+/// The knobs on a Filter and a Drive.
+const FILTER_CUTOFF_NAME: str = engine.knob_name(0, 2, FILTER, 0)
+const DRIVE_KNOB_NAME: str = engine.knob_name(0, 2, DRIVE, 0)
 const FREQ_NAME: str = engine.knob_name(0, 2, BELL_EQ, 0)
 const GAIN_NAME: str = engine.knob_name(0, 2, BELL_EQ, 1)
 const AMOUNT_NAME: str = engine.knob_name(0, 2, SQUEEZE, 0)

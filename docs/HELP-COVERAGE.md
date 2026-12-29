@@ -9,7 +9,7 @@ The plan for keeping Quick Help and lessons complete as Osso changes, and for fi
 | 3 | **[Starter]** Shared names for controls | Done | 2 |
 | 4 | **[Starter]** Room for more lessons in Learn | Done | 1 |
 | 5 | **[Core]** A lesson on slicing a loop | Done | 4 |
-| 6 | **[Starter]** A lesson on macros | To do | 4, and 5 as the pattern |
+| 6 | **[Starter]** A lesson on macros | Done | 4, and 5 as the pattern |
 | 7 | Close the plan | To do | 2 to 6 |
 
 The main feature of 0.20.0 is a separate decision, not made yet. The [gaps document](COMMERCIAL-GAPS.md) suggests tempo-following audio and take comping.
@@ -97,15 +97,15 @@ What the next steps need to know:
 
 ## Step 6: a lesson on macros
 
-**Why:** a macro is hard to discover. It takes a group, then **Macros**, then **Assign**.
+Done. **Macros** is the eleventh lesson, with 10 steps. It was followed by hand and listened to on 2026-12-29.
 
-Start from the "Macros" section of the README, which is a tested walkthrough on the demo's bass. Use Reso and not Cutoff on the Bass card if the lesson touches it, because one of the demo's modulators moves that Cutoff. A practice song without modulators avoids the question.
+What the next step needs to know:
 
-**The steps,** about nine: what a macro is for; add **Filter**, then **Drive**; group them; lower the filter's **Cutoff**; open **Macros**; press **Assign** on Macro 1, drag **Cutoff** up and **Drive** down, and press **Done**; play and turn the macro from 0; stop, save and finish.
-
-Then do the same five things as in step 5, for "Turn several knobs with a macro". `app/macros_tests.blood` shows how tests reach a macro and what it turns.
-
-**Done when** the tests pass, the macro moves two knobs in opposite directions, undo reopens the assigning step, and someone has followed the lesson by hand and listened.
+- How the steps are judged, the way back and the warnings are in `app/macros_lesson.blood`. Its song is the drums and bass of the arranging lesson's loop, on plain instruments, with no modulators.
+- A lesson used to hide the **Macros** button and the macros' row. `State.macros_fit` now lets this lesson show both, on Arrange only. The timeline gives up a row for it, through `State.middle_h`, so the window stays the same height.
+- Closing the macros or leaving Arrange doesn't undo any work. The lesson outlines the way back.
+- It has no number key, because only ten lessons have one.
+- `State.lesson_drag` tells `follow_step` how far to drag a knob, and which way.
 
 ## Step 7: close the plan
 

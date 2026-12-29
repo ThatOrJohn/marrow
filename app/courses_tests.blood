@@ -496,12 +496,13 @@ test "the Learn screen has room for twelve lessons" {
 }
 
 test "the lesson list keeps the names that players' files have" {
-    let kept: [(Course, str, str); 10] = [
+    let kept: [(Course, str, str); 11] = [
         (.First, "h/First song.osso", "f/.first-song-step"), (.Recording, "h/Recording audio.osso", "f/.recording-step")
         (.Automation, "h/Automation.osso", "f/.automation-step"), (.Mixing, "h/Mixing.osso", "f/.mixing-step")
         (.Beats, "h/Beats and rhythm.osso", "f/.beats-step"), (.Sound, "h/Sound design.osso", "f/.sound-step")
         (.Arranging, "h/Arrangement.osso", "f/.arrangement-step"), (.Performance, "h/Live performance.osso", "f/.live-step")
-        (.Shaping, "h/EQ and buses.osso", "f/.eq-step"), (.Slicing, "h/Slicing.osso", "f/.slicing-step"),
+        (.Shaping, "h/EQ and buses.osso", "f/.eq-step"), (.Slicing, "h/Slicing.osso", "f/.slicing-step")
+        (.Macros, "h/Macros.osso", "f/.macros-step"),
     ]
     for (course, folder, marker) in kept { assert course.folder("h") == folder && course.marker("f") == marker }
     // A course that isn't listed would get the first one's place.
@@ -1043,5 +1044,231 @@ test "the slicing lesson makes its loop again if it is missing, and never over a
         let odd = reopened(.Slicing)
         assert std.sys.Fs.read(file)? == [1, 2, 3] && !odd.notice.is_empty()
         while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the macros lesson turns two knobs in opposite directions, and undo reopens its steps" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Macros)
+        let start = s.song.clone()
+        assert s.task() == .Some(.MacroIntro) && s.song.valid() && s.song.length() == 4 && !s.dirty
+        assert s.track == 1 && s.song.device(1, 1) == BASS && s.song.last_effect(1) == 1
+        act(mut s, [.NextStep, .Track(0)])
+        assert s.task() == .Some(.AddPair) && s.aims_at(.Track(1))
+        act(mut s, [.Track(1)])
+        assert s.aims_at(.InsertEffect(FILTER))
+        act(mut s, [.InsertEffect(FILTER)])
+        assert !s.step_done() && s.aims_at(.InsertEffect(DRIVE))
+        act(mut s, [.InsertEffect(DRIVE)])
+        assert s.step_done()
+        act(mut s, [.Undo])
+        assert !s.step_done()
+        act(mut s, [.Redo, .NextStep])
+        let (cutoff, amount) = (engine.param(1, 2, 0), engine.param(1, 3, 0))
+        assert s.task() == .Some(.GroupPair) && s.aims_at(.Ask(.Slot { strip: 1, slot: 3 }))
+        // The filter's own card has no button for it.
+        act(mut s, [.Ask(.Slot { strip: 1, slot: 2 })])
+        assert s.aims_at(.Cancel)
+        act(mut s, [.Cancel, .Ask(.Slot { strip: 1, slot: 3 })])
+        assert s.aims_at(.GroupBack { slot: 3 })
+        act(mut s, [.GroupBack { slot: 3 }])
+        assert s.step_done()
+        act(mut s, [.Undo])
+        assert !s.step_done()
+        act(mut s, [.Redo, .Ask(.Slot { strip: 1, slot: 3 }), .NextStep])
+        assert s.task() == .Some(.LowerCutoff) && s.aims_at(.Cancel)
+        act(mut s, [.Cancel])
+        assert s.aims_at(.TogglePlay)
+        act(mut s, [.TogglePlay])
+        // The bass has a Cutoff too, which doesn't count.
+        act(mut s, [.KnobDown(engine.param(1, 1, 0)), .DragTo(-60.0), .Release])
+        assert !s.step_done()
+        act(mut s, [.Undo])
+        drag_knob(mut s, cutoff, 0.2)
+        assert s.step_done()
+        act(mut s, [.Undo])
+        assert !s.step_done()
+        act(mut s, [.Redo, .NextStep, .Save])
+        assert lesson_label(.Macros, "home") == "Resume  ·  5 / 10"
+
+        // Another lesson in between, and the next day.
+        assert reopened(.Mixing).task() == .Some(.MixIntro)
+        let b = reopened(.Macros)
+        let m = engine.macro(1, 1, 0)
+        assert b.task() == .Some(.OpenMacros) && b.song == s.song && b.track == 1 && b.macros is .None
+        act(mut b, [.Show(.Notes)])
+        assert b.aims_at(.Show(.Arrange))
+        act(mut b, [.Show(.Arrange)])
+        assert b.aims_at(.LookAtMacros { group: 1 })
+        act(mut b, [.LookAtMacros { group: 1 }])
+        assert b.step_done()
+        act(mut b, [.NextStep])
+        assert b.task() == .Some(.AssignMacro) && b.aims_at(.Arm(.Macro(m)))
+        // Dragged too early, the knob itself moves, and the lesson says so.
+        act(mut b, [.KnobDown(cutoff), .DragTo(96.0), .Release])
+        assert !b.step_done() && b.lesson_warning() is .Some(_)
+        act(mut b, [.Undo, .Arm(.Macro(engine.macro(1, 1, 1)))])
+        assert b.aims_at(.Arm(.Macro(m)))
+        act(mut b, [.Arm(.Macro(m))])
+        assert b.aims_at(.KnobDown(cutoff)) && b.lesson_warning() is .None
+        act(mut b, [.KnobDown(cutoff), .DragTo(-40.0), .Release])
+        assert b.lesson_warning() is .Some(_)
+        act(mut b, [.Undo, .KnobDown(cutoff), .DragTo(70.0)])
+        // Far enough already, but the hand is still on it.
+        assert b.aims_at(.KnobDown(cutoff))
+        act(mut b, [.DragTo(96.0), .Release])
+        assert !b.step_done() && b.aims_at(.KnobDown(amount))
+        act(mut b, [.KnobDown(amount), .DragTo(-48.0), .Release])
+        assert readout(b, cutoff) == "+60" && readout(b, amount) == "-30"
+        // Done is part of it.
+        assert !b.step_done() && b.aims_at(.Arm(.Macro(m)))
+        act(mut b, [.Arm(.Macro(m))])
+        assert b.step_done() && b.song.params[cutoff] == s.song.params[cutoff] && b.song.params[amount] == s.song.params[amount]
+        act(mut b, [.Undo])
+        assert !b.step_done()
+        act(mut b, [.Redo, .NextStep, .Save])
+        assert lesson_label(.Macros, "home") == "Resume  ·  7 / 10"
+
+        let c = reopened(.Macros)
+        assert c.task() == .Some(.TurnMacro) && c.song == b.song && c.macros == .Some(1) && c.aims_at(.TogglePlay)
+        act(mut c, [.TogglePlay, .LookAtMacros { group: 1 }])
+        assert c.aims_at(.LookAtMacros { group: 1 })
+        // Still assigning, a drag wouldn't turn the macro.
+        act(mut c, [.LookAtMacros { group: 1 }, .Arm(.Macro(m))])
+        assert c.aims_at(.Arm(.Macro(m)))
+        act(mut c, [.Arm(.Macro(m))])
+        drag_knob(mut c, m, 1.0)
+        assert c.step_done() && c.song.params[m] == 1.0
+        act(mut c, [.Undo])
+        assert !c.step_done()
+        // Without its group there is no macro, and the lesson leads back.
+        act(mut c, [.Ungroup { slot: 3 }])
+        assert c.aims_at(.LastStep)
+        act(mut c, [.Undo, .LookAtMacros { group: 1 }])
+        drag_knob(mut c, m, 1.0)
+        act(mut c, [.NextStep])
+        assert c.task() == .Some(.StopPractice)
+        press_on(mut c)
+        act(mut c, [.NextStep, .Save, .NextStep])
+        assert c.task() == .Some(.MacroFinish) && lesson_label(.Macros, "home") == "Review" && c.song.valid()
+        assert c.song.notes == start.notes && c.song.timeline == start.timeline
+        assert reopened(.Macros).task() == .Some(.MacroIntro) && reopened(.Macros).song == c.song
+        // Without its bookmark, the song says how far the player got.
+        std.sys.write_text("home/Macros.osso/.macros-step", "nope")?
+        assert reopened(.Macros).task() == .Some(.StopPractice)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "pressing what is outlined finishes the macros lesson" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Macros)
+        for i in 0..Course.Macros.count() {
+            let .Some(l) = s.lesson else { assert false; return }
+            assert l.step == i
+            follow_step(mut s)
+            assert s.step_done() || s.aims_at(.NextStep)
+            act(mut s, [.NextStep])
+        }
+        assert s.lesson is .None && !s.dirty && s.song.params[engine.macro(1, 1, 0)] == 1.0
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the macro in the lesson is silent at 0, and heard when it is turned" {
+    let p = macro_song()
+    for (slot, kind) in [(2u64, FILTER), (3, DRIVE)] { for c in p.install(1, slot, kind) { p.apply(c) } }
+    p.apply(.Param { p: engine.param(1, 2, 0), v: 0.2 })
+    let dull = first_bar(p)
+    for c in p.group_back(1, 3) { p.apply(c) }
+    p.apply(.MacroDepth { p: engine.param(1, 2, 0), k: 0, v: 0.6 })
+    p.apply(.MacroDepth { p: engine.param(1, 3, 0), k: 0, v: -0.3 })
+    assert apart(dull, first_bar(p)) < 0.000001
+    p.apply(.Param { p: engine.macro(1, 1, 0), v: 1.0 })
+    assert apart(dull, first_bar(p)) > 0.05
+    // The engine reports the macro, which moves the pointers on the knobs it turns.
+    let e = engine.Engine.new(p)
+    let lanes = engine.Lanes.new(p)
+    e.apply(lanes, .Focus(1))
+    e.apply(lanes, .Play(true))
+    let out: Vec<f32> = Vec.filled(engine.BLOCK * 2, 0.0)
+    for _ in 0..200u64 { e.render(lanes, mut out) }
+    assert e.shown_macro(0) > 0.95 && e.shown_macro(1) == 0.0
+    lanes.close()
+}
+
+test "the macros lesson keeps its steps, the macros and the rack in the window" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Macros)
+        for _ in 0..4u64 { follow_step(mut s); act(mut s, [.NextStep]) }
+        let root = ui.key("root")
+        let button = root.child("path").child("g2").child("macros")
+        for help in [false, true] {
+            s.quick_help = help
+            s.macros = .None
+            let w = ui.Scene.open<Msg>(4096, WIN_W, window_h(s))
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert w.rect_of(root.child("mods")) is .None && w.rect_of(button) is .Some(_)
+            let .Some(before) = w.rect_of(root.child("rack")) else { assert false; return }
+            s.macros = .Some(1)
+            let z = ui.Scene.open<Msg>(4096, WIN_W, window_h(s))
+            z.prefer(.Instant)
+            let _ = z.step_with(s, mut sh, ui.OutlineText {}, draw)
+            let .Some(strip) = z.rect_of(root.child("lesson")) else { assert false; return }
+            let .Some(row) = z.rect_of(root.child("mods")) else { assert false; return }
+            let .Some(rack) = z.rect_of(root.child("rack")) else { assert false; return }
+            // The timeline makes the room, so the rack stays under the pointer.
+            assert strip.bottom() < row.y && row.bottom() < rack.y && (rack.y - before.y).abs() < 0.6 && rack.bottom() < window_h(s)
+        }
+        // Other lessons still have only their own strip there.
+        s.lesson = .Some(Lesson { course: .Sound, step: 2 })
+        let w = ui.Scene.open<Msg>(4096, WIN_W, window_h(s))
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.rect_of(root.child("mods")) is .None && w.rect_of(button) is .None && s.middle_h() == MIDDLE_H
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a lesson that opens on another track tells the engine which" {
+    provide { device.Sys, std.sys.MemFs } {
+        for x in COURSES {
+            for step in [0u64, x.course.count() - 2] {
+                let folder = x.course.folder("home")
+                std.sys.Fs.make_dir_all(folder)?
+                std.sys.write_text(x.course.marker(folder), "$step")?
+                let s = reopened(x.course)
+                while device.Sys.cmd_pop() != 0 {}
+                let e = engine.Engine.new(s.song)
+                let lanes = engine.Lanes.new(s.song)
+                act(mut s, [.Look])
+                while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+                assert e.focus == s.track
+                lanes.close()
+            }
+        }
+    }
+}
+
+test "turning the macro in the lesson moves what the knobs' pointers follow" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Macros)
+        while device.Sys.cmd_pop() != 0 {}
+        // Only what the window sends reaches this engine.
+        let e = engine.Engine.new(s.song)
+        let lanes = engine.Lanes.new(s.song)
+        let out: Vec<f32> = Vec.filled(engine.BLOCK * 2, 0.0)
+        for step in 0..7u64 {
+            follow_step(mut s)
+            hand_over(mut s, lanes)
+            while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+            for _ in 0..100u64 { e.render(lanes, mut out) }
+            if step == 5 { assert e.shown_macro(0) == 0.0 }
+            act(mut s, [.NextStep])
+        }
+        assert e.shown_macro(0) > 0.95
+        lanes.close()
     }
 }

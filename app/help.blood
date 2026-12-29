@@ -231,8 +231,8 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if within(s, h, mods, mut v) {
         if s.macros is .Some(_) {
             if h == mods.child("whose").child("back") { return "Song's  ·  Return to the song modulators. The macros keep working." }
-            for k in 0..engine.MACROS { if h == mods.child("m$k").child("arm") { return "Assign  ·  Click, then drag knobs in this group to set how far the macro turns each one. Down turns it the other way." } }
-            let what = "Macro  ·  One knob that turns several in its group. Assign some first, then drag this up from 0 or use arrows."
+            for k in 0..engine.MACROS { if h == mods.child("m$k").child("arm") { return "${ASSIGN}  ·  Click, then drag knobs in this group to set how far the macro turns each one. Down turns it the other way." } }
+            let what = "${MACRO}  ·  One knob that turns several in its group. Assign some first, then drag this up from 0 or use arrows."
             let .Some(group) = s.macros else { return area(s, h, false, what) }
             for k in 0..engine.MACROS {
                 let p = engine.macro(s.track, group, k)
@@ -248,7 +248,7 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
             if h == m.child("rate") { return "Rate  ·  Change how quickly the shape repeats. Longer cycles give slower changes." }
             if h == m.child("arm") { own = true }
         }
-        return area(s, h, own, "Assign  ·  Click, then drag a knob to set how far it moves. Click Done to return to normal editing.")
+        return area(s, h, own, "${ASSIGN}  ·  Click, then drag a knob to set how far it moves. Click ${DONE} to return to normal editing.")
     }
     if h == root.child("teach").child("cancel") { return "Cancel  ·  Stop waiting. The knob keeps its setting, and any controller it had. Escape does the same." }
     let path = root.child("path")
@@ -259,7 +259,7 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
             let tray = path.child("g$slot")
             if h == path.child("e$slot") { own = true }
             for i in slot..engine.SLOTS { if h == tray.child("e$i") { own = true } }
-            if h == tray.child("macros") { return "Macros  ·  Show four knobs that can each turn several of this group’s knobs at once." }
+            if h == tray.child("macros") { return "${MACROS_NAME}  ·  Show four knobs that can each turn several of this group’s knobs at once." }
         }
         return area(s, h, own, "Effect  ·  Select an effect to bring its controls into view. Arrows show signal order and + marks parallel paths.")
     }

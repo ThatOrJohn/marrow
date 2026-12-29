@@ -7,6 +7,14 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    MacroIntro
+    AddPair
+    GroupPair
+    LowerCutoff
+    OpenMacros
+    AssignMacro
+    TurnMacro
+    MacroFinish
     SliceIntro
     HearLoop
     CutLoop
@@ -144,6 +152,46 @@ pub fn State.task(s: State) -> Option<Task> {
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .MacroIntro => (
+            "Turn two knobs with one",
+            "Press ${NEXT} to build a macro: one knob that opens a filter and eases off the drive at the same time.",
+            "Some changes only sound right together. A macro makes them in one move, each as far as you decide, up or down."
+        )
+        .AddPair => (
+            "Add two effects",
+            "Under INSERT FX, at the bottom, press ${FILTER_NAME}. Then press ${DRIVE_NAME}.",
+            "${FILTER_NAME} holds back high frequencies. ${DRIVE_NAME} roughens what is left. The macro will turn a knob on each."
+        )
+        .GroupPair => (
+            "Put them in a group",
+            "Press ${DRIVE_NAME} at the top of its card, then ${GROUP_WITH} ${FILTER_NAME}.",
+            "A macro turns the knobs of one group. Once they are grouped, both names share a tray on the line above the rack."
+        )
+        .LowerCutoff => (
+            "Start with a dull sound",
+            "On the ${FILTER_NAME} card, drag ${FILTER_CUTOFF_NAME} down to about 20. The ${BASS_NAME} card has one too: leave it alone.",
+            "The macro will start from here. A dull bass leaves it plenty to open up."
+        )
+        .OpenMacros => (
+            "Open the macros",
+            "Press ${MACROS_NAME}, after ${FILTER_NAME} and ${DRIVE_NAME} on the line above the rack.",
+            "A group has four. They appear in a row below these steps, and they don’t turn anything yet."
+        )
+        .AssignMacro => (
+            "Choose what it turns",
+            "Press ${ASSIGN} beside ${MACRO} 1. Drag ${FILTER_CUTOFF_NAME} on the ${FILTER_NAME} card up to about +60, and ${DRIVE_KNOB_NAME} on the ${DRIVE_NAME} card down to about -30. Then press ${DONE}.",
+            "The numbers say how far the macro will turn each knob, and which way. The sound stays the same until you turn the macro."
+        )
+        .TurnMacro => (
+            "Turn one, hear both",
+            "Drag ${MACRO} 1 slowly up from 0 to about 100 while the song plays.",
+            "The bass gets brighter as the filter opens, and smoother as the drive backs off. Watch the white pointers on ${FILTER_CUTOFF_NAME} and ${DRIVE_KNOB_NAME}. Their numbers stay, because those are the settings that the macro starts from."
+        )
+        .MacroFinish => (
+            "One knob, two changes",
+            "Press ${FINISH}. Try ${MACRO} 2: assign other knobs on the same two cards, a little up or a little down.",
+            "You can automate a macro like any knob, so one line in ${AUTOMATE} can move a whole sound."
+        )
         .SliceIntro => (
             "Make a loop your own",
             "Press ${NEXT} to cut a drum loop into pieces, play it at another tempo and turn it into a new beat.",
@@ -637,6 +685,7 @@ fn State.track_of(s: State, kind: u64) -> Option<u64> {
 /// The instrument that a step is about, or `0`.
 fn instrument_of(task: Task) -> u64 {
     match task {
+        .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => BASS
         .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => engine.SAMPLER
         .OpenLane | .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => STRINGS
         .Darken | .Swell | .Ring | .AddChorus => STRINGS
@@ -759,6 +808,8 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
+        .MacroIntro | .MacroFinish => false
+        .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => s.macros_done(task)
         .SliceIntro | .SliceFinish => false
         .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .NewTempo => s.slicing_done(task)
         .OpenLive => s.page == .Live
@@ -834,6 +885,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     if s.lesson is .Some(l) && l.course == .Performance { return s.live_detour(task) }
     if s.lesson is .Some(l) && l.course == .Shaping { return s.shape_detour(task) }
     if s.lesson is .Some(l) && l.course == .Slicing { return s.slicing_detour(task) }
+    if s.lesson is .Some(l) && l.course == .Macros { return s.macros_detour(task) }
     if task == .Swing {
         if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see ${SWING_NAME}.")) }
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
@@ -911,7 +963,8 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
         if s.pattern[t] != 0 { return .Some("Pattern ${s.pattern[t] + 1} is chosen for ${engine.INSTRUMENT_NAMES[kind]}, so a drag writes it instead of clearing. Choose pattern 1.") }
     }
     if s.slicing_warning(task) is .Some(why) { return .Some(why.clone()) }
-    if (task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if s.macros_warning(task) is .Some(why) { return .Some(why.clone()) }
+    if (task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press ${PATTERN}.") }
@@ -943,6 +996,8 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
+        .MacroIntro | .MacroFinish => .Some(.NextStep)
+        .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => s.macros_aim(task)
         .SliceIntro | .SliceFinish => .Some(.NextStep)
         .CutLoop => .Some(.Slice)
         .TrySlice => if s.playing { .Some(.TogglePlay) } else { .None }
@@ -1073,8 +1128,8 @@ pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
         let .Some(msg) = s.lesson_aim() else { break }
         if msg == .NextStep { return }
         update(mut s, msg, mut cmds)
-        if msg is .KnobDown(_) {
-            update(mut s, .DragTo(-30.0), mut cmds)
+        if msg is .KnobDown(p) {
+            update(mut s, .DragTo(s.lesson_drag(p)), mut cmds)
             update(mut s, .Release, mut cmds)
         }
     }

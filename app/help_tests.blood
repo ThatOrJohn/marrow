@@ -708,6 +708,10 @@ test "Tab finds help on every control of a lesson" {
     s.lesson = .Some(Lesson { course: .Beats, step: 4 })
     assert comparison(s) is .Some(_)
     assert walk("A comparison", mut s) == ""
+    s = with_effects()
+    s.lesson = .Some(Lesson { course: .Macros, step: 5 })
+    s.macros = .Some(1)
+    assert walk("A lesson with macros", mut s) == ""
 }
 
 /// What the panel says with the pointer in the middle of `id`.

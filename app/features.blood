@@ -61,8 +61,8 @@ pub const FEATURES: [Feature; 62] = [
     Feature { name: "Slice a drum loop", topics: "${SLICE_LOOP}, ${SLICES}, Fewer slices, More slices, Loop fills", lesson: .Taught { course: .Slicing, step: .CutLoop } }
     Feature { name: "Draw automation", topics: "${AUTOMATE}, Automation", lesson: .Taught { course: .Automation, step: .FadeStart } }
     Feature { name: "Record knob moves and clear lanes", topics: "Write, Clear lane", lesson: .Gap }
-    Feature { name: "Move knobs with modulators", topics: "Assign, Shape, Rate, Mod, Song's", lesson: .Gap }
-    Feature { name: "Turn several knobs with a macro", topics: "Macros, Macro", lesson: .Gap }
+    Feature { name: "Move knobs with modulators", topics: "${ASSIGN}, Shape, Rate, Mod, Song's", lesson: .Gap }
+    Feature { name: "Turn several knobs with a macro", topics: "${MACROS_NAME}, ${MACRO}", lesson: .Taught { course: .Macros, step: .AssignMacro } }
     Feature { name: "Teach a MIDI controller", topics: "Learn, Cancel", lesson: .Gap }
     Feature { name: "Shape an instrument", topics: "Cutoff, Attack, Release, Filter", lesson: .Taught { course: .Sound, step: .Darken } }
     Feature { name: "Shape an instrument further", topics: "Reso, Env, Detune, Sub, Tone, Ratio, Decay, Sustain, Growl, Pick", lesson: .Gap }
