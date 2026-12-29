@@ -1,0 +1,105 @@
+namespace app
+
+/// An audio track with three clips of a ten-second sound. At 120 BPM a bar is 96000 frames. They aren't stored
+/// in the order they play, and each starts a bar into the sound.
+priv fn three_clips() -> State needs { device.Sys, std.sys.Fs } {
+    let p = engine.Project.empty()
+    for c in p.add_track(0, engine.DRUMS) { p.apply(c) }
+    for c in p.add_track(1, engine.AUDIO) { p.apply(c) }
+    p.sounds = ["hum.wav"]
+    for (i, bar) in [(0u64, 4u64), (1, 1), (2, 30)] {
+        for c in p.reshape(i, engine.Region { track: 1, at: bar * engine.BAR, from: 96000, len: 96000 }) { p.apply(c) }
+    }
+    let s = State.new(p, "song.osso")
+    s.track = 1
+    s.page = .Notes
+    s.grid = engine.BEAT
+    s.span = 16
+    s.bring([Vec.filled(960000, 0.1)])
+    s
+}
+
+test "the arrow keys choose, move and trim audio clips, and say so" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_clips()
+        let was = s.song.clone()
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.a11y.speak(tape_grid_id()).contains("3 clips")
+        let first = was.regions[0]
+        let (opt, shift) = (ui.Mods { opt: true }, ui.Mods { shift: true })
+        // Each key, what it says, the clip it leaves selected, and what the first one stored has become.
+        let steps: Vec<(ui.KeyIn, ui.Mods, str, Option<u64>, engine.Region)> = [
+            // In the order they play, whatever order they are stored in.
+            (.Down, NONE, "Clip 1 of 3, hum.wav, bar 2, beat 1, to bar 3, beat 1", .Some(1), first)
+            (.Up, NONE, "No earlier clips", .Some(1), first)
+            (.Down, NONE, "Clip 2 of 3, hum.wav, bar 5, beat 1, to bar 6, beat 1", .Some(0), first)
+            (.Down, NONE, "Clip 3 of 3, hum.wav, bar 31, beat 1, to bar 32, beat 1", .Some(2), first)
+            (.Down, NONE, "No more clips", .Some(2), first)
+            (.Up, NONE, "Clip 2 of 3, hum.wav, bar 5, beat 1, to bar 6, beat 1", .Some(0), first)
+            (.Right, NONE, "bar 5, beat 2", .Some(0), engine.Region { at: 4 * engine.BAR + engine.BEAT, ..first })
+            (.Left, NONE, "bar 5, beat 1", .Some(0), first)
+            // The end, in and out again, past where it was.
+            (.Left, opt, "Ends at bar 5, beat 4", .Some(0), engine.Region { len: 72000, ..first })
+            (.Right, opt, "Ends at bar 6, beat 1", .Some(0), first)
+            (.Right, opt, "Ends at bar 6, beat 2", .Some(0), engine.Region { len: 120000, ..first })
+            (.Left, opt, "Ends at bar 6, beat 1", .Some(0), first)
+            // The start. What is left of the recording stays where it was in the song.
+            (.Right, shift, "Starts at bar 5, beat 2", .Some(0), engine.Region { at: 4 * engine.BAR + engine.BEAT, from: 120000, len: 72000, ..first })
+            (.Left, shift, "Starts at bar 5, beat 1", .Some(0), first)
+            (.Left, shift, "Starts at bar 4, beat 4", .Some(0), engine.Region { at: 4 * engine.BAR - engine.BEAT, from: 72000, len: 120000, ..first })
+        ]
+        for (key, mods, says, clip, left) in steps {
+            w.input_with(mut s, .Key { key, mods }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert s.spoken == says
+            assert s.clip == clip && s.song.regions[0] == left
+            assert w.focused() == tape_grid_id() && w.a11y.speak(tape_grid_id()).contains(says)
+            // One that is off the side scrolls into view.
+            let at = s.song.regions[clip ?? 0].at / engine.BAR
+            assert at >= s.lane_left && at < s.lane_left + s.span
+        }
+        // One press is one step back.
+        send_all(mut s, [.Undo])
+        assert s.song.regions == was.regions
+        s.clip = .Some(0)
+        w.input_with(mut s, .Key { key: .Delete }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song.regions[0].len == 0 && s.spoken == "Clip deleted"
+        send_all(mut s, [.Undo])
+        s.clip = .Some(0)
+        w.input_with(mut s, .Key { key: .Escape }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.picked_region() is .None && s.song.regions == was.regions
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "trimming with the keys stops where the recording does, and leaves something to hear" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_clips()
+        s.clip = .Some(0)
+        // A bar in front, and three behind.
+        send_all(mut s, [.TrimStart(-1), .TrimStart(-1), .TrimStart(-1), .TrimStart(-1)])
+        let whole = s.song.regions[0]
+        assert whole.at == 3 * engine.BAR && whole.from == 0 && whole.len == 192000
+        send_all(mut s, [.TrimStart(-1)])
+        assert s.song.regions[0] == whole && s.spoken == "The recording has no more"
+        for _ in 0..20u64 { send_all(mut s, [.Stretch(1)]) }
+        assert s.song.regions[0].len == 480000 && s.spoken == "The recording has no more"
+        for _ in 0..40u64 { send_all(mut s, [.Stretch(-1)]) }
+        assert s.song.regions[0].len == engine.EDGE && s.song.regions[0].at == whole.at && s.spoken == "As short as it can be"
+        send_all(mut s, [.Stretch(1)])
+        assert s.song.regions[0].len == 24000
+        // From between two lines, a trim goes to the next line that way.
+        s.song.apply(.Region { r: 0, part: .Len, v: 30000 })
+        send_all(mut s, [.Stretch(1)])
+        assert s.song.regions[0].len == 48000
+        // Fades fit in what is left.
+        s.song.apply(.Region { r: 0, part: .FadeIn, v: 40000 })
+        send_all(mut s, [.Stretch(-1)])
+        assert s.song.regions[0].len == 24000 && s.song.regions[0].fade_in == 24000
+        assert s.song.valid()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

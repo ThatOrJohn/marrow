@@ -24,7 +24,7 @@ priv fn State.lane_height(s: State, at: u64) -> u64 {
 priv fn State.point_here(s: State) -> bool { engine.find_point(s.song.lanes[s.lane()], s.lane_at).1 }
 
 /// How far Left and Right go. Without a grid it is a sixteenth, as in the piano roll.
-priv fn State.lane_step(s: State) -> u64 { if s.grid == 0 { engine.STEP } else { s.lane_grid() } }
+fn State.lane_step(s: State) -> u64 { if s.grid == 0 { engine.STEP } else { s.lane_grid() } }
 
 /// A height in the words that the knob itself uses.
 fn State.lane_words(s: State, v: u64) -> str {

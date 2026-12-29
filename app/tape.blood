@@ -115,28 +115,37 @@ priv fn split(mut s: State, i: u64, at: u64) needs { device.Sys } {
 
 priv fn round(x: f64) -> i64 { std.f64.floor(x + 0.5).to_i64() }
 
+/// Clip `r` with its start or its end at `tick`, or as near as the recording reaches.
+fn State.trimmed(s: State, r: engine.Region, start: bool, tick: u64) -> engine.Region {
+    let now = r
+    let from = s.song.frame_at(r.at.to_f64())
+    let line = round(s.song.frame_at(tick.to_f64()) - from)
+    if start {
+        let d = std.num.clamp(line, -r.from.to_i64(), (r.len - engine.EDGE).to_i64())
+        now.at = std.num.max(round(s.song.tick_at(from + d.to_f64())), 0).to_u64()
+        now.from = (r.from.to_i64() + d).to_u64()
+        now.len = (r.len.to_i64() - d).to_u64()
+    } else {
+        let most = std.num.max(s.waves[r.sound].frames.to_i64() - r.from.to_i64(), engine.EDGE.to_i64())
+        now.len = std.num.clamp(line, engine.EDGE.to_i64(), most).to_u64()
+    }
+    now.fade_in = std.num.min(now.fade_in, now.len)
+    now.fade_out = std.num.min(now.fade_out, now.len - now.fade_in)
+    now
+}
+
 fn tape_move(mut s: State, tick: u64) needs { device.Sys } {
     let .Tape { r: i, hold, tick: from, .. } = s.gesture else { return }
     let was = s.song.regions[i]
     let now = was
     let start = s.song.frame_at(was.at.to_f64())
     let here = s.song.frame_at(tick.to_f64()) - start
-    let line = s.song.frame_at(s.tape_snap(tick).to_f64()) - start
     match hold {
         .Move | .Copy => {
             let to = was.at.to_i64() + tick.to_i64() - from.to_i64()
             if tick != from { now.at = s.tape_snap(std.num.max(to, 0).to_u64()) }
         }
-        .Start => if tick != from {
-            let d = std.num.clamp(round(line), -was.from.to_i64(), (was.len - engine.EDGE).to_i64())
-            now.at = std.num.max(round(s.song.tick_at(start + d.to_f64())), 0).to_u64()
-            now.from = (was.from.to_i64() + d).to_u64()
-            now.len = (was.len.to_i64() - d).to_u64()
-        }
-        .End => if tick != from {
-            let most = std.num.max(s.waves[was.sound].frames.to_i64() - was.from.to_i64(), engine.EDGE.to_i64())
-            now.len = std.num.clamp(round(line), engine.EDGE.to_i64(), most).to_u64()
-        }
+        .Start | .End => if tick != from { now = s.trimmed(was, hold == .Start, s.tape_snap(tick)) }
         .FadeIn => now.fade_in = std.num.clamp(round(here), 0, (was.len - std.num.min(was.fade_out, was.len)).to_i64()).to_u64()
         .FadeOut => now.fade_out = std.num.clamp(was.len.to_i64() - round(here), 0, (was.len - std.num.min(was.fade_in, was.len)).to_i64()).to_u64()
     }
@@ -161,12 +170,4 @@ fn tape_up(mut s: State) needs { device.Sys } {
     }
     edit_all(mut s, s.song.reshape(free[0], now))
     s.clip = .Some(free[0])
-}
-
-/// Moves the selected clip by grid lines.
-fn tape_nudge(mut s: State, dt: i64) needs { device.Sys } {
-    let .Some(i) = s.picked_region() else { return }
-    let to = s.song.regions[i].at.to_i64() + dt * s.lane_grid().to_i64()
-    if to < 0 || to >= engine.SONG_TICKS.to_i64() { return }
-    edit_all(mut s, [.Region { r: i, part: .At, v: to.to_u64() }])
 }

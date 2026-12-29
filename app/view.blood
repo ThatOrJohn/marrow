@@ -1621,6 +1621,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             if s.page == .Arrange {
                 v.key(.Up, NONE, .MoveBar { dbar: 0, down: -1 })
                 v.key(.Down, NONE, .MoveBar { dbar: 0, down: 1 })
+            } else {
+                v.key(.Up, NONE, .Nudge { dt: 0, dr: 1 })
+                v.key(.Down, NONE, .Nudge { dt: 0, dr: -1 })
+                for (key, by) in [(ui.KeyIn.Left, -1i64), (.Right, 1)] {
+                    v.key(key, ui.Mods { opt: true }, .Stretch(by))
+                    v.key(key, ui.Mods { shift: true }, .TrimStart(by))
+                }
             }
             v.key(.Backspace, NONE, .EraseSelected)
             v.key(.Delete, NONE, .EraseSelected)

@@ -269,6 +269,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == lane_grid_id() && h == s.help_target.focus { return "Automation  ·  Arrows move along the curve or set a height. Enter adds or erases a point. Option-arrows jump between points." }
     if s.page == .Automate { return "Automation  ·  Click to add a point. Shift-drag a line, Cmd-drag to select or Control-drag to erase." }
     if s.page == .Arrange || s.track >= engine.MASTER { return "Arrange  ·  Drag to place a pattern or drag over it again to clear it. Shift-click an audio clip to split it." }
+    if h == tape_grid_id() && h == s.help_target.focus { return "Audio  ·  Up and Down choose a clip. Left and Right move it, Option trims its end and Shift its start. Delete removes it." }
     if s.tape() { return "Audio  ·  Drag a clip to move it, its edges to trim it or its top corners to fade it. Option-drag copies." }
     "Notes  ·  Drag to draw, Shift-drag to select, Control-drag to erase. Or move with arrows and press Enter to write or erase."
 }

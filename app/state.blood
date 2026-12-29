@@ -264,6 +264,8 @@ pub enum Msg {
     JumpPoint { ahead: bool }
     /// Lengthen the selected notes, or the one at the note cursor, by grid lines.
     Stretch(i64)
+    /// Move the start of the selected clip by grid lines. `Stretch` moves its end.
+    TrimStart(i64)
     /// Raise their velocity, or their pan while pans are on show.
     Accent(i64)
     Release
@@ -675,7 +677,7 @@ priv fn ends_recording(msg: Msg) -> bool {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .TracksAlone | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
         .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
-        .PutNote | .Stretch(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
+        .PutNote | .Stretch(_) | .TrimStart(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
         .Quantize | .ToggleSlide | .EraseSelected | .Paste | .Undo | .Redo => true
@@ -1381,6 +1383,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             // The first press goes back to the note cursor, and the second puts it away.
             if s.sel.is_empty() { s.cursor_on = false }
             s.bar_on = false
+            if s.tape() && s.page == .Notes { s.clip = .None }
             // The same goes for the lane.
             if s.picked_points().is_empty() { s.lane_on = false }
             s.lane_v = .None
@@ -1391,7 +1394,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             if s.page == .Notes && s.cursor() is .Some(_) { say(mut s, s.cursor_text()) }
         }
         .EraseSelected => if s.page == .Automate { if s.picked_points().is_empty() { erase_here(mut s) } else { erase_points(mut s) } } else if s.tape() {
-            if s.picked_region() is .Some(r) { edit_all(mut s, [.Region { r, part: .Len, v: 0 }]) }
+            erase_clip(mut s)
         } else if is_track { swap_notes(mut s, s.picked(), []) }
         .Copy => if s.page == .Automate {
             copy_points(mut s)
@@ -1405,7 +1408,10 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
                 move_lane_cursor(mut s, dt, dr)
                 cmds.focus(lane_grid_id())
             } else { nudge_points(mut s, dt, dr) }
-        } else if s.tape() { tape_nudge(mut s, dt) } else if is_track {
+        } else if s.tape() {
+            if dr != 0 { step_clip(mut s, dr < 0) } else { tape_nudge(mut s, dt) }
+            if s.page == .Notes { cmds.focus(tape_grid_id()) }
+        } else if is_track {
             if s.picked().is_empty() {
                 move_cursor(mut s, dt, dr)
                 // Enter belongs to whatever has the focus, so a button pressed earlier must give it up.
@@ -1420,7 +1426,14 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             jump_point(mut s, ahead)
             cmds.focus(lane_grid_id())
         }
-        .Stretch(by) => if is_track && !s.tape() { stretch(mut s, by) }
+        .Stretch(by) => if s.tape() {
+            trim_clip(mut s, false, by)
+            cmds.focus(tape_grid_id())
+        } else if is_track { stretch(mut s, by) }
+        .TrimStart(by) => if s.tape() {
+            trim_clip(mut s, true, by)
+            cmds.focus(tape_grid_id())
+        }
         .Accent(by) => if is_track && !s.tape() { accent(mut s, by) }
         // A recording that is still coming in is the newest step, so wait for the end of it.
         .Undo => if s.taking || s.sweeping {

@@ -73,7 +73,13 @@ On the **Notes** page, press an arrow key with no notes selected to show a curso
 
 On the **Arrange** page, press an arrow key to show a cursor, a white outline around one bar of the selected track. **Left** and **Right** move it by a bar, and **Up** and **Down** to another track. Press **1–8** to choose the track's pattern, then **Enter** to place it in that bar. **Enter** on the same pattern clears it, and **Delete** clears whichever pattern is there. **Cmd-Z** undoes one press at a time. **Escape** hides the cursor. VoiceOver reads the track, bar and contents, then only what changed.
 
-Try it: build a drum part by pressing **Enter**, then **Right**, four times. On an audio track the cursor only reads out where there is audio. To move or delete a clip, click it first.
+Try it: build a drum part by pressing **Enter**, then **Right**, four times. On an audio track the cursor only reads out where there is audio. To move or trim a clip, go to the Audio page.
+
+**Audio clips from the keyboard**
+
+Select an audio track and press **Cmd-2** for the Audio page. **Down** selects the first clip on show, then the next one, and **Up** goes back. **Left** and **Right** move the selected clip by one grid line. **Option-Left** and **Option-Right** move its end, and **Shift-Left** and **Shift-Right** its start, to the next grid line. Trimming hides part of the recording and never deletes it, so you can bring it back the same way. **Delete** takes the clip away, and **Escape** deselects it. Press **Grid** for smaller or bigger steps. **Cmd-Z** undoes one press at a time. VoiceOver reads the clip's name and where it starts and ends, then only what changed.
+
+Try it: import any WAV file with **I**. Press **Shift-Right** once, then play from the start of the clip. The recording begins one grid line later, and the rest of it is still in time.
 
 **Automate from the keyboard**
 
@@ -374,7 +380,10 @@ On an audio track, the Notes page becomes the Audio page. Recording and importin
 | Do this | To |
 |---|---|
 | Drag a clip, or press Left or Right | Move it |
+| Up, Down | Select the clip before or after |
 | Drag its left or right end | Trim it |
+| Shift-Left, Shift-Right | Trim its start by a grid line |
+| Option-Left, Option-Right | Trim its end by a grid line |
 | Drag a square at its top | Fade it in or out |
 | Shift-click | Split it |
 | Option-drag | Copy it |

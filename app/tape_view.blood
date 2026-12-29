@@ -183,6 +183,7 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
                 }
             }
         }
+        v.describe(0, clips_speech(s))
         v.on_input { move e =>
             let tick = lane_tick(s, e.x / e.rect.w)
             match e.kind {
