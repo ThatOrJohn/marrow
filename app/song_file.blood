@@ -110,9 +110,49 @@ pub fn find_song(path: str) -> Place needs { std.sys.Fs } {
     Place { folder, file: .None }
 }
 
+/// The four bytes from `at` as a number, lowest first.
+priv fn number_at(bytes: [u8], at: u64) -> u64 {
+    bytes[at].to_u64() | bytes[at + 1].to_u64() << 8 | bytes[at + 2].to_u64() << 16 | bytes[at + 3].to_u64() << 24
+}
+
+/// A WAV file with only its format and its sound, or `.None` if one of them isn't all there. Parts with an odd
+/// length should have a byte after them to make it even. Some programs leave that out, mostly after 24-bit
+/// mono, and then `audio` can't find its way through the file.
+priv fn mend_wav(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    if bytes.len() < 12 || bytes[0..4] != b"RIFF" || bytes[8..12] != b"WAVE" { return .None }
+    let out = bytes.slice(0, 12)
+    let at: u64 = 12
+    let format = false
+    while at + 8 <= bytes.len() {
+        let end = at + 8 + number_at(bytes, at + 4)
+        if end > bytes.len() { return .None }
+        let sound = bytes[at..at + 4] == b"data"
+        if sound || bytes[at..at + 4] == b"fmt " {
+            out.append_copy(bytes.slice(at, end))
+            if out.len() % 2 == 1 { out.push(0) }
+            if sound {
+                if !format { return .None }
+                let n = out.len() - 8
+                for i in 0..4u64 { out[4 + i] = (n >> (i * 8) & 255).to_u8() }
+                return .Some(move out)
+            }
+            format = true
+        }
+        at = end + end % 2
+    }
+    .None
+}
+
 /// A WAV file's sound as interleaved stereo at 48 kHz, or `.None` if it isn't one we can read, is
 /// empty, or is longer than a sound can be. More than two channels are mixed down to one.
 pub fn decode_sound(bytes: Vec<u8>) -> Option<Vec<f32>> {
+    let got = read_wav(bytes)
+    if got is .Some(_) { return got }
+    let .Some(mended) = mend_wav(bytes) else { return .None }
+    read_wav(mended)
+}
+
+priv fn read_wav(bytes: Vec<u8>) -> Option<Vec<f32>> {
     let got: Option<audio.Buffer> = try { .Some(audio.decode_wav(bytes)?) } catch { _ => .None }
     let buf = if got is .Some(b) { b.clone() } else {
         let mixed: Option<audio.WavClip> = try { .Some(audio.decode_wav_mono(bytes)?) } catch { _ => .None }
@@ -224,4 +264,28 @@ test "Osso resumes a Marrow song in place" {
         assert save("legacy.marrow", engine.Project.demo())
         assert find_song("legacy.osso").folder == "legacy.marrow"
     }
+}
+
+test "a WAV without the byte that evens out its sound still opens, and a cut-off one doesn't" {
+    // Three frames of 24-bit mono: a half, minus a half and nothing.
+    let sound: Vec<u8> = [0, 0, 64, 0, 0, 192, 0, 0, 0]
+    let file: Vec<u8> = []
+    file.append_copy(b"RIFF")
+    file.append_copy([45u8, 0, 0, 0])
+    file.append_copy(b"WAVEfmt ")
+    file.append_copy([16u8, 0, 0, 0, 1, 0, 1, 0, 128, 187, 0, 0, 128, 50, 2, 0, 3, 0, 24, 0])
+    file.append_copy(b"data")
+    file.append_copy([9u8, 0, 0, 0])
+    file.append_copy(sound)
+    let right = file.clone()
+    right.push(0)
+    let .Some(want) = decode_sound(right) else { assert false; return }
+    assert want.len() == 6 && (want[0] - 0.5).abs() < 0.001 && (want[2] + 0.5).abs() < 0.001 && want[4] == 0.0
+    assert decode_sound(file) == .Some(want.clone())
+    // Something else straight after it, as in some real loops.
+    let more = file.clone()
+    more.append_copy(b"text")
+    more.append_copy([2u8, 0, 0, 0, 1, 1])
+    assert decode_sound(more) == .Some(want.clone())
+    for n in [0u64, 11, 20, 40, file.len() - 1] { assert decode_sound(file.slice(0, n)) is .None }
 }
