@@ -30,17 +30,17 @@ priv fn outline(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32) {
 }
 
 /// Outlines the notes that the step still asks for, if they belong in the pattern on show.
-fn aim_notes(mut c: ui.canvas.Ctx, s: State) {
+fn aim_notes(mut c: ui.canvas.Ctx, s: State, g: Sheet) {
     if s.lesson is .None || s.detour() is .Some(_) { return }
     let .Some(task) = s.task() else { return }
     if s.track_of(instrument_of(task)) != .Some(s.track) { return }
-    let rows = s.roll_rows()
-    let row_h = ROLL_H / rows.to_f32()
+    let rows = g.rows
+    let row_h = g.h / rows.to_f32()
     // The box to drag, which starts in the empty row below the hats.
-    if task == .SoftHats && !s.step_done() && !s.hats_picked() { outline(mut c, 0.0, HAT_ROW.to_f32() * row_h, ROLL_W, 2.0 * row_h) }
+    if task == .SoftHats && !s.step_done() && !s.hats_picked() { outline(mut c, 0.0, HAT_ROW.to_f32() * row_h, g.w, 2.0 * row_h) }
     for n in s.notes_left() {
-        let (a, b) = (engine.clamp(roll_x(s, n.start), 0.0, ROLL_W), engine.clamp(roll_x(s, n.start + n.len), 0.0, ROLL_W))
-        let down = row_down(s, s.row_of(n))
+        let (a, b) = (engine.clamp(roll_x(s, g, n.start), 0.0, g.w), engine.clamp(roll_x(s, g, n.start + n.len), 0.0, g.w))
+        let down = row_down(s, g, s.row_of(n))
         if b <= a || down < 0.0 || down >= rows.to_f32() { continue }
         outline(mut c, a + 1.0, down * row_h, b - a - 1.0, row_h - 1.0)
     }

@@ -1,0 +1,170 @@
+/// Slices: a sampler's sound cut into parts, each on a key of its own.
+///
+/// `Project.cuts` holds, for each track, where its slices start, in frames and in order. Slice `i` runs from
+/// cut `i` to the next, or to the end of the sound. A track without cuts plays its sound whole.
+namespace engine
+
+/// The most slices a track can have.
+pub const CUTS: u64 = 64
+/// The key that plays the first slice. The others follow it upwards.
+pub const FIRST_SLICE: u64 = 36
+
+/// The frames that key `midi` plays, from and to, of a sound `count` long. None if it has no slice.
+@budget(max_heap_allocs: 0)
+pub fn slice_of(cuts: [u64], midi: u64, count: u64) -> Option<(u64, u64)> {
+    if midi < FIRST_SLICE || midi - FIRST_SLICE >= cuts.len() { return .None }
+    let i = midi - FIRST_SLICE
+    let to = if i + 1 < cuts.len() { std.num.min(cuts[i + 1], count) } else { count }
+    if cuts[i] < to { .Some((cuts[i], to)) } else { .None }
+}
+
+/// Where a cut at frame `at` is in `cuts`, or would go, and whether it is there.
+@budget(max_heap_allocs: 0)
+pub fn find_cut(cuts: [u64], at: u64) -> (u64, bool) {
+    let lo: u64 = 0
+    let hi = cuts.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if cuts[mid] < at { lo = mid + 1 } else { hi = mid }
+    }
+    (lo, lo < cuts.len() && cuts[lo] == at)
+}
+
+/// Whether a track can have these cuts.
+fn cuts_fit(cuts: [u64]) -> bool {
+    if cuts.len() > CUTS { return false }
+    for i in 0..cuts.len() { if cuts[i] >= SOUND_FRAMES || (i > 0 && cuts[i - 1] >= cuts[i]) { return false } }
+    true
+}
+
+/// Adds or removes one cut. A full track takes no more.
+fn Project.chop(mut p: Project, t: u64, at: u64, on: bool) {
+    if t >= TRACKS || at >= SOUND_FRAMES { return }
+    let (i, there) = find_cut(p.cuts[t], at)
+    if there && !on {
+        let _ = p.cuts[t].try_remove(i)
+    } else if on && !there && p.cuts[t].len() < CUTS {
+        p.cuts[t].insert_copy(i, at) ?? ()
+    }
+}
+
+/// What takes a `Cut` back: the same command if it changes nothing, or `.None` if there is no room.
+fn Project.unchop(p: Project, t: u64, at: u64, on: bool) -> Option<Cmd> {
+    if t >= TRACKS || at >= SOUND_FRAMES { return .None }
+    let there = find_cut(p.cuts[t], at).1
+    if on && !there && p.cuts[t].len() >= CUTS { return .None }
+    .Some(.Cut { t, at, on: there })
+}
+
+/// The edits that turn track `t`'s cuts into `now`.
+pub fn Project.recut(p: Project, t: u64, now: [u64]) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    // Take away first, so a full track has room for what is new.
+    for at in p.cuts[t] { if !find_cut(now, at).1 { out.push(.Cut { t, at, on: false }) } }
+    for at in now { if !find_cut(p.cuts[t], at).1 { out.push(.Cut { t, at, on: true }) } }
+    out
+}
+
+/// The edits that give track `t`'s sampler sound `v - 1`, or none, whole. Cuts mean nothing in another sound.
+pub fn Project.resample(p: Project, t: u64, v: u64) -> Vec<Cmd> {
+    let out = p.recut(t, [])
+    out.push(.Sample { t, v })
+    out
+}
+
+/// How many bars a loop `frames` long is taken to fill at `tempo`: 1, 2, 4 or 8, whichever is the closest.
+pub fn loop_bars(frames: u64, tempo: f32) -> u64 {
+    let bars = frames.to_f64() / (pace_of(tempo) * 16.0)
+    // Halfway between two of them, the ear goes by how many times longer.
+    if bars < 1.4142 { 1 } else if bars < 2.8284 { 2 } else if bars < 5.6569 { 4 } else { 8 }
+}
+
+/// The tempo at which a loop `frames` long fills `bars` bars.
+pub fn loop_tempo(frames: u64, bars: u64) -> f32 { (bars.to_f64() * 240.0 * SR.to_f64() / std.num.max(frames, 1).to_f64()).to_f32() }
+
+/// The notes that play every slice in turn over `bars` bars, each where it was in the sound.
+pub fn loop_notes(cuts: [u64], frames: u64, bars: u64) -> Vec<Note> {
+    let out: Vec<Note> = []
+    let ticks = bars * BAR
+    for i in 0..cuts.len() {
+        // The sound may be shorter than the one that was cut.
+        if cuts[i] >= frames { break }
+        let start = std.num.min((cuts[i] * ticks + frames / 2) / frames, ticks - 1)
+        let next = if i + 1 < cuts.len() { std.num.min((cuts[i + 1] * ticks + frames / 2) / frames, ticks) } else { ticks }
+        out.push(Note { start, len: std.num.max(next, start + 1) - start, pitch: FIRST_SLICE + i, vel: 100 })
+    }
+    out
+}
+
+/// The edits that put these notes in pattern `at`, in place of what is there, and make it `bars` long.
+pub fn Project.rewrite(p: Project, at: u64, bars: u64, notes: [Note]) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for n in p.notes[at] { out.push(.Note { at, n: n.gone() }) }
+    if p.bars[at] != bars { out.push(.Length { at, bars }) }
+    for n in notes { out.push(.Note { at, n }) }
+    out
+}
+
+/// The edits that turn track `t`'s cuts into `now`, and keep its patterns playing what they did. Patterns that
+/// are as `loop_notes` wrote them are written again. In the others, notes on slice `from` and those after it
+/// move up a key, for a slice that was added before them, or down one, for a line that was taken away.
+priv fn Project.renumber(p: Project, t: u64, now: [u64], frames: u64, from: u64, up: bool) -> Vec<Cmd> {
+    let out = p.recut(t, now)
+    for i in 0..PATTERNS {
+        let at = clip_slot(t, i)
+        if p.notes[at].is_empty() { continue }
+        if p.notes[at] == loop_notes(p.cuts[t], frames, p.bars[at]) {
+            out.append_copy(p.rewrite(at, p.bars[at], loop_notes(now, frames, p.bars[at])))
+            continue
+        }
+        if now.len() == p.cuts[t].len() { continue }
+        // First they all leave, so that none lands on one that is about to move.
+        let moved: Vec<Note> = []
+        for n in p.notes[at] {
+            if n.pitch < FIRST_SLICE + from || (up && n.pitch >= 127) { continue }
+            out.push(.Note { at, n: n.gone() })
+            moved.push(Note { pitch: if up { n.pitch + 1 } else { n.pitch - 1 }, ..n })
+        }
+        for n in moved { out.push(.Note { at, n }) }
+    }
+    out
+}
+
+/// The edits that cut a slice of track `t` in two at frame `at`, in a sound `frames` long. Notes on that slice
+/// now play its first part. None if there is a cut already, or no room for one.
+pub fn Project.add_cut(p: Project, t: u64, at: u64, frames: u64) -> Option<Vec<Cmd>> {
+    let (i, there) = find_cut(p.cuts[t], at)
+    if there || p.cuts[t].len() >= CUTS || at >= frames { return .None }
+    let now = p.cuts[t].clone()
+    now.insert_copy(i, at) ?? ()
+    .Some(p.renumber(t, now, frames, i, true))
+}
+
+/// The edits that take away the line slice `i` starts at, which joins it to the one before. Notes on it play
+/// the two joined. The first line stays, because there is nothing before it to join.
+pub fn Project.drop_cut(p: Project, t: u64, i: u64, frames: u64) -> Option<Vec<Cmd>> {
+    if i == 0 || i >= p.cuts[t].len() { return .None }
+    let now = p.cuts[t].clone()
+    let _ = now.try_remove(i)
+    .Some(p.renumber(t, now, frames, i, false))
+}
+
+/// The edits that move the line slice `i` starts at to frame `at`, which has to be between its neighbors.
+pub fn Project.move_cut(p: Project, t: u64, i: u64, at: u64, frames: u64) -> Option<Vec<Cmd>> {
+    if i >= p.cuts[t].len() || at >= frames { return .None }
+    let now = p.cuts[t].clone()
+    now[i] = at
+    if !cuts_fit(now) { return .None }
+    .Some(p.renumber(t, now, frames, 0, true))
+}
+
+/// Which of track `t`'s patterns, `like` if it is one, still plays the slices exactly as `loop_notes` wrote them.
+pub fn Project.loop_pattern(p: Project, t: u64, frames: u64, like: u64) -> Option<u64> {
+    if p.cuts[t].is_empty() { return .None }
+    for i in 0..PATTERNS + 1 {
+        let n = if i == 0 { like } else { i - 1 }
+        let at = clip_slot(t, n)
+        if !p.notes[at].is_empty() && p.notes[at] == loop_notes(p.cuts[t], frames, p.bars[at]) { return .Some(n) }
+    }
+    .None
+}

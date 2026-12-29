@@ -1,0 +1,105 @@
+/// Editing audio clips from the keyboard: Up and Down choose one, and Left and Right move it. With Option
+/// they trim its end, as they stretch a note, and with Shift its start.
+namespace app
+
+/// The clips of the selected track, close up.
+fn tape_grid_id() -> ui.Id { ui.key("root").child("middle").child("editor").child("tape") }
+
+/// The clips on the selected track, in the order they start.
+priv fn State.clips_in_order(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..engine.REGIONS {
+        let r = s.song.regions[i]
+        if r.len == 0 || r.track != s.track { continue }
+        let j = out.len()
+        while j > 0 && s.song.regions[out[j - 1]].at > r.at { j -= 1 }
+        let _ = try out.insert(j, i)
+    }
+    out
+}
+
+/// The tick that clip `i` ends on.
+priv fn State.clip_end(s: State, i: u64) -> u64 { (s.song.region_end(s.song.regions[i]) + 0.5).to_u64() }
+
+/// The selected clip in words.
+fn State.clip_text(s: State) -> str {
+    let all = s.clips_in_order()
+    let n = all.len()
+    let .Some(i) = s.picked_region() else {
+        return if n == 0 { "No clips" } else { "${if n == 1 { "1 clip" } else { "$n clips" }}. Press Down to select one" }
+    }
+    let k: u64 = 0
+    while all[k] != i { k += 1 }
+    let r = s.song.regions[i]
+    "Clip ${k + 1} of $n, ${s.song.sounds[r.sound]}, ${bar_beat(r.at)}, to ${bar_beat(s.clip_end(i))}"
+}
+
+/// Scrolls the clips so that `tick` is on show.
+priv fn show_clip_at(mut s: State, tick: u64) {
+    let bar = std.num.min(tick / engine.BAR, engine.BARS - 1)
+    if bar < s.lane_left { s.lane_left = bar } else if bar >= s.lane_left + s.span { s.lane_left = bar + 1 - s.span }
+}
+
+/// Selects the next clip, or the one before. The first press takes the first one that is on show.
+fn step_clip(mut s: State, ahead: bool) {
+    let all = s.clips_in_order()
+    if all.is_empty() { say(mut s, "No clips on this track"); return }
+    let to = all.len() - 1
+    if s.picked_region() is .Some(i) {
+        let k: u64 = 0
+        while all[k] != i { k += 1 }
+        if k == (if ahead { to } else { 0 }) { say(mut s, if ahead { "No more clips" } else { "No earlier clips" }); return }
+        to = if ahead { k + 1 } else { k - 1 }
+    } else {
+        for k in 0..all.len() {
+            if s.clip_end(all[k]) > s.lane_left * engine.BAR { to = k; break }
+        }
+    }
+    s.clip = .Some(all[to])
+    show_clip_at(mut s, s.song.regions[all[to]].at)
+    say(mut s, s.clip_text())
+}
+
+/// Moves the selected clip by grid lines.
+fn tape_nudge(mut s: State, dt: i64) needs { device.Sys } {
+    let .Some(i) = s.picked_region() else { step_clip(mut s, dt > 0); return }
+    let to = s.song.regions[i].at.to_i64() + dt * s.lane_step().to_i64()
+    if to < 0 { say(mut s, "No room before it"); return }
+    if to >= engine.SONG_TICKS.to_i64() { say(mut s, "The end of the timeline"); return }
+    edit_all(mut s, [.Region { r: i, part: .At, v: to.to_u64() }])
+    show_clip_at(mut s, to.to_u64())
+    say(mut s, bar_beat(to.to_u64()))
+}
+
+/// Moves the start or the end of the selected clip to the next grid line, or the one before. The recording
+/// itself stays where it is in the song.
+fn trim_clip(mut s: State, start: bool, by: i64) needs { device.Sys } {
+    let .Some(i) = s.picked_region() else { step_clip(mut s, by > 0); return }
+    let r = s.song.regions[i]
+    let step = s.lane_step()
+    let edge = if start { r.at } else { s.clip_end(i) }
+    // From between two lines, the first step goes to the nearest one that way.
+    let line = (if by > 0 { edge / step } else { (edge + step - 1) / step }).to_i64() + by
+    let to = std.num.clamp(line * step.to_i64(), 0, engine.SONG_TICKS.to_i64()).to_u64()
+    let now = s.trimmed(r, start, to)
+    if now == r {
+        // Longer than it can be, or shorter.
+        say(mut s, if start && r.at == 0 && by < 0 { "The start of the song" } else if (by < 0) == start { "The recording has no more" } else { "As short as it can be" })
+        return
+    }
+    edit_all(mut s, s.song.reshape(i, now))
+    s.clip = .Some(i)
+    let end = s.clip_end(i)
+    show_clip_at(mut s, if start { now.at } else { std.num.max(end, 1) - 1 })
+    say(mut s, if start { "Starts at ${bar_beat(now.at)}" } else { "Ends at ${bar_beat(end)}" })
+}
+
+/// Removes the selected clip. The recording stays with the song.
+fn erase_clip(mut s: State) needs { device.Sys } {
+    let .Some(r) = s.picked_region() else { return }
+    edit_all(mut s, [.Region { r, part: .Len, v: 0 }])
+    say(mut s, "Clip deleted")
+}
+
+/// What a screen reader says for the clips.
+fn clips_speech(s: State) -> str { if s.steering { s.spoken.clone() } else { "Audio clips. ${s.clip_text()}" } }

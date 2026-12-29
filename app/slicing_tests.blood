@@ -1,0 +1,499 @@
+/// Slicing a loop as a player would, with the engine joined on.
+namespace app
+
+priv fn press(mut s: State, msgs: Vec<Msg>) needs { device.Sys, std.sys.Fs } {
+    for m in msgs {
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, m, mut cmds)
+    }
+    while device.Sys.cmd_pop() != 0 {}
+}
+
+/// Two bars of drums at 120 bpm: a kick or clap on each beat, and a hat between them.
+priv fn drum_loop() -> Vec<f32> {
+    let p = engine.Project.empty()
+    for c in p.add_track(0, engine.DRUMS) { p.apply(c) }
+    p.apply(.Length { at: 0, bars: 2 })
+    for i in 0..16u64 {
+        let pitch: u64 = if i % 2 == 1 { 42 } else if i % 4 == 0 { 36 } else { 39 }
+        p.apply(.Note { at: 0, n: engine.Note { start: i * 480, len: 240, pitch, vel: if i % 2 == 1 { 60 } else { 110 } } })
+    }
+    for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    let out = engine.bounce(p).samples
+    out.truncate(192000 * 2)
+    out
+}
+
+/// A song with a sampler that has just been given that loop.
+priv fn with_loop() -> State needs { device.Sys, std.sys.Fs } {
+    std.sys.Fs.make_dir_all("/tmp/x") ?? ()
+    let bytes: Vec<u8> = try { audio.encode_wav_f32(audio.Buffer { sample_rate: 48000, samples: drum_loop() })? } catch { _ => [] }
+    std.sys.Fs.write("/tmp/x/Loop.wav", bytes) ?? ()
+    let p = engine.Project.empty()
+    for c in p.add_track(0, engine.SAMPLER) { p.apply(c) }
+    let s = State.new(move p, "song.osso")
+    import(mut s, "/tmp/x/Loop.wav")
+    s
+}
+
+/// Gives the sampler another loop: hats that get quieter, in hiss that hides the last of them.
+priv fn rough(mut s: State) needs { device.Sys, std.sys.Fs } {
+    let p = engine.Project.empty()
+    for c in p.add_track(0, engine.DRUMS) { p.apply(c) }
+    p.apply(.Length { at: 0, bars: 2 })
+    for i in 0..16u64 { p.apply(.Note { at: 0, n: engine.Note { start: i * 480, len: 240, pitch: if i == 0 { 36 } else { 42 }, vel: 121 - i * 8 } }) }
+    for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    let out = engine.bounce(p).samples
+    out.truncate(192000 * 2)
+    let x: u64 = 12345
+    for i in 0..out.len() {
+        x = (x * 1103515245 + 12345) % 2147483648
+        out[i] += (x.to_f64() / 2147483648.0 - 0.5).to_f32() * 0.03
+    }
+    let bytes: Vec<u8> = try { audio.encode_wav_f32(audio.Buffer { sample_rate: 48000, samples: move out })? } catch { _ => [] }
+    std.sys.Fs.write("/tmp/x/Rough.wav", bytes) ?? ()
+    import(mut s, "/tmp/x/Rough.wav")
+}
+
+test "Slice cuts a loop at its hits and writes a pattern, in one undo step" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        let was = s.song.clone()
+        press(mut s, [.Slice])
+        assert s.sliced() && s.song.cuts[0].len() == 16 && s.song.valid()
+        for i in 0..16u64 {
+            let at = s.song.cuts[0][i]
+            assert at <= i * 12000 && at + 240 > i * 12000
+            let n = s.song.notes[0][i]
+            // Within 3 ms of its place, which is 6 ticks here.
+            assert n.pitch == 36 + i && n.start <= i * 480 && n.start + 6 > i * 480
+        }
+        assert s.song.bars[0] == 2 && s.pattern[0] == 0 && s.page == .Notes && s.loop_pattern() == .Some(0)
+        assert s.notice.contains("16 slices") && s.notice.contains("120 BPM")
+        // The slices' keys are on show, and the computer's keys play them.
+        assert s.low <= 36 && s.low + ROLL_ROWS > 51
+        assert s.song.note(0, 0) == 36 && s.song.note(0, 3) == 39
+        press(mut s, [.Undo])
+        assert s.song == was && s.song.note(0, 0) == 60
+        press(mut s, [.Redo])
+        assert s.song.cuts[0].len() == 16 && s.song.notes[0].len() == 16
+        // Pressing it again puts everything back.
+        press(mut s, [.Slice])
+        assert !s.sliced() && s.song.notes[0].is_empty()
+        press(mut s, [.Undo])
+        assert s.sliced() && s.song.notes[0].len() == 16
+    }
+}
+
+test "the pattern Slice writes goes where there is room, and never over notes" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        let n = engine.Note { start: 0, len: 240, pitch: 60, vel: 100 }
+        for i in [0u64, 1, 3] { s.song.apply(.Note { at: i, n }) }
+        press(mut s, [.Slice])
+        assert s.pattern[0] == 2 && s.song.notes[2].len() == 16 && s.song.notes[0] == [n]
+        press(mut s, [.Undo])
+        for i in 0..engine.PATTERNS { s.song.apply(.Note { at: i, n }) }
+        press(mut s, [.Slice])
+        assert s.sliced() && s.notice.contains("eight patterns")
+        for i in 0..engine.PATTERNS { assert s.song.notes[i] == [n] }
+        // The notes are the player's, so they stay without the slices too.
+        press(mut s, [.Slice])
+        assert !s.sliced() && s.song.notes[0] == [n]
+    }
+}
+
+test "More and Fewer change the slices, and the pattern only while it is Slice's own" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        // As if the hats were ever quieter, so that each sensitivity finds another number of them.
+        rough(mut s)
+        press(mut s, [.Slice])
+        // Down to the fewest, then up to the most.
+        let steps: u64 = 0
+        while true {
+            let was = s.song.cuts[0].len()
+            press(mut s, [.MoreSlices(false)])
+            if s.song.cuts[0].len() == was { break }
+            assert s.song.cuts[0].len() < was && s.song.notes[0].len() == s.song.cuts[0].len() && s.loop_pattern() == .Some(0)
+            steps += 1
+        }
+        assert steps > 0 && s.notice.contains("plainest")
+        let fewest = s.song.cuts[0].len()
+        while true {
+            let was = s.song.cuts[0].len()
+            press(mut s, [.MoreSlices(true)])
+            if s.song.cuts[0].len() == was { break }
+            assert s.song.cuts[0].len() > was && s.loop_pattern() == .Some(0)
+        }
+        assert s.song.cuts[0].len() > fewest + 2 && s.notice.contains("no more")
+        while s.song.cuts[0].len() > fewest { press(mut s, [.MoreSlices(false)]) }
+        // The first note is louder now, so the pattern is the player's.
+        let n = s.song.notes[0][0]
+        edit_all(mut s, [.Note { at: 0, n: engine.Note { vel: 120, ..n } }])
+        let mine = s.song.notes[0].clone()
+        press(mut s, [.MoreSlices(true)])
+        assert s.song.cuts[0].len() > fewest && s.song.notes[0] == mine && s.notice.contains("its notes stay")
+        press(mut s, [.NextLoopBars])
+        assert s.song.notes[0] == mine && s.song.bars[0] == 2
+    }
+}
+
+test "the slice that is heard lights up" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        assert s.lit_slices() == 0
+        press(mut s, [.Slice])
+        assert s.lit_slices() == 0
+        // The third computer key, then a press on the sixth note.
+        press(mut s, [.Hit(2)])
+        assert s.lit_slices() == 4
+        assert row_name(s, 40) == "Slice 5, E2" && row_name(s, 60) == "C4"
+        let was = s.song.clone()
+        press(mut s, [.RollDown { tick: 5 * 480 + 100, row: 41, grab: 0, how: .Plain }, .Release])
+        assert s.lit_slices() == 32 && s.song == was
+        // Dragged two rows up, it plays the slice there.
+        press(mut s, [.RollDown { tick: 5 * 480 + 100, row: 41, grab: 0, how: .Plain }, .RollMove { tick: 5 * 480 + 100, row: 43 }])
+        assert s.lit_slices() == 128
+        press(mut s, [.Release])
+        // A key without a slice lights nothing, and playing lights what is playing.
+        s.tried = 90
+        assert s.lit_slices() == 0
+        s.tried = 36
+        s.playing = true
+        s.tel[engine.TEL_CLIP] = 1.0
+        s.tel[engine.TEL_PART] = 0.0
+        s.tel[engine.TEL_STEP] = 6.5
+        assert s.lit_slices() == 8
+        s.playing = false
+        press(mut s, [.Slice])
+        assert s.lit_slices() == 0
+    }
+}
+
+test "the lane under the notes shows the slices, and a press there plays one" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        s.pans = true
+        press(mut s, [.Slice])
+        assert s.shows_slices()
+        let was = s.song.clone()
+        s.low = 80
+        press(mut s, [.SliceDown { at: 57600, grab: 100, how: .Plain }, .Release])
+        // 0.3 of 16 slices is into the fifth, and its row is on show.
+        assert s.lit_slices() == 16 && s.low <= 40 && s.low + ROLL_ROWS > 40 && s.song == was
+        press(mut s, [.SliceDown { at: 191999, grab: 100, how: .Plain }, .Release])
+        assert s.lit_slices() == 32768
+        press(mut s, [.SliceDown { at: 0, grab: 100, how: .Plain }, .Release])
+        assert s.lit_slices() == 1
+        // It sounds while the song plays, too.
+        s.playing = true
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .SliceDown { at: 57600, grab: 100, how: .Plain }, mut cmds)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(.Preview { t: 0, pitch: 40 })
+        s.playing = false
+        // Velocities, pans, then the slices again.
+        press(mut s, [.TogglePans])
+        assert !s.shows_slices() && !s.pans
+        press(mut s, [.TogglePans])
+        assert !s.shows_slices() && s.pans
+        press(mut s, [.TogglePans])
+        assert s.shows_slices() && !s.pans
+        // Without slices there are only the other two.
+        press(mut s, [.Slice])
+        assert !s.shows_slices()
+        press(mut s, [.TogglePans, .TogglePans])
+        assert !s.pans
+    }
+}
+
+test "the loop can fill another number of bars" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice])
+        let was = s.song.clone()
+        for bars in [4u64, 8, 1, 2] {
+            press(mut s, [.NextLoopBars])
+            assert s.song.bars[0] == bars && s.loop_pattern() == .Some(0) && s.song.valid()
+            let start = s.song.notes[0][8].start
+            assert start <= bars * engine.BAR / 2 && start + 20 > bars * engine.BAR / 2
+        }
+        assert s.song == was
+    }
+}
+
+test "what can't be sliced says why, and changes nothing" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = engine.Project.empty()
+        for c in p.add_track(0, engine.SAMPLER) { p.apply(c) }
+        for c in p.add_track(1, engine.DRUMS) { p.apply(c) }
+        let s = State.new(p.clone(), "song.osso")
+        press(mut s, [.Slice])
+        assert s.notice.contains("Press I") && s.song == p
+        s.track = 1
+        press(mut s, [.Slice, .MoreSlices(true), .NextLoopBars])
+        assert s.song == p
+        s.track = 0
+        let hush: Vec<f32> = Vec.filled(9600, 0.0)
+        std.sys.Fs.make_dir_all("/tmp/x")?
+        std.sys.Fs.write("/tmp/x/Hush.wav", audio.encode_wav_mono_f32(hush, 48000)?)?
+        import(mut s, "/tmp/x/Hush.wav")
+        press(mut s, [.Slice])
+        assert s.notice.contains("silent") && !s.sliced()
+        std.sys.Fs.write("song.osso/audio/Hush.wav", [1, 2, 3])?
+        s.heard = .None
+        press(mut s, [.Slice])
+        assert s.notice.contains("Couldn't read") && !s.sliced()
+        // Longer than a minute.
+        s.waves[0].frames = engine.SLICEABLE + 1
+        press(mut s, [.Slice])
+        assert s.notice.contains("minute") && !s.sliced()
+    }
+}
+
+/// How alike two sounds are, from -1 to 1, however loud each is.
+priv fn alike(a: [f32], b: [f32]) -> f64 {
+    let (ab, aa, bb): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for i in 0..std.num.min(a.len(), b.len()) {
+        ab += a[i].to_f64() * b[i].to_f64()
+        aa += a[i].to_f64() * a[i].to_f64()
+        bb += b[i].to_f64() * b[i].to_f64()
+    }
+    ab / std.f64.sqrt(aa * bb)
+}
+
+test "a sliced loop reopens and bounces the same, and at its own tempo it is the loop again" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice, .ClipDown { t: 0, bar: 0 }, .Release, .ClipDown { t: 0, bar: 1 }, .Release, .Save])
+        let .Some(p) = load("song.osso/song.json") else { assert false; return }
+        assert p.cuts[0] == s.song.cuts[0] && p.notes[0] == s.song.notes[0]
+        let again = engine.bounce_with(p, load_sounds("song.osso", p))
+        let sounds = load_sounds("song.osso", s.song)
+        let data = sounds[0].clone()
+        let now = engine.bounce_with(s.song, move sounds)
+        assert again.samples == now.samples
+        // Notes start on ticks, 25 frames apart here, so each slice may be up to half of one early or late.
+        for i in 0..16u64 {
+            let (from, to) = (i * 24000 + 400, i * 24000 + 23000)
+            let best: f64 = 0.0
+            for lag in 0..33u64 { best = std.num.max(best, alike(now.samples[from + lag * 2..to + lag * 2], data[from + 32..to + 32])) }
+            // The song fades in from silence over the first.
+            assert best > if i == 0 { 0.97 } else { 0.9999 }
+        }
+        // Reopened, the pattern is still known to be Slice's own.
+        let t = State.new(p.clone(), "song.osso")
+        t.bring(load_sounds("song.osso", p))
+        press(mut t, [.NextLoopBars])
+        assert t.song.bars[0] == 4
+        // At twice the tempo the notes are on the same beats, and take half as long.
+        let quick = p.clone()
+        quick.apply(.Tempo(240.0))
+        assert quick.notes[0] == p.notes[0]
+        let fast = engine.bounce_with(quick, load_sounds("song.osso", p))
+        let late: f32 = 0.0
+        for x in fast.samples[6000 * 2 * 16 + 24000..fast.samples.len()] { late = std.num.max(late, x.abs()) }
+        assert late < 0.05
+    }
+}
+
+test "Slice's buttons are on show when they work, and fit their card" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice])
+        let w = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        let sh = ui.FakeShell {}
+        let text = ui.OutlineText {}
+        let _ = w.step_with(s, mut sh, text, draw)
+        let card = ui.key("root").child("rack").child("d1")
+        let tools = ui.key("root").child("middle").child("editor").child("tools")
+        let .Some(ci) = w.slab.shown.find(card) else { assert false; return }
+        let c = w.slab.shown.presented[ci]
+        for id in [card.child("head").child("slice"), card.child("head").child("remove")] {
+            let .Some(i) = w.slab.shown.find(id) else { assert false; return }
+            let x = w.slab.shown.presented[i]
+            assert x.x + x.w <= c.x + c.w - 7.0
+        }
+        for name in ["fewer", "more", "fit"] { assert w.slab.shown.find(tools.child(name)) is .Some(_) }
+        press(mut s, [.Slice])
+        let after = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        let _ = after.step_with(s, mut sh, text, draw)
+        for name in ["fewer", "more", "fit"] { assert after.slab.shown.find(tools.child(name)) is .None }
+    }
+}
+
+test "a bigger window shows more notes, and presses still land where they look" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice])
+        let w = ui.Scene.open<Msg>(8192, WIN_W + 400.0, WIN_H + 300.0)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        track_sheet(mut s, w)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let .Some(b) = w.rect_of(roll_grid()) else { assert false; return }
+        // 300 points more: 60 for the lane, and 240 for 17 more pitches.
+        assert b.w == ROLL_W + 400.0 && b.h == ROLL_H + 240.0 && s.pitches == 41
+        let .Some(lane) = w.rect_of(ui.key("root").child("middle").child("editor").child("dynamics").child("slices")) else { assert false; return }
+        assert lane.x == b.x && lane.w == b.w && lane.h == VELOCITY_H + 60.0
+        // Scrolling to a note counts the rows that are there now.
+        show_pitch(mut s, 100)
+        assert s.low == 60
+        s.low = 30
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        // The middle of the fifth row from the bottom, three quarters of the way along.
+        let y = b.y + b.h * 36.5 / 41.0
+        w.input_with(mut s, ui.Input.Down { x: b.x + b.w * 0.75 + 2.0, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        press(mut s, [.Release])
+        let written = false
+        for n in s.song.notes[engine.clip_slot(0, 0)] { if n.pitch == 34 && n.start == s.pattern_ticks() * 3 / 4 { written = true } }
+        assert written
+        // Scrolled to the very top, and then made taller.
+        s.low = 104
+        track_sheet(mut s, w)
+        assert s.low == 87
+    }
+}
+
+test "playing the song says so when the selected track isn't in it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.TogglePlay])
+        // An empty track has nothing to miss.
+        assert !s.notice.contains("isn't in the song")
+        press(mut s, [.TogglePlay, .Slice, .TogglePlay])
+        assert s.playing && s.notice.contains("Choose Pattern")
+        press(mut s, [.TogglePlay])
+        s.notice = ""
+        s.follow = false
+        press(mut s, [.TogglePlay])
+        assert s.notice == ""
+        press(mut s, [.TogglePlay])
+        s.follow = true
+        s.song.apply(.Clip { t: 0, bar: 3, v: 1 })
+        press(mut s, [.TogglePlay])
+        assert s.notice == ""
+    }
+}
+
+/// Notes as pitches, to see at a glance which slices they play.
+priv fn pitches_of(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for n in s.song.notes[s.slot()] { out.push(n.pitch) }
+    out
+}
+
+test "lines are dragged, added and removed with the mouse, one undo step each" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice])
+        let cuts = s.song.cuts[0].clone()
+        let whole = s.song.clone()
+        assert cuts.len() == 16
+        // A click close to a line plays the slice it was in, and moves nothing.
+        press(mut s, [.SliceDown { at: cuts[4] - 90, grab: 1600, how: .Plain }, .SliceMove(cuts[4] - 60), .Release])
+        assert s.song == whole && s.lit_slices() == 8
+
+        // The line follows the pointer, and the song changes when it is let go.
+        press(mut s, [.SliceDown { at: cuts[4] + 100, grab: 1600, how: .Plain }, .SliceMove(cuts[4] + 3100)])
+        assert s.shown_cuts()[4] == cuts[4] + 3000 && s.song == whole
+        press(mut s, [.Release])
+        assert s.song.cuts[0][4] == cuts[4] + 3000 && s.lit_slices() == 16 && s.gesture == .None
+        // The pattern that Slice wrote goes along.
+        assert s.loop_pattern() == .Some(s.pattern[0])
+        press(mut s, [.Undo])
+        assert s.song == whole
+
+        // It stops short of the next line, and of the one before.
+        press(mut s, [.SliceDown { at: cuts[4], grab: 1600, how: .Plain }, .SliceMove(191000), .Release])
+        assert s.song.cuts[0][4] == cuts[5] - NEAREST
+        press(mut s, [.Undo, .SliceDown { at: cuts[4], grab: 1600, how: .Plain }, .SliceMove(0), .Release])
+        assert s.song.cuts[0][4] == cuts[3] + NEAREST
+        press(mut s, [.Undo])
+
+        // Shift-click adds one, and Control-click takes it away.
+        let mid = (cuts[4] + cuts[5]) / 2
+        press(mut s, [.SliceDown { at: mid, grab: 1600, how: .Extend }, .Release])
+        assert s.song.cuts[0].len() == 17 && s.song.cuts[0][5] == mid && s.lit_slices() == 32
+        press(mut s, [.SliceDown { at: mid + 50, grab: 1600, how: .Erase }, .Release])
+        assert s.song.cuts[0] == cuts && s.lit_slices() == 16
+        press(mut s, [.Undo, .Undo])
+        assert s.song == whole
+
+        // Too close, not on a line, and the first line.
+        for (at, how) in [(cuts[4] + 100, Press.Extend), (mid, .Erase), (0, .Erase)] {
+            press(mut s, [.SliceDown { at, grab: 1600, how }, .Release])
+            assert s.song == whole && s.warned && !s.notice.is_empty()
+        }
+        // More starts over from the hits it finds, and says so.
+        press(mut s, [.SliceDown { at: cuts[4], grab: 1600, how: .Erase }, .Release, .MoreSlices(true)])
+        assert s.song.cuts[0] == cuts && s.warned && s.notice.contains("by hand")
+    }
+}
+
+test "a beat somebody made stays the same when lines come and go" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice])
+        let cuts = s.song.cuts[0].clone()
+        for c in s.song.rewrite(s.slot(), 2, [engine.Note { start: 0, len: 480, pitch: 44, vel: 100 }, engine.Note { start: 480, len: 480, pitch: 38, vel: 100 }]) { s.song.apply(c) }
+        press(mut s, [.SliceDown { at: (cuts[4] + cuts[5]) / 2, grab: 100, how: .Extend }, .Release])
+        assert pitches_of(s) == [45, 38]
+        press(mut s, [.Undo])
+        assert pitches_of(s) == [44, 38] && s.song.cuts[0] == cuts
+    }
+}
+
+test "lines can be edited from the keyboard" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice, .StepSlice(true)])
+        let cuts = s.song.cuts[0].clone()
+        assert s.lit_slices() == 1 && s.spoken.contains("Slice 1 of 16")
+        press(mut s, [.StepSlice(true), .StepSlice(true)])
+        assert s.lit_slices() == 4
+        press(mut s, [.NudgeLine(480)])
+        assert s.song.cuts[0][2] == cuts[2] + 480 && s.spoken.contains("seconds")
+        press(mut s, [.NudgeLine(-480), .HalveSlice])
+        assert s.song.cuts[0].len() == 17 && s.song.cuts[0][3] == (cuts[2] + cuts[3]) / 2 && s.lit_slices() == 8
+        press(mut s, [.JoinSlice])
+        assert s.song.cuts[0] == cuts && s.lit_slices() == 4
+        press(mut s, [.StepSlice(false), .StepSlice(false), .StepSlice(false), .JoinSlice])
+        assert s.song.cuts[0] == cuts && s.warned
+
+        // Through the window: Tab to the waveform would focus it, and so does a click.
+        let w = ui.Scene.open<Msg>(8192, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let .Some(b) = w.rect_of(slices_id()) else { assert false; return }
+        let x = b.x + b.w * ((cuts[4] + cuts[5]) / 2).to_f32() / 192000.0
+        w.input_with(mut s, ui.Input.Down { x, y: b.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.lit_slices() == 16 && w.focused() == slices_id()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "each notice counts once, and trouble is told from news" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        let n = s.alerts
+        press(mut s, [.Slice])
+        assert s.alerts == n + 1 && !s.warned
+        press(mut s, [.Tick, .Look])
+        assert s.alerts == n + 1 && !s.notice.is_empty()
+        // The same trouble twice shakes twice.
+        press(mut s, [.TogglePlay])
+        assert s.alerts == n + 2 && s.warned
+        press(mut s, [.TogglePlay])
+        assert s.alerts == n + 2 && !s.warned
+        press(mut s, [.TogglePlay])
+        assert s.alerts == n + 3 && s.warned
+        // One that didn't come from a message, such as an export that ended.
+        s.notice = "Made it"
+        mind_notice(mut s, false)
+        mind_notice(mut s, false)
+        assert s.alerts == n + 4
+    }
+}

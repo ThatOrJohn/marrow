@@ -1534,6 +1534,18 @@ test "a version 11 song opens with its bus levels on the buses' faders" {
     }
 }
 
+test "a version 14 song opens unchanged, and slices are saved with a song" {
+    provide { std.sys.MemFs } {
+        let now = engine.Project.demo()
+        let old = std.json.encode(now.as_v14())
+        assert !old.contains("cuts")
+        std.sys.write_text("old.json", old)?
+        assert load("old.json") == .Some(now.clone())
+        for at in [0u64, 9000, 400] { now.apply(.Cut { t: 2, at, on: true }) }
+        assert save("new.osso", now) && load("new.osso/song.json") == .Some(now)
+    }
+}
+
 test "a version 12 song opens unchanged, with no master Audio Unit" {
     provide { std.sys.MemFs } {
         let now = engine.Project.demo()

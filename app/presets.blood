@@ -111,7 +111,7 @@ priv fn State.preset_name(s: State) -> str {
 fn name_preset(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let .Some((strip, slot)) = s.picked_slot() else { return }
     if s.song.preset_of(strip, slot) is .None {
-        s.notice = "There is nothing here to save"
+        warn(mut s, "There is nothing here to save")
         return
     }
     s.naming = .Some("")
@@ -130,12 +130,12 @@ fn save_preset(mut s: State) needs { std.sys.Fs } {
     if x.sound.len() > 0 {
         sound = s.sound_file(x.sound)
         if sound.is_empty() {
-            s.notice = "Couldn't read ${x.sound}, which this sampler plays"
+            warn(mut s, "Couldn't read ${x.sound}, which this sampler plays")
             return
         }
     }
     if s.presets.len() == 0 || !shelve(s.presets, name, x, sound) {
-        s.notice = "Couldn't write to ${if s.presets.len() == 0 { "the presets folder" } else { s.presets.clone() }}"
+        warn(mut s, "Couldn't write to ${if s.presets.len() == 0 { "the presets folder" } else { s.presets.clone() }}")
         return
     }
     s.naming = .None
@@ -159,14 +159,14 @@ priv fn bring_sound(mut s: State, i: u64) -> u64 needs { std.sys.Fs } {
     let stem = if std.text.ascii_lower_str(file).ends_with(".wav") { file[0..file.len() - 4].clone() } else { file.clone() }
     let samples = decode_sound(bytes) ?? []
     if samples.is_empty() {
-        s.notice = "The preset's sound, $file, is missing or damaged, so the sampler is silent"
+        warn(mut s, "The preset's sound, $file, is missing or damaged, so the sampler is silent")
         return 0
     }
     for n in 0..s.song.sounds.len() {
         if s.song.sounds[n].starts_with(stem) && s.sound_file(s.song.sounds[n]) == bytes { return n + 1 }
     }
     if s.song.sounds.len() >= engine.SOUNDS {
-        s.notice = "This song can't hold any more sounds, so the sampler is silent"
+        warn(mut s, "This song can't hold any more sounds, so the sampler is silent")
         return 0
     }
     add_sound(mut s, stem, move bytes, move samples) + 1
@@ -273,6 +273,7 @@ fn use_preset(mut s: State, i: u64) needs { device.Sys, std.sys.Fs } {
                 } else {
                     "This rack is too full for that preset. Take an effect out to make room."
                 }
+                s.warned = true
                 return
             }
             edit_all(mut s, cmds)

@@ -189,18 +189,22 @@ int32_t daw_mic_allowed(void) {
   }
 }
 
-uint64_t daw_stem_folder(const uint8_t *home, size_t n, uint8_t *path, size_t cap) {
+// `alone` = tracks as they are before their buses, and not stems.
+uint64_t daw_stem_folder(const uint8_t *home, size_t n, uint32_t alone, uint8_t *path, size_t cap) {
   @autoreleasepool {
     NSOpenPanel *p = NSOpenPanel.openPanel;
     p.canChooseDirectories = YES;
     p.canChooseFiles = NO;
     p.directoryURL = folder_at(home, n);
-    p.prompt = @"Export Stems";
-    p.message = @"Choose a parent folder. Each track will be saved in a new Stems folder.";
+    NSString *name = alone ? @"Tracks" : @"Stems";
+    p.prompt = alone ? @"Export Tracks" : @"Export Stems";
+    p.message = alone
+        ? @"Choose where to put a new Tracks folder. It gets a file for every track, without the effects and level of its bus. If your buses change the sound, these files won't add up to your mix. Export Stems makes files that do."
+        : @"Choose where to put a new Stems folder. Its files add up to your mix, as it is before the master. A bus with effects gets one file for all of its tracks.";
     if ([p runModal] != NSModalResponseOK) return 0;
-    NSURL *url = [p.URL URLByAppendingPathComponent:@"Stems"];
+    NSURL *url = [p.URL URLByAppendingPathComponent:name];
     for (int i = 2; [NSFileManager.defaultManager fileExistsAtPath:url.path]; ++i)
-        url = [p.URL URLByAppendingPathComponent:[NSString stringWithFormat:@"Stems %d", i]];
+        url = [p.URL URLByAppendingPathComponent:[NSString stringWithFormat:@"%@ %d", name, i]];
     return give(url.path, path, cap);
   }
 }

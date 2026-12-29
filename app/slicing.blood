@@ -1,0 +1,400 @@
+/// Cutting a sampler's sound into slices: the Slice button, and what goes with it.
+///
+/// The notes that Slice writes follow the slices for as long as nobody has changed them. That isn't kept
+/// anywhere: `Project.loop_pattern` can tell by looking, so it also works in a song that was closed in between.
+namespace app
+
+/// How many sensitivities Fewer and More go through.
+const SENSES: u64 = 24
+
+/// Whether the selected track is a sampler with slices.
+pub fn State.sliced(s: State) -> bool { s.samples() && !s.song.cuts[s.track].is_empty() }
+
+/// The slice that the key on `row` plays on the selected track, counting from 0.
+fn State.slice_on(s: State, row: u64) -> Option<u64> {
+    if s.sliced() && row >= engine.FIRST_SLICE && row - engine.FIRST_SLICE < s.song.cuts[s.track].len() { .Some(row - engine.FIRST_SLICE) } else { .None }
+}
+
+/// The selected sampler's sound, if it has one.
+priv fn State.sampled(s: State) -> Option<u64> {
+    if !s.samples() || s.song.samples[s.track] == 0 { .None } else { .Some(s.song.samples[s.track] - 1) }
+}
+
+/// Which of the track's patterns plays the slices in order, as Slice wrote it.
+pub fn State.loop_pattern(s: State) -> Option<u64> {
+    let .Some(n) = s.sampled() else { return .None }
+    s.song.loop_pattern(s.track, s.waves[n].frames, s.pattern[s.track])
+}
+
+/// "1 slice", "2 slices".
+pub fn State.slices_text(s: State) -> str {
+    let n = s.song.cuts[s.track].len()
+    if n == 1 { "1 slice" } else { "$n slices" }
+}
+
+/// The slices to light up on the waveform, one bit each: those playing, and the last one tried out by pressing
+/// a note or a key.
+fn State.lit_slices(s: State) -> u64 {
+    let bits: u64 = 0
+    if !s.sliced() { return bits }
+    if !s.playing && s.tried_on == s.track { if s.slice_on(s.tried) is .Some(i) { bits = 1 << i } }
+    for n in s.song.notes[s.slot()] { if sounding(s, n) { if s.slice_on(n.pitch) is .Some(i) { bits = bits | 1 << i } } }
+    bits
+}
+
+/// Listens to sound `n` for hits, unless that was the last one listened to. The window doesn't keep a sound's
+/// samples, so this reads its file again.
+priv fn listen_for_hits(mut s: State, n: u64) -> bool needs { std.sys.Fs } {
+    if s.heard is .Some(_) && s.heard_of == n { return true }
+    let name = s.song.sounds[n].clone()
+    let bytes: Vec<u8> = try { std.sys.Fs.read("${s.path}/audio/$name")? } catch { _ => [] }
+    for x in s.unwritten { if x.name == name { bytes = x.bytes.clone() } }
+    let .Some(samples) = decode_sound(bytes) else {
+        warn(mut s, "Couldn't read $name, so it can't be sliced")
+        return false
+    }
+    s.heard = .Some(engine.hear_hits(samples))
+    s.heard_of = n
+    true
+}
+
+/// The Slice button. It cuts the sound at its hits and writes a pattern that plays the slices in order, or
+/// takes the slices away.
+fn slice(mut s: State) needs { device.Sys, std.sys.Fs } {
+    if !s.samples() { return }
+    let .Some(n) = s.sampled() else {
+        warn(mut s, "Press I to choose a drum loop first, then Slice")
+        return
+    }
+    if s.sliced() {
+        unslice(mut s)
+        return
+    }
+    let frames = s.waves[n].frames
+    if frames > engine.SLICEABLE {
+        warn(mut s, "Only a sound of a minute or less can be sliced")
+        return
+    }
+    if !listen_for_hits(mut s, n) { return }
+    let cuts: Vec<u64> = if s.heard is .Some(h) { h.cuts(0.5) } else { [] }
+    if cuts.is_empty() {
+        warn(mut s, "This sound is silent, so there is nothing to slice")
+        return
+    }
+    let bars = engine.loop_bars(frames, s.song.tempo)
+    let cmds = s.song.recut(s.track, cuts)
+    let to: Option<u64> = .None
+    if s.song.notes[s.slot()].is_empty() { to = .Some(s.pattern[s.track]) } else {
+        for i in 0..engine.PATTERNS { if to is .None && s.song.notes[engine.clip_slot(s.track, i)].is_empty() { to = .Some(i) } }
+    }
+    if to is .Some(i) { cmds.append_copy(s.song.rewrite(engine.clip_slot(s.track, i), bars, engine.loop_notes(cuts, frames, bars))) }
+    edit_all(mut s, cmds)
+    s.page = .Notes
+    s.pans = false
+    s.slice_lane = true
+    let what = s.slices_text()
+    if to is .Some(i) {
+        choose_pattern(mut s, s.track, i)
+        show_notes(mut s)
+        let own = (engine.loop_tempo(frames, bars) + 0.5).to_u64()
+        s.notice = "$what, played in order by pattern ${i + 1}. ${if s.follow { "To hear it, choose Pattern at the top, then press Space." } else { "Press Space to hear it." }} Its own tempo is about $own BPM."
+    } else {
+        warn(mut s, "$what, on the keys from C2 up. All eight patterns are in use, so none was written.")
+    }
+}
+
+priv fn unslice(mut s: State) needs { device.Sys } {
+    let cmds = s.song.recut(s.track, [])
+    // Without slices, those notes would play the whole sound, far too low.
+    let own = s.loop_pattern()
+    if own is .Some(i) {
+        let at = engine.clip_slot(s.track, i)
+        cmds.append_copy(s.song.rewrite(at, s.song.bars[at], []))
+    }
+    edit_all(mut s, cmds)
+    show_notes(mut s)
+    s.notice = if own is .Some(_) { "The slices and their pattern are gone. Cmd-Z brings them back." } else { "The slices are gone. Notes that you wrote stay, and play the whole sound at their pitch. Cmd-Z brings the slices back." }
+}
+
+/// Finds a few more hits, or fewer: the next sensitivity that makes a difference.
+fn change_sense(mut s: State, more: bool) needs { device.Sys, std.sys.Fs } {
+    let .Some(n) = s.sampled() else { return }
+    if !s.sliced() || !listen_for_hits(mut s, n) { return }
+    let now = s.song.cuts[s.track].len()
+    let best: Option<Vec<u64>> = .None
+    // Whether the lines are as they were found, or some were put there by hand.
+    let found = false
+    if s.heard is .Some(h) {
+        for i in 0..SENSES + 1 {
+            let cuts = h.cuts((if more { i } else { SENSES - i }).to_f32() / SENSES.to_f32())
+            if cuts == s.song.cuts[s.track] { found = true }
+            if best is .None && (if more { cuts.len() > now } else { cuts.len() < now }) { best = .Some(move cuts) }
+        }
+    }
+    let .Some(cuts) = best else {
+        warn(mut s, if more { "There are no more hits to find" } else { "These are the plainest hits. Press Slice to go back to the whole sound." })
+        return
+    }
+    let cmds = s.song.recut(s.track, cuts)
+    let own = s.loop_pattern()
+    if own is .Some(i) {
+        let at = engine.clip_slot(s.track, i)
+        cmds.append_copy(s.song.rewrite(at, s.song.bars[at], engine.loop_notes(cuts, s.waves[n].frames, s.song.bars[at])))
+    }
+    edit_all(mut s, cmds)
+    s.notice = if own is .Some(_) { "" } else { "${s.slices_text()} now. You have changed the pattern, so its notes stay as they are, and may play other slices. Cmd-Z goes back." }
+    if !found { warn(mut s, "Fewer and More start over from the hits that Osso finds, so the lines you changed by hand are gone. Cmd-Z brings them back.") }
+}
+
+/// Has the loop fill 1, 2, 4 or 8 bars, for when Slice took it to be half or twice as fast as it is.
+fn next_loop_bars(mut s: State) needs { device.Sys } {
+    let .Some(n) = s.sampled() else { return }
+    let .Some(i) = s.loop_pattern() else { return }
+    let at = engine.clip_slot(s.track, i)
+    let bars = if s.song.bars[at] >= engine.MAX_BARS { 1 } else { s.song.bars[at] * 2 }
+    let frames = s.waves[n].frames
+    edit_all(mut s, s.song.rewrite(at, bars, engine.loop_notes(s.song.cuts[s.track], frames, bars)))
+    s.notice = "The loop now fills ${if bars == 1 { "1 bar" } else { "$bars bars" }}. At that length its own tempo is about ${(engine.loop_tempo(frames, bars) + 0.5).to_u64()} BPM."
+}
+
+/// Whether the lane under the notes shows the slices. Pans and velocities take turns there too.
+pub fn State.shows_slices(s: State) -> bool { s.sliced() && s.slice_lane && !s.pans }
+
+/// Shows the next thing in that lane.
+fn turn_lane(mut s: State) {
+    s.gesture = .None
+    if s.pans {
+        s.pans = false
+        s.slice_lane = true
+    } else if s.shows_slices() { s.slice_lane = false } else { s.pans = true }
+}
+
+/// How close together lines can be put by hand: 10 ms.
+const NEAREST: u64 = 480
+
+/// How many frames of the selected sampler's sound there are, or 0.
+priv fn State.sampled_frames(s: State) -> u64 { if s.sampled() is .Some(n) { s.waves[n].frames } else { 0 } }
+
+/// The slice that was heard last, if it was tried out. The keys work on this one.
+priv fn State.chosen_slice(s: State) -> Option<u64> { if s.tried_on == s.track { s.slice_on(s.tried) } else { .None } }
+
+/// The selected track's cuts, with a line that is being dragged where it is now.
+fn State.shown_cuts(s: State) -> Vec<u64> {
+    let cuts = s.song.cuts[s.track].clone()
+    if s.gesture is .CutLine { i, from, to } { if i < cuts.len() { cuts[i] = s.dragged_cut(i, from, to) } }
+    cuts
+}
+
+/// How near to frame `to` line `i` can go, between its neighbors.
+priv fn State.cut_within(s: State, i: u64, to: i64) -> u64 {
+    let cuts = s.song.cuts[s.track].clone()
+    let end = if i + 1 < cuts.len() { cuts[i + 1] } else { s.sampled_frames() }.to_i64() - NEAREST.to_i64()
+    let start: i64 = if i > 0 { (cuts[i - 1] + NEAREST).to_i64() } else { 0 }
+    if start > end { cuts[i] } else { std.num.clamp(to, start, end).to_u64() }
+}
+
+/// Where line `i` is after a drag. One of a pixel or two is a click that shook.
+priv fn State.dragged_cut(s: State, i: u64, from: u64, to: u64) -> u64 {
+    let far = to.to_i64() - from.to_i64()
+    if far.abs() < (s.sampled_frames() / 400).to_i64() { s.song.cuts[s.track][i] } else { s.cut_within(i, s.song.cuts[s.track][i].to_i64() + far) }
+}
+
+/// The line closest to frame `at`, within `grab`.
+priv fn State.line_near(s: State, at: u64, grab: u64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let far = grab + 1
+    let cuts = s.song.cuts[s.track].clone()
+    for i in 0..cuts.len() {
+        let d = if cuts[i] > at { cuts[i] - at } else { at - cuts[i] }
+        if d < far { far = d; best = .Some(i) }
+    }
+    best
+}
+
+/// Plays slice `i`, lights it up and brings its row into view.
+priv fn play_slice(mut s: State, i: u64) needs { device.Sys } {
+    let pitch = engine.FIRST_SLICE + i
+    s.tried_on = s.track
+    s.tried = pitch
+    send(mut s, .Preview { t: s.track, pitch })
+    show_pitch(mut s, pitch)
+}
+
+/// Plays the slice that frame `at` is in. Nothing plays what comes before the first cut.
+priv fn play_at(mut s: State, at: u64) needs { device.Sys } {
+    let (i, there) = engine.find_cut(s.song.cuts[s.track], at)
+    if there { play_slice(mut s, i) } else if i > 0 { play_slice(mut s, i - 1) }
+}
+
+/// A press on the waveform under the notes, `at` frames into the sound. `grab` is how far away touches a line.
+fn slice_down(mut s: State, at: u64, grab: u64, how: Press) needs { device.Sys } {
+    if !s.sliced() || s.gesture != .None { return }
+    let near = s.line_near(at, grab)
+    match how {
+        .Erase => if near is .Some(i) { drop_line(mut s, i) } else { warn(mut s, "Control-click right on a line to remove it.") }
+        .Extend => add_line(mut s, at)
+        _ => if near is .Some(i) { s.gesture = .CutLine { i, from: at, to: at } } else { play_at(mut s, at) }
+    }
+}
+
+/// The end of a drag, or of a click close to a line, which plays the slice it was in.
+fn slice_up(mut s: State) needs { device.Sys } {
+    let .CutLine { i, from, to } = s.gesture else { return }
+    s.gesture = .None
+    if !s.sliced() || i >= s.song.cuts[s.track].len() { return }
+    let now = s.dragged_cut(i, from, to)
+    if now == s.song.cuts[s.track][i] { play_at(mut s, from) } else { move_line(mut s, i, now) }
+}
+
+priv fn move_line(mut s: State, i: u64, at: u64) needs { device.Sys } {
+    let .Some(cmds) = s.song.move_cut(s.track, i, at, s.sampled_frames()) else { return }
+    edit_all(mut s, cmds)
+    play_slice(mut s, i)
+}
+
+priv fn add_line(mut s: State, at: u64) needs { device.Sys } {
+    let cuts = s.song.cuts[s.track].clone()
+    if cuts.len() >= engine.CUTS { warn(mut s, CUTS_FULL); return }
+    let (i, _) = engine.find_cut(cuts, at)
+    let end = if i < cuts.len() { cuts[i] } else { s.sampled_frames() }
+    if (i > 0 && at < cuts[i - 1] + NEAREST) || at + NEAREST > end { warn(mut s, "That is too close to the next line."); return }
+    let .Some(cmds) = s.song.add_cut(s.track, at, s.sampled_frames()) else { return }
+    edit_all(mut s, cmds)
+    play_slice(mut s, i)
+}
+
+priv fn drop_line(mut s: State, i: u64) needs { device.Sys } {
+    let .Some(cmds) = s.song.drop_cut(s.track, i, s.sampled_frames()) else {
+        warn(mut s, "The first line has to stay, but you can drag it. Slice, on the Sampler card, takes all of them away.")
+        return
+    }
+    edit_all(mut s, cmds)
+    play_slice(mut s, i - 1)
+}
+
+/// Goes to the next slice, or the one before, and plays it.
+fn step_slice(mut s: State, ahead: bool) needs { device.Sys } {
+    if !s.sliced() { return }
+    let last = s.song.cuts[s.track].len() - 1
+    let to: u64 = 0
+    if s.chosen_slice() is .Some(i) { to = if ahead { std.num.min(i + 1, last) } else if i > 0 { i - 1 } else { 0 } }
+    play_slice(mut s, to)
+    say(mut s, s.slice_text())
+}
+
+/// Moves the line that the chosen slice starts at.
+fn nudge_line(mut s: State, by: i64) needs { device.Sys } {
+    if s.gesture != .None { return }
+    let .Some(i) = s.chosen_slice() else { step_slice(mut s, true); return }
+    let was = s.song.cuts[s.track][i]
+    let now = s.cut_within(i, was.to_i64() + by)
+    if now == was { say(mut s, "It can't go further"); return }
+    move_line(mut s, i, now)
+    say(mut s, seconds_text(now))
+}
+
+/// Cuts the chosen slice in half.
+fn halve_slice(mut s: State) needs { device.Sys } {
+    if s.gesture != .None { return }
+    let .Some(i) = s.chosen_slice() else { step_slice(mut s, true); return }
+    let cuts = s.song.cuts[s.track].clone()
+    let end = if i + 1 < cuts.len() { cuts[i + 1] } else { s.sampled_frames() }
+    add_line(mut s, (cuts[i] + std.num.max(end, cuts[i])) / 2)
+    if s.notice.is_empty() { say(mut s, "Line added. ${s.slice_text()}") }
+}
+
+/// Joins the chosen slice to the one before it.
+fn join_slice(mut s: State) needs { device.Sys } {
+    if s.gesture != .None { return }
+    let .Some(i) = s.chosen_slice() else { step_slice(mut s, true); return }
+    drop_line(mut s, i)
+    if s.notice.is_empty() { say(mut s, "Line removed. ${s.slice_text()}") }
+}
+
+/// "2.314 seconds".
+priv fn seconds_text(at: u64) -> str {
+    let ms = at / 48
+    let rest = "${ms % 1000}"
+    while rest.len() < 3 { rest = "0$rest" }
+    "${ms / 1000}.$rest seconds"
+}
+
+/// The chosen slice in words, for a screen reader.
+priv fn State.slice_text(s: State) -> str {
+    let .Some(i) = s.chosen_slice() else { return "${s.slices_text()}. Press Right to play the first" }
+    "Slice ${i + 1} of ${s.song.cuts[s.track].len()}, starts at ${seconds_text(s.song.cuts[s.track][i])}"
+}
+
+fn slices_id() -> ui.Id { ui.key("root").child("middle").child("editor").child("dynamics").child("slices") }
+
+/// The whole sound under the notes, with its slices and their numbers. While the pattern is as Slice wrote it,
+/// and all of it is on show, each slice is right under its note.
+fn slice_strip(mut v: ui.View<Msg>, s: State, g: Sheet) {
+    let .Some(n) = s.sampled() else { return }
+    let cuts = s.shown_cuts()
+    let each = std.num.max(s.waves[n].frames, 1).to_f32() / g.w
+    let lit = s.lit_slices()
+    let plain = v.style(words(10.0, ui.FACE_SEMIBOLD, TEXT))
+    let dark = v.style(words(10.0, ui.FACE_SEMIBOLD, BG))
+    v.stack("slices", ui.Box { w: .Fixed(g.w), h: .Fixed(g.lane) }) { mut v =>
+        let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(1024)
+        paint_sample(s, strip_ink(s.track), g.w, g.lane, mut shapes)
+        // A handle on each line, while there is room between them. The one that the keys would move stands out.
+        let held: Option<u64> = if s.gesture is .CutLine { i, .. } { .Some(i) } else { s.chosen_slice() }
+        for i in 0..cuts.len() {
+            let x = cuts[i].to_f32() / each
+            if held == .Some(i) {
+                slab_in(mut shapes, g.w, x - 0.5, 0.0, 2.0, g.lane, ink(MASTER_INK))
+                slab_in(mut shapes, g.w, x - 4.5, g.lane - 10.0, 10.0, 10.0, ink(MASTER_INK))
+            } else if i == 0 || x - cuts[i - 1].to_f32() / each >= 14.0 {
+                slab_in(mut shapes, g.w, x - 2.5, g.lane - 7.0, 6.0, 7.0, ink(DIM))
+            }
+        }
+        v.tris(shapes)
+        v.row("numbers", ui.Box { w: .Fixed(g.w), h: .Fixed(g.lane) }) { mut v =>
+            if cuts.len() > 0 && cuts[0] > 0 { v.spacer("before", .Fixed(cuts[0].to_f32() / each), .Fixed(1.0)) }
+            for i in 0..cuts.len() {
+                let end = if i + 1 < cuts.len() { cuts[i + 1] } else { s.waves[n].frames }
+                let w = (std.num.max(end, cuts[i]) - cuts[i]).to_f32() / each
+                v.row("n$i", ui.Box { w: .Fixed(w), pad: ui.Insets.xy(3.0, 1.0) }) { mut v =>
+                    if w >= 16.0 { v.text("t", "${i + 1}", if lit >> i & 1 == 1 { dark } else { plain }) }
+                }
+            }
+        }
+    }
+    v.describe(0, if s.steering { s.spoken.clone() } else { "Slices of the loop. ${s.slice_text()}" })
+    v.on_key(.Left, NONE, .StepSlice(false))
+    v.on_key(.Right, NONE, .StepSlice(true))
+    for (shift, by) in [(false, 480i64), (true, 48)] {
+        v.on_key(.Left, ui.Mods { opt: true, shift }, .NudgeLine(-by))
+        v.on_key(.Right, ui.Mods { opt: true, shift }, .NudgeLine(by))
+    }
+    v.on_key(.Enter, NONE, .HalveSlice)
+    v.on_key(.Backspace, NONE, .JoinSlice)
+    v.on_key(.Delete, NONE, .JoinSlice)
+    v.on_key(.Escape, NONE, .LeaveKnob)
+    v.on_input { move e =>
+        let at = (engine.clamp(e.x / e.rect.w, 0.0, 1.0) * s.waves[n].frames.to_f32()).to_u64()
+        match e.kind {
+            .Down { button, .. } => if button == .Left || button == .Right { .Send(.SliceDown { at, grab: (GRAB * each).to_u64(), how: how(e.mods, button) }) } else { .Pass }
+            .Move => if s.gesture is .CutLine { .. } { .Send(.SliceMove(at)) } else { .Pass }
+            .Up { .. } | .Cancel => if s.gesture is .CutLine { .. } { .Send(.Release) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// Slice's tools, beside the pattern's.
+fn slice_tools(mut v: ui.View<Msg>, s: State) {
+    if !s.sliced() { return }
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    v.spacer("apart", .Fixed(10.0), .Fixed(1.0))
+    v.text("slices", s.slices_text(), dim)
+    dot(mut v, s, "fewer", "Fewer", 46.0, .None, .MoreSlices(false))
+    dot(mut v, s, "more", "More", 46.0, .None, .MoreSlices(true))
+    // Only while the pattern on show is the one that Slice wrote.
+    if s.loop_pattern() == .Some(s.pattern[s.track]) {
+        let bars = s.song.bars[s.slot()]
+        dot(mut v, s, "fit", if bars == 1 { "Loop fills 1 bar" } else { "Loop fills $bars bars" }, 106.0, .None, .NextLoopBars)
+    }
+}

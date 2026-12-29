@@ -5,7 +5,7 @@
 /// makes the edit, as one undo step.
 namespace app
 
-/// Pitches the roll shows at once.
+/// Pitches the roll shows at once in the smallest window. `State.pitches` has how many it does now.
 pub const ROLL_ROWS: u64 = 24
 pub const GRIDS: [u64; 7] = [960, 480, 320, 240, 160, 120, 0]
 pub const GRID_NAMES: [str; 7] = ["1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "Off"]
@@ -41,19 +41,12 @@ pub fn State.roll_ticks(s: State) -> u64 {
 /// The first tick on show.
 pub fn State.roll_left(s: State) -> u64 { std.num.min(s.left, s.pattern_ticks() - s.roll_ticks()) }
 
-pub fn State.roll_rows(s: State) -> u64 { if s.drums() { engine.DRUM_NAMES.len() } else { ROLL_ROWS } }
+pub fn State.roll_rows(s: State) -> u64 { if s.drums() { engine.DRUM_NAMES.len() } else { s.pitches } }
 
 /// The row `n` is on: its pitch, or which drum it plays.
 pub fn State.row_of(s: State, n: engine.Note) -> u64 { if s.drums() { engine.DRUM_KEYS[n.pitch % 12] } else { n.pitch } }
 
 priv fn State.pitch_on(s: State, row: u64) -> u64 { if s.drums() { engine.DRUM_PITCH[row] } else { row } }
-
-/// The row at a height in the roll, `0..1` from the top. Pitches rise upwards; drums read downwards.
-pub fn State.row_at(s: State, ratio: f32) -> u64 {
-    let n = s.roll_rows()
-    let i = std.num.min((engine.clamp(ratio, 0.0, 1.0) * n.to_f32()).to_u64(), n - 1)
-    if s.drums() { i } else { s.low + n - 1 - i }
-}
 
 pub fn State.tick_at(s: State, ratio: f32) -> u64 {
     let x = (engine.clamp(ratio, 0.0, 1.0) * s.roll_ticks().to_f32()).to_u64()
@@ -143,7 +136,9 @@ priv fn swap_notes(mut s: State, old: Vec<engine.Note>, new: Vec<engine.Note>) n
 }
 
 /// Lets the player hear a note they are placing, unless the song is playing.
-priv fn sound(mut s: State, pitch: u64) needs { device.Sys } {
+fn sound(mut s: State, pitch: u64) needs { device.Sys } {
+    s.tried_on = s.track
+    s.tried = pitch
     if !s.playing { send(mut s, .Preview { t: s.track, pitch }) }
 }
 
@@ -339,7 +334,7 @@ priv fn move_cursor(mut s: State, dt: i64, dr: i64) needs { device.Sys } {
         // Start on show: where the mouse last pressed, or else in the middle of the first step.
         let (from, wide) = (s.roll_left(), s.roll_ticks())
         if s.cursor_tick < from || s.cursor_tick >= from + wide { s.cursor_tick = (from + step - 1) / step * step }
-        if s.drums() { if s.cursor_row >= rows { s.cursor_row = 0 } } else if s.cursor_row < s.low || s.cursor_row >= s.low + ROLL_ROWS { s.cursor_row = s.low + ROLL_ROWS / 2 }
+        if s.drums() { if s.cursor_row >= rows { s.cursor_row = 0 } } else if s.cursor_row < s.low || s.cursor_row >= s.low + s.pitches { s.cursor_row = s.low + s.pitches / 2 }
     }
     if !s.drums() { show_pitch(mut s, s.cursor_row) }
     let (from, wide) = (s.roll_left(), s.roll_ticks())
@@ -366,7 +361,7 @@ priv fn put_note(mut s: State) needs { device.Sys } {
 /// Selects the note at the cursor.
 priv fn pick_note(mut s: State) {
     let .Some(n) = s.note_at_cursor() else {
-        if s.cursor_on { s.notice = "There is no note at the cursor. Press Enter to write one." }
+        if s.cursor_on { warn(mut s, "There is no note at the cursor. Press Enter to write one.") }
         return
     }
     s.sel = [n]
@@ -410,7 +405,7 @@ priv fn accent(mut s: State, by: i64) needs { device.Sys } {
 /// Pulls the selected notes to the grid, or every note if none are selected.
 priv fn quantize(mut s: State) needs { device.Sys } {
     if s.grid == 0 {
-        s.notice = "Choose a grid to quantize to first"
+        warn(mut s, "Choose a grid to quantize to first")
         return
     }
     let all = s.song.notes[s.slot()].clone()
@@ -438,7 +433,7 @@ priv fn paste(mut s: State) needs { device.Sys } {
     let new: Vec<engine.Note> = []
     for n in s.clipboard { if n.start + shift < end { new.push(engine.Note { start: n.start + shift, ..n }) } }
     if new.is_empty() {
-        s.notice = "No room to paste: make the pattern longer"
+        warn(mut s, "No room to paste: make the pattern longer")
         return
     }
     swap_notes(mut s, [], new)
@@ -451,7 +446,7 @@ priv fn paste(mut s: State) needs { device.Sys } {
 priv fn toggle_slide(mut s: State) needs { device.Sys } {
     let old = s.picked()
     if s.drums() || old.is_empty() {
-        s.notice = if s.drums() { "Drums can't slide" } else { "Select the notes to turn into slides first" }
+        warn(mut s, if s.drums() { "Drums can't slide" } else { "Select the notes to turn into slides first" })
         return
     }
     let slide = !s.all_slides()
@@ -519,13 +514,13 @@ pub fn show_notes(mut s: State) {
         lo = std.num.min(lo, n.pitch)
         hi = std.num.max(hi, n.pitch)
     }
-    let mid = if lo > hi { s.song.note(s.track, 0) + ROLL_ROWS / 2 } else { (lo + hi + 1) / 2 }
-    s.low = std.num.clamp(mid.to_i64() - (ROLL_ROWS / 2).to_i64(), 0, (128 - ROLL_ROWS).to_i64()).to_u64()
+    let mid = if lo > hi { s.song.note(s.track, 0) + s.pitches / 2 } else { (lo + hi + 1) / 2 }
+    s.low = std.num.clamp(mid.to_i64() - (s.pitches / 2).to_i64(), 0, (128 - s.pitches).to_i64()).to_u64()
 }
 
 /// Scrolls just far enough to show `pitch`.
-priv fn show_pitch(mut s: State, pitch: u64) {
-    if pitch < s.low { s.low = pitch } else if pitch >= s.low + ROLL_ROWS { s.low = pitch + 1 - ROLL_ROWS }
+fn show_pitch(mut s: State, pitch: u64) {
+    if pitch < s.low { s.low = pitch } else if pitch >= s.low + s.pitches { s.low = pitch + 1 - s.pitches }
 }
 
 /// Scrolls by `dx` of the roll's width and `dy` rows.
@@ -534,7 +529,7 @@ priv fn scroll(mut s: State, dx: f32, dy: f32) {
     let y = s.scrolled + dy
     let rows = y.to_i64()
     s.scrolled = y - rows.to_f32()
-    s.low = std.num.clamp(s.low.to_i64() - rows, 0, (128 - ROLL_ROWS).to_i64()).to_u64()
+    s.low = std.num.clamp(s.low.to_i64() - rows, 0, (128 - s.pitches).to_i64()).to_u64()
     let most = (s.pattern_ticks() - s.roll_ticks()).to_f32()
     s.left = engine.clamp(s.roll_left().to_f32() + dx * s.roll_ticks().to_f32(), 0.0, most).to_u64()
 }

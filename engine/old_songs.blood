@@ -224,7 +224,15 @@ priv fn Project.regrow(mut p: Project, strips: u64, slots: u64) -> bool {
     while p.notes.len() < CLIPS { p.notes.push([]) }
     while p.bars.len() < CLIPS { p.bars.push(1) }
     while p.samples.len() < TRACKS { p.samples.push(0) }
+    // None of these versions had slices, whatever the file says.
+    p.no_cuts()
     true
+}
+
+/// Every sampler playing its sound whole.
+priv fn Project.no_cuts(mut p: Project) {
+    p.cuts.clear()
+    for _ in 0..TRACKS { p.cuts.push([]) }
 }
 
 /// Gives the order of tracks and the settings today's size. `limit` is whether the master's limiter is on.
@@ -268,6 +276,7 @@ priv fn Project.widen(mut p: Project) -> bool {
 pub fn Project.as_v13(p: Project) -> Project {
     let old = p.clone()
     old.version = 13
+    old.cuts.clear()
     old.devices.clear()
     old.branch.clear()
     old.group.clear()
@@ -382,7 +391,7 @@ pub fn Project.from_v11(old: Project) -> Option<Project> {
             p.params[param(BUS + b, 0, 0)] = p.settings[V11_BUS + b].to_f32() / 150.0
         }
         if !p.regrow_session(0) { return .None }
-        p.version = 14
+        p.version = 15
     }
     p.retime()
     if p.valid() { .Some(p) } else { .None }
@@ -396,10 +405,31 @@ pub fn Project.from_v13(old: Project) -> Option<Project> {
     if !p.regrow(V13_STRIPS, SLOTS) || !p.regrow_session(old.settings[V13_LIMIT]) { return .None }
     p.renew_keys()
     if p.version == 12 { p.master_au = "" }
-    p.version = 14
+    p.version = 15
     // Whatever the file says about the tempo's map, the lane decides.
     p.retime()
     if p.valid() { .Some(p) } else { .None }
+}
+
+/// The same song in the current format, or `.None` if it isn't a sound version 14 song, which had no slices.
+pub fn Project.from_v14(old: Project) -> Option<Project> {
+    if old.version != 14 || old.lanes.len() != LANES { return .None }
+    let p = old.clone()
+    p.no_cuts()
+    p.version = 15
+    // Whatever the file says about the tempo's map, the lane decides.
+    p.retime()
+    if p.valid() { .Some(p) } else { .None }
+}
+
+/// The same song as version 14 stored it, for testing. Its slices are lost.
+pub fn Project.as_v14(p: Project) -> Project {
+    let old = p.clone()
+    old.version = 14
+    old.cuts.clear()
+    old.paces.clear()
+    old.starts.clear()
+    old
 }
 
 /// The same song as version 11 stored it, before buses had racks, for testing. What didn't fit then is lost.

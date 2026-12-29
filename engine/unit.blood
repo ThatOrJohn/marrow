@@ -102,9 +102,9 @@ priv fn fm_patch(p: [f32; 8]) -> audio.FmPatch {
     }
 }
 
-/// Starts or ends a note, or tells `Duck` about a kick.
+/// Starts or ends a note, or tells `Duck` about a kick. `sample_len` and `cuts` are for the sampler.
 @budget(max_heap_allocs: 0)
-fn Unit.handle(mut u: Unit, kind: EventKind, sample_len: u64) {
+fn Unit.handle(mut u: Unit, kind: EventKind, sample_len: u64, cuts: [u64]) {
     match kind {
         .Kick { vel } => if !u.duck.is_empty() && key_of(u.p[1]) == 0 { u.duck[0].trigger_kick(vel) }
         .Off { midi } => {
@@ -144,7 +144,7 @@ fn Unit.handle(mut u: Unit, kind: EventKind, sample_len: u64) {
                         u.begin(i, midi)
                     }
                 }
-                8 => u.sample_on(midi, vel, pan, sample_len)
+                8 => u.sample_on(midi, vel, pan, sample_len, cuts)
                 _ => ()
             }
         }

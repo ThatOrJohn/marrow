@@ -10,7 +10,7 @@ pub const LIMIT: u64 = 320
 const SETTINGS: u64 = 321
 
 pub fn Project.init_session(mut p: Project) {
-    p.version = 14
+    p.version = 15
     p.order.clear()
     for t in 0..TRACKS { p.order.push(t) }
     p.settings = Vec.filled(SETTINGS, 0)
@@ -83,11 +83,21 @@ pub fn Project.stems(p: Project) -> Vec<u64> {
     out
 }
 
+/// What to print for a file of each track as it is before its bus, with what the shared Delay and Reverb give
+/// back last. These add up to the mix only while no bus changes anything: `Project.stems` has files that always do.
+pub fn Project.tracks_alone(p: Project) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in p.order { if p.used(t) { out.push(ALONE + t) } }
+    if p.sends() { out.push(RETURNS) }
+    out
+}
+
 /// Copy from the original into an unused slot. Reuse the audio files, with independent regions.
 /// Work against the old slot throughout so undo can restore even a previously deleted track.
 pub fn Project.duplicate(p: Project, src: u64, t: u64) -> Option<Vec<Cmd>> {
     if src >= TRACKS || t >= TRACKS || !p.used(src) || p.used(t) { return .None }
     let out: Vec<Cmd> = [.Sample { t, v: p.samples[src] }, .Mute { t, on: p.mute[src] }, .Solo { t, on: p.solo[src] }, .Setting { i: ROUTE + t, v: p.settings[ROUTE + src] }, .Setting { i: LABEL + t, v: 0 }]
+    out.append_copy(p.recut(t, p.cuts[src]))
     let free: Vec<u64> = []
     for i in 0..REGIONS {
         let r = p.regions[i]

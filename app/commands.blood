@@ -12,6 +12,7 @@ fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
         4 => .Some(.Export)
         5 => .Some(.Stems)
         6 => .Some(.ExportMidi)
+        7 => .Some(.TracksAlone)
         10 => .Some(.Ask(.NewTrack))
         18 => if s.track < engine.MASTER { .Some(.RemoveTrack) } else { .None }
         n => .Some(.Command(n.to_u64()))
@@ -55,7 +56,7 @@ fn State.neighbor(s: State, down: bool) -> Option<(u64, u64)> {
 }
 
 fn set_label(mut s: State, i: u64, name: str) needs { device.Sys } {
-    if name.len() > 64 { s.notice = "Choose a shorter name (up to 64 UTF-8 bytes)."; return }
+    if name.len() > 64 { warn(mut s, "Choose a shorter name (up to 64 UTF-8 bytes)."); return }
     let v = s.song.intern(name.trim())
     edit_all(mut s, [.Setting { i, v }])
 }
@@ -72,12 +73,12 @@ fn command(mut s: State, n: u64) needs { device.Sys } {
             let .Some(value) = path_from({ mut buf => device.Sys.prompt(kind, bytes, mut buf) }) else { return }
             if n < 30 { set_label(mut s, i, value.trim()) } else {
                 let level: u64 = try { std.json.decode<u64>(value.trim())? } catch { _ => 151 }
-                if level <= 150 { edit_all(mut s, [.Param { p: engine.param(engine.BUS + (n - 31), 0, 0), v: level.to_f32() / 150.0 }]) } else { s.notice = "Use a whole number from 0 to 150." }
+                if level <= 150 { edit_all(mut s, [.Param { p: engine.param(engine.BUS + (n - 31), 0, 0), v: level.to_f32() / 150.0 }]) } else { warn(mut s, "Use a whole number from 0 to 150.") }
             }
         }
         12 => {
-            let .Some(to) = s.free_track() else { s.notice = "All ${engine.TRACKS} tracks are in use."; return }
-            let .Some(cmds) = s.song.duplicate(t, to) else { s.notice = "There is no room for more audio clips."; return }
+            let .Some(to) = s.free_track() else { warn(mut s, "All ${engine.TRACKS} tracks are in use."); return }
+            let .Some(cmds) = s.song.duplicate(t, to) else { warn(mut s, "There is no room for more audio clips."); return }
             edit_all(mut s, cmds)
             let label = s.song.label(engine.LABEL + t)
             if label.len() > 0 {
@@ -100,7 +101,7 @@ fn command(mut s: State, n: u64) needs { device.Sys } {
         }
         20 => { s.cycle_start = s.cue; s.cycle_end = 0; send(mut s, .Cycle { start: 0, end: 0 }); s.notice = "Choose the last bar on the ruler, then Loop Through Cue." }
         21 => {
-            if s.cue < s.cycle_start { s.notice = "Choose an end bar at or after the start."; return }
+            if s.cue < s.cycle_start { warn(mut s, "Choose an end bar at or after the start."); return }
             choose_section(mut s, s.cycle_start, s.cue + 1)
         }
         22 => clear_section(mut s)

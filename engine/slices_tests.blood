@@ -1,0 +1,224 @@
+/// Storing and editing a sampler's slices. How they sound is tested elsewhere.
+namespace engine
+
+/// The demo with a sampler on the last track, playing a sound with these cuts.
+priv fn chopped(cuts: [u64]) -> Project {
+    let p = Project.demo()
+    let t = TRACKS - 1
+    p.sounds.push("Loop.wav")
+    for c in p.add_track(t, SAMPLER) { p.apply(c) }
+    p.apply(.Sample { t, v: 1 })
+    for c in p.recut(t, cuts) { p.apply(c) }
+    p
+}
+
+/// Applies `cmds`, takes them back and checks that nothing is left of them, then applies them again.
+priv fn there_and_back(mut p: Project, cmds: [Cmd]) {
+    let was = p.clone()
+    let back: Vec<Cmd> = []
+    for c in cmds {
+        if p.inverse(c) is .Some(b) { back.push(b) }
+        p.apply(c)
+    }
+    assert p.valid()
+    let now = p.clone()
+    back.reverse()
+    for c in back { p.apply(c) }
+    assert p == was
+    for c in cmds { p.apply(c) }
+    assert p == now
+}
+
+test "cuts stay in order, and each edit undoes exactly" {
+    let t = TRACKS - 1
+    let p = chopped([])
+    there_and_back(mut p, [.Cut { t, at: 900, on: true }, .Cut { t, at: 0, on: true }, .Cut { t, at: 400, on: true }])
+    assert p.cuts[t] == [0, 400, 900] && p.cuts[0].is_empty()
+    // One that is there already, and one that isn't, change nothing.
+    for c in [Cmd.Cut { t, at: 400, on: true }, .Cut { t, at: 401, on: false }] {
+        assert p.inverse(c) == .Some(c)
+        there_and_back(mut p, [c])
+        assert p.cuts[t] == [0, 400, 900]
+    }
+    there_and_back(mut p, p.recut(t, [0, 500, 900, 1200]))
+    assert p.cuts[t] == [0, 500, 900, 1200]
+    let was = p.clone()
+    for c in [Cmd.Cut { t: TRACKS, at: 1, on: true }, .Cut { t, at: SOUND_FRAMES, on: true }] {
+        assert p.inverse(c) is .None
+        p.apply(c)
+    }
+    assert p == was
+}
+
+test "a track holds 64 cuts and no more, and can swap them all" {
+    let t = TRACKS - 1
+    let (a, b): (Vec<u64>, Vec<u64>) = ([], [])
+    for i in 0..CUTS { a.push(i * 1000); b.push(i * 1000 + 7) }
+    let p = chopped(a)
+    assert p.cuts[t] == a && p.valid()
+    assert p.inverse(.Cut { t, at: 5, on: true }) is .None
+    p.apply(.Cut { t, at: 5, on: true })
+    assert p.cuts[t] == a
+    there_and_back(mut p, p.recut(t, b))
+    assert p.cuts[t] == b
+}
+
+test "another sound clears the cuts, and a copied track keeps them" {
+    let t = TRACKS - 1
+    let p = chopped([0, 400])
+    p.sounds.push("Other.wav")
+    let .Some(copy) = p.duplicate(t, t - 1) else { assert false; return }
+    there_and_back(mut p, copy)
+    assert p.cuts[t - 1] == [0, 400]
+    there_and_back(mut p, p.resample(t, 2))
+    assert p.samples[t] == 2 && p.cuts[t].is_empty() && p.cuts[t - 1] == [0, 400]
+    // A removed track leaves its cuts for undo, and a new one there starts without them.
+    p.apply(.Device { strip: t - 1, slot: 1, kind: 0 })
+    assert p.cuts[t - 1] == [0, 400]
+    there_and_back(mut p, p.add_track(t - 1, SAMPLER))
+    assert p.cuts[t - 1].is_empty()
+}
+
+test "a song with cuts out of order, out of reach or for too few tracks is refused" {
+    let t = TRACKS - 1
+    let p = chopped([0, 400])
+    assert p.valid()
+    let many: Vec<u64> = []
+    for i in 0..CUTS + 1 { many.push(i) }
+    let bad: Vec<Vec<u64>> = [[400, 0], [5, 5], [0, SOUND_FRAMES], move many]
+    for cuts in bad {
+        let q = p.clone()
+        q.cuts[t] = cuts.clone()
+        assert !q.valid()
+    }
+    p.cuts.truncate(t)
+    assert !p.valid()
+}
+
+test "a version 14 song opens unchanged, without slices" {
+    let p = chopped([])
+    p.apply(.Point { p: TEMPO, at: 0, v: 20000 })
+    let old = p.as_v14()
+    assert !old.valid() && Project.from_v14(old) == .Some(p.clone())
+    // Cuts can't have come from version 14.
+    old.cuts = [[1, 2]]
+    assert Project.from_v14(old) == .Some(p.clone())
+    old.lanes.push([])
+    assert Project.from_v14(old) is .None
+    assert Project.from_v14(p) is .None
+}
+
+test "a sampler's preset carries its cuts, and ones from before have none" {
+    let t = TRACKS - 1
+    let p = chopped([0, 400])
+    let .Some(x) = p.preset_of(t, 1) else { assert false; return }
+    assert x.cuts == [0, 400] && x.valid()
+    p.apply(.Cut { t: 0, at: 9, on: true })
+    there_and_back(mut p, p.use_rack(0, x, 1))
+    assert p.cuts[0] == [0, 400] && p.samples[0] == 1
+    // Its sound couldn't be found.
+    there_and_back(mut p, p.use_rack(0, x, 0))
+    assert p.cuts[0].is_empty() && p.samples[0] == 0
+
+    for v in [1u64, 2] {
+        let old = x.clone()
+        old.version = v
+        assert !old.valid()
+        old.renew()
+        assert old.valid() && old.cuts.is_empty() && old.sound == "Loop.wav"
+    }
+    let odd = x.clone()
+    odd.cuts = [400, 0]
+    assert !odd.valid()
+    let bare = x.clone()
+    bare.sound = ""
+    assert !bare.valid()
+}
+
+test "a loop is taken to fill 1, 2, 4 or 8 bars, whichever is closest" {
+    // A bar at 120 bpm is 96000 frames.
+    for (frames, bars) in [(1u64, 1u64), (96000, 1), (130000, 1), (140000, 2), (192000, 2), (384000, 4), (530000, 4), (560000, 8), (2880000, 8)] {
+        assert loop_bars(frames, 120.0) == bars
+    }
+    assert loop_bars(192000, 60.0) == 1 && loop_bars(192000, 240.0) == 4
+    assert loop_tempo(192000, 2) == 120.0 && loop_tempo(418909, 4) > 109.9 && loop_tempo(418909, 4) < 110.1
+}
+
+test "a loop's notes are where its slices are, and end where the next begins" {
+    let cuts: [u64; 4] = [0, 24000, 60000, 72000]
+    let notes = loop_notes(cuts, 96000, 1)
+    let want: [(u64, u64); 4] = [(0, 960), (960, 1440), (2400, 480), (2880, 960)]
+    assert notes.len() == 4
+    for i in 0..4u64 { assert notes[i] == Note { start: want[i].0, len: want[i].1, pitch: 36 + i, vel: 100 } }
+    // Every note is one that a pattern takes, however the slices crowd, and with cuts past the end of the sound.
+    let many: Vec<u64> = []
+    for i in 0..CUTS { many.push(2880000 - 1440 * (CUTS - i)) }
+    for (frames, bars) in [(2880000u64, 1u64), (2880000, 8), (2790000, 1), (100, 1)] {
+        let p = chopped(many)
+        let made = loop_notes(many, frames, bars)
+        for c in p.rewrite(clip_slot(TRACKS - 1, 0), bars, made) { p.apply(c) }
+        assert p.valid() && p.notes[clip_slot(TRACKS - 1, 0)] == made
+        for n in made { assert n.start + n.len <= bars * BAR + 1 }
+    }
+}
+
+test "the pattern that plays the slices is known until it is changed" {
+    let t = TRACKS - 1
+    let cuts: [u64; 3] = [0, 24000, 60000]
+    let p = chopped(cuts)
+    assert p.loop_pattern(t, 96000, 0) is .None
+    let at = clip_slot(t, 2)
+    there_and_back(mut p, p.rewrite(at, 2, loop_notes(cuts, 96000, 2)))
+    assert p.loop_pattern(t, 96000, 0) == .Some(2) && p.loop_pattern(t, 96000, 2) == .Some(2)
+    let n = p.notes[at][1]
+    p.apply(.Note { at, n: Note { vel: 90, ..n } })
+    assert p.loop_pattern(t, 96000, 0) is .None
+}
+
+test "cutting by hand keeps every note on the sound it played" {
+    let t = TRACKS - 1
+    let cuts: [u64; 4] = [0, 24000, 48000, 72000]
+    let p = chopped(cuts)
+    // One pattern as Slice wrote it, and one that somebody has made their own, with a low note that plays no slice.
+    let own = clip_slot(t, 0)
+    let beat = clip_slot(t, 3)
+    for c in p.rewrite(own, 1, loop_notes(cuts, 96000, 1)) { p.apply(c) }
+    let keys: [u64; 6] = [38, 36, 39, 37, 38, 12]
+    for i in 0..6u64 { p.apply(.Note { at: beat, n: Note { start: i * 480, len: 480, pitch: keys[i], vel: 100 } }) }
+
+    // Slice 2 in two: what was on it plays its first half, and the later slices keep their notes.
+    let q = p.clone()
+    for c in q.add_cut(t, 36000, 96000) ?? [] { q.apply(c) }
+    assert q.cuts[t] == [0, 24000, 36000, 48000, 72000]
+    assert q.notes[own] == loop_notes(q.cuts[t], 96000, 1)
+    let after: [u64; 6] = [39, 36, 40, 37, 39, 12]
+    for i in 0..6u64 { assert q.notes[beat][i].pitch == after[i] && q.notes[beat][i].start == i * 480 }
+    // It leaves the song edited, so it gets a copy.
+    let spare = p.clone()
+    there_and_back(mut spare, p.add_cut(t, 36000, 96000) ?? [])
+
+    // Taking that line away again puts it all back.
+    for c in q.drop_cut(t, 2, 96000) ?? [] { q.apply(c) }
+    assert q.cuts[t] == cuts && q.notes[own] == p.notes[own] && q.notes[beat] == p.notes[beat]
+
+    // Notes on both halves of a join can meet. Undo has to bring back the two.
+    let r = p.clone()
+    r.apply(.Note { at: beat, n: Note { start: 0, len: 240, pitch: 37, vel: 50 } })
+    there_and_back(mut r, r.drop_cut(t, 2, 96000) ?? [])
+
+    // Moving a line changes no numbers.
+    let m = p.clone()
+    for c in m.move_cut(t, 1, 30000, 96000) ?? [] { m.apply(c) }
+    assert m.cuts[t] == [0, 30000, 48000, 72000] && m.notes[beat] == p.notes[beat]
+    assert m.notes[own] == loop_notes(m.cuts[t], 96000, 1)
+    let other = p.clone()
+    there_and_back(mut other, p.move_cut(t, 1, 30000, 96000) ?? [])
+
+    // What can't be done.
+    assert p.add_cut(t, 24000, 96000) is .None && p.add_cut(t, 96000, 96000) is .None
+    assert p.drop_cut(t, 0, 96000) is .None && p.drop_cut(t, 4, 96000) is .None
+    assert p.move_cut(t, 1, 48000, 96000) is .None && p.move_cut(t, 3, 96000, 96000) is .None
+    let full: Vec<u64> = []
+    for i in 0..CUTS { full.push(i * 1000) }
+    assert chopped(full).add_cut(t, 500, 96000) is .None
+}

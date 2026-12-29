@@ -199,7 +199,7 @@ fn bookmark_lesson(mut s: State) needs { std.sys.Fs } {
     try {
         std.sys.Fs.make_dir_all(s.path)?
         std.sys.Fs.write_atomic(l.course.marker(s.path), std.json.encode(l.step))?
-    } catch { _ => s.notice = "Couldn't remember this step. Learn can still use the saved song." }
+    } catch { _ => warn(mut s, "Couldn't remember this step. Learn can still use the saved song.") }
 }
 
 fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
@@ -607,6 +607,6 @@ fn finish_live_lesson_take(mut s: State) {
             }
         }
     }
-    if !valid { s.notice = "Try again. Capture scene 2, launch scene 3 and wait for two claps before stopping." }
+    if !valid { warn(mut s, "Try again. Capture scene 2, launch scene 3 and wait for two claps before stopping.") }
     s.lesson = .Some(Lesson { course: .Performance, step: if valid { LIVE_REPLAY_STEP } else { LIVE_RETURN_STEP }, open: true })
 }

@@ -174,10 +174,16 @@ test "importing copies a file into the song, for an audio track or a sampler" {
         s.track = 2
         import(mut s, "/tmp/x/Snare.WAV")
         assert s.song.sounds == ["Snare.wav", "Snare 2.wav"] && s.song.samples[2] == 2
+        // Another sound takes the first one's slices away, in the same undo step.
+        edit_all(mut s, s.song.recut(2, [0, 9000]))
+        import(mut s, "/tmp/x/Snare.WAV")
+        assert s.song.samples[2] == 3 && s.song.cuts[2].is_empty()
         act(mut s, [.Undo])
-        assert s.song.samples[2] == 0
+        assert s.song.samples[2] == 2 && s.song.cuts[2] == [0, 9000]
+        act(mut s, [.Undo, .Undo])
+        assert s.song.samples[2] == 0 && s.song.cuts[2].is_empty()
         import(mut s, "/tmp/x/notes.txt")
-        assert s.notice.len() > 0 && s.song.sounds.len() == 2
+        assert s.notice.len() > 0 && s.song.sounds.len() == 3
         import(mut s, "/tmp/x/missing.wav")
         assert s.notice.len() > 0
         // Saving and opening forgets the one nothing plays. A lost file is said, not fatal.

@@ -73,7 +73,13 @@ On the **Notes** page, press an arrow key with no notes selected to show a curso
 
 On the **Arrange** page, press an arrow key to show a cursor, a white outline around one bar of the selected track. **Left** and **Right** move it by a bar, and **Up** and **Down** to another track. Press **1–8** to choose the track's pattern, then **Enter** to place it in that bar. **Enter** on the same pattern clears it, and **Delete** clears whichever pattern is there. **Cmd-Z** undoes one press at a time. **Escape** hides the cursor. VoiceOver reads the track, bar and contents, then only what changed.
 
-Try it: build a drum part by pressing **Enter**, then **Right**, four times. On an audio track the cursor only reads out where there is audio. To move or delete a clip, click it first.
+Try it: build a drum part by pressing **Enter**, then **Right**, four times. On an audio track the cursor only reads out where there is audio. To move or trim a clip, go to the Audio page.
+
+**Audio clips from the keyboard**
+
+Select an audio track and press **Cmd-2** for the Audio page. **Down** selects the first clip on show, then the next one, and **Up** goes back. **Left** and **Right** move the selected clip by one grid line. **Option-Left** and **Option-Right** move its end, and **Shift-Left** and **Shift-Right** its start, to the next grid line. Trimming hides part of the recording and never deletes it, so you can bring it back the same way. **Delete** takes the clip away, and **Escape** deselects it. Press **Grid** for smaller or bigger steps. **Cmd-Z** undoes one press at a time. VoiceOver reads the clip's name and where it starts and ends, then only what changed.
+
+Try it: import any WAV file with **I**. Press **Shift-Right** once, then play from the start of the clip. The recording begins one grid line later, and the rest of it is still in time.
 
 **Automate from the keyboard**
 
@@ -172,7 +178,7 @@ Why? A song that is quieter or louder than others is awkward in a playlist, and 
 
 ## Working on a song
 
-**Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange and Mixer. Screen readers receive selection and status announcements.
+**Tracks.** Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange, Notes and Mixer. Screen readers receive selection and status announcements.
 
 **Sections.** A section is a run of bars on every track at once, such as a verse. Turn one loop into a whole song by repeating it, then changing each copy. Drag across the bar numbers to choose one. It is shaded through every track as you drag, and its bars are named below the timeline, so check both before you let go. It loops when you press Play, and these buttons take the place of the pattern buttons:
 
@@ -203,6 +209,8 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 
 **Stems.** Stems are the parts of a song as separate files, for mixing somewhere else. Choose File → Export Stems and select a parent folder. Each track gets a numbered stereo WAV in a new Stems folder, with its effects, fader, pan and bus level. A bus with effects gets one file in place of its tracks, because its effects work on all of them at once. **Delay and Reverb** holds what the shared sends make. Laid on top of each other, the files add up to the song as it goes into the master. They share the full timeline and two-second tail, and ignore mute and solo. Master processing is left out. Cancelling leaves completed files in place.
 
+**Tracks before their buses.** If someone else is going to mix the song, they may want every track by itself, even those that share a bus with effects. Choose File → Export Tracks Before Buses. Every track gets its own file in a new Tracks folder, with its effects, fader and pan, but without the effects, level and pan of its bus. **Delay and Reverb** comes along as in the stems. When your buses change the sound, these files don't add up to your mix. Use Export Stems for files that do.
+
 **MIDI files.** A MIDI file holds the notes of a song but not its sound, so you can carry on with them in another music program and give them instruments there. Choose File → Export MIDI. The file has a track for each instrument, with its notes as they fall along the timeline, how hard each is played, and swing. The tempo, its changes and your markers go along too. Drums are laid out like General MIDI, on channel 10. Muted tracks are included. Audio tracks, effects, pans and automation have no place in such a file. Slides are left out as well, and Osso says how many there were. Import isn't there yet.
 
 **Many tracks.** Osso shows 16 tracks at a time. With more than that, scroll over the track list, the timeline, the Live pads or the Mixer to see the others. The top of the track list says which are on show, such as 5–20/24. Cmd-Up and Cmd-Down go through all of them. Every track you add gives your Mac more to do, and **Engine** at the bottom right says how much. Sound breaks up near 100%.
@@ -228,6 +236,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Tempo changes along the song: jumps, or gradual speeding up and slowing down. Notes, clips, echoes, modulators and the metronome all follow.
 - Audio tracks: import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. None of that changes the recording itself.
 - A sampler that plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
+- **Slice**, on the sampler's card, cuts a drum loop of up to a minute at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order at the song's tempo. Move, copy or erase its notes to make a new beat. **Fewer** and **More** change how many slices there are, and **Loop fills** how many bars the loop takes. Under the notes is the whole loop with its slices numbered. Click one to hear it. Drag a line to move it, Shift-click to add one, and Control-click a line to remove it. Notes you have moved around keep playing the same sounds. From the keyboard, Tab to the waveform: Left and Right go from slice to slice, Option-Left and Option-Right move the line by 10 ms, or 1 ms with Shift, Enter cuts the slice in half, and Delete joins it to the one before. The button beside it switches to velocity and pan.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
 - A metronome (**Click**), which exports leave out.
 - Arrange shows the notes inside each pattern when the rows are tall enough. Choose a pattern below the timeline, then drag across bars to place it.
@@ -371,7 +380,10 @@ On an audio track, the Notes page becomes the Audio page. Recording and importin
 | Do this | To |
 |---|---|
 | Drag a clip, or press Left or Right | Move it |
+| Up, Down | Select the clip before or after |
 | Drag its left or right end | Trim it |
+| Shift-Left, Shift-Right | Trim its start by a grid line |
+| Option-Left, Option-Right | Trim its end by a grid line |
 | Drag a square at its top | Fade it in or out |
 | Shift-click | Split it |
 | Option-drag | Copy it |
@@ -416,7 +428,7 @@ A copy takes the place of whatever was in the stretch it lands on. Lanes play in
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
-blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section" or "starters" for a subset
+blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big", "wide" or "notice" for a subset
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.

@@ -24,7 +24,7 @@ priv fn State.lane_height(s: State, at: u64) -> u64 {
 priv fn State.point_here(s: State) -> bool { engine.find_point(s.song.lanes[s.lane()], s.lane_at).1 }
 
 /// How far Left and Right go. Without a grid it is a sixteenth, as in the piano roll.
-priv fn State.lane_step(s: State) -> u64 { if s.grid == 0 { engine.STEP } else { s.lane_grid() } }
+fn State.lane_step(s: State) -> u64 { if s.grid == 0 { engine.STEP } else { s.lane_grid() } }
 
 /// A height in the words that the knob itself uses.
 fn State.lane_words(s: State, v: u64) -> str {
@@ -143,7 +143,7 @@ fn erase_here(mut s: State) needs { device.Sys } {
 /// Selects the point at the cursor, so that the arrow keys move it.
 fn pick_point(mut s: State) {
     if s.lane_cursor() is .None { return }
-    if !s.point_here() { s.notice = "There is no point at the cursor. Press Enter to add one."; return }
+    if !s.point_here() { warn(mut s, "There is no point at the cursor. Press Enter to add one."); return }
     s.lane_v = .None
     s.psel = [s.lane_at]
     say(mut s, "1 point selected")
