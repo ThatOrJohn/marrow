@@ -1,6 +1,6 @@
 # Audio that follows the tempo
 
-The plan for the main feature of 0.20.0. Nothing here is built yet. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for the main feature of 0.20.0. Step 1, the stretcher, is done and sounded good enough to go on. Songs don't use it yet, and step 2 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -40,9 +40,9 @@ Two helpers in `engine/regions.blood` turn a tick into a place in the sound and 
 
 - **At its own tempo, a clip plays the exact samples it does today.** So following costs nothing until the tempo changes.
 - **Hits.** On a slowed loop, a grain that repeats an attack sounds like a double hit. A grain that would do so starts exactly on the hit instead, unshifted. `hear_hits` finds them already, in sounds of up to a minute. Hits are worked out from the sound, not saved, and have to be there before a song plays or is exported, or two bounces could differ.
-- **State.** Each sounding clip that follows needs to know its last two grains. That lives in its `Lane`, made up front, so rendering doesn't allocate and tracks still share nothing. There is room for eight at once on a track. With more, the lowest clip numbers win, so that the result never depends on timing.
+- **State.** Each sounding clip that follows needs to know its last two grains, and a hit that is fading in over them. That lives in its `Lane`, made up front, so rendering doesn't allocate and tracks still share nothing. There is room for eight at once on a track. With more, the lowest clip numbers win, so that the result never depends on timing.
 - **Cuts.** Splitting a clip, moving a section and Live capture all leave clips that carry on where another stops. Such a clip takes over the grains of the one before, so that a cut can't be heard. One that is cut off fades out over the grains it already has.
-- **Cost.** Finding the shift is the expensive part, and falls in one block of about 1.3 ms. It searches coarsely first, and clips don't all do it in the same block.
+- **Cost.** Finding the shift is the expensive part, and falls in one block of about 1.3 ms. It searches coarsely first, which takes about 25 microseconds in the slowest block measured. Clips mustn't all do it in the same block, and hits on the same beat line them up, so step 3 has to spread them out.
 
 Between about three quarters and one and a half times the original speed this should sound good on drums and single voices. Chords and full mixes will show it first, and extremes will sound rough. The clip stays in time regardless.
 
@@ -58,7 +58,7 @@ The row of tools above the clips is full. The selected clip gets a second row, w
 
 ## Order of work
 
-1. **[Core]** The stretcher alone, in `engine/stretch.blood`, and a small program that writes a WAV file stretched by a given amount. Listen to a busy loop, a sparse loop, a voice and a chord, at 75%, 90%, 110% and 150% of their speed, beside the library's vocoder. Measure the slowest block. **Stop here if it doesn't sound good enough**: nothing else has changed yet.
+1. **Done.** The stretcher alone, in `engine/stretch.blood`, and a small program that writes a WAV file stretched by a given amount. Listen to a busy loop, a sparse loop, a voice and a chord, at 75%, 90%, 110% and 150% of their speed, beside the library's vocoder. Measure the slowest block. The program is `app.stretch.main`.
 2. **[Core]** The format: both fields, version 17 and its conversion, and the two helpers with everything that has to use them.
 3. **[Core]** Clips that follow, in the engine: Song, Live, seeking, cutting, tails and exports, with hits ready in time.
 4. **[Core]** Recording a take's tempo, and guessing a loop's.

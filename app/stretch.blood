@@ -1,0 +1,83 @@
+/// Writes a sound played at another speed and its own pitch, to listen to, and says how long the slowest block took:
+/// `blood run --release app.stretch.main -- IN.wav PERCENT OUT.wav [vocoder]`
+/// 75 is three quarters of the speed. `vocoder` uses the audio library's instead, to compare with.
+namespace app.stretch
+
+/// How often it is timed. Whatever else the Mac does makes a block slower now and then, but not the same one each time.
+const TIMES: u64 = 5
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let percent: u64 = if args.len() >= 3 { try { std.num.parse_u64(args[1])? } catch { Malformed { .. } => 0, std.Overflow { .. } => 0 } } else { 0 }
+    let vocoder = args.len() == 4 && args[3] == "vocoder"
+    if percent < 25 || percent > 400 || args.len() > 4 || (args.len() == 4 && !vocoder) {
+        std.sys.Stdio.eprintln("usage: app.stretch.main IN.wav PERCENT OUT.wav [vocoder], with PERCENT from 25 to 400")
+        return 2
+    }
+    let .Some(sound) = app.decode_sound(std.sys.Fs.read(args[0])?) else {
+        std.sys.Stdio.eprintln("${args[0]} isn't a sound that Osso can read")
+        return 1
+    }
+    let speed = percent.to_f64() / 100.0
+    let said = ""
+    let samples: Vec<f32> = []
+    if vocoder {
+        samples = by_vocoder(sound, speed)
+    } else {
+        let (got, slowest, usual) = by_grains(sound, speed)
+        samples = move got
+        said = ", slowest block $slowest ns, average $usual ns"
+    }
+    let frames = samples.len() / 2
+    try { audio.write_wav(args[2], audio.Buffer { sample_rate: 48000, samples: move samples })? } catch {
+        audio.Error { .. } => {
+            std.sys.Stdio.eprintln("couldn't write ${args[2]}")
+            return 1
+        }
+    }
+    std.sys.Stdio.write_out("${args[2]}: ${frames / 48} ms$said\n")?
+    0
+}
+
+/// The stretched sound, and the slowest and the average block in nanoseconds.
+priv fn by_grains(sound: [f32], speed: f64) -> (Vec<f32>, u64, u64) {
+    let hits = engine.find_hits(sound, 0.5)
+    let frames = ((sound.len() / 2).to_f64() / speed).to_u64()
+    let blocks = frames / engine.BLOCK
+    let out: Vec<f32> = Vec.filled(blocks * engine.BLOCK * 2, 0.0)
+    let took: Vec<u64> = Vec.filled(blocks, std.u64.MAX)
+    let part: Vec<f32> = Vec.filled(engine.BLOCK * 2, 0.0)
+    let s = engine.Stretch.new()
+    for _ in 0..TIMES {
+        s.begin(hits, 0.0)
+        for b in 0..blocks {
+            let n = b * engine.BLOCK
+            let t0 = std.perf.now_ns()
+            s.play(sound, hits, n.to_f64() * speed, speed, mut part, engine.BLOCK)
+            took[b] = std.num.min(took[b], std.perf.now_ns() - t0)
+            for i in 0..part.len() { out[n * 2 + i] = part[i] }
+        }
+    }
+    let (slowest, sum): (u64, u64) = (0, 0)
+    for t in took {
+        slowest = std.num.max(slowest, t)
+        sum += t
+    }
+    (move out, slowest, sum / std.num.max(blocks, 1))
+}
+
+/// The library's takes one side at a time.
+priv fn by_vocoder(sound: [f32], speed: f64) -> Vec<f32> {
+    let sides: Vec<Vec<f32>> = []
+    for side in 0..2u64 {
+        let one: Vec<f32> = []
+        for i in 0..sound.len() / 2 { one.push(sound[i * 2 + side]) }
+        sides.push(audio.phase_vocoder_stretch(one, (1.0 / speed).to_f32()))
+    }
+    let out: Vec<f32> = []
+    for i in 0..sides[0].len() {
+        out.push(sides[0][i])
+        out.push(sides[1][i])
+    }
+    out
+}

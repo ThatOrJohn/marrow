@@ -1,0 +1,136 @@
+/// Playing sounds faster and slower. Whether it sounds good takes someone to listen: see `app/stretch.blood`.
+namespace engine
+
+/// All of `sound` at `speed`, in blocks, as the engine would ask for it.
+priv fn stretched(sound: [f32], hits: [u64], speed: f64) -> Vec<f32> {
+    let blocks = ((sound.len() / 2).to_f64() / speed).to_u64() / BLOCK
+    let out: Vec<f32> = []
+    let part: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    let s = Stretch.new()
+    s.begin(hits, 0.0)
+    for b in 0..blocks {
+        s.play(sound, hits, (b * BLOCK).to_f64() * speed, speed, mut part, BLOCK)
+        out.append_copy(part)
+    }
+    out
+}
+
+priv fn wave_at(hz: f64, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..frames {
+        let x = std.f64.sin(i.to_f64() * hz / 48000.0 * 2.0 * std.f64.PI).to_f32() * 0.5
+        out.push(x)
+        out.push(x)
+    }
+    out
+}
+
+/// A beat every half second, and where its hits are.
+priv fn clicks() -> (Vec<f32>, Vec<u64>) {
+    let out: Vec<f32> = Vec.filled(192000 * 2, 0.0)
+    let at: Vec<u64> = []
+    for i in 0..8u64 {
+        let from = 6000 + i * 24000
+        at.push(from - EDGE)
+        for k in 0..400u64 {
+            let x = (if k % 6 < 3 { 0.8f32 } else { -0.8f32 }) * (1.0 - k.to_f32() / 400.0)
+            out[(from + k) * 2] = x
+            out[(from + k) * 2 + 1] = -x
+        }
+    }
+    (move out, move at)
+}
+
+test "at its own speed a sound keeps its exact samples" {
+    let (sound, hits) = clicks()
+    let noise = hiss(48000)
+    for i in 0..noise.len() { sound[i] += noise[i] * 0.3 }
+    let got = stretched(sound, hits, 1.0)
+    assert got.len() == sound.len()
+    for i in 0..got.len() { assert got[i] == sound[i] }
+}
+
+test "a steady tone keeps its pitch and level" {
+    for hz in [55.0f64, 110.0, 440.0, 3000.0] {
+        let sound = wave_at(hz, 96000)
+        for speed in [0.5f64, 0.75, 0.9, 1.1, 1.5, 2.0] {
+            let got = stretched(sound, [], speed)
+            // From the first time it rises through nothing to the last, leaving out the sound's end.
+            let (first, last, waves): (f64, f64, u64) = (-1.0, 0.0, 0)
+            let end = got.len() / 2 - 4800
+            for i in 1..end {
+                let (a, b) = (got[i * 2 - 2], got[i * 2])
+                if a < 0.0 && b >= 0.0 {
+                    last = i.to_f64() - (b / (b - a)).to_f64()
+                    if first < 0.0 { first = last } else { waves += 1 }
+                }
+            }
+            assert (waves.to_f64() * 48000.0 / (last - first) - hz).abs() < 1.0
+            let i: u64 = 0
+            while i + 960 <= end {
+                let top: f32 = 0.0
+                for k in i..i + 960 { top = std.num.max(top, got[k * 2].abs()) }
+                assert top > 0.45 && top < 0.55
+                i += 960
+            }
+        }
+    }
+}
+
+test "each hit is heard once, on time, at any speed" {
+    let (sound, hits) = clicks()
+    for speed in [0.5f64, 0.67, 0.75, 0.9, 1.1, 1.5, 2.0] {
+        let got = stretched(sound, hits, speed)
+        let heard: Vec<u64> = []
+        let quiet: u64 = 4800
+        for i in 0..got.len() / 2 {
+            if got[i * 2].abs() > 0.05 {
+                if quiet > 480 { heard.push(i) }
+                quiet = 0
+            } else {
+                quiet += 1
+            }
+        }
+        assert heard.len() == hits.len()
+        for i in 0..heard.len() {
+            // Its first frame is `EDGE` after the cut, which is what lands on the beat.
+            let want = hits[i].to_f64() / speed + EDGE.to_f64()
+            assert (heard[i].to_f64() - want).abs() < 16.0
+        }
+    }
+}
+
+test "sides that are opposites stay so, and hiss keeps its level" {
+    let noise = hiss(96000)
+    for i in 0..noise.len() / 2 { noise[i * 2 + 1] = -noise[i * 2] }
+    let before: f32 = 0.0
+    for x in noise { before += x * x }
+    for speed in [0.5f64, 0.75, 1.5] {
+        let got = stretched(noise, [], speed)
+        let after: f32 = 0.0
+        for i in 0..got.len() / 2 {
+            assert got[i * 2 + 1] == -got[i * 2]
+            after += got[i * 2] * got[i * 2] * 2.0
+        }
+        let change = after / got.len().to_f32() / (before / noise.len().to_f32())
+        assert change > 0.85 && change < 1.15
+    }
+}
+
+test "silence, very short sounds and extreme speeds play without trouble" {
+    for frames in [0u64, 1, 100, 2000] {
+        for speed in [0.05f64, 1.0, 20.0] {
+            let sound = hiss(frames)
+            let s = Stretch.new()
+            let part: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+            let hits: [u64] = if frames > 100 { [0, 500, 1940] } else { [] }
+            s.begin(hits, 0.0)
+            for b in 0..100u64 {
+                s.play(sound, hits, (b * BLOCK).to_f64() * speed, speed, mut part, BLOCK)
+                for x in part { assert x.abs() <= 1.5 }
+            }
+        }
+    }
+    let hush: Vec<f32> = Vec.filled(20000, 0.0)
+    for x in stretched(hush, [], 0.75) { assert x == 0.0 }
+}

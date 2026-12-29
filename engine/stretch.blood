@@ -1,0 +1,267 @@
+/// Plays a sound faster or slower at its own pitch.
+///
+/// The sound is played in overlapping grains, each at its normal speed, laid closer together or further apart
+/// than they were in the sound. A grain may start a little early or late, where it best continues the one
+/// before. At normal speed the grains continue each other exactly, and the samples are the sound's own.
+///
+/// Slowing down repeats bits of the sound, and a repeated attack is heard as a second hit. So no grain runs into
+/// a hit before its time or goes back over it afterwards, and the hit itself starts a grain, on its exact frame.
+namespace engine
+
+/// Frames over which one grain fades into the next, about 11 ms. Grains last two of these.
+const OVERLAP: u64 = 512
+/// The furthest a grain is moved to continue the one before. The lowest note whose waves always line up is
+/// SR / REACH, 47 Hz.
+const REACH: u64 = 512
+/// The search first compares averages of this many frames, then single frames around the best place.
+const COARSE: u64 = 8
+const FINE: u64 = 8
+const POINTS_TRIED: u64 = 2 * REACH / COARSE + 1
+/// Frames after a hit that grains don't go back over, 5 ms.
+const ATTACK: f64 = 240.0
+
+/// What a clip that is being stretched remembers between blocks. Making one allocates, and nothing else does.
+pub struct Stretch {
+    /// Where in the sound the next frame of each grain is. `old` fades out while `new` fades in.
+    priv old: i64 = 0
+    priv new: i64 = 0
+    /// Frames of `new` so far. It is alone from `OVERLAP` on.
+    priv age: u64 = 0
+    /// Frames until the next grain.
+    priv left: u64 = 0
+    /// How alike the two grains are, from 0 to 1.
+    priv alike: f32 = 1.0
+    /// A hit fades in quickly over both grains, and then takes their place. `EDGE` frames in, it has.
+    priv hit: i64 = 0
+    priv hit_age: u64 = 64
+    /// The next of the sound's hits.
+    priv next: u64 = 0
+    /// How `new` fades in.
+    priv rise: Vec<f32>
+    /// Averages of the sound where the last grain goes on, and around where the next could start.
+    priv want: Vec<f32>
+    priv near: Vec<f32>
+}
+
+pub fn Stretch.new() -> Stretch {
+    let rise: Vec<f32> = []
+    for i in 0..OVERLAP { rise.push(0.5 - 0.5 * std.f32.cos((i.to_f32() + 0.5) / OVERLAP.to_f32() * std.f32.PI)) }
+    Stretch { rise: move rise, want: Vec.filled(OVERLAP / COARSE * 2, 0.0), near: Vec.filled((OVERLAP + 2 * REACH) / COARSE * 2, 0.0) }
+}
+
+/// Starts anew at frame `at` of the sound. `hits` are the frames where its hits begin, in order.
+@budget(max_heap_allocs: 0)
+pub fn Stretch.begin(mut s: Stretch, hits: [u64], at: f64) {
+    s.new = std.f64.round(at).to_i64()
+    s.old = s.new
+    s.age = OVERLAP
+    s.left = OVERLAP
+    s.alike = 1.0
+    s.hit_age = EDGE
+    s.next = 0
+    while s.next < hits.len() && hits[s.next].to_i64() <= s.new { s.next += 1 }
+}
+
+/// Fills the first `frames` of `out` with the sound from frame `at`, at `speed` times its own. `sound` and `out` are
+/// interleaved stereo. `at` comes from the caller each time, so that nothing adds up to a drift.
+@budget(max_heap_allocs: 0)
+pub fn Stretch.play(mut s: Stretch, sound: [f32], hits: [u64], at: f64, speed: f64, mut out: [f32], frames: u64) {
+    for n in 0..frames {
+        let now = at + n.to_f64() * speed
+        if s.next < hits.len() && hits[s.next].to_f64() <= now {
+            let h = hits[s.next].to_i64()
+            s.next += 1
+            // Nothing to do if the sound has just come to the hit by itself, as it does at normal speed.
+            if (s.age < OVERLAP || s.new != h) && s.hit_age >= EDGE {
+                s.hit = h
+                s.hit_age = 0
+            }
+        }
+        if s.hit_age >= EDGE && s.left == 0 { s.follow(sound, hits, now, speed) }
+
+        let (l, r) = s.grains(sound)
+        if s.hit_age < EDGE {
+            let g = (s.hit_age.to_f32() + 0.5) / EDGE.to_f32()
+            let (a, b) = sample_pair(sound, s.hit)
+            l += (a - l) * g
+            r += (b - r) * g
+            s.hit += 1
+            s.hit_age += 1
+            if s.hit_age == EDGE {
+                s.new = s.hit
+                s.age = OVERLAP
+                s.left = OVERLAP - EDGE
+            }
+        } else {
+            s.left -= 1
+        }
+        out[n * 2] = l
+        out[n * 2 + 1] = r
+    }
+}
+
+/// The next frame of the two grains.
+@budget(max_heap_allocs: 0)
+priv fn Stretch.grains(mut s: Stretch, sound: [f32]) -> (f32, f32) {
+    let (l, r) = sample_pair(sound, s.new)
+    if s.age < OVERLAP {
+        // Grains that continue each other exactly are left alone, because fading would round them.
+        if s.old != s.new {
+            let (a, b) = sample_pair(sound, s.old)
+            let up = s.rise[s.age]
+            let down = 1.0 - up
+            // Sounds that have little in common, such as hiss, would dip in the middle of the fade.
+            let even = 1.0 / std.f32.sqrt(up * up + down * down + 2.0 * s.alike * up * down)
+            l = (l * up + a * down) * even
+            r = (r * up + b * down) * even
+        }
+        s.age += 1
+        s.old += 1
+    }
+    s.new += 1
+    (l, r)
+}
+
+/// Lays the next grain, for when the sound should be at `now`.
+@budget(max_heap_allocs: 0)
+priv fn Stretch.follow(mut s: Stretch, sound: [f32], hits: [u64], now: f64, speed: f64) {
+    s.old = s.new
+    s.age = 0
+    s.left = OVERLAP
+    s.alike = 1.0
+    if speed == 1.0 {
+        s.new = std.f64.round(now).to_i64()
+        if s.new != s.old { s.alike = likeness(sound, s.old, s.new) }
+        return
+    }
+    // The middle of the grain, where it is loudest, belongs on the beat.
+    let half = OVERLAP.to_f64()
+    let mid = now + half * (speed - 1.0)
+    let (low, high) = (mid - REACH.to_f64(), mid + REACH.to_f64())
+    if s.next > 0 { low = std.num.max(low, hits[s.next - 1].to_f64() + ATTACK) }
+    if s.next < hits.len() {
+        // The grain is heard until the one after it has faded in, or until the hit.
+        let h = hits[s.next].to_f64()
+        high = std.num.min(high, h - std.num.min((h - now) / speed, 2.0 * half))
+    }
+    // Between hits that are very close, not coming to the next one early matters more.
+    low = std.num.min(low, high)
+    s.new = s.best(sound, std.f64.ceil(low).to_i64(), std.f64.floor(high).to_i64(), std.f64.round(mid).to_i64())
+    s.alike = likeness(sound, s.old, s.new)
+}
+
+/// The place from `low` to `high` where the sound best continues `old`, preferring those near `mid`.
+@budget(max_heap_allocs: 0)
+priv fn Stretch.best(mut s: Stretch, sound: [f32], low: i64, high: i64, mid: i64) -> i64 {
+    if high <= low { return low }
+    let points = OVERLAP / COARSE
+    let step = COARSE.to_i64()
+    averages(sound, s.old, mut s.want)
+    // Only as much as there is to try, which is never more than there is room for.
+    let tries = std.num.min((high - low).to_u64() / COARSE + 1, POINTS_TRIED - 1)
+    averages(sound, low, mut s.near)
+    let power: f32 = 0.0
+    for i in 0..points * 2 { power += s.near[i] * s.near[i] }
+    let (top, score): (i64, f32) = (low, -std.f32.INFINITY)
+    for t in 0..tries {
+        let sum: f32 = 0.0
+        for i in 0..points * 2 { sum += s.want[i] * s.near[t * 2 + i] }
+        let place = low + t.to_i64() * step
+        let x = rated(sum, power, place, mid)
+        if x > score {
+            score = x
+            top = place
+        }
+        if t + 1 < tries {
+            for side in 0..2u64 {
+                let (gone, come) = (s.near[t * 2 + side], s.near[(t + points) * 2 + side])
+                power = std.num.max(power + come * come - gone * gone, 0.0)
+            }
+        }
+    }
+    let (from, to) = (std.num.max(low, top - FINE.to_i64()), std.num.min(high, top + FINE.to_i64()))
+    score = -std.f32.INFINITY
+    let place = from
+    while place <= to {
+        let (sum, own) = compare(sound, s.old, place)
+        let x = rated(sum, own, place, mid)
+        if x > score {
+            score = x
+            top = place
+        }
+        place += 1
+    }
+    top
+}
+
+/// How good a place is: how well it matches, for its loudness, less a little for being far from `mid`. In silence only that counts.
+@budget(max_heap_allocs: 0)
+priv fn rated(sum: f32, power: f32, place: i64, mid: i64) -> f32 {
+    let far = (place - mid).to_f32() / REACH.to_f32()
+    let match_ = sum / std.f32.sqrt(power + 0.000001)
+    match_ - (match_.abs() * 0.02 + 0.000001) * far * far
+}
+
+/// Averages of `COARSE` frames at a time from frame `from` on, each side by itself: mixed, opposite sides would cancel out.
+@budget(max_heap_allocs: 0)
+priv fn averages(sound: [f32], from: i64, mut out: [f32]) {
+    for i in 0..out.len() / 2 {
+        let (l, r): (f32, f32) = (0.0, 0.0)
+        for k in 0..COARSE {
+            let (a, b) = sample_pair(sound, from + (i * COARSE + k).to_i64())
+            l += a
+            r += b
+        }
+        out[i * 2] = l / COARSE.to_f32()
+        out[i * 2 + 1] = r / COARSE.to_f32()
+    }
+}
+
+/// The sound for the length of a fade from `a`, times the same from `b`, and the power of the second.
+@budget(max_heap_allocs: 0)
+priv fn compare(sound: [f32], a: i64, b: i64) -> (f32, f32) {
+    let (sum, power): (f32, f32) = (0.0, 0.0)
+    let n = (sound.len() / 2).to_i64()
+    let most = OVERLAP.to_i64()
+    if a >= 0 && b >= 0 && a + most <= n && b + most <= n {
+        let (i, k) = (a.to_u64() * 2, b.to_u64() * 2)
+        // Eight sums side by side, which the processor can add up at once. This is where most of the time goes.
+        let (sums, powers): ([f32; 8], [f32; 8]) = ([0.0; 8], [0.0; 8])
+        let (x, y) = (sound[i..i + OVERLAP * 2], sound[k..k + OVERLAP * 2])
+        for j in 0..OVERLAP / 4 {
+            for m in 0..8u64 {
+                let v = y[j * 8 + m]
+                sums[m] += x[j * 8 + m] * v
+                powers[m] += v * v
+            }
+        }
+        for m in 0..8u64 {
+            sum += sums[m]
+            power += powers[m]
+        }
+        return (sum, power)
+    }
+    for j in 0..OVERLAP {
+        let (al, ar) = sample_pair(sound, a + j.to_i64())
+        let (bl, br) = sample_pair(sound, b + j.to_i64())
+        sum += al * bl + ar * br
+        power += bl * bl + br * br
+    }
+    (sum, power)
+}
+
+/// How alike the sound is after `a` and after `b`: 1 if they are the same, and 0 if they have nothing in common.
+@budget(max_heap_allocs: 0)
+priv fn likeness(sound: [f32], a: i64, b: i64) -> f32 {
+    let (sum, power) = compare(sound, a, b)
+    let (_, own) = compare(sound, a, a)
+    clamp(sum / std.f32.sqrt(power * own + 0.000000000001), 0.0, 1.0)
+}
+
+/// A frame of the sound, which is silent before its start and after its end.
+@budget(max_heap_allocs: 0)
+priv fn sample_pair(sound: [f32], i: i64) -> (f32, f32) {
+    if i < 0 || i >= (sound.len() / 2).to_i64() { return (0.0, 0.0) }
+    let k = i.to_u64() * 2
+    (sound[k], sound[k + 1])
+}
