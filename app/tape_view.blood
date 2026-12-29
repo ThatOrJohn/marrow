@@ -44,14 +44,14 @@ fn paint_region(width: f32, p: engine.Project, r: engine.Region, wave: Wave, lef
 /// The sound the selected sampler plays, with a line where its Start and End knobs are. What a
 /// note won't reach is dimmed. Slices have a line each instead, and take turns between two shades. One
 /// that is heard is dark on a bright ground.
-priv fn paint_sample(s: State, rgb: u32, mut out: Vec<ui.engine.TriInst>) {
-    slab_in(mut out, WAVE_W, 0.0, 0.0, WAVE_W, WAVE_H, ink(WELL))
+fn paint_sample(s: State, rgb: u32, w: f32, h: f32, mut out: Vec<ui.engine.TriInst>) {
+    slab_in(mut out, w, 0.0, 0.0, w, h, ink(WELL))
     let n = s.song.samples[s.track]
     if n == 0 { return }
     let wave = s.waves[n - 1]
     let start = s.reads(engine.param(s.track, 1, 0))
     let end = s.reads(engine.param(s.track, 1, 1))
-    let each = wave.frames.to_f32() / WAVE_W
+    let each = wave.frames.to_f32() / w
     let dim = ui.Color.mix_srgb(ink(WELL), ink(rgb), 0.3)
     let cuts = s.song.cuts[s.track].clone()
     let other = ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.45)
@@ -59,14 +59,14 @@ priv fn paint_sample(s: State, rgb: u32, mut out: Vec<ui.engine.TriInst>) {
     for i in 0..cuts.len() {
         if lit >> i & 1 == 0 { continue }
         let from = cuts[i].to_f32() / each
-        let to = if i + 1 < cuts.len() { cuts[i + 1].to_f32() / each } else { WAVE_W }
-        slab_in(mut out, WAVE_W, from, 0.0, std.num.max(to - from, 2.0), WAVE_H, ink(TEXT))
+        let to = if i + 1 < cuts.len() { cuts[i + 1].to_f32() / each } else { w }
+        slab_in(mut out, w, from, 0.0, std.num.max(to - from, 2.0), h, ink(TEXT))
     }
     let x: f32 = 0.0
-    while x < WAVE_W {
+    while x < w {
         let level = wave.over((x * each).to_u64(), ((x + COLUMN) * each).to_u64())
-        let tall = std.num.max(engine.clamp(level, 0.0, 1.0) * (WAVE_H - 4.0), 1.0)
-        let at = (x + COLUMN / 2.0) / WAVE_W
+        let tall = std.num.max(engine.clamp(level, 0.0, 1.0) * (h - 4.0), 1.0)
+        let at = (x + COLUMN / 2.0) / w
         let shade = ink(rgb)
         if !cuts.is_empty() {
             let frame = (at * wave.frames.to_f32()).to_u64()
@@ -80,26 +80,26 @@ priv fn paint_sample(s: State, rgb: u32, mut out: Vec<ui.engine.TriInst>) {
                 if lit >> (k - 1) & 1 == 1 { shade = ink(BG) } else if k % 2 == 0 { shade = other }
             } else { at = -1.0 }
         }
-        slab_in(mut out, WAVE_W, x, (WAVE_H - tall) / 2.0, COLUMN - 0.5, tall, if at >= start && at < end { shade } else { dim })
+        slab_in(mut out, w, x, (h - tall) / 2.0, COLUMN - 0.5, tall, if at >= start && at < end { shade } else { dim })
         x += COLUMN
     }
     if !cuts.is_empty() {
-        for c in cuts { slab_in(mut out, WAVE_W, std.num.min(c.to_f32() / each, WAVE_W - 1.0), 0.0, 1.0, WAVE_H, ui.Color.from_rgb(TEXT, 0.55)) }
+        for c in cuts { slab_in(mut out, w, std.num.min(c.to_f32() / each, w - 1.0), 0.0, 1.0, h, ui.Color.from_rgb(TEXT, 0.55)) }
         return
     }
     // Each line has a tab pointing into the part that plays: Start's at the top, End's at the bottom.
-    let a = std.num.min(start * WAVE_W, WAVE_W - 1.0)
-    let b = std.num.max(end * WAVE_W - 1.0, 0.0)
-    slab_in(mut out, WAVE_W, a, 0.0, 1.0, WAVE_H, ink(TEXT))
-    slab_in(mut out, WAVE_W, a, 0.0, 6.0, 6.0, ink(TEXT))
-    slab_in(mut out, WAVE_W, b, 0.0, 1.0, WAVE_H, ink(TEXT))
-    slab_in(mut out, WAVE_W, b - 5.0, WAVE_H - 6.0, 6.0, 6.0, ink(TEXT))
+    let a = std.num.min(start * w, w - 1.0)
+    let b = std.num.max(end * w - 1.0, 0.0)
+    slab_in(mut out, w, a, 0.0, 1.0, h, ink(TEXT))
+    slab_in(mut out, w, a, 0.0, 6.0, 6.0, ink(TEXT))
+    slab_in(mut out, w, b, 0.0, 1.0, h, ink(TEXT))
+    slab_in(mut out, w, b - 5.0, h - 6.0, 6.0, 6.0, ink(TEXT))
 }
 
 fn sample_wave(mut v: ui.View<Msg>, s: State, rgb: u32) {
     v.stack("wave", ui.Box { w: .Fixed(WAVE_W), h: .Fixed(WAVE_H) }) { mut v =>
         let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
-        paint_sample(s, rgb, mut shapes)
+        paint_sample(s, rgb, WAVE_W, WAVE_H, mut shapes)
         v.tris(shapes)
     }
 }

@@ -61,7 +61,7 @@ A slice isn't stretched. Slower than the original, there are small gaps between 
 2. Built on 2026-12-28: playing slices, in `engine/sampler.blood`, tested in `engine/slice_sound_tests.blood`. Nothing in the window makes or shows slices yet.
 3. Built on 2026-12-28: finding the hits, in `engine/onsets.blood`. A loop cut there and played back in order is the same loop, to within rounding. A minute of sound takes about a quarter of a second, so the window can wait for it.
 4. Built on 2026-12-28: writing the pattern, and **Slice** on the sampler's card, in `app/slicing.blood`. On a sliced sampler the computer's keys play the first slices in a row.
-5. **[Starter]** Adding, dragging and erasing cuts by mouse and by keyboard. The waveform on the card is too small for that, so it needs a bigger one on the Notes page. Pattern: `app/lane_keys.blood`.
+5. **[Starter]** Adding, dragging and erasing cuts by mouse and by keyboard. They go in the wide waveform under the notes, `slice_strip` in `app/slicing.blood`, which already plays the slice that is pressed. Pattern: `app/lane_keys.blood`.
 6. **[Starter]** A lesson, if there is time. Quick Help and the README cover what is built.
 
 ## Tests

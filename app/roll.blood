@@ -526,7 +526,7 @@ pub fn show_notes(mut s: State) {
 }
 
 /// Scrolls just far enough to show `pitch`.
-priv fn show_pitch(mut s: State, pitch: u64) {
+fn show_pitch(mut s: State, pitch: u64) {
     if pitch < s.low { s.low = pitch } else if pitch >= s.low + ROLL_ROWS { s.low = pitch + 1 - ROLL_ROWS }
 }
 

@@ -171,6 +171,42 @@ test "the slice that is heard lights up" {
     }
 }
 
+test "the lane under the notes shows the slices, and a press there plays one" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        s.pans = true
+        press(mut s, [.Slice])
+        assert s.shows_slices()
+        let was = s.song.clone()
+        s.low = 80
+        press(mut s, [.TrySlice(0.3)])
+        // 0.3 of 16 slices is into the fifth, and its row is on show.
+        assert s.lit_slices() == 16 && s.low <= 40 && s.low + ROLL_ROWS > 40 && s.song == was
+        press(mut s, [.TrySlice(1.0)])
+        assert s.lit_slices() == 32768
+        press(mut s, [.TrySlice(0.0)])
+        assert s.lit_slices() == 1
+        // It sounds while the song plays, too.
+        s.playing = true
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .TrySlice(0.3), mut cmds)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(.Preview { t: 0, pitch: 40 })
+        s.playing = false
+        // Velocities, pans, then the slices again.
+        press(mut s, [.TogglePans])
+        assert !s.shows_slices() && !s.pans
+        press(mut s, [.TogglePans])
+        assert !s.shows_slices() && s.pans
+        press(mut s, [.TogglePans])
+        assert s.shows_slices() && !s.pans
+        // Without slices there are only the other two.
+        press(mut s, [.Slice])
+        assert !s.shows_slices()
+        press(mut s, [.TogglePans, .TogglePans])
+        assert !s.pans
+    }
+}
+
 test "the loop can fill another number of bars" {
     provide { device.Sys, std.sys.MemFs } {
         let s = with_loop()

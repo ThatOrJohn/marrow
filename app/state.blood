@@ -188,7 +188,7 @@ pub enum Msg {
     RollMove { tick: u64, row: u64 }
     VelocityDown { tick: u64, vel: u64, grab: u64 }
     VelocityMove(u64)
-    /// Show the notes' pans under the roll, or their velocities.
+    /// Show the notes' pans under the roll, their velocities, or a sliced loop.
     TogglePans
     /// Turn the selected notes into slides, or back.
     ToggleSlide
@@ -206,6 +206,8 @@ pub enum Msg {
     Slice
     /// Find more hits, or fewer.
     MoreSlices(bool)
+    /// Play the slice this share of the way through the sound.
+    TrySlice(f32)
     /// Have the sliced loop fill another number of bars.
     NextLoopBars
     /// Record another of the input's channels.
@@ -490,6 +492,8 @@ pub struct State {
     priv sel: Vec<engine.Note> = []
     /// The lane under the roll shows pans rather than velocities.
     pub pans: bool = false
+    /// On a sliced sampler it shows the slices, unless this is off: see `State.shows_slices`.
+    slice_lane: bool = true
     /// The notes whose velocity or pan is being dragged, as they were.
     priv grabbed: Vec<engine.Note> = []
     priv clipboard: Vec<engine.Note> = []
@@ -1237,6 +1241,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .Slice => slice(mut s)
         .MoreSlices(more) => change_sense(mut s, more)
         .NextLoopBars => next_loop_bars(mut s)
+        .TrySlice(share) => try_slice(mut s, share)
         .NextInput => {
             s.input = (s.input + 1) % INPUT_NAMES.len()
             device.Sys.hear_pick(s.input.to_u32())
@@ -1246,10 +1251,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .RollMove { tick, row } => if is_track { roll_move(mut s, tick, row) }
         .VelocityDown { tick, vel, grab } => if is_track { vel_down(mut s, tick, vel, grab) }
         .VelocityMove(vel) => if is_track { vel_move(mut s, vel) }
-        .TogglePans => {
-            s.gesture = .None
-            s.pans = !s.pans
-        }
+        .TogglePans => turn_lane(mut s)
         .ToggleSlide => if is_track { toggle_slide(mut s) }
         .Scroll { dx, dy } => if is_track { scroll(mut s, dx, dy) }
         .LaneDown { at, v, grab, how } => {

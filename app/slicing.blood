@@ -90,6 +90,8 @@ fn slice(mut s: State) needs { device.Sys, std.sys.Fs } {
     if to is .Some(i) { cmds.append_copy(s.song.rewrite(engine.clip_slot(s.track, i), bars, engine.loop_notes(cuts, frames, bars))) }
     edit_all(mut s, cmds)
     s.page = .Notes
+    s.pans = false
+    s.slice_lane = true
     let what = s.slices_text()
     if to is .Some(i) {
         choose_pattern(mut s, s.track, i)
@@ -149,6 +151,63 @@ fn next_loop_bars(mut s: State) needs { device.Sys } {
     let frames = s.waves[n].frames
     edit_all(mut s, s.song.rewrite(at, bars, engine.loop_notes(s.song.cuts[s.track], frames, bars)))
     s.notice = "The loop now fills ${if bars == 1 { "1 bar" } else { "$bars bars" }}. At that length its own tempo is about ${(engine.loop_tempo(frames, bars) + 0.5).to_u64()} BPM."
+}
+
+/// Whether the lane under the notes shows the slices. Pans and velocities take turns there too.
+pub fn State.shows_slices(s: State) -> bool { s.sliced() && s.slice_lane && !s.pans }
+
+/// Shows the next thing in that lane.
+fn turn_lane(mut s: State) {
+    s.gesture = .None
+    if s.pans {
+        s.pans = false
+        s.slice_lane = true
+    } else if s.shows_slices() { s.slice_lane = false } else { s.pans = true }
+}
+
+/// Plays the slice at a place in the sound, `0..1`, and brings its row into view.
+fn try_slice(mut s: State, share: f32) needs { device.Sys } {
+    let .Some(n) = s.sampled() else { return }
+    let cuts = s.song.cuts[s.track].clone()
+    let (i, there) = engine.find_cut(cuts, (engine.clamp(share, 0.0, 1.0) * s.waves[n].frames.to_f32()).to_u64())
+    let k = if there { i + 1 } else { i }
+    // Nothing plays what comes before the first cut.
+    if k == 0 { return }
+    let pitch = engine.FIRST_SLICE + k - 1
+    s.tried_on = s.track
+    s.tried = pitch
+    send(mut s, .Preview { t: s.track, pitch })
+    show_pitch(mut s, pitch)
+}
+
+/// The whole sound under the notes, with its slices and their numbers. While the pattern is as Slice wrote it,
+/// and all of it is on show, each slice is right under its note.
+fn slice_strip(mut v: ui.View<Msg>, s: State) {
+    let .Some(n) = s.sampled() else { return }
+    let cuts = s.song.cuts[s.track].clone()
+    let each = std.num.max(s.waves[n].frames, 1).to_f32() / ROLL_W
+    let lit = s.lit_slices()
+    let plain = v.style(words(10.0, ui.FACE_SEMIBOLD, TEXT))
+    let dark = v.style(words(10.0, ui.FACE_SEMIBOLD, BG))
+    v.stack("slices", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(VELOCITY_H) }) { mut v =>
+        let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(1024)
+        paint_sample(s, strip_ink(s.track), ROLL_W, VELOCITY_H, mut shapes)
+        v.tris(shapes)
+        v.row("numbers", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(VELOCITY_H) }) { mut v =>
+            if cuts.len() > 0 && cuts[0] > 0 { v.spacer("before", .Fixed(cuts[0].to_f32() / each), .Fixed(1.0)) }
+            for i in 0..cuts.len() {
+                let end = if i + 1 < cuts.len() { cuts[i + 1] } else { s.waves[n].frames }
+                let w = (std.num.max(end, cuts[i]) - cuts[i]).to_f32() / each
+                v.row("n$i", ui.Box { w: .Fixed(w), pad: ui.Insets.xy(3.0, 1.0) }) { mut v =>
+                    if w >= 16.0 { v.text("t", "${i + 1}", if lit >> i & 1 == 1 { dark } else { plain }) }
+                }
+            }
+        }
+    }
+    v.on_input { move e => match e.kind {
+        .Down { button: .Left, .. } => .Send(.TrySlice(e.x / e.rect.w))
+        _ => .Pass
+    } }
 }
 
 /// Slice's tools, beside the pattern's.

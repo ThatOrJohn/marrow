@@ -264,8 +264,8 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("gain") { return "Clip gain  ·  Drag vertically to balance the selected clip against other takes on this track." }
     if h == tools.child("hear") { return "Hear input  ·  Listen while recording. Use headphones to keep the microphone from picking up the speakers." }
     let dynamics = ed.child("dynamics")
-    if h == dynamics.child("label").child("which") { return "Switch between editing each note’s strength and its left or right position." }
-    if within(s, h, dynamics, mut v) { return if s.pans { "Pan  ·  Drag to place individual notes across the stereo field." } else { "Velocity  ·  Drag to change note strength. Accent the first beat to give the pattern a pulse." } }
+    if h == dynamics.child("label").child("which") { return if s.sliced() { "Switch between the sliced loop, each note’s strength and its left or right position." } else { "Switch between editing each note’s strength and its left or right position." } }
+    if within(s, h, dynamics, mut v) { return if s.shows_slices() { "Slices  ·  The whole loop, cut at the lines. Click a slice to hear it. Its number is also on its row of notes." } else if s.pans { "Pan  ·  Drag to place individual notes across the stereo field." } else { "Velocity  ·  Drag to change note strength. Accent the first beat to give the pattern a pulse." } }
     if h == lane_grid_id() && h == s.help_target.focus { return "Automation  ·  Arrows move along the curve or set a height. Enter adds or erases a point. Option-arrows jump between points." }
     if s.page == .Automate { return "Automation  ·  Click to add a point. Shift-drag a line, Cmd-drag to select or Control-drag to erase." }
     if s.page == .Arrange || s.track >= engine.MASTER { return "Arrange  ·  Drag to place a pattern or drag over it again to clear it. Shift-click an audio clip to split it." }

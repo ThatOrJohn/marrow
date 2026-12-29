@@ -218,7 +218,11 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
         }
         v.spacer("gap", .Fixed(1.0), .Fixed(6.0))
         v.row("dynamics", ui.Box { h: .Fixed(VELOCITY_H) }) { mut v =>
-            v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => dot(mut v, s, "which", if s.pans { "Pan" } else { "Velocity" }, 58.0, .None, .TogglePans) }
+            v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => dot(mut v, s, "which", if s.pans { "Pan" } else if s.shows_slices() { "Slices" } else { "Velocity" }, 58.0, .None, .TogglePans) }
+            if s.shows_slices() {
+                slice_strip(mut v, s)
+                return
+            }
             v.stack("velocity", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(VELOCITY_H) }) { mut v =>
                 let bars: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
                 slab(mut bars, 0.0, 0.0, ROLL_W, VELOCITY_H, ink(0x212329))
