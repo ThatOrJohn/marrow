@@ -94,6 +94,20 @@ A slide is a `Note` with `slide` set. It makes no sound; it moves a note that th
 
 A `Note` command fills most of its 64 bits: it is marked by `NOTE_BIT` instead of a number, and has three bits to spare. The highest bit of its pattern slot sits apart from the rest, where songs once had half as many patterns.
 
+## Slices
+
+`Project.cuts` holds a sorted list of frames for each track, at most 64, and is empty for an ordinary sampler. Slice `i` runs from cut `i` to the next one, or to the end of the sound. Anything before the first cut isn't played. The cuts belong to the track, not to the sound, so two tracks can chop one loop differently, and presets carry them.
+
+- **Editing.** `Cut { t, at, on }` adds or removes a cut, and undoes itself with `on` turned around. Moving one is both, in one undo step. Choosing another sound clears the cuts in the same step. The edits are in `engine/slices.blood`, and the window's part in `app/slicing.blood`.
+- **Playing.** Key 36 plays slice 0 at its own pitch, key 37 slice 1, and so on up to 99. A note finds its slice when it starts and keeps it, so editing cuts never moves a note that is sounding. **Start** and **End** are shares of each slice. Each slice runs `EDGE` frames into the next and fades out as that one fades in, with gains that add up to one, so slices played back to back don't click or dip. Room for 64 cuts is set aside on every track up front, so rendering doesn't allocate.
+- **Finding hits.** `engine/onsets.blood` takes samples and a sensitivity and returns cuts, without I/O or state. It adds up how much each frequency band has risen over the moments before, which catches a hat over a ringing kick. Each cut goes a little ahead of its hit, so that the fade in doesn't soften the attack. A sound can be up to a minute long.
+- **The pattern.** The loop is taken to be 1, 2, 4 or 8 bars long, whichever is closest at the song's tempo. Notes aren't quantized, so its feel stays. While the pattern is just as **Slice** wrote it, **Fewer**, **More** and **Loop fills** rewrite it. Once a note is changed it is the player's, and they leave it alone. Nothing is stored for this: `Project.loop_pattern` compares the notes with what it would write.
+- **Lines moved by hand.** Adding or removing one renumbers the slices after it, so notes on them move along by a key, in all eight patterns. **Fewer** and **More** find the hits anew, so there notes stay put and lines put in by hand are lost, which Osso says.
+
+A slice isn't stretched. Slower than the original, there are small gaps between slices. Faster, each is cut short by the end of its note. Also left out: effects or knobs for one slice, choosing which slices choke each other, and slicing a clip straight from the timeline.
+
+Tests can't say whether the cuts are musical. After changing how hits are found, slice a few real loops, busy and sparse, and listen.
+
 ## Audio
 
 `Project.regions` holds the clips on audio tracks. Each `Region` plays `len` frames of a sound, starting `from` frames into it, at tick `at`. Editing one never changes the sound. Its slot number never moves, and `len` 0 means the slot is free. A region's place is in ticks and its length in frames, so changing the tempo moves clips but doesn't stretch them.
@@ -260,6 +274,15 @@ The other lessons are in `app/courses.blood`. `COURSES` there lists every lesson
 
 To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If the finished step shows in the song, leave it out of the exceptions in `leaves_a_trace`. The first test in `app/lesson_tests.blood` follows every step by pressing what is outlined.
 
+A new lesson follows the slicing and macros ones, which each have a file for how their steps are judged, the way back and the warnings:
+
+- Without a song of its own in `Course.song`, it starts from the practice song. `resume_course` decides which page and track it resumes on.
+- Tests keep a step's words short: under 200 letters for what to do, and under 260 for why. About 50 letters of a goal fit on one line of the Learn screen, and two lines fit. The screen has room for twelve lessons.
+- `follow_step` in `app/lesson.blood` does a step for the tests and pictures. It turns knobs, writes and erases notes and lays bars. `State.lesson_drag` tells it how far to drag a knob, and which way. It doesn't drag the tempo.
+- Add its folder and bookmark to the test that keeps those names.
+
+**Start over**, on the Learn screen, calls `start_over` in `app/courses.blood`. It moves the practice song's folder to the Trash with `Sys.trash`, bookmark and all, then opens the lesson, which finds nothing and starts anew. If that lesson is the song that is open, its edits are saved first, so the copy in the Trash has them. If anything fails, the lesson stays where it was. Tests pass their own stand-in for the Trash, because the real one only takes real files.
+
 ### What has help and a lesson
 
 `FEATURES` in `app/features.blood` lists what a player can do, the names that start its hints in Quick Help, and the lesson step that teaches it. **Show me how** follows it. `blood run app.coverage.main` prints it, gaps first.
@@ -268,6 +291,20 @@ To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If 
 2. A new control needs a hint in `app/help.blood` that starts with a name, and that name in an entry. The "Tab finds help" tests in `app/help_tests.blood` press Tab through each view and fail if either is missing. A new view needs a walk there. What only takes a mouse, such as bars, clips and notes, needs a line in the test after them. A hint for a whole area goes through `area`, which leaves out its name on a control that has none of its own.
 3. If a lesson mentions a button, page, device or knob, its name is a constant in `app/names.blood`. Use it for the button, the start of the hint, the topic in `FEATURES` and the lesson's words, so that renaming it changes them all.
 4. When a feature changes, read its hints and its lesson again. Before a release, do this for everything in the release notes. No test can tell that a sentence is no longer true.
+
+A control without help fails the tests. A feature without a lesson is only reported.
+
+- Two controls can share a name, such as Rate on a modulator and on a Chorus, and then they share a feature. Record is the exception: on a track without audio, `lesson_about` looks up "Record notes".
+- The toolkit makes a Tab stop of every area that scrolls or takes a press anywhere, such as the track list and the ruler. They have hints, but VoiceOver says only "group".
+- The tests' font is wider than the real one, so the walks count letters instead of measuring a hint: see `HINT_ROOM`.
+- The buttons of **No sound?** aren't covered. That panel takes the place of Quick Help while it is open.
+
+### Writing tests for the window
+
+- A test can't print. Assert instead, or write a small program with a `main`, like `app/coverage.blood`.
+- After `act` or `send_all`, a test's scene isn't redrawn. `help_input` in `app/help_tests.blood` updates the state and redraws.
+- The `run` helper ticks the window every 12 blocks, so run at least 12.
+- Don't run `app.shot.main` and `tools/make_app.sh` at the same time. One build cancels the other.
 
 ## Adding a device
 

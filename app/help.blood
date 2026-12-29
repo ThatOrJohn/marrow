@@ -338,7 +338,7 @@ priv fn picker_help(s: State, pick: ui.Id, h: ui.Id) -> str {
     if h == shelf.child("saved") { return "Saved presets  ·  Switch between the ready-made sounds and the presets that you have saved." }
     if h == shelf.child("more") { return "More presets  ·  Browse the next set of saved presets." }
     if h == shelf.child("keep") { return "Save preset  ·  Save these settings as a named preset to use in other songs." }
-    if h == shelf.child("group") { return "Group  ·  Group adjacent effects to save and recall them together." }
+    if h == shelf.child("group") { return "Group  ·  Group adjacent effects to save them as one preset and give them macros." }
     if h == shelf.child("ungroup") { return "Ungroup  ·  Separate the effects while keeping them in the chain." }
     if h == shelf.child("drop") { return "Remove group  ·  Remove every effect in this group. Cmd-Z restores the group." }
     for i in 0..s.shelf.len() { if h == shelf.child("p$i") { return "Preset  ·  Recall this saved sound. Cmd-Z undoes the change." } }

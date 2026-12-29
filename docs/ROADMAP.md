@@ -39,7 +39,7 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 
 ### 0.18.0: chop a loop
 
-- **[Core]** Slice a drum loop in the Sampler: find the hits, put each on its own key, and write a pattern that plays them in order. The [slicing plan](SLICING.md) has the design. The song format changes.
+- **[Core]** Slice a drum loop in the Sampler: find the hits, put each on its own key, and write a pattern that plays them in order. The [architecture notes](ARCHITECTURE.md#slices) have the design. The song format changes.
 - Export every track before its bus, as a second choice in the File menu. Each file has the track's effects, fader and pan, but not the bus's effects or fader. The stems stay as they were, and the window says which set adds up to the mix. Built on 2026-12-28. Still to do: open the files in another program and check that they start together.
 - Move and trim audio clips from the keyboard, in `app/tape_keys.blood`. Built on 2026-12-29. Tested by pressing the keys through the window. Still to do: try it with VoiceOver.
 - Go through the starter sounds in the [listening checklist](listening-checklist.md) before the release.
@@ -55,6 +55,13 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 **Done when** a controller moves a macro that turns two knobs in opposite directions, a recorded move of it plays back and bounces the same, and all of it survives saving and reopening.
 
 Left out: macros on a whole track, naming macros, knobs that send steps instead of positions, 14-bit controllers, lights or motors on a controller, and mappings shared between songs.
+
+### 0.20.0: learn what is there
+
+- Every control has help in Quick Help, and a test keeps it so. Built on 2026-12-29.
+- Lessons on slicing a loop and on macros, with room for more in Learn. Built on 2026-12-29, followed by hand and listened to.
+- **Start over** in Learn puts a lesson's practice song in the Trash and begins again with a new one. Built on 2026-12-29, and tried by hand.
+- The main feature isn't chosen yet. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md) suggests audio that follows the tempo, and comping takes.
 
 ### First: an app to download
 
@@ -209,7 +216,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 | 0 | Slice a Loop | 12 | Slice a drum loop into time, repeat a clap, change the tempo and lay the new beat along the timeline | 0.20.0 |
 | None | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
 
-Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
+Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. **Start over** moves that song to the Trash and begins with a new one. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
 
 **Quick Help** shipped in 0.8.0. The collapsible panel follows pointer hover and keyboard focus across the workstation. **Help ?** or `?` toggles it during playback. It checks for missing audio output, mute, solo, missing clips and empty patterns.
 
@@ -245,7 +252,7 @@ Use the [playtest guide](learn-playtest.md) for both sessions.
 
 Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, edit several automation points, and put an effect on a bus.
 
-The [help and lesson plan](HELP-COVERAGE.md) has the next steps for 0.20.0: a test for missing help, shared names, room in Learn, and lessons on slicing and macros. Only closing the plan is left.
+The [architecture notes](ARCHITECTURE.md#what-has-help-and-a-lesson) say what a new control, feature or lesson needs.
 
 **Done when** a beginner can finish and share a song without leaving Osso for instructions, and an experienced player can hide all teaching aids and work uninterrupted.
 
