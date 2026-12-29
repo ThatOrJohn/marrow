@@ -142,7 +142,7 @@ test "Learn opens from Home and goes back to it" {
         let s = State.new(engine.Project.demo(), "s.osso")
         s.home = "home"
         act(mut s, [.AskSongs, .BrowseLessons])
-        assert s.songs && s.learning && s.first_label == "Start" && s.recording_label == "Start"
+        assert s.songs && s.learning && s.labels.len() == COURSES.len() && s.labels[0] == "Start" && s.labels[1] == "Start"
         act(mut s, [.BackHome])
         assert s.songs && !s.learning
         act(mut s, [.BrowseLessons, .Go(Course.Recording.destination(s.home))])
@@ -154,7 +154,8 @@ test "Learn opens from Home and goes back to it" {
 }
 
 test "every follow-up step is brief enough for the strip" {
-    for course in [Course.Recording, .Automation, .Mixing, .Beats, .Sound, .Arranging, .Performance] { for step in 0..course.count() {
+    for x in COURSES { if x.course == .First { continue }; for step in 0..x.course.count() {
+        let course = x.course
         let task = Lesson { course, step }.current()
         let (name, what, why) = words_of(task)
         assert name.len() > 0 && name.len() < 40
@@ -251,7 +252,7 @@ test "Learn keys and pointer gestures reach the practice controls" {
             let sh = ui.FakeShell {}
             let _ = w.step_with(menu.state, mut sh, ui.OutlineText {}, draw)
             let id = if course == .Automation { "automation" } else { "mixing" }
-            let .Some(button) = w.rect_of(root.child("learn").child(id).child("open")) else { assert false; return }
+            let .Some(button) = w.rect_of(root.child("learn").child("lessons").child("first").child(id).child("open")) else { assert false; return }
             assert button.y > 0.0 && button.bottom() < WIN_H
             help_input(mut w, mut menu, .Key { key: .Char { ch: key } })
             assert menu.state.next == .Some(course.destination("home"))
@@ -433,16 +434,10 @@ test "the new lessons change what is heard" {
     }
 }
 
-test "all nine lessons fit on the Learn screen and answer to their keys" {
+test "every lesson fits on the Learn screen and answers to its key" {
     provide { device.Sys, std.sys.MemFs } {
-        let root = ui.key("root").child("learn")
-        let rows: [(Course, str, u32); 9] = [
-            (.First, "first", '1'), (.Recording, "recording", '2'), (.Automation, "automation", '3')
-            (.Mixing, "mixing", '4'), (.Beats, "beats", '5'), (.Sound, "sound", '6')
-            (.Arranging, "arranging", '7'), (.Performance, "performance", '8'), (.Shaping, "shaping", '9'),
-        ]
-        let last: f32 = 0.0
-        for (course, id, key) in rows {
+        let keys: [u32; 9] = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
+        for i in 0..COURSES.len() {
             let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.osso") }
             menu.state.home = "home"
             act(mut menu.state, [.BrowseLessons])
@@ -450,14 +445,70 @@ test "all nine lessons fit on the Learn screen and answer to their keys" {
             w.prefer(.Instant)
             let sh = ui.FakeShell {}
             let _ = w.step_with(menu.state, mut sh, ui.OutlineText {}, draw)
-            let .Some(head) = w.rect_of(root.child("head")) else { assert false; return }
-            let .Some(keys) = w.rect_of(root.child("keys")) else { assert false; return }
-            assert head.y >= 0.0 && keys.bottom() <= WIN_H
-            let .Some(button) = w.rect_of(root.child(id).child("open")) else { assert false; return }
-            assert button.y > last
-            last = button.bottom()
-            help_input(mut w, mut menu, .Key { key: .Char { ch: key } })
-            assert menu.state.next == .Some(course.destination("home"))
+            check_lessons(w, COURSES)
+            if i < keys.len() {
+                help_input(mut w, mut menu, .Key { key: .Char { ch: keys[i] } })
+                assert menu.state.next == .Some(COURSES[i].course.destination("home"))
+            }
+        }
+        assert lesson_key(8) == .Some('9') && lesson_key(9) == .Some('0') && lesson_key(10) is .None
+    }
+}
+
+/// Each row and its button are inside the window, below the one before it, and in order down two columns.
+priv fn check_lessons(w: ui.Scene<Msg>, courses: [Listing]) {
+    let root = ui.key("root").child("learn")
+    let .Some(head) = w.rect_of(root.child("head")) else { assert false; return }
+    let .Some(keys) = w.rect_of(root.child("keys")) else { assert false; return }
+    assert head.y >= 0.0 && keys.bottom() <= WIN_H
+    let half = (courses.len() + 1) / 2
+    let last = head.bottom()
+    for i in 0..courses.len() {
+        if i == half { last = head.bottom() }
+        let row = root.child("lessons").child(if i < half { "first" } else { "second" }).child(courses[i].id)
+        let .Some(card) = w.rect_of(row) else { assert false; return }
+        let .Some(button) = w.rect_of(row.child("open")) else { assert false; return }
+        let .Some(needs) = w.rect_of(row.child("description").child("needs")) else { assert false; return }
+        assert card.y > last && card.bottom() < keys.y
+        assert card.x >= 0.0 && card.x + card.w <= WIN_W && (card.x > WIN_W / 2.0) == (i >= half)
+        assert button.y > card.y && button.bottom() < card.bottom() && button.x + button.w < card.x + card.w
+        // The goal can take two lines, and the last line still has to fit under it.
+        assert needs.bottom() <= card.bottom()
+        last = card.bottom()
+    }
+}
+
+test "the Learn screen has room for twelve lessons" {
+    let ids: [str; 12] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+    let many: Vec<Listing> = []
+    for i in 0..ids.len() {
+        // The longest goal of all.
+        let x = COURSES[8].clone()
+        x.id = ids[i].clone()
+        many.push(move x)
+    }
+    let s = State.new(engine.Project.empty(), "untouched.osso")
+    let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}) { s, mut v => learn_screen(mut v, s, many) }
+    check_lessons(w, many)
+}
+
+test "the lesson list keeps the names that players' files have" {
+    let kept: [(Course, str, str); 9] = [
+        (.First, "h/First song.osso", "f/.first-song-step"), (.Recording, "h/Recording audio.osso", "f/.recording-step")
+        (.Automation, "h/Automation.osso", "f/.automation-step"), (.Mixing, "h/Mixing.osso", "f/.mixing-step")
+        (.Beats, "h/Beats and rhythm.osso", "f/.beats-step"), (.Sound, "h/Sound design.osso", "f/.sound-step")
+        (.Arranging, "h/Arrangement.osso", "f/.arrangement-step"), (.Performance, "h/Live performance.osso", "f/.live-step")
+        (.Shaping, "h/EQ and buses.osso", "f/.eq-step"),
+    ]
+    for (course, folder, marker) in kept { assert course.folder("h") == folder && course.marker("f") == marker }
+    // A course that isn't listed would get the first one's place.
+    for i in 0..COURSES.len() {
+        assert COURSES[i].course.place() == i
+        for k in 0..i {
+            assert COURSES[k].id != COURSES[i].id && COURSES[k].folder != COURSES[i].folder && COURSES[k].bookmark != COURSES[i].bookmark
         }
     }
 }

@@ -127,9 +127,7 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
     let menu = app.State.new(engine.Project.empty(), "song.osso")
     menu.songs = true
     menu.learning = true
-    menu.first_label = "Resume  ·  7 / 20"
-    menu.automation_label = "Resume  ·  4 / 8"
-    menu.beats_label = "Review"
+    menu.labels = ["Resume  ·  7 / 20", "Start", "Resume  ·  4 / 8", "Start", "Review"]
     if !shoot("$dir/learn.png", move menu) { ok = false }
     for (name, course) in [("automation", app.Course.Automation), ("mixing", app.Course.Mixing)] {
         let .Ok(s) = app.open_next(course.destination("home")) else { return false }

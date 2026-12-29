@@ -26,8 +26,7 @@ test "a feature with a lesson names a step of it, and every lesson teaches one" 
             .Gap => ()
         }
     }
-    let all: [Course; 9] = [.First, .Recording, .Automation, .Mixing, .Beats, .Sound, .Arranging, .Performance, .Shaping]
-    for c in all { assert taught.contains(c) }
+    for x in COURSES { assert taught.contains(x.course) }
 }
 
 test "every effect and knob belongs to a feature" {

@@ -426,15 +426,8 @@ pub struct State {
     pub learning: bool = false
     /// Choosing a song to start from.
     pub starting: bool = false
-    pub first_label: str = "Start"
-    pub recording_label: str = "Start"
-    pub automation_label: str = "Start"
-    pub mixing_label: str = "Start"
-    pub beats_label: str = "Start"
-    pub performance_label: str = "Start"
-    pub shaping_label: str = "Start"
-    pub arrange_label: str = "Start"
-    pub sound_label: str = "Start"
+    /// What the buttons on the Learn screen say, in the order of `COURSES`. Without one, a button says "Start".
+    pub labels: Vec<str> = []
     /// Where the player's songs are kept, unless they choose another place.
     pub home: str = ""
     /// The WAV file being made. Nothing else can be done until it is finished or stopped.
@@ -1538,15 +1531,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             s.learning = true
             s.starting = false
             s.songs = true
-            s.first_label = lesson_label(.First, s.home)
-            s.recording_label = lesson_label(.Recording, s.home)
-            s.automation_label = lesson_label(.Automation, s.home)
-            s.mixing_label = lesson_label(.Mixing, s.home)
-            s.beats_label = lesson_label(.Beats, s.home)
-            s.sound_label = lesson_label(.Sound, s.home)
-            s.performance_label = lesson_label(.Performance, s.home)
-            s.shaping_label = lesson_label(.Shaping, s.home)
-            s.arrange_label = lesson_label(.Arranging, s.home)
+            s.labels = lesson_labels(s.home)
         }
         .BackHome => { s.learning = false; s.starting = false }
         .NewSong => ask_for_new(mut s)

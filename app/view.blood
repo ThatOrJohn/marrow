@@ -4,6 +4,8 @@ namespace app
 /// The size the layout is drawn for: 1156 points of panels inside 14-point margins.
 pub const WIN_W: f32 = 1184.0
 pub const WIN_H: f32 = 812.0
+/// The height of a lesson on the Learn screen. Six to a column fit the smallest window.
+priv const COURSE_H: f32 = 94.0
 const CELL_W: f32 = 52.0
 const LABEL_W: f32 = 74.0
 /// The track list and the timeline share these, so their rows line up.
@@ -1402,7 +1404,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             way(mut v, "new", "New song", "plus", MASTER_INK, "Start with an empty session.", "⌘ N", .NewSong)
             way(mut v, "starts", "Starter songs", "square.grid.2x2", INKS[5], "Make one of four arrangements your own.", "", .BrowseStarts)
             way(mut v, "open", "Open song", "folder", INKS[2], "Continue a saved project.", "⌘ O", .OpenSong)
-            way(mut v, "learn", "Learn", "book", INKS[1], "Nine lessons from your first beat to a clearer mix.", "", .BrowseLessons)
+            way(mut v, "learn", "Learn", "book", INKS[1], "Lessons from your first beat to a clearer mix.", "", .BrowseLessons)
             way(mut v, "demo", "Demo", "waveform", INKS[3], "Explore a finished song and its instruments.", "", if s.welcome { .Cancel } else { .Go(.Demo("${s.home}/Demo.osso")) })
             if !s.welcome {
                 way(mut v, "stems", "Export stems", "slider.horizontal.3", INKS[4], "Save the parts as WAV files that add up to your mix.", "", .Stems)
@@ -1419,57 +1421,53 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-priv fn course_row(mut v: ui.View<Msg>, s: State, course: Course, label: str) {
-    let (key, number, goal, needs_text, color) = match course {
-        .First => ("first", "01", "Write a beat and melody, arrange the parts and mix your song.", "No instrument needed", MASTER_INK)
-        .Recording => ("recording", "02", "Record a voice or instrument over a four-bar drum beat.", "Microphone and headphones", 0x53DEB8u32)
-        .Automation => ("automation", "03", "Draw a fade so the strings give way to the drums.", "Two tracks ready to play", 0x74B4FFu32)
-        .Mixing => ("mixing", "04", "Balance the strings and drums with level, pan and reverb.", "Headphones or stereo speakers", 0xB09AFFu32)
-        .Beats => ("beats", "05", "Turn a plain beat into a groove with hats, swing and a fill.", "Drums ready to play", 0xFF8A70u32)
-        .Sound => ("sound", "06", "Shape bright strings into a soft, wide pad.", "Two tracks ready to play", 0xF2A6D8u32)
-        .Performance => ("performance", "08", "Launch scenes and capture a live take, then play it back.", "Six-track demo", 0xE597C9u32)
-        .Shaping => ("shaping", "09", "Clear space with EQ, even out the drums and mix two tracks on one fader.", "Four tracks ready to play", 0x7FD0D8u32)
-        .Arranging => ("arranging", "07", "Turn a four-bar loop into a song with a start, a middle and an end.", "Four tracks ready to play", 0x9AD36Au32)
-    }
+priv fn course_row(mut v: ui.View<Msg>, s: State, i: u64, x: Listing) {
     let title = v.style(words(17.0, ui.FACE_SEMIBOLD, TEXT))
     let small = v.style(words(12.5, ui.FACE_REGULAR, DIM))
-    let index = v.style(words(13.0, ui.FACE_SEMIBOLD, color))
-    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(20.0, 5.0) })
-    v.row(key, ui.Box { style: st, gap: 18.0, align: .Center }) { mut v =>
-        v.text("number", number, index)
+    let index = v.style(words(13.0, ui.FACE_SEMIBOLD, x.color))
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(18.0, 6.0) })
+    v.row(x.id, ui.Box { h: .Fixed(COURSE_H), style: st, gap: 16.0, align: .Center }) { mut v =>
+        // As wide as any number, so that the titles line up.
+        v.row("place", ui.Box { w: .Fixed(18.0) }) { mut v => v.text("number", if i < 9 { "0${i + 1}" } else { "${i + 1}" }, index) }
         v.col("description", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-            v.text("title", course.title(), title)
-            v.text("goal", goal, small)
-            v.text("needs", "${course.count()} steps   ·   $needs_text", index)
+            v.text("title", x.title, title)
+            v.text("goal", x.goal, small)
+            v.text("needs", "${x.course.count()} steps   ·   ${x.needs}", index)
         }
-        chip(mut v, s, "open", label, 136.0, .Some(color), .Go(course.destination(s.home)))
+        chip(mut v, s, "open", s.labels.get_cloned(i) ?? "Start", 124.0, .Some(x.color), .Go(x.course.destination(s.home)))
     }
 }
 
-priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
+/// The lessons in two columns, down the first and then the second.
+fn learn_screen(mut v: ui.View<Msg>, s: State, courses: [Listing]) {
     let root = v.style(ui.Style { bg: .Some(ink(BG)) })
     let title = v.style(words(30.0, ui.FACE_SEMIBOLD, TEXT))
     let dim = v.style(words(13.0, ui.FACE_REGULAR, DIM))
+    let half = (courses.len() + 1) / 2
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
-        v.col("learn", ui.Box { w: .Fixed(690.0), gap: 6.0 }) { mut v =>
+        v.col("learn", ui.Box { w: .Fixed(1088.0), gap: 12.0 }) { mut v =>
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Learn", title)
                 v.space()
                 chip(mut v, s, "back", "${HOME}  ·  Esc", 108.0, .None, .BackHome)
             }
             v.text("intro", "Start anywhere. Each lesson has its own practice song. Save before leaving to keep your work.", dim)
-            course_row(mut v, s, .First, s.first_label)
-            course_row(mut v, s, .Recording, s.recording_label)
-            course_row(mut v, s, .Automation, s.automation_label)
-            course_row(mut v, s, .Mixing, s.mixing_label)
-            course_row(mut v, s, .Beats, s.beats_label)
-            course_row(mut v, s, .Sound, s.sound_label)
-            course_row(mut v, s, .Arranging, s.arrange_label)
-            course_row(mut v, s, .Performance, s.performance_label)
-            course_row(mut v, s, .Shaping, s.shaping_label)
-            v.text("keys", "Press 1–9 to open a lesson. Follow the yellow outlines at your own pace.", dim)
+            v.row("lessons", ui.Box { gap: 12.0 }) { mut v =>
+                v.col("first", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    for i in 0..half { course_row(mut v, s, i, courses[i]) }
+                }
+                v.col("second", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    for i in half..courses.len() { course_row(mut v, s, i, courses[i]) }
+                }
+            }
+            v.text("keys", "Press ${lesson_keys(courses.len())} to open a lesson. Follow the yellow outlines at your own pace.", dim)
         }
     }
+}
+
+/// Which keys open the lessons, when there are `n`. The rest are reached with Tab.
+fn lesson_keys(n: u64) -> str {
+    if n < 10 { "1–$n" } else if n == 10 { "1–9 or 0" } else { "1–9 or 0, or Tab and Enter," }
 }
 
 /// The songs to start from. Each opens as a copy, so there is always a fresh one.
@@ -1583,16 +1581,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
     if s.songs && s.learning {
         v.key(.Escape, NONE, .BackHome)
-        v.key(.Char { ch: '1' }, NONE, .Go(Course.First.destination(s.home)))
-        v.key(.Char { ch: '2' }, NONE, .Go(Course.Recording.destination(s.home)))
-        v.key(.Char { ch: '3' }, NONE, .Go(Course.Automation.destination(s.home)))
-        v.key(.Char { ch: '4' }, NONE, .Go(Course.Mixing.destination(s.home)))
-        v.key(.Char { ch: '5' }, NONE, .Go(Course.Beats.destination(s.home)))
-        v.key(.Char { ch: '6' }, NONE, .Go(Course.Sound.destination(s.home)))
-        v.key(.Char { ch: '8' }, NONE, .Go(Course.Performance.destination(s.home)))
-        v.key(.Char { ch: '9' }, NONE, .Go(Course.Shaping.destination(s.home)))
-        v.key(.Char { ch: '7' }, NONE, .Go(Course.Arranging.destination(s.home)))
-        learn_screen(mut v, s)
+        for i in 0..COURSES.len() {
+            if lesson_key(i) is .Some(ch) { v.key(.Char { ch }, NONE, .Go(COURSES[i].course.destination(s.home))) }
+        }
+        learn_screen(mut v, s, COURSES)
         return
     }
     if s.songs && s.starting {

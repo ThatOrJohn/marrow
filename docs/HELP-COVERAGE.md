@@ -7,7 +7,7 @@ The plan for keeping Quick Help and lessons complete as Osso changes, and for fi
 | 1 | The feature list and its report | Done | |
 | 2 | **[Starter]** A test that every control has help | Done | 1 |
 | 3 | **[Starter]** Shared names for controls | Done | 2 |
-| 4 | **[Starter]** Room for more lessons in Learn | To do | 1 |
+| 4 | **[Starter]** Room for more lessons in Learn | Done | 1 |
 | 5 | **[Core]** A lesson on slicing a loop | To do | 4 |
 | 6 | **[Starter]** A lesson on macros | To do | 4, and 5 as the pattern |
 | 7 | Close the plan | To do | 2 to 6 |
@@ -71,16 +71,16 @@ What the next steps need to know:
 
 ## Step 4: room for more lessons
 
-**Why:** the Learn screen is full. Nine rows fill the height of the window, and keys 1 to 9 are all taken.
+Done. The Learn screen has two columns, with room for twelve lessons in the smallest window. `COURSES` in `app/courses.blood` lists them all, and the screen, its keys and its buttons follow that list.
 
-**Do this**
+What the next steps need to know:
 
-1. In `learn_screen` in `app/view.blood`, lay the lessons out in two columns, in order down the first and then the second. `course_row` holds one row. Shorten its goals if they no longer fit. The smallest window is `WIN_W` by `WIN_H`.
-2. Give the tenth lesson key **0**. Later ones are reached with Tab and Enter, or by clicking. The line at the bottom says which keys work.
-3. Adding a course touches many places by hand. Put what you can in one table in `app/courses.blood`: title, folder, bookmark, steps, key, goal, what it needs and color. In `State`, one list of labels can replace the nine fields like `shaping_label`. Folder and bookmark names must stay exactly as they are, or players lose their place.
-4. Change the test "all nine lessons fit on the Learn screen and answer to their keys" in `app/courses_tests.blood` for the new layout. It must still check that every row is inside the window. Also try twelve rows, to know there is room.
-
-**Done when** the nine lessons look right in two columns, resume as before, and a tenth only needs an entry in the table and its steps.
+- A new lesson needs a `Course`, an entry in `COURSES` (update the array's length), its list of steps, and a line in both `Course.count` and `Lesson.current`. The compiler points out the last two if they are missing. The steps aren't in the table because a Blood `const` can't hold a slice of another one.
+- `Course.song` falls back to the practice song, so give a lesson its own there if it needs one. `resume_course` decides which page a resumed lesson opens on.
+- The tenth lesson gets key **0** by its place in the list. The line at the bottom of the screen changes by itself.
+- About 50 letters of a goal fit on one line. Two lines fit too.
+- Tests check the keys, the layout, twelve rows, and that the folder and bookmark names stay as they are. Add a new lesson's names to that last test.
+- Say in the README's Learn section and in the roadmap that **0** opens the tenth lesson.
 
 ## Step 5: a lesson on slicing
 

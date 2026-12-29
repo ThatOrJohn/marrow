@@ -256,7 +256,7 @@ When the format changes, raise the version, keep a copy of the old struct in `en
 2. `lesson_aim` gives the `Msg` to send next. A button outlines itself if that is the one it sends, so nothing has to know where buttons are. Notes and bars get outlines from `notes_of` and `bars_of`.
 3. `detour` notices when the player is on the wrong track, page or pattern, and aims at the way back.
 
-The other lessons are in `app/courses.blood`: each `Course` has its steps, starting song, folder and bookmark. A step that leaves its mark on the song belongs in `practice_trace`, so that a lesson can find its place without a bookmark.
+The other lessons are in `app/courses.blood`. `COURSES` there lists every lesson in the order of the Learn screen, with its title, folder, bookmark and what its row says. Its place gives its key: 1 to 9, then 0. To add a lesson, add a `Course`, its entry, and its steps in `Course.count` and `Lesson.current`. `Course.song` gives the song it starts from. Never change a folder or bookmark name, or players lose their place. A step that leaves its mark on the song belongs in `practice_trace`, so that a lesson can find its place without a bookmark.
 
 To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If the finished step shows in the song, leave it out of the exceptions in `leaves_a_trace`. The first test in `app/lesson_tests.blood` follows every step by pressing what is outlined.
 
