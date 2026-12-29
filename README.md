@@ -228,6 +228,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Tempo changes along the song: jumps, or gradual speeding up and slowing down. Notes, clips, echoes, modulators and the metronome all follow.
 - Audio tracks: import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. None of that changes the recording itself.
 - A sampler that plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
+- **Slice**, on the sampler's card, cuts a drum loop of up to a minute at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order at the song's tempo. Move, copy or erase its notes to make a new beat. **Fewer** and **More** change how many slices there are, and **Loop fills** how many bars the loop takes.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
 - A metronome (**Click**), which exports leave out.
 - Arrange shows the notes inside each pattern when the rows are tall enough. Choose a pattern below the timeline, then drag across bars to place it.

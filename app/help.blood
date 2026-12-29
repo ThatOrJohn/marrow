@@ -256,6 +256,9 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("quantize") { return "Quantize  ·  Q moves notes toward the grid. Compare the timing with Cmd-Z." }
     if h == tools.child("slide") { return "Slide  ·  Press B to toggle glides between pitches. Try it on a bass line." }
     if h == tools.child("auto") { return "Snap incoming notes to the grid as you record. Turn this off to keep your original timing." }
+    if h == tools.child("fewer") { return "Fewer slices  ·  Cut only at the plainer hits. Good when one drum has been cut in two." }
+    if h == tools.child("more") { return "More slices  ·  Cut at quieter hits too. Good when a slice holds two drums." }
+    if h == tools.child("fit") { return "Loop fills  ·  Change how many bars the loop takes. Press it if the loop sounds twice as fast or slow as it should." }
     if h == tools.child("import") { return "Import WAV  ·  Press I to bring a recording into the selected track." }
     if h == tools.child("input") { return "Input  ·  Choose which microphone channels to record. Check the meter before pressing R." }
     if h == tools.child("gain") { return "Clip gain  ·  Drag vertically to balance the selected clip against other takes on this track." }
@@ -308,6 +311,7 @@ priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         if h == head.child("inside") { return "Mod  ·  Show modulators for this device. Assign one to a knob on the same card." }
         if h == head.child("remove") { return DELETE_HELP }
         if h == head.child("sound") { return "Import a WAV into the sampler. Use Start and End to choose the part each note plays." }
+        if h == head.child("slice") { return if s.sliced() { "Slice  ·  Put the sound back together. Cmd-Z brings the slices back." } else { "Slice  ·  Cut a drum loop at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order." } }
         for k in 0..engine.KNOBS {
             let p = engine.param(s.track, slot, k)
             if h == card.child("knobs").child("k$p") { return dial_help(s, s.track, slot, k) }
@@ -378,8 +382,8 @@ priv fn dial_detail(name: str, kind: u64, strip: u64, slot: u64) -> str {
     if name == "Damp" && (slot == 0 || kind == 5) { return "Darken the reverb as it fades. Raise it for a softer room, or lower it for a brighter one." }
     if name == "Damp" { return "Control how quickly the ringing dies away." }
     if name == "Pick" { return "Change where the string is plucked to alter its tone." }
-    if name == "Start" { return "Choose where playback begins in the sample." }
-    if name == "End" { return "Choose where playback stops in the sample." }
+    if name == "Start" { return "Choose where playback begins in the sample, or in each slice." }
+    if name == "End" { return "Choose where playback stops in the sample, or in each slice." }
     if name == "Shape" { return "Change the filter response to emphasize different frequencies." }
     if name == "Warm" { return "Soften the bright edge of distortion." }
     if name == "Mix" { return "Start dry, then blend in the effect. Listen for what changes first." }

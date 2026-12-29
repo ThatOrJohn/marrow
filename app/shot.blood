@@ -382,6 +382,16 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         sampler.song.apply(.Param { p: engine.param(7, 1, 0), v: 0.12 })
         sampler.song.apply(.Param { p: engine.param(7, 1, 1), v: 0.7 })
         let l = shoot("${args[0]}/sampler.png", move sampler)
+        // A loop cut into slices, with the pattern that plays them.
+        let chopped = with_audio(mid_song(7, .Notes))
+        for c in chopped.song.add_track(7, engine.SAMPLER) { chopped.song.apply(c) }
+        chopped.song.apply(.Sample { t: 7, v: 1 })
+        let cuts: Vec<u64> = []
+        for i in 0..16u64 { cuts.push(i * 48000 + i * 7919 % 9000) }
+        for c in chopped.song.recut(7, cuts) { chopped.song.apply(c) }
+        for c in chopped.song.rewrite(engine.clip_slot(7, 0), 8, engine.loop_notes(cuts, 768000, 8)) { chopped.song.apply(c) }
+        app.show_notes(mut chopped)
+        let _ = shoot("${args[0]}/slices.png", move chopped)
         // Several points of a lane selected, with a box still being dragged.
         let some = mid_song(2, .Automate)
         let level = engine.param(2, 0, 0)

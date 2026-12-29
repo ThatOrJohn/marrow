@@ -965,8 +965,9 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                 if slot == 1 && s.samples() {
                     let n = s.song.samples[s.track]
                     let name = if n == 0 { "Import WAV" } else { s.song.sounds[n - 1].clone() }
-                    if name.len() > 24 { name = "${name[0..name.floor_char_boundary(22)]}..." }
-                    dot(mut v, s, "sound", name, 160.0, .None, .Import)
+                    if name.len() > 20 { name = "${name[0..name.floor_char_boundary(18)]}..." }
+                    dot(mut v, s, "sound", name, 130.0, .None, .Import)
+                    if n > 0 { dot(mut v, s, "slice", "Slice", 44.0, if s.sliced() { .Some(rgb) } else { .None }, .Slice) }
                 }
                 if slot == 1 { dot(mut v, s, "remove", "Delete track", 84.0, .None, .RemoveTrack) }
                 if slot > 1 && slot <= s.song.last_effect(s.track) {

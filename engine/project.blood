@@ -827,6 +827,8 @@ pub fn Project.add_track(p: Project, t: u64, kind: u64) -> Vec<Cmd> {
 @budget(max_heap_allocs: 0)
 pub fn Project.note(p: Project, track: u64, row: u64) -> u64 {
     if p.device(track, 1) == DRUMS { return DRUM_PITCH[row] }
+    // One slice after another, whatever the scale.
+    if p.device(track, 1) == SAMPLER && !p.cuts[track].is_empty() { return FIRST_SLICE + row }
     BASE_NOTE[p.device(track, 1)] + p.key + SCALES[p.scale * 7 + row % 7] + 12 * (row / 7)
 }
 

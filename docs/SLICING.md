@@ -1,15 +1,15 @@
 # Beat slicing: the plan for 0.18.0
 
-The song format, the sound of slices and finding the hits are built so far. When the rest is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+A loop can be sliced, played and rearranged. Moving the cuts by hand is still to come. When the rest is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
 1. Add a **Sampler** track and import a drum loop.
-2. Press **Slice**. Osso finds the hits, draws a line at each on the waveform, and gives each slice a key, from C1 up.
+2. Press **Slice**. Osso finds the hits, draws a line at each on the waveform, and gives each slice a key, from C2 up.
 3. Osso also writes a pattern that plays the slices in order, so the loop sounds as it did, now at the song's tempo.
 4. Move, copy or erase those notes in the piano roll to make a new beat.
 
-**Sensitivity** finds more or fewer hits. Lines can be added, dragged and erased by hand. **Slice off** goes back to an ordinary sampler.
+**Fewer** and **More** go to the next sensitivity that finds another number of hits. Lines can be added, dragged and erased by hand. Pressing **Slice** again goes back to an ordinary sampler.
 
 **Done when** you can chop a drum loop, rearrange it, change the tempo, and have it reopen and bounce the same.
 
@@ -47,9 +47,11 @@ The sound has to be 60 seconds or shorter to be sliced. The library can find whe
 
 ## Writing the pattern
 
-The loop is taken to be 1, 2, 4 or 8 bars long: whichever is closest to its real length at the song's tempo. The player can change that beside **Slice**. A cut that is some share of the way through the sound becomes a note that share of the way through the pattern. Notes aren't quantized, so the feel of the loop stays.
+The loop is taken to be 1, 2, 4 or 8 bars long: whichever is closest to its real length at the song's tempo. **Loop fills** changes that. A cut that is some share of the way through the sound becomes a note that share of the way through the pattern. Notes aren't quantized, so the feel of the loop stays.
 
 It goes in the selected pattern if that is empty, or else in the track's first empty one. If all eight are in use, the loop is sliced but no pattern is written, and Osso says so. Cuts and notes are one undo step.
+
+While the pattern is still just as **Slice** wrote it, it follows the slices: **Fewer**, **More** and **Loop fills** rewrite it, and taking the slices away empties it. Once a note is changed it is the player's, and none of them touch it. Nothing is stored for this: `Project.loop_pattern` compares the notes with what it would write.
 
 A slice isn't stretched. Slower than the original, there are small gaps between slices. Faster, each is cut short by its note ending.
 
@@ -58,9 +60,9 @@ A slice isn't stretched. Slower than the original, there are small gaps between 
 1. Built on 2026-12-28: `Project.cuts`, `Cut`, version 15, the conversion, and presets, in `engine/slices.blood`. A song saved by 0.17.0 with a sampler renders the same bytes.
 2. Built on 2026-12-28: playing slices, in `engine/sampler.blood`, tested in `engine/slice_sound_tests.blood`. Nothing in the window makes or shows slices yet.
 3. Built on 2026-12-28: finding the hits, in `engine/onsets.blood`. A loop cut there and played back in order is the same loop, to within rounding. A minute of sound takes about a quarter of a second, so the window can wait for it.
-4. **[Core]** Writing the pattern, and **Slice** in the window. The computer's keys have to start from C1 on a sliced sampler, where they now start from middle C, which is slice 25.
-5. **[Starter]** Adding, dragging and erasing cuts by mouse and by keyboard. Pattern: `app/lane_keys.blood`.
-6. **[Starter]** Quick Help, the README, and a lesson if there is time.
+4. Built on 2026-12-28: writing the pattern, and **Slice** on the sampler's card, in `app/slicing.blood`. On a sliced sampler the computer's keys play the first slices in a row.
+5. **[Starter]** Adding, dragging and erasing cuts by mouse and by keyboard. The waveform on the card is too small for that, so it needs a bigger one on the Notes page. Pattern: `app/lane_keys.blood`.
+6. **[Starter]** A lesson, if there is time. Quick Help and the README cover what is built.
 
 ## Tests
 

@@ -22,51 +22,72 @@ const BANDS: [u64; 24] = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 22, 27, 33, 40, 5
 @derive(Copy)
 struct Hit { at: u64, rise: f32 }
 
-/// Where to cut `sound`, which is interleaved stereo at 48 kHz: at each hit, in order, and at its start if
-/// anything can be heard before the first hit. `sense` is from 0, for only the plainest hits, to 1. There are never
-/// more than `CUTS`, and the strongest stay. Silence, and a sound longer than `SLICEABLE`, get none.
-pub fn find_hits(sound: [f32], sense: f32) -> Vec<u64> {
+/// What there is to hear in a sound. Finding it takes a while, and choosing cuts from it doesn't, so the window
+/// keeps it while the player tries other sensitivities.
+pub struct Hits {
+    /// How long the sound is, and its first frame that can be heard.
+    pub frames: u64 = 0
+    wakes: u64 = 0
+    /// Every hit that the highest sensitivity could want, in order.
+    all: Vec<Hit> = []
+}
+
+/// Listens to `sound`, which is interleaved stereo at 48 kHz. There is nothing to hear in silence, or in a sound
+/// longer than `SLICEABLE`.
+pub fn hear_hits(sound: [f32]) -> Hits {
     let frames = sound.len() / 2
     let top: f32 = 0.0
     for x in sound { top = std.num.max(top, x.abs()) }
-    // Also so if it isn't a number.
-    if frames > SLICEABLE || !(top > 0.0001) { return [] }
+    if frames > SLICEABLE || !(top > 0.0001) { return Hits { frames, wakes: frames } }
+    let wakes: u64 = 0
+    while std.num.max(sound[wakes * 2].abs(), sound[wakes * 2 + 1].abs()) <= top * 0.003 { wakes += 1 }
     let rises = rises_of(sound, top)
-    // From 30 down to 2.
-    let least = 30.0 * audio.fast_exp2(-4.0 * clamp(sense, 0.0, 1.0))
-    let hits: Vec<Hit> = []
+    let all: Vec<Hit> = []
     for i in 0..rises.len() {
-        if !peaks(rises, i) || rises[i] < least { continue }
+        if !peaks(rises, i) || rises[i] < least(1.0) { continue }
         // Hiss and rattle rise somewhere all the time. A hit stands out from that.
-        let over = rises[i] - usual(rises, i) * 1.5
-        if over < least { continue }
-        let hit = Hit { at: begins(sound, i * HOP, top), rise: over }
-        // Too little is left to make a slice.
-        if hit.at + GAP > frames { continue }
+        let rise = rises[i] - usual(rises, i) * 1.5
+        if rise >= least(1.0) { all.push(Hit { at: begins(sound, i * HOP, top), rise }) }
+    }
+    Hits { frames, wakes, all: move all }
+}
+
+/// How much a hit has to rise: from 30 down to 2.
+priv fn least(sense: f32) -> f32 { 30.0 * audio.fast_exp2(-4.0 * clamp(sense, 0.0, 1.0)) }
+
+/// Where to cut the sound: at each hit, in order, and at its start if anything can be heard before the first hit.
+/// `sense` is from 0, for only the plainest hits, to 1. There are never more than `CUTS`, and the strongest stay.
+pub fn Hits.cuts(h: Hits, sense: f32) -> Vec<u64> {
+    if h.wakes >= h.frames { return [] }
+    let hits: Vec<Hit> = []
+    for hit in h.all {
+        // Too little is left after the last ones to make a slice.
+        if hit.rise < least(sense) || hit.at + GAP > h.frames { continue }
         if !hits.is_empty() && hit.at < hits[hits.len() - 1].at + GAP {
             if hit.rise > hits[hits.len() - 1].rise { hits[hits.len() - 1].rise = hit.rise }
         } else {
             hits.push(hit)
         }
     }
-    // What comes before the first hit belongs to the loop too, if it can be heard.
-    let first = if hits.is_empty() { frames } else { hits[0].at }
-    if first < GAP && !hits.is_empty() {
-        hits[0] = Hit { at: 0, rise: std.f32.INFINITY }
-    } else {
-        let loud: f32 = 0.0
-        for x in sound[0..first * 2] { loud = std.num.max(loud, x.abs()) }
-        if loud > top * 0.003 { hits.insert(0, Hit { at: 0, rise: std.f32.INFINITY }) ?? () }
+    let start = Hit { at: 0, rise: std.f32.INFINITY }
+    if !hits.is_empty() && hits[0].at < GAP {
+        hits[0] = start
+    } else if hits.is_empty() || h.wakes < hits[0].at {
+        // What comes before the first hit belongs to the loop too.
+        hits.insert(0, start) ?? ()
     }
     if hits.len() > CUTS {
         hits.sort_by({ a, b => up(b.rise, a.rise) })
         hits.truncate(CUTS)
     }
     let out: Vec<u64> = []
-    for h in hits { out.push(h.at) }
+    for x in hits { out.push(x.at) }
     out.sort()
     out
 }
+
+/// `Hits.cuts` of a sound that hasn't been listened to yet.
+pub fn find_hits(sound: [f32], sense: f32) -> Vec<u64> { hear_hits(sound).cuts(sense) }
 
 /// How much the bands rise, added up, at each look. Look `i` is centred on frame `i * HOP`.
 priv fn rises_of(sound: [f32], top: f32) -> Vec<f32> {

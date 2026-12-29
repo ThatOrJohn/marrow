@@ -1,0 +1,152 @@
+/// Cutting a sampler's sound into slices: the Slice button, and what goes with it.
+///
+/// The notes that Slice writes follow the slices for as long as nobody has changed them. That isn't kept
+/// anywhere: `Project.loop_pattern` can tell by looking, so it also works in a song that was closed in between.
+namespace app
+
+/// How many sensitivities Fewer and More go through.
+const SENSES: u64 = 24
+
+/// Whether the selected track is a sampler with slices.
+pub fn State.sliced(s: State) -> bool { s.samples() && !s.song.cuts[s.track].is_empty() }
+
+/// The selected sampler's sound, if it has one.
+priv fn State.sampled(s: State) -> Option<u64> {
+    if !s.samples() || s.song.samples[s.track] == 0 { .None } else { .Some(s.song.samples[s.track] - 1) }
+}
+
+/// Which of the track's patterns plays the slices in order, as Slice wrote it.
+pub fn State.loop_pattern(s: State) -> Option<u64> {
+    let .Some(n) = s.sampled() else { return .None }
+    s.song.loop_pattern(s.track, s.waves[n].frames, s.pattern[s.track])
+}
+
+/// "1 slice", "2 slices".
+pub fn State.slices_text(s: State) -> str {
+    let n = s.song.cuts[s.track].len()
+    if n == 1 { "1 slice" } else { "$n slices" }
+}
+
+/// Listens to sound `n` for hits, unless that was the last one listened to. The window doesn't keep a sound's
+/// samples, so this reads its file again.
+priv fn listen_for_hits(mut s: State, n: u64) -> bool needs { std.sys.Fs } {
+    if s.heard is .Some(_) && s.heard_of == n { return true }
+    let name = s.song.sounds[n].clone()
+    let bytes: Vec<u8> = try { std.sys.Fs.read("${s.path}/audio/$name")? } catch { _ => [] }
+    for x in s.unwritten { if x.name == name { bytes = x.bytes.clone() } }
+    let .Some(samples) = decode_sound(bytes) else {
+        s.notice = "Couldn't read $name, so it can't be sliced"
+        return false
+    }
+    s.heard = .Some(engine.hear_hits(samples))
+    s.heard_of = n
+    true
+}
+
+/// The Slice button. It cuts the sound at its hits and writes a pattern that plays the slices in order, or
+/// takes the slices away.
+fn slice(mut s: State) needs { device.Sys, std.sys.Fs } {
+    if !s.samples() { return }
+    let .Some(n) = s.sampled() else {
+        s.notice = "Press I to choose a drum loop first, then Slice"
+        return
+    }
+    if s.sliced() {
+        unslice(mut s)
+        return
+    }
+    let frames = s.waves[n].frames
+    if frames > engine.SLICEABLE {
+        s.notice = "Only a sound of a minute or less can be sliced"
+        return
+    }
+    if !listen_for_hits(mut s, n) { return }
+    let cuts: Vec<u64> = if s.heard is .Some(h) { h.cuts(0.5) } else { [] }
+    if cuts.is_empty() {
+        s.notice = "This sound is silent, so there is nothing to slice"
+        return
+    }
+    let bars = engine.loop_bars(frames, s.song.tempo)
+    let cmds = s.song.recut(s.track, cuts)
+    let to: Option<u64> = .None
+    if s.song.notes[s.slot()].is_empty() { to = .Some(s.pattern[s.track]) } else {
+        for i in 0..engine.PATTERNS { if to is .None && s.song.notes[engine.clip_slot(s.track, i)].is_empty() { to = .Some(i) } }
+    }
+    if to is .Some(i) { cmds.append_copy(s.song.rewrite(engine.clip_slot(s.track, i), bars, engine.loop_notes(cuts, frames, bars))) }
+    edit_all(mut s, cmds)
+    s.page = .Notes
+    let what = s.slices_text()
+    if to is .Some(i) {
+        choose_pattern(mut s, s.track, i)
+        show_notes(mut s)
+        let own = (engine.loop_tempo(frames, bars) + 0.5).to_u64()
+        s.notice = "$what, played in order by pattern ${i + 1}. ${if s.follow { "To hear it, choose Pattern at the top, then press Space." } else { "Press Space to hear it." }} Its own tempo is about $own BPM."
+    } else {
+        s.notice = "$what, on the keys from C2 up. All eight patterns are in use, so none was written."
+    }
+}
+
+priv fn unslice(mut s: State) needs { device.Sys } {
+    let cmds = s.song.recut(s.track, [])
+    // Without slices, those notes would play the whole sound, far too low.
+    let own = s.loop_pattern()
+    if own is .Some(i) {
+        let at = engine.clip_slot(s.track, i)
+        cmds.append_copy(s.song.rewrite(at, s.song.bars[at], []))
+    }
+    edit_all(mut s, cmds)
+    show_notes(mut s)
+    s.notice = if own is .Some(_) { "The slices and their pattern are gone. Cmd-Z brings them back." } else { "The slices are gone. Notes that you wrote stay, and play the whole sound at their pitch. Cmd-Z brings the slices back." }
+}
+
+/// Finds a few more hits, or fewer: the next sensitivity that makes a difference.
+fn change_sense(mut s: State, more: bool) needs { device.Sys, std.sys.Fs } {
+    let .Some(n) = s.sampled() else { return }
+    if !s.sliced() || !listen_for_hits(mut s, n) { return }
+    let now = s.song.cuts[s.track].len()
+    let best: Option<Vec<u64>> = .None
+    if s.heard is .Some(h) {
+        for i in 0..SENSES + 1 {
+            let cuts = h.cuts((if more { i } else { SENSES - i }).to_f32() / SENSES.to_f32())
+            if best is .None && (if more { cuts.len() > now } else { cuts.len() < now }) { best = .Some(move cuts) }
+        }
+    }
+    let .Some(cuts) = best else {
+        s.notice = if more { "There are no more hits to find" } else { "These are the plainest hits. Press Slice to go back to the whole sound." }
+        return
+    }
+    let cmds = s.song.recut(s.track, cuts)
+    let own = s.loop_pattern()
+    if own is .Some(i) {
+        let at = engine.clip_slot(s.track, i)
+        cmds.append_copy(s.song.rewrite(at, s.song.bars[at], engine.loop_notes(cuts, s.waves[n].frames, s.song.bars[at])))
+    }
+    edit_all(mut s, cmds)
+    s.notice = if own is .Some(_) { "" } else { "${s.slices_text()} now. You have changed the pattern, so its notes stay as they are, and may play other slices. Cmd-Z goes back." }
+}
+
+/// Has the loop fill 1, 2, 4 or 8 bars, for when Slice took it to be half or twice as fast as it is.
+fn next_loop_bars(mut s: State) needs { device.Sys } {
+    let .Some(n) = s.sampled() else { return }
+    let .Some(i) = s.loop_pattern() else { return }
+    let at = engine.clip_slot(s.track, i)
+    let bars = if s.song.bars[at] >= engine.MAX_BARS { 1 } else { s.song.bars[at] * 2 }
+    let frames = s.waves[n].frames
+    edit_all(mut s, s.song.rewrite(at, bars, engine.loop_notes(s.song.cuts[s.track], frames, bars)))
+    s.notice = "The loop now fills ${if bars == 1 { "1 bar" } else { "$bars bars" }}. At that length its own tempo is about ${(engine.loop_tempo(frames, bars) + 0.5).to_u64()} BPM."
+}
+
+/// Slice's tools, beside the pattern's.
+fn slice_tools(mut v: ui.View<Msg>, s: State) {
+    if !s.sliced() { return }
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    v.spacer("apart", .Fixed(10.0), .Fixed(1.0))
+    v.text("slices", s.slices_text(), dim)
+    dot(mut v, s, "fewer", "Fewer", 46.0, .None, .MoreSlices(false))
+    dot(mut v, s, "more", "More", 46.0, .None, .MoreSlices(true))
+    // Only while the pattern on show is the one that Slice wrote.
+    if s.loop_pattern() == .Some(s.pattern[s.track]) {
+        let bars = s.song.bars[s.slot()]
+        dot(mut v, s, "fit", if bars == 1 { "Loop fills 1 bar" } else { "Loop fills $bars bars" }, 106.0, .None, .NextLoopBars)
+    }
+}

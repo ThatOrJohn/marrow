@@ -71,3 +71,47 @@ pub fn Project.resample(p: Project, t: u64, v: u64) -> Vec<Cmd> {
     out.push(.Sample { t, v })
     out
 }
+
+/// How many bars a loop `frames` long is taken to fill at `tempo`: 1, 2, 4 or 8, whichever is the closest.
+pub fn loop_bars(frames: u64, tempo: f32) -> u64 {
+    let bars = frames.to_f64() / (pace_of(tempo) * 16.0)
+    // Halfway between two of them, the ear goes by how many times longer.
+    if bars < 1.4142 { 1 } else if bars < 2.8284 { 2 } else if bars < 5.6569 { 4 } else { 8 }
+}
+
+/// The tempo at which a loop `frames` long fills `bars` bars.
+pub fn loop_tempo(frames: u64, bars: u64) -> f32 { (bars.to_f64() * 240.0 * SR.to_f64() / std.num.max(frames, 1).to_f64()).to_f32() }
+
+/// The notes that play every slice in turn over `bars` bars, each where it was in the sound.
+pub fn loop_notes(cuts: [u64], frames: u64, bars: u64) -> Vec<Note> {
+    let out: Vec<Note> = []
+    let ticks = bars * BAR
+    for i in 0..cuts.len() {
+        // The sound may be shorter than the one that was cut.
+        if cuts[i] >= frames { break }
+        let start = std.num.min((cuts[i] * ticks + frames / 2) / frames, ticks - 1)
+        let next = if i + 1 < cuts.len() { std.num.min((cuts[i + 1] * ticks + frames / 2) / frames, ticks) } else { ticks }
+        out.push(Note { start, len: std.num.max(next, start + 1) - start, pitch: FIRST_SLICE + i, vel: 100 })
+    }
+    out
+}
+
+/// The edits that put these notes in pattern `at`, in place of what is there, and make it `bars` long.
+pub fn Project.rewrite(p: Project, at: u64, bars: u64, notes: [Note]) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for n in p.notes[at] { out.push(.Note { at, n: n.gone() }) }
+    if p.bars[at] != bars { out.push(.Length { at, bars }) }
+    for n in notes { out.push(.Note { at, n }) }
+    out
+}
+
+/// Which of track `t`'s patterns, `like` if it is one, still plays the slices exactly as `loop_notes` wrote them.
+pub fn Project.loop_pattern(p: Project, t: u64, frames: u64, like: u64) -> Option<u64> {
+    if p.cuts[t].is_empty() { return .None }
+    for i in 0..PATTERNS + 1 {
+        let n = if i == 0 { like } else { i - 1 }
+        let at = clip_slot(t, n)
+        if !p.notes[at].is_empty() && p.notes[at] == loop_notes(p.cuts[t], frames, p.bars[at]) { return .Some(n) }
+    }
+    .None
+}

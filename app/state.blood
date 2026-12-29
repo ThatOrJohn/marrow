@@ -202,6 +202,12 @@ pub enum Msg {
     GainDown
     /// Ask for a WAV file for the selected track.
     Import
+    /// Cut the selected sampler's sound at its hits, or put it back together.
+    Slice
+    /// Find more hits, or fewer.
+    MoreSlices(bool)
+    /// Have the sliced loop fill another number of bars.
+    NextLoopBars
     /// Record another of the input's channels.
     NextInput
     /// Hear the input, or don't.
@@ -347,6 +353,9 @@ pub struct State {
     pub waves: Vec<Wave> = []
     pub arrivals: Vec<Arrival> = []
     pub unwritten: Vec<Unwritten> = []
+    /// The hits in the last sound that was sliced, and which sound that is.
+    heard: Option<engine.Hits> = .None
+    heard_of: u64 = 0
     /// The selected clip. Look through `State.picked_region`, because it may be gone.
     pub clip: Option<u64> = .None
     /// Which of `INPUT_NAMES` to record.
@@ -636,7 +645,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
+        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
         .PutNote | .Stretch(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
@@ -1222,6 +1231,9 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.gesture = .Gain { r, from: s.song.regions[r].gain }
         }
         .Import => ask_for_sound(mut s)
+        .Slice => slice(mut s)
+        .MoreSlices(more) => change_sense(mut s, more)
+        .NextLoopBars => next_loop_bars(mut s)
         .NextInput => {
             s.input = (s.input + 1) % INPUT_NAMES.len()
             device.Sys.hear_pick(s.input.to_u32())
