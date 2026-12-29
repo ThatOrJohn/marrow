@@ -1,0 +1,134 @@
+/// Finding hits. The loops are made here, so where each hit is is known.
+namespace engine
+
+/// Adds a drum to `out` at frame `at`: the kit's own, as a Drums track would play it.
+fn strike(mut out: Vec<f32>, row: u64, at: u64, vel: f32) {
+    let u = Unit.new(0, 1, DRUMS)
+    for k in 0..KNOBS { u.p[k] = knob_start(0, 1, DRUMS, k) }
+    u.handle(.On { row, midi: 0.0, vel, pan: 0.0 }, 0, [])
+    let n = std.num.min(out.len() / 2 - at, 36000)
+    let hit: Vec<f32> = Vec.filled(n * 2, 0.0)
+    u.play(mut hit, [], 0, n)
+    for i in 0..n * 2 { out[at * 2 + i] += hit[i] }
+}
+
+/// Whether there is one cut for each of `want`, within 5 ms, and no others.
+priv fn found(got: [u64], want: [u64]) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() { if got[i] + 240 < want[i] || got[i] > want[i] + 240 { return false } }
+    true
+}
+
+priv fn hush(frames: u64) -> Vec<f32> { Vec.filled(frames * 2, 0.0) }
+
+/// Two bars at 120 bpm, with a hat on every half beat, some of them over a kick or clap that still rings.
+priv fn beat(hat: f32) -> (Vec<f32>, Vec<u64>) {
+    let out = hush(192000)
+    let at: Vec<u64> = []
+    for i in 0..16u64 {
+        at.push(i * 12000)
+        strike(mut out, 2, i * 12000, hat)
+        if i % 8 == 0 || i % 8 == 5 { strike(mut out, 0, i * 12000, 1.0) }
+        if i % 4 == 2 { strike(mut out, 1, i * 12000, 0.9) }
+    }
+    (move out, move at)
+}
+
+test "every hit in a beat is found, quiet hats too" {
+    for hat in [0.6f32, 0.2, 0.08] {
+        let (loop_, want) = beat(hat)
+        for sense in [0.4f32, 0.5, 0.75] { assert found(find_hits(loop_, sense), want) }
+        // A quiet recording of it is cut in the same places.
+        for i in 0..loop_.len() { loop_[i] *= 0.03 }
+        assert found(find_hits(loop_, 0.5), want)
+    }
+}
+
+test "a hat is found while a long kick rings, wherever it falls" {
+    for at in [4000u64, 7001, 11113, 15555] {
+        let out = hush(48000)
+        // A low note that takes its time, as a long kick does.
+        for i in 0..48000u64 {
+            let t = i.to_f64() / 48000.0
+            let x = (std.f64.sin(2.0 * std.f64.PI * (52.0 * t + 6.0 * (1.0 - std.f64.exp(-20.0 * t)))) * std.f64.exp(-2.5 * t)).to_f32() * 0.8
+            out[i * 2] = x
+            out[i * 2 + 1] = x
+        }
+        strike(mut out, 2, at, 0.15)
+        let got = find_hits(out, 0.5)
+        // Before the hat, so that none of its attack is lost, but by no more than 3 ms.
+        assert got.len() == 2 && got[1] <= at && got[1] + 144 > at
+    }
+}
+
+test "steady tones, hiss and silence have no hits after the start" {
+    for hz in [35.0f64, 50.0, 110.0, 200.0, 1000.0, 9000.0] {
+        let out: Vec<f32> = []
+        for i in 0..96000u64 {
+            let x = std.f64.sin(i.to_f64() * hz / 48000.0 * 2.0 * std.f64.PI).to_f32() * 0.4
+            out.push(x)
+            out.push(x)
+        }
+        for sense in [0.0f32, 0.5, 1.0] { assert find_hits(out, sense) == [0] }
+    }
+    assert find_hits(hiss(96000), 0.5) == [0]
+    assert find_hits(hush(96000), 1.0).is_empty() && find_hits([], 1.0).is_empty()
+    // Very short ones.
+    for frames in [1u64, 100, 256, 257, 2000] { assert find_hits(hiss(frames), 0.5) == [0] }
+}
+
+test "silence before the first hit is left out, and anything else there is kept" {
+    let out = hush(96000)
+    strike(mut out, 0, 30000, 1.0)
+    assert found(find_hits(out, 0.5), [30000])
+    // As if the loop had been cut out of a longer one, with something still ringing.
+    for i in 0..30000u64 {
+        let x = std.f64.sin(i.to_f64() * 0.02).to_f32() * 0.05 * (1.0 - i.to_f32() / 30000.0)
+        out[i * 2] += x
+        out[i * 2 + 1] += x
+    }
+    assert found(find_hits(out, 0.5), [0, 30000])
+}
+
+test "sides that are opposites don't hide a hit" {
+    let (out, want) = beat(0.3)
+    for i in 0..out.len() / 2 { out[i * 2 + 1] = -out[i * 2] }
+    assert found(find_hits(out, 0.5), want)
+}
+
+test "more sensitive finds more, close hits are one, and the strongest 64 stay" {
+    let out = hush(480000)
+    // Ten seconds of hats, 100 ms apart, all quiet but every other one.
+    for i in 0..100u64 { strike(mut out, 2, i * 4800, if i % 2 == 0 { 0.9 } else { 0.02 }) }
+    let few = find_hits(out, 0.0)
+    let many = find_hits(out, 1.0)
+    assert few.len() < many.len() && many.len() == CUTS && cuts_fit(many)
+    let loud: u64 = 0
+    for at in many { if (at + 240) % 9600 < 480 { loud += 1 } }
+    assert loud == 50 && many[0] == 0
+    // 15 ms apart.
+    let flam = hush(48000)
+    strike(mut flam, 1, 20000, 0.5)
+    strike(mut flam, 1, 20720, 0.9)
+    assert found(find_hits(flam, 0.5), [20000])
+    // Longer than a minute.
+    assert find_hits(hiss(SLICEABLE + 1), 0.5).is_empty()
+}
+
+test "a loop cut at its hits and played in order is the loop again" {
+    let (data, _) = beat(0.3)
+    let frames = data.len() / 2
+    let cuts = find_hits(data, 0.5)
+    assert cuts.len() == 16
+    let u = Unit.new(0, 1, SAMPLER)
+    for k in 0..KNOBS { u.p[k] = knob_start(0, 1, SAMPLER, k) }
+    let out: Vec<f32> = []
+    for i in 0..cuts.len() {
+        u.handle(.On { row: 0, midi: (FIRST_SLICE + i).to_f32(), vel: 1.0, pan: 0.0 }, frames, cuts)
+        let part = hush((if i + 1 < cuts.len() { cuts[i + 1] } else { frames }) - cuts[i])
+        let n = part.len() / 2
+        u.play(mut part, data, 0, n)
+        out.append_copy(part)
+    }
+    for i in 0..(frames - EDGE) * 2 { assert (out[i] - data[i]).abs() < 0.00001 }
+}

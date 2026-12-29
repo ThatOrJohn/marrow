@@ -1,6 +1,6 @@
 # Beat slicing: the plan for 0.18.0
 
-The song format and the sound of slices are built so far. When the rest is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The song format, the sound of slices and finding the hits are built so far. When the rest is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -36,11 +36,12 @@ The song format and the sound of slices are built so far. When the rest is, move
 
 `engine/onsets.blood`: samples and a sensitivity in, cuts out. It has no I/O and no state, so tests can call it directly.
 
-1. Mix to mono and take a short FFT every few milliseconds, with `audio.fft_radix2_inplace`.
-2. Add up how much each band has risen since the last one. That catches a hi-hat over a ringing kick, which loudness alone misses.
+1. Take a short FFT every 3 ms, with `audio.fft_radix2_inplace`. Both sides go in together, not mixed to mono, where opposite sides would cancel out.
+2. Add up how much each band has risen over the loudest of a few looks just before. That catches a hi-hat over a ringing kick, which loudness alone misses.
 3. Keep peaks that stand out from their surroundings. Sensitivity sets how far. Peaks closer than 30 ms count as one.
-4. Walk back from each peak to where the hit begins, so that its attack isn't cut.
+4. Near each peak, find where the sound just after is loudest beside the sound just before. The cut goes `EDGE` frames ahead of that, so that the hit's attack isn't lost in the slice's fade in.
 5. If there are more than 64, keep the strongest.
+6. Cut at the very start too, unless it is silent up to the first hit. Silence gets no cuts.
 
 The sound has to be 60 seconds or shorter to be sliced. The library can find where a clip starts, but not every hit in it, so this part is ours.
 
@@ -56,7 +57,7 @@ A slice isn't stretched. Slower than the original, there are small gaps between 
 
 1. Built on 2026-12-28: `Project.cuts`, `Cut`, version 15, the conversion, and presets, in `engine/slices.blood`. A song saved by 0.17.0 with a sampler renders the same bytes.
 2. Built on 2026-12-28: playing slices, in `engine/sampler.blood`, tested in `engine/slice_sound_tests.blood`. Nothing in the window makes or shows slices yet.
-3. **[Core]** Finding the hits.
+3. Built on 2026-12-28: finding the hits, in `engine/onsets.blood`. A loop cut there and played back in order is the same loop, to within rounding. A minute of sound takes about a quarter of a second, so the window can wait for it.
 4. **[Core]** Writing the pattern, and **Slice** in the window. The computer's keys have to start from C1 on a sliced sampler, where they now start from middle C, which is slice 25.
 5. **[Starter]** Adding, dragging and erasing cuts by mouse and by keyboard. Pattern: `app/lane_keys.blood`.
 6. **[Starter]** Quick Help, the README, and a lesson if there is time.
@@ -65,7 +66,7 @@ A slice isn't stretched. Slower than the original, there are small gaps between 
 
 - A version 14 song with a sampler renders the same samples after conversion.
 - `Cut` survives encoding, and undoes exactly, also at 64 cuts.
-- Made-up loops with hits at known places: each is found within 5 ms, including quiet hats over a long kick. A steady tone and silence have none after the start.
+- Made-up loops with hits at known places: each is found within 5 ms, including quiet hats over a long kick. A steady tone and hiss have none after the start, and silence has none at all.
 - A steady tone cut in several places and played back in order stays level across the cuts.
 - The same sliced song, saved, reopened and bounced, gives the same samples, with one thread and with four.
 - At twice the tempo, notes land on the same beats.
