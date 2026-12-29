@@ -12,6 +12,10 @@ pub fn decibels(gain: u64) -> str {
     "${if n == 0 { "" } else if up { "+" } else { "-" }}${n / 10}.${n % 10} dB"
 }
 
+/// How many frames into clip `r` the song is at `tick`, kept inside the clip. The tempo can change on the way, so
+/// they aren't spread evenly.
+priv fn frame_in(p: engine.Project, r: engine.Region, tick: f32) -> f32 { engine.clamp(p.place_in(r, tick.to_f64()).to_f32(), 0.0, r.len.to_f32()) }
+
 /// One clip, over `span` ticks from `left`, in a strip `h` high starting `top` down.
 fn paint_region(width: f32, p: engine.Project, r: engine.Region, wave: Wave, left: f32, span: f32, top: f32, h: f32, rgb: u32, picked: bool, close: bool, mut out: Vec<ui.engine.TriInst>) {
     let x0 = (r.at.to_f32() - left) * width / span
@@ -19,24 +23,25 @@ fn paint_region(width: f32, p: engine.Project, r: engine.Region, wave: Wave, lef
     if x1 <= 0.0 || x0 >= width { return }
     slab_in(mut out, width, x0, top, x1 - x0 - 1.0, h, ui.Color.mix_srgb(ink(PANEL), ink(rgb), if picked { 0.42 } else { 0.26 }))
     let light = if picked { ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.5) } else { ink(rgb) }
-    let each = r.len.to_f32() / (x1 - x0)
     let gain = std.f32.pow(10.0, (r.gain.to_f32() - engine.UNITY.to_f32()) / 200.0)
     let x = std.num.max(x0, 0.0)
+    let f = frame_in(p, r, left + x * span / width)
     while x < std.num.min(x1 - 1.0, width) {
-        let f = (x - x0) * each
-        let level = wave.over(r.from + f.to_u64(), r.from + (f + COLUMN * each).to_u64()) * gain
+        let next = frame_in(p, r, left + (x + COLUMN) * span / width)
+        let level = wave.over(r.from + f.to_u64(), r.from + next.to_u64()) * gain
         if f < r.fade_in.to_f32() { level *= f / r.fade_in.to_f32() }
         if r.len.to_f32() - f < r.fade_out.to_f32() { level *= (r.len.to_f32() - f) / r.fade_out.to_f32() }
         let tall = std.num.max(engine.clamp(level, 0.0, 1.0) * (h - 2.0), 1.0)
         slab_in(mut out, width, x, top + (h - tall) / 2.0, COLUMN - if close { 0.5 } else { 0.0 }, tall, light)
         x += COLUMN
+        f = next
     }
     if !close { return }
     slab_in(mut out, width, x0, top, 2.0, h, light)
     slab_in(mut out, width, x1 - 3.0, top, 2.0, h, light)
     // The handles to drag for fades.
-    let a = x0 + r.fade_in.to_f32() / each
-    let b = x1 - r.fade_out.to_f32() / each
+    let a = (p.tick_in(r, r.fade_in.to_f64()).to_f32() - left) * width / span
+    let b = (p.tick_in(r, (r.len - std.num.min(r.fade_out, r.len)).to_f64()).to_f32() - left) * width / span
     slab_in(mut out, width, a, top, 8.0, 8.0, ink(TEXT))
     slab_in(mut out, width, b - 9.0, top, 8.0, 8.0, ink(TEXT))
 }

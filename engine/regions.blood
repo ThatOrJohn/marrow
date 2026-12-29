@@ -1,5 +1,7 @@
 /// Audio on the timeline. A region plays part of a sound: where it starts is in ticks, so it follows
-/// the tempo, and everything about the sound is in frames, because audio doesn't stretch.
+/// the tempo, and everything about the sound is in frames of that sound. One that follows the tempo keeps
+/// its length in bars, and any other its length in seconds. Only `place_in` and `tick_in` know which, so
+/// anything that turns a tick into a place in a sound, or back, goes through them.
 ///
 /// Region numbers never move, as with tracks: an unused region is one with no length. Taking one away
 /// only sets its length to nothing, so undo brings back the rest.
@@ -14,6 +16,10 @@ pub const EDGE: u64 = 64
 /// A region's gain is in tenths of a decibel, from 60 dB down to 24 dB up.
 pub const UNITY: u64 = 600
 pub const GAIN_TOP: u64 = 840
+/// The tempo a sound was made at is in ten-thousandths of a BPM, from 20 to 480 BPM.
+pub const OWN: u64 = 10000
+pub const OWN_SLOWEST: u64 = 200000
+pub const OWN_FASTEST: u64 = 4800000
 
 @derive(Copy, Eq, Show, std.Json)
 pub struct Region {
@@ -29,18 +35,22 @@ pub struct Region {
     /// Frames, measured inwards from either end.
     pub fade_in: u64 = 0
     pub fade_out: u64 = 0
+    /// The tempo the sound was made at, in `OWN`ths of a BPM, or 0 if nobody knows.
+    pub tempo: u64 = 0
+    /// 1 to follow the song's tempo. It counts for nothing until there is a tempo too: see `Region.follows`.
+    pub follow: u64 = 0
 }
 
 /// One field of a region. Each has its own edit, because a whole region doesn't fit in a command.
 @derive(Copy, Eq, Show)
-pub enum Part { Track, At, Sound, From, Len, Gain, FadeIn, FadeOut }
+pub enum Part { Track, At, Sound, From, Len, Gain, FadeIn, FadeOut, Tempo, Follow }
 
-/// `Len` comes last, so a region being written doesn't play until it is complete.
-pub const PARTS: [Part; 8] = [.Track, .At, .Sound, .From, .Gain, .FadeIn, .FadeOut, .Len]
+/// `Len` comes last, so a region being written doesn't play until it is complete. `Part.code` is the place in here.
+pub const PARTS: [Part; 10] = [.Track, .At, .Sound, .From, .Gain, .FadeIn, .FadeOut, .Tempo, .Follow, .Len]
 
 @budget(max_heap_allocs: 0)
 fn Part.code(x: Part) -> u64 {
-    match x { .Track => 0, .At => 1, .Sound => 2, .From => 3, .Gain => 4, .FadeIn => 5, .FadeOut => 6, .Len => 7 }
+    match x { .Track => 0, .At => 1, .Sound => 2, .From => 3, .Gain => 4, .FadeIn => 5, .FadeOut => 6, .Tempo => 7, .Follow => 8, .Len => 9 }
 }
 
 @budget(max_heap_allocs: 0)
@@ -54,10 +64,12 @@ pub fn Region.get(r: Region, part: Part) -> u64 {
         .Gain => r.gain
         .FadeIn => r.fade_in
         .FadeOut => r.fade_out
+        .Tempo => r.tempo
+        .Follow => r.follow
     }
 }
 
-/// The most each field can be, so that the engine can use it without checking.
+/// The most each field can be.
 @budget(max_heap_allocs: 0)
 fn Part.top(x: Part) -> u64 {
     match x {
@@ -65,9 +77,15 @@ fn Part.top(x: Part) -> u64 {
         .At => SONG_TICKS - 1
         .Sound => SOUNDS - 1
         .Gain => GAIN_TOP
+        .Tempo => OWN_FASTEST
+        .Follow => 1
         _ => SOUND_FRAMES
     }
 }
+
+/// Whether a field can be `v`, so that the engine can use it without checking.
+@budget(max_heap_allocs: 0)
+fn Part.fits(x: Part, v: u64) -> bool { v <= x.top() && (x != .Tempo || v == 0 || v >= OWN_SLOWEST) }
 
 @budget(max_heap_allocs: 0)
 fn Region.set(mut r: Region, part: Part, v: u64) {
@@ -80,17 +98,45 @@ fn Region.set(mut r: Region, part: Part, v: u64) {
         .Gain => r.gain = v
         .FadeIn => r.fade_in = v
         .FadeOut => r.fade_out = v
+        .Tempo => r.tempo = v
+        .Follow => r.follow = v
     }
 }
 
 fn Region.sound_enough(r: Region) -> bool {
-    for x in PARTS { if r.get(x) > x.top() { return false } }
-    true
+    for x in PARTS { if !x.fits(r.get(x)) { return false } }
+    r.len == 0 || r.follow == 0 || r.tempo > 0
+}
+
+/// Whether `r` stretches with the song. One that was told to, but whose tempo nobody knows yet, plays as it is.
+@budget(max_heap_allocs: 0)
+pub fn Region.follows(r: Region) -> bool { r.follow != 0 && r.tempo != 0 }
+
+/// How many frames of its sound a tick takes, at the tempo it was made at.
+@budget(max_heap_allocs: 0)
+priv fn Region.tick_frames(r: Region) -> f64 { SR.to_f64() * 60.0 * OWN.to_f64() / (r.tempo.to_f64() * BEAT.to_f64()) }
+
+/// How many frames into `r` the song is at `tick`, counting from where `r` starts, which can be before it or
+/// past its end. One that follows starts on the swung place and runs on straight time from there, because swing
+/// would speed up and slow down every other sixteenth of it.
+@budget(max_heap_allocs: 0)
+pub fn Project.place_in(p: Project, r: Region, tick: f64) -> f64 {
+    let (start, now) = (p.frame_at(r.at.to_f64()), p.frame_at(tick))
+    if !r.follows() { return now - start }
+    (p.tick_with(0.0, now) - p.tick_with(0.0, start)) * r.tick_frames()
+}
+
+/// The other way around: the tick at which `place` frames of `r` have gone by.
+@budget(max_heap_allocs: 0)
+pub fn Project.tick_in(p: Project, r: Region, place: f64) -> f64 {
+    let start = p.frame_at(r.at.to_f64())
+    if !r.follows() { return p.tick_at(start + place) }
+    p.tick_at(p.frame_with(0.0, p.tick_with(0.0, start) + place / r.tick_frames()))
 }
 
 /// The tick where `r` stops, which can be past the end of the song.
 @budget(max_heap_allocs: 0)
-pub fn Project.region_end(p: Project, r: Region) -> f64 { p.tick_at(p.frame_at(r.at.to_f64()) + r.len.to_f64()) }
+pub fn Project.region_end(p: Project, r: Region) -> f64 { p.tick_in(r, r.len.to_f64()) }
 
 /// The edits that turn region `i` into `now`.
 pub fn Project.reshape(p: Project, i: u64, now: Region) -> Vec<Cmd> {
@@ -107,11 +153,11 @@ pub fn Project.free_regions(p: Project, n: u64) -> Vec<u64> {
 }
 
 /// `r` from `tick` on, and what comes before it. They play as one: a cut crossfades with what the
-/// sound had there.
+/// sound had there. A cut past the end leaves all of it on the left, with its fade.
 pub fn Project.cut(p: Project, r: Region, tick: u64) -> (Region, Region) {
-    let left = (p.frame_at(tick.to_f64()) - p.frame_at(r.at.to_f64()) + 0.5).to_u64()
+    let left = (p.place_in(r, tick.to_f64()) + 0.5).to_u64()
     let n = std.num.min(left, r.len)
-    let a = Region { len: n, fade_in: std.num.min(r.fade_in, n), fade_out: 0, ..r }
+    let a = Region { len: n, fade_in: std.num.min(r.fade_in, n), fade_out: if n == r.len { r.fade_out } else { 0 }, ..r }
     let b = Region { at: tick, from: r.from + n, len: r.len - n, fade_in: 0, fade_out: std.num.min(r.fade_out, r.len - n), ..r }
     (a, b)
 }

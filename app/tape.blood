@@ -62,11 +62,10 @@ priv fn State.hold_at(s: State, r: engine.Region, tick: u64, y: f32, grab: u64) 
     let end = s.song.region_end(r)
     // A short clip still needs a middle to move it by.
     let near = std.num.min(grab.to_f64(), (end - r.at.to_f64()) / 4.0)
-    let start = s.song.frame_at(r.at.to_f64())
     let here = tick.to_f64()
     if y < FADE_ZONE {
-        let a = s.song.tick_at(start + r.fade_in.to_f64())
-        let b = s.song.tick_at(start + (r.len - std.num.min(r.fade_out, r.len)).to_f64())
+        let a = s.song.tick_in(r, r.fade_in.to_f64())
+        let b = s.song.tick_in(r, (r.len - std.num.min(r.fade_out, r.len)).to_f64())
         if (here - a).abs() <= near { return .FadeIn }
         if (here - b).abs() <= near { return .FadeOut }
     }
@@ -118,11 +117,10 @@ priv fn round(x: f64) -> i64 { std.f64.floor(x + 0.5).to_i64() }
 /// Clip `r` with its start or its end at `tick`, or as near as the recording reaches.
 fn State.trimmed(s: State, r: engine.Region, start: bool, tick: u64) -> engine.Region {
     let now = r
-    let from = s.song.frame_at(r.at.to_f64())
-    let line = round(s.song.frame_at(tick.to_f64()) - from)
+    let line = round(s.song.place_in(r, tick.to_f64()))
     if start {
         let d = std.num.clamp(line, -r.from.to_i64(), (r.len - engine.EDGE).to_i64())
-        now.at = std.num.max(round(s.song.tick_at(from + d.to_f64())), 0).to_u64()
+        now.at = std.num.max(round(s.song.tick_in(r, d.to_f64())), 0).to_u64()
         now.from = (r.from.to_i64() + d).to_u64()
         now.len = (r.len.to_i64() - d).to_u64()
     } else {
@@ -138,8 +136,7 @@ fn tape_move(mut s: State, tick: u64) needs { device.Sys } {
     let .Tape { r: i, hold, tick: from, .. } = s.gesture else { return }
     let was = s.song.regions[i]
     let now = was
-    let start = s.song.frame_at(was.at.to_f64())
-    let here = s.song.frame_at(tick.to_f64()) - start
+    let here = s.song.place_in(was, tick.to_f64())
     match hold {
         .Move | .Copy => {
             let to = was.at.to_i64() + tick.to_i64() - from.to_i64()

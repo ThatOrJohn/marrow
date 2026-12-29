@@ -340,3 +340,44 @@ test "hearing the input follows the audio track, and never goes through speakers
         device.Sys.hear_pretend(0)
     }
 }
+
+test "a clip that follows trims, fades and splits on its beats at another tempo, and saves" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = beat()
+        p.sounds = ["a.wav"]
+        p.apply(.Tempo(80.0))
+        // Two bars from the second bar of a four-bar loop made at 120 BPM.
+        let first = engine.Region { track: 1, at: 2 * engine.BAR, from: 96000, len: 2 * 96000, tempo: 120 * engine.OWN, follow: 1 }
+        for c in p.reshape(0, first) { p.apply(c) }
+        let s = State.new(p.clone(), "s.osso")
+        s.bring([Vec.filled(4 * 96000 * 2, 0.5)])
+        s.track = 1
+        s.page = .Notes
+        s.span = 16
+        let bar = engine.BAR
+        // As far as the sound reaches either way, which is a bar.
+        act(mut s, [down(2 * bar + 9, 0.5, .Plain), .TapeMove(0), .Release])
+        assert s.song.regions[0] == engine.Region { at: bar, from: 0, len: 3 * 96000, ..first }
+        act(mut s, [.Undo, down(4 * bar - 9, 0.5, .Plain), .TapeMove(60 * bar), .Release])
+        assert s.song.regions[0] == engine.Region { len: 3 * 96000, ..first }
+        act(mut s, [.Undo, down(4 * bar - 9, 0.5, .Plain), .TapeMove(3 * bar), .Release])
+        assert s.song.regions[0] == engine.Region { len: 96000, ..first }
+        // The handles are where the fades end.
+        act(mut s, [.Undo, down(2 * bar + 9, 0.05, .Plain), .TapeMove(2 * bar + bar / 2), .Release])
+        assert s.song.regions[0].fade_in == 48000
+        act(mut s, [down(2 * bar + bar / 2, 0.05, .Plain), .TapeMove(2 * bar + bar / 4), .Release])
+        assert s.song.regions[0].fade_in == 24000
+        act(mut s, [down(4 * bar - 9, 0.05, .Plain), .TapeMove(3 * bar + bar / 2), .Release])
+        assert s.song.regions[0].fade_out == 48000
+        act(mut s, [.Undo, .Undo, .Undo, down(3 * bar + 30, 0.5, .Extend)])
+        assert s.song.regions[0].len == 96000
+        assert s.song.regions[1] == engine.Region { at: 3 * bar, from: 2 * 96000, len: 96000, ..first }
+        assert save("s.osso", s.song) && load("s.osso/song.json") == .Some(s.song.clone())
+        // A song from before clips could follow doesn't have the fields.
+        let text = std.json.encode(p.as_v16()).replace(",\"tempo\":0,\"follow\":0", "")
+        assert !text.contains("follow")
+        std.sys.write_text("16.json", text)?
+        let .Some(old) = load("16.json") else { assert false; return }
+        assert old.version == 17 && old.regions[0] == engine.Region { tempo: 0, follow: 0, ..first }
+    }
+}

@@ -1,6 +1,6 @@
 # Audio that follows the tempo
 
-The plan for the main feature of 0.20.0. Step 1, the stretcher, is done and sounded good enough to go on. Songs don't use it yet, and step 2 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for the main feature of 0.20.0. Steps 1 and 2 are done: the stretcher, which sounded good enough to go on, and the song format. Nothing in the window makes a clip follow yet, and the engine would still play one unstretched. Step 3 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -30,7 +30,7 @@ Today the engine notes the frame a clip began on and counts from there. A clip t
 
 **Swing must not bend audio.** `tick_at` undoes swing, so using it here would speed up and slow down every other sixteenth of a recording. Clips start on the swung place, as now, and from there run on straight time: `frame_with` and `tick_with` with a swing of 0, and the same in the engine.
 
-Two helpers in `engine/regions.blood` turn a tick into a place in the sound and back. `region_end`, `cut`, `trimmed`, `hold_at`, `paint_region` and the fade handles all do that sum themselves today, assuming that a frame of sound is a frame of song. All of them have to go through the helpers. `clear_stretch`, `reorder_audio` and `print_audio` then follow from `cut` and `region_end`, but need tests.
+Two helpers in `engine/regions.blood`, `place_in` and `tick_in`, turn a tick into a place in the sound and back. `region_end`, `cut`, `trimmed`, `hold_at`, `paint_region` and the fade handles all go through them, and nothing else may assume that a frame of sound is a frame of song. `clear_stretch`, `reorder_audio` and `print_audio` follow from `cut` and `region_end`. In the engine, `locate`, `cut_region` and `gather` still make that assumption, for step 3 to change.
 
 ## Stretching
 
@@ -59,7 +59,7 @@ The row of tools above the clips is full. The selected clip gets a second row, w
 ## Order of work
 
 1. **Done.** The stretcher alone, in `engine/stretch.blood`, and a small program that writes a WAV file stretched by a given amount. Listen to a busy loop, a sparse loop, a voice and a chord, at 75%, 90%, 110% and 150% of their speed, beside the library's vocoder. Measure the slowest block. The program is `app.stretch.main`.
-2. **[Core]** The format: both fields, version 17 and its conversion, and the two helpers with everything that has to use them.
+2. **Done.** The format: both fields, version 17 and its conversion, and the two helpers with everything that has to use them. The tests are in `engine/following_tests.blood`.
 3. **[Core]** Clips that follow, in the engine: Song, Live, seeking, cutting, tails and exports, with hits ready in time.
 4. **[Core]** Recording a take's tempo, and guessing a loop's.
 5. **[Starter]** The second row of tools, the keyboard and VoiceOver. Pattern: **Gain** in `app/tape_view.blood`, and `app/tape_keys.blood`.

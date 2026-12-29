@@ -85,7 +85,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 16
+    pub version: u64 = 17
     @std.Json(omit_empty: true)
     pub order: Vec<u64> = []
     @std.Json(omit_empty: true)
@@ -511,7 +511,7 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 16 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 17 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != LANES { return false }
@@ -636,7 +636,7 @@ pub fn Project.apply(mut p: Project, c: Cmd) {
             if there { let _ = p.lanes[from].try_remove(i) }
             if there && from == TEMPO { p.retime_near(at) }
         }
-        .Region { r, part, v } => if r < REGIONS && v <= part.top() { p.regions[r].set(part, v) }
+        .Region { r, part, v } => if r < REGIONS && part.fits(v) { p.regions[r].set(part, v) }
         .Sample { t, v } => if t < TRACKS && v <= SOUNDS { p.samples[t] = v }
         .Cut { t, at, on } => p.chop(t, at, on)
         _ => ()
