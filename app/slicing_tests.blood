@@ -139,6 +139,38 @@ test "More and Fewer change the slices, and the pattern only while it is Slice's
     }
 }
 
+test "the slice that is heard lights up" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        assert s.lit_slices() == 0
+        press(mut s, [.Slice])
+        assert s.lit_slices() == 0
+        // The third computer key, then a press on the sixth note.
+        press(mut s, [.Hit(2)])
+        assert s.lit_slices() == 4
+        assert row_name(s, 40) == "Slice 5, E2" && row_name(s, 60) == "C4"
+        let was = s.song.clone()
+        press(mut s, [.RollDown { tick: 5 * 480 + 100, row: 41, grab: 0, how: .Plain }, .Release])
+        assert s.lit_slices() == 32 && s.song == was
+        // Dragged two rows up, it plays the slice there.
+        press(mut s, [.RollDown { tick: 5 * 480 + 100, row: 41, grab: 0, how: .Plain }, .RollMove { tick: 5 * 480 + 100, row: 43 }])
+        assert s.lit_slices() == 128
+        press(mut s, [.Release])
+        // A key without a slice lights nothing, and playing lights what is playing.
+        s.tried = 90
+        assert s.lit_slices() == 0
+        s.tried = 36
+        s.playing = true
+        s.tel[engine.TEL_CLIP] = 1.0
+        s.tel[engine.TEL_PART] = 0.0
+        s.tel[engine.TEL_STEP] = 6.5
+        assert s.lit_slices() == 8
+        s.playing = false
+        press(mut s, [.Slice])
+        assert s.lit_slices() == 0
+    }
+}
+
 test "the loop can fill another number of bars" {
     provide { device.Sys, std.sys.MemFs } {
         let s = with_loop()

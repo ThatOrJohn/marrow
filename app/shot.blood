@@ -391,6 +391,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         for c in chopped.song.recut(7, cuts) { chopped.song.apply(c) }
         for c in chopped.song.rewrite(engine.clip_slot(7, 0), 8, engine.loop_notes(cuts, 768000, 8)) { chopped.song.apply(c) }
         app.show_notes(mut chopped)
+        chopped.tel[engine.TEL_CLIP + 7] = 1.0
+        chopped.tel[engine.TEL_PART + 7] = 2.0
         let _ = shoot("${args[0]}/slices.png", move chopped)
         // Several points of a lane selected, with a box still being dragged.
         let some = mid_song(2, .Automate)

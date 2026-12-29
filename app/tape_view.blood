@@ -42,7 +42,8 @@ fn paint_region(width: f32, p: engine.Project, r: engine.Region, wave: Wave, lef
 }
 
 /// The sound the selected sampler plays, with a line where its Start and End knobs are. What a
-/// note won't reach is dimmed. Slices have a line each instead, and take turns between two shades.
+/// note won't reach is dimmed. Slices have a line each instead, and take turns between two shades. One
+/// that is heard is dark on a bright ground.
 priv fn paint_sample(s: State, rgb: u32, mut out: Vec<ui.engine.TriInst>) {
     slab_in(mut out, WAVE_W, 0.0, 0.0, WAVE_W, WAVE_H, ink(WELL))
     let n = s.song.samples[s.track]
@@ -54,6 +55,13 @@ priv fn paint_sample(s: State, rgb: u32, mut out: Vec<ui.engine.TriInst>) {
     let dim = ui.Color.mix_srgb(ink(WELL), ink(rgb), 0.3)
     let cuts = s.song.cuts[s.track].clone()
     let other = ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.45)
+    let lit = s.lit_slices()
+    for i in 0..cuts.len() {
+        if lit >> i & 1 == 0 { continue }
+        let from = cuts[i].to_f32() / each
+        let to = if i + 1 < cuts.len() { cuts[i + 1].to_f32() / each } else { WAVE_W }
+        slab_in(mut out, WAVE_W, from, 0.0, std.num.max(to - from, 2.0), WAVE_H, ink(TEXT))
+    }
     let x: f32 = 0.0
     while x < WAVE_W {
         let level = wave.over((x * each).to_u64(), ((x + COLUMN) * each).to_u64())
@@ -69,7 +77,7 @@ priv fn paint_sample(s: State, rgb: u32, mut out: Vec<ui.engine.TriInst>) {
                 let from = cuts[k - 1]
                 let to = if k < cuts.len() { cuts[k] } else { wave.frames }
                 at = (frame - from).to_f32() / std.num.max(to - from, 1).to_f32()
-                if k % 2 == 0 { shade = other }
+                if lit >> (k - 1) & 1 == 1 { shade = ink(BG) } else if k % 2 == 0 { shade = other }
             } else { at = -1.0 }
         }
         slab_in(mut out, WAVE_W, x, (WAVE_H - tall) / 2.0, COLUMN - 0.5, tall, if at >= start && at < end { shade } else { dim })

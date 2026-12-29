@@ -130,7 +130,7 @@ priv fn playing_tick(s: State) -> Option<u64> {
 }
 
 /// Whether `n` is being heard.
-priv fn sounding(s: State, n: engine.Note) -> bool {
+fn sounding(s: State, n: engine.Note) -> bool {
     if playing_tick(s) is .Some(t) { t >= n.start && t < n.start + n.len } else { false }
 }
 
@@ -143,7 +143,12 @@ priv fn playhead(s: State) -> Option<f32> {
 
 fn row_name(s: State, row: u64) -> str {
     if s.drums() { return engine.DRUM_NAMES[row].clone() }
-    // Octaves count from middle C as C4.
+    // Said aloud too, so what a key plays comes first.
+    if s.slice_on(row) is .Some(i) { "Slice ${i + 1}, ${key_name(row)}" } else { key_name(row) }
+}
+
+/// Octaves count from middle C as C4.
+priv fn key_name(row: u64) -> str {
     "${engine.KEY_NAMES[row % 12]}${(row / 12).to_i64() - 1}"
 }
 
@@ -170,12 +175,18 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
             v.col("names", ui.Box { w: .Fixed(LABEL_W) }) { mut v =>
                 for i in 0..rows {
                     let row = s.row_at((i.to_f32() + 0.5) / rows.to_f32())
-                    // Which slice a key plays, instead of where the song's key is.
-                    let slices = if s.sliced() { s.song.cuts[s.track].len() } else { 0 }
-                    let slice = row >= engine.FIRST_SLICE && row - engine.FIRST_SLICE < slices
-                    let home = s.drums() || (if slices > 0 { slice } else { row % 12 == s.song.key })
-                    let name = if slice { "${row_name(s, row)} · ${row - engine.FIRST_SLICE + 1}" } else { row_name(s, row) }
-                    v.row("n$row", ui.Box { h: .Fixed(row_h), align: .Center }) { mut v => v.text("t", name, if home { root } else { small }) }
+                    // A sliced loop has no key, so there only the slices stand out.
+                    let home = s.drums() || (!s.sliced() && row % 12 == s.song.key)
+                    v.row("n$row", ui.Box { h: .Fixed(row_h), align: .Center }) { mut v =>
+                        if s.slice_on(row) is .Some(i) {
+                            v.text("s", "Slice ${i + 1}", root)
+                            v.space()
+                            v.text("t", key_name(row), small)
+                            v.spacer("edge", .Fixed(6.0), .Fixed(1.0))
+                        } else {
+                            v.text("t", row_name(s, row), if home { root } else { small })
+                        }
+                    }
                 }
             }
             v.stack("grid", ui.Box { w: .Fixed(ROLL_W), h: .Fixed(ROLL_H) }) { mut v =>

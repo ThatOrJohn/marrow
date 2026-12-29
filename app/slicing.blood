@@ -10,6 +10,11 @@ const SENSES: u64 = 24
 /// Whether the selected track is a sampler with slices.
 pub fn State.sliced(s: State) -> bool { s.samples() && !s.song.cuts[s.track].is_empty() }
 
+/// The slice that the key on `row` plays on the selected track, counting from 0.
+fn State.slice_on(s: State, row: u64) -> Option<u64> {
+    if s.sliced() && row >= engine.FIRST_SLICE && row - engine.FIRST_SLICE < s.song.cuts[s.track].len() { .Some(row - engine.FIRST_SLICE) } else { .None }
+}
+
 /// The selected sampler's sound, if it has one.
 priv fn State.sampled(s: State) -> Option<u64> {
     if !s.samples() || s.song.samples[s.track] == 0 { .None } else { .Some(s.song.samples[s.track] - 1) }
@@ -25,6 +30,16 @@ pub fn State.loop_pattern(s: State) -> Option<u64> {
 pub fn State.slices_text(s: State) -> str {
     let n = s.song.cuts[s.track].len()
     if n == 1 { "1 slice" } else { "$n slices" }
+}
+
+/// The slices to light up on the waveform, one bit each: those playing, and the last one tried out by pressing
+/// a note or a key.
+fn State.lit_slices(s: State) -> u64 {
+    let bits: u64 = 0
+    if !s.sliced() { return bits }
+    if !s.playing && s.tried_on == s.track { if s.slice_on(s.tried) is .Some(i) { bits = 1 << i } }
+    for n in s.song.notes[s.slot()] { if sounding(s, n) { if s.slice_on(n.pitch) is .Some(i) { bits = bits | 1 << i } } }
+    bits
 }
 
 /// Listens to sound `n` for hits, unless that was the last one listened to. The window doesn't keep a sound's

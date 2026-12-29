@@ -356,6 +356,9 @@ pub struct State {
     /// The hits in the last sound that was sliced, and which sound that is.
     heard: Option<engine.Hits> = .None
     heard_of: u64 = 0
+    /// The track and pitch of the last note that was tried out: see `State.lit_slices`.
+    tried_on: u64 = 0
+    tried: u64 = 0
     /// The selected clip. Look through `State.picked_region`, because it may be gone.
     pub clip: Option<u64> = .None
     /// Which of `INPUT_NAMES` to record.
@@ -1283,7 +1286,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             // A click changes nothing, so say what would.
             if s.tempo_held() { s.notice = TEMPO_HELD } else if s.song.tempo == from { s.notice = "Tempo  ·  Drag the number up to speed up or down to slow down, or press - and + for one beat per minute at a time." }
         } else if s.gesture is .Section { .. } { settle_section(mut s) } else if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
-        .Hit(row) => if is_track && row < s.song.rows(s.track) { send(mut s, .Preview { t: s.track, pitch: s.song.note(s.track, row) }) }
+        .Hit(row) => if is_track && row < s.song.rows(s.track) {
+            let pitch = s.song.note(s.track, row)
+            s.tried_on = s.track
+            s.tried = pitch
+            send(mut s, .Preview { t: s.track, pitch })
+        }
         .Record => if s.recording {
             stop_recording(mut s)
         } else if !is_track {

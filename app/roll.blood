@@ -143,7 +143,9 @@ priv fn swap_notes(mut s: State, old: Vec<engine.Note>, new: Vec<engine.Note>) n
 }
 
 /// Lets the player hear a note they are placing, unless the song is playing.
-priv fn sound(mut s: State, pitch: u64) needs { device.Sys } {
+fn sound(mut s: State, pitch: u64) needs { device.Sys } {
+    s.tried_on = s.track
+    s.tried = pitch
     if !s.playing { send(mut s, .Preview { t: s.track, pitch }) }
 }
 
