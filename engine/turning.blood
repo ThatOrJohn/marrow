@@ -1,0 +1,192 @@
+/// Knobs that a MIDI controller has learned to move. See "MIDI Learn" in `docs/ARCHITECTURE.md`.
+///
+/// Only the window edits the song. So the engine plays where the controller is at once, over the top of its
+/// copy of the song, and hands the same value to the window. The window makes the edit, which comes back like
+/// any other, and then answers. Whatever else is edited meanwhile, both copies end up the same.
+namespace engine
+
+/// How many knobs controllers can move at the same time.
+const GRIPS: u64 = 8
+/// How long a controller's knob rests before the move is over, and how long to wait for the window's answer
+/// before asking again.
+const REST: u64 = 24000
+const PATIENCE: u64 = 48000
+/// How much of the way to the controller's position the sound goes in a block. The positions are 128 steps, which
+/// this rounds off over some 10 ms.
+const EASE: f32 = 0.12
+/// A little more than one step of a controller.
+const NEAR: f32 = 0.0085
+/// How far a controller has to move to be learned: some three steps, because one that nobody touches can flicker.
+const MEANT: f32 = 0.02
+
+/// A controller holding a knob.
+struct Grip {
+    cc: u64
+    p: u64
+    /// What the knob plays now, and where it is going.
+    now: f32
+    goal: f32
+    /// The last value the window has, or is about to.
+    sent: f32
+    /// Frames since the controller moved, and since the window was asked something, or 0 if it has answered.
+    still: u64 = 0
+    asked: u64 = 0
+    /// Whether the window has heard of it. Where the knob was just before, and where in the song that was, for a recording.
+    told: bool = false
+    from: f32
+    since: f64
+}
+
+/// Whether the song has something for control `at` to do: a device with that knob, or a group with that macro.
+@budget(max_heap_allocs: 0)
+pub fn Project.has_knob(p: Project, at: u64) -> bool {
+    if at >= PARAMS { return false }
+    let strip = strip_of(at)
+    // A track that was removed keeps its effects and their groups, for undo.
+    if strip < TRACKS && !p.used(strip) { return false }
+    if macro_at(at) is .Some((group, _)) { return p.find_group(strip, group) is .Some(_) }
+    let (slot, k) = (at / KNOBS % SLOTS, at % KNOBS)
+    if slot >= 2 && k == LEVEL { return p.branch_of(strip, slot) > 0 }
+    knob_there(strip, slot, p.device(strip, slot), k)
+}
+
+/// What control `p` is set to where the song is: its lane's value, or the knob's own.
+@budget(max_heap_allocs: 0)
+fn Engine.standing(e: Engine, p: u64) -> f32 {
+    let t = strip_of(p)
+    let spot = if (!e.playing && (e.follow || e.live_span == 0)) || t >= MASTER { e.spot } else { e.track_spot[t] }
+    let own = spot < 0.0 || p == e.touched || e.project.lanes[p].is_empty()
+    if own { e.project.params[p] } else { value_at(e.project.lanes[p], spot) }
+}
+
+/// What the hand on control `p` has it at, on the screen or on a controller.
+@budget(max_heap_allocs: 0)
+fn Engine.hand_at(e: Engine, p: u64) -> f32 {
+    for g in e.grips { if g.p == p { return g.now } }
+    e.project.params[p]
+}
+
+/// Where in the song the player is hearing control `p`, or -1 for nowhere.
+@budget(max_heap_allocs: 0)
+fn Engine.heard_spot(e: Engine, p: u64) -> f64 {
+    if e.playing { e.row_at(std.num.min(MASTER, strip_of(p)), e.tick_at(e.lag)) } else { -1.0 }
+}
+
+/// Takes a controller's new position, 0 to 127, between blocks. It does nothing until it reaches or passes where
+/// the knob it moves is, so that nothing jumps.
+@budget(max_heap_allocs: 0)
+pub fn Engine.turn(mut e: Engine, cc: u64, at: u64) {
+    if !can_learn(cc) || at > 127 { return }
+    let v = at.to_f32() / 127.0
+    let was = e.wheels[cc]
+    e.wheels[cc] = v
+    if e.listening > 0 {
+        e.hear_out(cc, v)
+        return
+    }
+    if e.project.learned[cc] == 0 { return }
+    let p = e.project.learned[cc] - 1
+    for i in 0..e.grips.len() {
+        if e.grips[i].p == p {
+            // A controller can take hold without moving, by saying where it is. What counts is when it moves.
+            if !e.grips[i].told && e.grips[i].goal == e.grips[i].now {
+                e.grips[i].from = e.grips[i].now
+                e.grips[i].since = e.heard_spot(p)
+            }
+            e.grips[i].goal = v
+            e.grips[i].still = 0
+            return
+        }
+    }
+    // A hand on the screen has it, or there is nothing to move.
+    if p == e.touched || !e.project.has_knob(p) || e.grips.len() == GRIPS { return }
+    let from = e.standing(p)
+    let passed = was >= 0.0 && (was - from) * (v - from) <= 0.0
+    if !passed && (v - from).abs() > NEAR { return }
+    let since = e.heard_spot(p)
+    // The knob itself may be somewhere else than its lane, and then the window has to hear even of no move.
+    e.grips.push(Grip { cc, p, now: from, goal: v, sent: e.project.params[p], from, since })
+}
+
+/// Starts to listen for a controller to move control `v - 1`, or stops with 0. Until then, controllers move nothing.
+@budget(max_heap_allocs: 0)
+fn Engine.listen(mut e: Engine, v: u64) {
+    e.listening = if v <= PARAMS { v } else { 0 }
+    e.picked = false
+    for cc in 0..LEARNABLE { e.rests[cc] = e.wheels[cc] }
+}
+
+/// Tells the window which controller moved, once, if that is what it is waiting for.
+@budget(max_heap_allocs: 0)
+priv fn Engine.hear_out(mut e: Engine, cc: u64, v: f32) {
+    // Where it was before is only known once it has moved.
+    if e.rests[cc] < 0.0 { e.rests[cc] = v }
+    if e.picked || (v - e.rests[cc]).abs() < MEANT || e.taken.len() == TAKEN { return }
+    e.taken.push(.Learn { cc, v: e.listening })
+    e.picked = true
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Engine.drop_grip(mut e: Engine, i: u64) {
+    let last = e.grips.len() - 1
+    e.grips[i] = e.grips[last]
+    e.grips.truncate(last)
+}
+
+/// Moves the held knobs on by a block, and keeps the window up to date.
+@budget(max_heap_allocs: 0)
+fn Engine.mind_grips(mut e: Engine, frames: u64) {
+    let i: u64 = 0
+    while i < e.grips.len() {
+        let g = e.grips[i]
+        // The knob is gone, or something else moves it now.
+        if e.project.learned[g.cc] != g.p + 1 || !e.project.has_knob(g.p) {
+            e.drop_grip(i)
+            continue
+        }
+        g.now += (g.goal - g.now) * EASE
+        if (g.goal - g.now).abs() < 0.0005 { g.now = g.goal }
+        g.still += frames
+        if g.asked > 0 { g.asked = if g.asked > PATIENCE { 0 } else { g.asked + frames } }
+        // One question at a time, so a window that is busy never finds more than a few waiting.
+        if g.asked == 0 && e.taken.len() < TAKEN {
+            if g.goal != g.sent {
+                e.taken.push(.Turn { p: g.p, v: g.goal, rest: false })
+                g.sent = g.goal
+                g.told = true
+                g.asked = 1
+            } else if g.still >= REST {
+                e.taken.push(.Turn { p: g.p, v: g.goal, rest: true })
+                g.asked = 1
+            }
+        }
+        e.grips[i] = g
+        i += 1
+    }
+}
+
+/// Hears the window's answer about control `p`. A `v` below 0 takes the knob away from the controller at once.
+@budget(max_heap_allocs: 0)
+fn Engine.answered(mut e: Engine, p: u64, v: f32, rest: bool) {
+    for i in 0..e.grips.len() {
+        if e.grips[i].p != p { continue }
+        e.grips[i].asked = 0
+        // It may have moved again since it rested. Then the window hears of that next.
+        if v < 0.0 || (rest && e.grips[i].goal == e.grips[i].sent) { e.drop_grip(i) }
+        break
+    }
+    if v >= 0.0 { return }
+    // Everything it said before is out of date, and this tells the window where that ends.
+    if e.taken.len() == TAKEN { e.taken.truncate(TAKEN - 1) }
+    e.taken.push(.Turn { p, v: -1.0, rest: true })
+}
+
+/// Where the recording of the held control starts, and at what value: where a controller took it, if that was
+/// just before `at`, or else at `at`.
+@budget(max_heap_allocs: 0)
+fn Engine.taken_up(e: Engine, at: f64) -> (f64, f32) {
+    for g in e.grips {
+        if g.p == e.touched { return if g.since >= 0.0 && g.since < at && at - g.since < STEP.to_f64() { (g.since, g.from) } else { (at, g.now) } }
+    }
+    (at, e.project.params[e.touched])
+}

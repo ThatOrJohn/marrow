@@ -14,13 +14,16 @@ pub fn State.lane(s: State) -> u64 {
     if s.knob == engine.TEMPO { return engine.TEMPO }
     let first = engine.param(s.track, 0, 0)
     let end = first + engine.SLOTS * engine.KNOBS
-    if s.knob >= first && s.knob < end && s.lane_name(s.knob).len() > 0 { return s.knob }
+    if s.knob < engine.PARAMS && engine.strip_of(s.knob) == s.track && s.lane_name(s.knob).len() > 0 { return s.knob }
     for p in first..end { if !s.song.lanes[p].is_empty() && s.lane_name(p).len() > 0 { return p } }
+    let macros = engine.macro(s.track, 1, 0)
+    for p in macros..macros + engine.GROUPS * engine.MACROS { if !s.song.lanes[p].is_empty() && s.lane_name(p).len() > 0 { return p } }
     first
 }
 
 /// What knob `p` is called, or nothing if there is no such knob now.
 priv fn State.lane_name(s: State, p: u64) -> str {
+    if p >= engine.RACK { return macro_name(s.song, p) }
     let strip = p / engine.KNOBS / engine.SLOTS
     let slot = p / engine.KNOBS % engine.SLOTS
     s.song.knob_name(strip, slot, p % engine.KNOBS)
@@ -29,6 +32,7 @@ priv fn State.lane_name(s: State, p: u64) -> str {
 /// The device and knob that control `p` is.
 pub fn State.lane_title(s: State, p: u64) -> str {
     if p == engine.TEMPO { return "Tempo" }
+    if engine.macro_at(p) is .Some((group, _)) { return "${strip_name(s.song, engine.strip_of(p))}, ${group_name(s.song, engine.strip_of(p), group)} ${macro_name(s.song, p)}" }
     let strip = p / engine.KNOBS / engine.SLOTS
     let slot = p / engine.KNOBS % engine.SLOTS
     let kind = s.song.device(strip, slot)
@@ -42,7 +46,7 @@ pub fn State.lane_title(s: State, p: u64) -> str {
 
 /// Live pads can be playing different parts of the same timeline.
 fn State.control_spot(s: State, p: u64) -> f32 {
-    let t = p / (engine.SLOTS * engine.KNOBS)
+    let t = engine.strip_of(p)
     if s.launching && t < engine.TRACKS { s.tel[engine.TEL_TRACK_SPOT + t] } else { s.tel[engine.TEL_SPOT] }
 }
 
@@ -51,6 +55,7 @@ pub fn State.reads(s: State, p: u64) -> f32 {
     if s.preview_side is .Some(_) && p == s.preview_knob { return s.preview_value }
     let spot = s.control_spot(p)
     if s.song.lanes[p].is_empty() || spot < 0.0 { return s.song.params[p] }
+    if s.steered.contains(p) { return s.song.params[p] }
     if s.gesture is .Knob { p: held, .. } { if held == p && s.touching { return s.song.params[p] } }
     engine.value_at(s.song.lanes[p], spot.to_f64())
 }
@@ -84,6 +89,7 @@ pub fn State.in_lane(s: State) -> bool {
 priv fn turn(mut s: State, p: u64, from: f32, v: f32) needs { device.Sys, std.sys.Fs } {
     if !s.touching {
         if v == from { return }
+        if s.steered.contains(p) { take_back(mut s, p) }
         // An earlier move may still be on its way.
         collect(mut s)
         s.sweeping = s.write && s.playing && (s.follow || (s.launching && s.control_spot(p) >= 0.0)) && !s.sweeping && s.tel[engine.TEL_LOAD] >= 0.0

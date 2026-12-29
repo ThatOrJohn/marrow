@@ -88,6 +88,19 @@ priv fn group_again(from: app.State) -> app.State {
     s
 }
 
+/// `s` with the macros of its first group on show, and the first of them being assigned.
+priv fn with_macros(move s: app.State) -> app.State {
+    let group = s.song.group_of(3, 3)
+    let m = engine.macro(3, group, 0)
+    s.song.apply(.Param { p: m, v: 0.6 })
+    s.song.apply(.MacroDepth { p: engine.param(3, 3, 0), k: 0, v: 0.5 })
+    s.song.apply(.MacroDepth { p: engine.param(3, 3, 1), k: 0, v: -0.4 })
+    s.tel[engine.TEL_MACRO + (group - 1) * engine.MACROS] = 0.6
+    s.macros = .Some(group)
+    s.armed = .Some(.Macro(m))
+    move s
+}
+
 /// The tutorial at step `task`, with everything before it done.
 priv fn learning(task: app.Task, page: app.Page) -> app.State needs { device.Sys, std.sys.Fs } {
     let s = app.State.new(engine.Project.empty(), "first-song.osso")
@@ -226,6 +239,36 @@ priv fn shoot_notices(dir: str) -> bool needs { ui.WindowHost } {
     a && b && c && d
 }
 
+/// A knob waiting for a MIDI controller, one that has learned, and the list of them.
+priv fn shoot_learn(dir: str) -> bool needs { ui.WindowHost } {
+    let s = mid_song(2, .Notes)
+    for (slot, kind) in [(2u64, 1u64), (3, 2)] { for c in s.song.install(2, slot, kind) { s.song.apply(c) } }
+    for c in s.song.group_back(2, 3) { s.song.apply(c) }
+    let m = engine.macro(2, 1, 0)
+    let knobs: [u64; 6] = [m, engine.param(2, 2, 0), engine.param(2, 1, 3), engine.param(0, 0, 0), engine.param(engine.MASTER, 0, 0), engine.param(2, 3, 1)]
+    for i in 0..6u64 { for c in s.song.learn(if i == 5 { 1 } else { 21 + i }, knobs[i]) { s.song.apply(c) } }
+    s.keyboards = 1
+    let list = app.State.new(s.song.clone(), "song.osso")
+    list.listing = true
+    list.notice = "Controller 26, channel 1 no longer moves Strings, Filter + Drive Macro 2. Cmd-Z brings it back."
+    let done = mid_song(2, .Notes)
+    done.song = s.song.clone()
+    done.macros = .Some(1)
+    done.notice = "Controller 21, channel 1 now moves Strings, Filter + Drive Macro 1, not Strings, Filter + Drive Macro 2. Turn it to where the knob is, 40 percent, to take hold."
+    s.teaching = .Some(engine.param(2, 2, 0))
+    s.notice = "Waiting for a controller to learn Strings, Filter Cutoff. No MIDI controller is connected. Plug one in, then move a knob or slider on it. Escape cancels."
+    let help = mid_song(2, .Notes)
+    help.song = s.song.clone()
+    help.macros = .Some(1)
+    help.quick_help = true
+    help.teaching = .Some(engine.param(2, 2, 0))
+    let d = shoot("$dir/teach_help.png", move help)
+    let a = shoot("$dir/teach_wait.png", move s)
+    let b = shoot("$dir/teach_done.png", move done)
+    let c = shoot("$dir/teach_list.png", move list)
+    a && b && c && d
+}
+
 /// The Notes page in a window as big as a laptop's screen.
 priv fn shoot_wide(dir: str) -> bool needs { ui.WindowHost } {
     let a = shoot_at("$dir/wide_slices.png", sliced_loop(), 1728.0, 1080.0)
@@ -257,14 +300,15 @@ priv fn shoot_big(dir: str) -> bool needs { ui.WindowHost } {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice") {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big|wide|notice]")
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice" || part == "midi") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big|wide|notice|midi]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
     provide { ui.WindowHost } {
         if part == "big" { return if shoot_big(args[0]) { 0 } else { 1 } }
         if part == "notice" { return if shoot_notices(args[0]) { 0 } else { 1 } }
+        if part == "midi" { return if shoot_learn(args[0]) { 0 } else { 1 } }
         if part == "wide" { return if shoot_wide(args[0]) { 0 } else { 1 } }
         if part == "help" {
             let s = mid_song(1, .Arrange)
@@ -484,6 +528,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             if group.song.preset_of(3, 3) is .Some(what) { group.shelf.push(app.Shelved { name: name.clone(), what: what.clone() }) }
         }
         let trays = shoot("${args[0]}/groups.png", group_again(group))
+        let turned = shoot("${args[0]}/macros.png", with_macros(group_again(group)))
         group.picking = .Some(.Slot { strip: 3, slot: 7 })
         let shelf = shoot("${args[0]}/presets.png", group_again(group))
         group.naming = .Some("Wide")
@@ -506,6 +551,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         let pick = mid_song(engine.MASTER, .Arrange)
         pick.picking = .Some(.Slot { strip: engine.MASTER, slot: 2 })
         let d = shoot("${args[0]}/pick.png", move pick)
-        if a && blank && grid && console && packed && b && c && d && e && f && g && h && cursor && i && j && k && l && m && n && o && q && w && x && trays && shelf && naming && hello && songs && export && buses && ducks { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
+        if a && blank && grid && console && packed && b && c && d && e && f && g && h && cursor && i && j && k && l && m && n && o && q && w && x && trays && turned && shelf && naming && hello && songs && export && buses && ducks { 0 } else { std.sys.Stdio.eprintln("couldn't capture the window"); 1 }
     }
 }

@@ -57,6 +57,7 @@ The descriptions say what each sound was set up to be. If you hear something els
 | **Lead**, 5 to 8 | Soft Lead | Gentle and rounded | |
 | | Bright Lead | Clear, and easy to pick out | |
 | | Space Lead | Distant, with echoes | |
+| | Space Lead, with **Macro 1** all the way up (press **Macros** above the rack) | Further away, with more echoes. The tune is still clear, and about as loud | |
 | | Buzzy Lead | Sharp and buzzing | |
 | **Bells**, 9 to 12 | Glass Bells | Clear, ringing on | |
 | | Electric Keys | Mellow, like an electric piano | |

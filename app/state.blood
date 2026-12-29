@@ -63,11 +63,13 @@ const TEMPO_HELD: str = "The tempo follows its lane. Change it on the Automate p
 const CUTS_FULL: str = "This sound can't be cut into any more slices"
 const LANE_FULL: str = "This lane can't hold any more points"
 
-/// A modulator that knobs can be assigned to: one of the song's, or one inside a device, by `engine.inner`.
+/// What knobs can be assigned to: one of the song's modulators, one inside a device, by `engine.inner`, or a
+/// group's macro, by `engine.macro`.
 @derive(Copy, Eq)
 pub enum Source {
     Song(u64)
     Inner(u64)
+    Macro(u64)
 }
 
 /// How far `x` pushes control `p`.
@@ -75,14 +77,16 @@ pub fn reach(song: engine.Project, x: Source, p: u64) -> f32 {
     match x {
         .Song(m) => song.depth[m * engine.PARAMS + p]
         .Inner(n) => song.inner_reach(n, p)
+        .Macro(at) => if song.macro_can(at, p) { song.macro_reach(p, (at - engine.RACK) % engine.MACROS) } else { 0.0 }
     }
 }
 
 /// Whether `x` can move control `p` at all.
-pub fn can_reach(x: Source, p: u64) -> bool {
+pub fn can_reach(song: engine.Project, x: Source, p: u64) -> bool {
     match x {
         .Song(_) => true
         .Inner(n) => n / engine.INNER == p / engine.KNOBS
+        .Macro(at) => song.macro_can(at, p)
     }
 }
 
@@ -176,6 +180,18 @@ pub enum Msg {
     Arm(Source)
     /// Show what is inside a device in place of the song's modulators, or go back to those.
     LookInside { slot: u64 }
+    /// The same for a group's macros.
+    LookAtMacros { group: u64 }
+    /// Open the menu of knob `p`, which is about MIDI controllers.
+    KnobMenu(u64)
+    /// Wait for a controller to move, so that it learns to move this knob. Again, or `StopTeaching`, gives up.
+    Teach(u64)
+    StopTeaching
+    /// Take a knob away from its controller.
+    Forget(u64)
+    /// Show everything that controllers have learned, or go back.
+    ShowLearned
+    MoreLearned
     KnobDown(u64)
     /// A VoiceOver press can arrive without keyboard focus.
     FocusKnob { p: u64, id: ui.Id }
@@ -273,6 +289,8 @@ pub enum Msg {
     Undo
     Redo
     Save
+    /// Asks for a new name, and carries on in a copy of the song that has it.
+    SaveAs
     /// The window's close button, or Quit. Work that isn't saved is asked about first.
     Close
     /// The answers. `Cancel` carries on working.
@@ -366,6 +384,8 @@ pub struct State {
     pub armed: Option<Source> = .None
     /// The slot of the selected strip whose own modulators are on show, instead of the song's.
     pub inside: Option<u64> = .None
+    /// The group of the selected strip whose macros are on show in the same place.
+    pub macros: Option<u64> = .None
     pub gesture: Gesture = .None
     /// One for each of the song's sounds.
     pub waves: Vec<Wave> = []
@@ -434,7 +454,7 @@ pub struct State {
     supplied: bool = false
     pub ticking: bool = false
     priv quiet_ticks: u64 = 0
-    pub tel: [f32; 182] = [0.0; 182]
+    pub tel: [f32; 206] = [0.0; 206]
     /// Recording, as far as the player is concerned.
     pub recording: bool = false
     /// From pressing Record until the engine has handed over the last note.
@@ -470,7 +490,20 @@ pub struct State {
     /// The knob they are for.
     pub sweep_of: u64 = 0
     /// The edits that take the move back: its undo step once it is over.
-    priv sweep: Vec<engine.Cmd> = []
+    sweep: Vec<engine.Cmd> = []
+    /// The knobs that MIDI controllers are moving, the one of them being recorded, and the edits that take back
+    /// what isn't: see `steer`.
+    pub steered: Vec<u64> = []
+    steer_writes: Option<u64> = .None
+    moves: Vec<engine.Cmd> = []
+    /// The knobs just taken away from a controller, until the engine says that it has heard.
+    taken_back: Vec<u64> = []
+    /// The knob that waits for a controller to learn it, and the one whose menu was opened last.
+    pub teaching: Option<u64> = .None
+    menu_knob: u64 = 0
+    /// Whether the list of what controllers have learned is on show, and which page of it.
+    pub listing: bool = false
+    pub learned_page: u64 = 0
     /// The curve being drawn in a lane.
     pub stroke: Vec<engine.Point> = []
     /// Where the selected points of the lane on show are. Some may be gone: see `State.picked_points`.
@@ -567,10 +600,13 @@ fn send(mut s: State, c: engine.Cmd) needs { device.Sys } {
 }
 
 /// Starts an undo step. Edits until the next one undo together.
-fn open_step(mut s: State) { s.undo.push([]) }
+fn open_step(mut s: State) {
+    settle_moves(mut s)
+    s.undo.push([])
+}
 
 /// Makes an edit here and in the engine. Returns what takes it back, or `.None` if nothing changed.
-priv fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.Sys } {
+fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.Sys } {
     let .Some(back) = s.song.inverse(c) else {
         if c is .Note { .. } { warn(mut s, FULL) }
         if c is .Point { .. } { warn(mut s, LANE_FULL) }
@@ -629,6 +665,8 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
             }
             .Point { p, at, v } => sweep_on(mut s, p, engine.Point { at, v })
             .Untouch => sweep_over(mut s)
+            .Turn { p, v, rest } => steer(mut s, p, v, rest)
+            .Learn { cc, v } => if v > 0 { taught(mut s, cc, v - 1) }
             .Clip { bar, .. } | .Source { bar, .. } => if s.capturing {
                 s.printed = bar + 1
                 s.performance.push(c)
@@ -676,7 +714,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .TracksAlone | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export => true
+        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
         .PutNote | .Stretch(_) | .TrimStart(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
@@ -687,6 +725,7 @@ priv fn ends_recording(msg: Msg) -> bool {
 
 /// Plays back the newest step of one history and records its opposite in the other.
 priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
+    settle_moves(mut s)
     let step: Vec<engine.Cmd> = []
     let free = s.free_track()
     // A press that changed nothing leaves an empty step: skip it.
@@ -945,8 +984,8 @@ priv fn capture(mut s: State) needs { device.Sys } {
 priv fn start_knob(mut s: State, p: u64) {
     // The drag has to stay with this knob, or a refused one would carry on moving the last.
     s.gesture = .None
-    if s.armed is .Some(x) && !can_reach(x, p) {
-        warn(mut s, "A modulator inside a device only moves that device's own knobs. Click Done first to turn this one.")
+    if s.armed is .Some(x) && !can_reach(s.song, x, p) {
+        warn(mut s, refusal(s, x, p))
     } else {
         open_step(mut s)
         s.knob = p
@@ -961,6 +1000,7 @@ priv fn move_knob(mut s: State, p: u64, from: f32, delta: f32) needs { device.Sy
     match s.armed {
         .Some(.Song(m)) => edit(mut s, .Depth { m, p, v: push })
         .Some(.Inner(n)) => edit(mut s, .InnerDepth { n, k: p % engine.KNOBS, v: push })
+        .Some(.Macro(at)) => edit(mut s, .MacroDepth { p, k: (at - engine.RACK) % engine.MACROS, v: push })
         .None => turn(mut s, p, from, engine.clamp(v, 0.0, 1.0))
     }
 }
@@ -990,7 +1030,7 @@ priv fn step_knob(mut s: State, p: u64, by: i32) needs { device.Sys, std.sys.Fs 
     let now = if s.key_hold > 0 { s.reads(p) } else { from }
     let step = by.to_f32() / 100.0
     let (strip, slot) = (p / engine.KNOBS / engine.SLOTS, p / engine.KNOBS % engine.SLOTS)
-    if s.armed is .None && slot >= 2 && p % engine.KNOBS == 1 && s.song.device(strip, slot) == engine.DUCK {
+    if s.armed is .None && p < engine.RACK && slot >= 2 && p % engine.KNOBS == 1 && s.song.device(strip, slot) == engine.DUCK {
         // A Duck's Key goes from track to track, so that none is passed over.
         let all = engine.TRACKS.to_f32()
         step = (engine.key_of(now).to_f32() + (if by < 0 { -1.0 } else { 1.0 })) / all - now
@@ -1037,6 +1077,9 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
     let lane_shown = s.lane()
     let was_on = s.track
     let rows_were = track_count(s.song)
+    // Only looked at while a controller holds a knob.
+    let none: Vec<u64> = []
+    let learned_were = if s.steered.is_empty() { none } else { s.song.learned.clone() }
     // Dragging a knob that refused the press mustn't wipe away the reason.
     let refused = s.gesture == .None && (msg is .DragTo(_) || msg is .Release)
     if !(msg is .Tick || msg is .Look || msg is .ToggleHelp || refused) { s.notice = ""; s.warned = false }
@@ -1049,6 +1092,10 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             .Close => halt(mut s)
             _ => { warn(mut s, "Stop capture before editing the song."); return }
         }
+    }
+    if s.teaching is .Some(_) && (msg is .Escape || msg is .LeaveKnob) {
+        stop_teaching(mut s)
+        return
     }
     if ends_recording(msg) { stop_recording(mut s) }
     // A key that changes the lane or the selection under a drag drops the drag, which was fitted to them.
@@ -1163,7 +1210,10 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             }
         }
         .MoveBack { slot } => move_back(mut s, slot)
-        .GroupBack { slot } => edit_all(mut s, s.song.group_back(s.track, slot))
+        .GroupBack { slot } => {
+            edit_all(mut s, s.song.group_back(s.track, slot))
+            if s.song.group_of(s.track, slot) > 0 { s.notice = "Press Close, then Macros in the line above the rack, for knobs that turn several of the group's at once." }
+        }
         .Ungroup { slot } => edit_all(mut s, s.song.ungroup(s.track, slot))
         .TakeOutGroup { slot } => {
             edit_all(mut s, s.song.take_out_group(s.track, slot))
@@ -1210,7 +1260,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .RemoveTrack => if is_track {
             let neighbor = s.neighbor(true) ?? (s.neighbor(false) ?? (0, engine.TRACKS))
             let name = strip_name(s.song, s.track)
-            edit_all(mut s, [.Device { strip: s.track, slot: 1, kind: 0 }])
+            edit_all(mut s, s.song.remove_track(s.track))
             // Keep the next row under the selection, or the previous one at the end.
             s.track = if neighbor.1 == engine.TRACKS { engine.MASTER } else { s.song.order[neighbor.1] }
             s.rack_left = 2
@@ -1248,13 +1298,28 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .Arm(x) => s.armed = if s.armed == .Some(x) { .None } else { .Some(x) }
         .LookInside { slot } => {
             s.inside = if s.inside == .Some(slot) { .None } else { .Some(slot) }
+            s.macros = .None
             s.armed = .None
         }
+        .LookAtMacros { group } => look_at_macros(mut s, group)
+        .KnobMenu(p) => if s.song.has_knob(p) {
+            s.menu_knob = p
+            device.Sys.knob_menu(if s.song.controller_of(p) is .Some(_) { 1 } else { 0 })
+        }
+        .Teach(p) => teach(mut s, p)
+        .StopTeaching => stop_teaching(mut s)
+        .Forget(p) => forget(mut s, p)
+        .ShowLearned => {
+            s.listing = !s.listing
+            s.learned_page = 0
+            s.gesture = .None
+        }
+        .MoreLearned => s.learned_page = if (s.learned_page + 1) * LEARNED_ROWS < learned_by(s.song).len() { s.learned_page + 1 } else { 0 }
         .KnobDown(p) => start_knob(mut s, p)
         .FocusKnob { p, id } => if s.gesture == .None {
             cmds.focus(id)
-            if s.armed is .Some(x) && !can_reach(x, p) {
-                warn(mut s, "This modulator only moves knobs on its own device. Choose Done first.")
+            if s.armed is .Some(x) && !can_reach(s.song, x, p) {
+                warn(mut s, refusal(s, x, p))
             } else {
                 s.knob = p
                 s.notice = "${knob_description(s, p)}. Use arrows to adjust, Option-arrow for fine control."
@@ -1439,11 +1504,17 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .Undo => if s.taking || s.sweeping {
             s.undo_take = true
             if s.sweeping { s.gesture = .None }
+            take_all_back(mut s)
         } else {
+            take_all_back(mut s)
             travel(mut s, true)
         }
-        .Redo => if !s.taking && !s.sweeping { travel(mut s, false) }
+        .Redo => if !s.taking && !s.sweeping {
+            take_all_back(mut s)
+            travel(mut s, false)
+        }
         .Save => { let _ = save_song(mut s) }
+        .SaveAs => ask_for_copy(mut s)
         .Close => {
             // Whatever a drag was doing is dropped, and a take still coming in counts as unsaved.
             s.gesture = .None
@@ -1492,7 +1563,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             let loud = listen(mut s)
             mind_input(mut s)
             let teaching = mind_lesson(mut s, true)
-            s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || s.key_hold > 0 || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || !s.steered.is_empty() || s.teaching is .Some(_) || s.key_hold > 0 || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)
             } else {
@@ -1508,7 +1579,9 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .Look => {
             mind_finder(mut s)
             let loud = listen(mut s)
-            if !mind_lesson(mut s, false) && !loud { return }
+            // A controller can start to move while nothing plays.
+            collect(mut s)
+            if !mind_lesson(mut s, false) && !loud && s.steered.is_empty() { return }
         }
     }
     if s.on_show() != shown {
@@ -1523,6 +1596,8 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         s.lane_v = .None
     }
     mind_inside(mut s, was_on, msg)
+    mind_macros(mut s, was_on)
+    mind_learned(mut s, learned_were)
     // Whatever chose another track, or moved this one, it stays on show.
     if s.track != was_on || rows_were != track_count(s.song) || msg is .Command(_) || msg is .Undo || msg is .Redo { show_track(mut s, s.track) }
     // However the drag ended, the engine has to hear that the hand is gone.

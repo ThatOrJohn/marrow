@@ -224,8 +224,10 @@ priv fn Project.regrow(mut p: Project, strips: u64, slots: u64) -> bool {
     while p.notes.len() < CLIPS { p.notes.push([]) }
     while p.bars.len() < CLIPS { p.bars.push(1) }
     while p.samples.len() < TRACKS { p.samples.push(0) }
-    // None of these versions had slices, whatever the file says.
+    // None of these versions had slices or macros, whatever the file says.
     p.no_cuts()
+    p.bare_macros()
+    p.renumber_groups()
     true
 }
 
@@ -277,6 +279,8 @@ pub fn Project.as_v13(p: Project) -> Project {
     let old = p.clone()
     old.version = 13
     old.cuts.clear()
+    old.macro_depth.clear()
+    old.learned.clear()
     old.devices.clear()
     old.branch.clear()
     old.group.clear()
@@ -391,7 +395,7 @@ pub fn Project.from_v11(old: Project) -> Option<Project> {
             p.params[param(BUS + b, 0, 0)] = p.settings[V11_BUS + b].to_f32() / 150.0
         }
         if !p.regrow_session(0) { return .None }
-        p.version = 15
+        p.version = 16
     }
     p.retime()
     if p.valid() { .Some(p) } else { .None }
@@ -405,7 +409,7 @@ pub fn Project.from_v13(old: Project) -> Option<Project> {
     if !p.regrow(V13_STRIPS, SLOTS) || !p.regrow_session(old.settings[V13_LIMIT]) { return .None }
     p.renew_keys()
     if p.version == 12 { p.master_au = "" }
-    p.version = 15
+    p.version = 16
     // Whatever the file says about the tempo's map, the lane decides.
     p.retime()
     if p.valid() { .Some(p) } else { .None }
@@ -413,10 +417,11 @@ pub fn Project.from_v13(old: Project) -> Option<Project> {
 
 /// The same song in the current format, or `.None` if it isn't a sound version 14 song, which had no slices.
 pub fn Project.from_v14(old: Project) -> Option<Project> {
-    if old.version != 14 || old.lanes.len() != LANES { return .None }
+    if old.version != 14 { return .None }
     let p = old.clone()
+    if !p.add_macros() { return .None }
     p.no_cuts()
-    p.version = 15
+    p.version = 16
     // Whatever the file says about the tempo's map, the lane decides.
     p.retime()
     if p.valid() { .Some(p) } else { .None }
@@ -424,12 +429,67 @@ pub fn Project.from_v14(old: Project) -> Option<Project> {
 
 /// The same song as version 14 stored it, for testing. Its slices are lost.
 pub fn Project.as_v14(p: Project) -> Project {
-    let old = p.clone()
+    let old = p.as_v15()
     old.version = 14
     old.cuts.clear()
+    old
+}
+
+/// The same song in the current format, or `.None` if it isn't a sound version 15 song, which had no macros.
+pub fn Project.from_v15(old: Project) -> Option<Project> {
+    if old.version != 15 { return .None }
+    let p = old.clone()
+    if !p.add_macros() { return .None }
+    p.version = 16
+    // The tempo's lane moved, so its map is worked out anew.
+    p.retime()
+    if p.valid() { .Some(p) } else { .None }
+}
+
+/// The same song as version 15 stored it, for testing. Its macros, and what controllers learned, are lost.
+pub fn Project.as_v15(p: Project) -> Project {
+    let old = p.clone()
+    old.version = 15
+    old.params.truncate(RACK)
+    old.depth.clear()
+    for m in 0..MODS { for i in 0..RACK { old.depth.push(p.depth[m * PARAMS + i]) } }
+    old.lanes.truncate(RACK)
+    old.lanes.push(p.lanes[TEMPO].clone())
+    old.macro_depth.clear()
+    old.learned.clear()
     old.paces.clear()
     old.starts.clear()
     old
+}
+
+/// Makes room for macros among the knobs of a version 14 or 15 song, or returns false if it doesn't have the
+/// size it should.
+priv fn Project.add_macros(mut p: Project) -> bool {
+    if p.params.len() != RACK || p.depth.len() != MODS * RACK || p.lanes.len() != RACK + 1 { return false }
+    if p.group.len() != STRIPS * SLOTS { return false }
+    let depth: Vec<f32> = Vec.filled(MODS * PARAMS, 0.0)
+    for m in 0..MODS { for i in 0..RACK { depth[m * PARAMS + i] = p.depth[m * RACK + i] } }
+    p.depth = move depth
+    let tempo = p.lanes[RACK].clone()
+    p.lanes.truncate(RACK)
+    while p.lanes.len() < TEMPO { p.lanes.push([]) }
+    p.lanes.push(move tempo)
+    while p.params.len() < PARAMS { p.params.push(0.0) }
+    p.bare_macros()
+    p.renumber_groups()
+    true
+}
+
+/// Groups could have any number up to 12, although no strip has room for more than `GROUPS` of them.
+priv fn Project.renumber_groups(mut p: Project) {
+    for strip in 0..STRIPS {
+        for slot in 2..SLOTS {
+            let was = p.group[strip * SLOTS + slot]
+            if was <= GROUPS { continue }
+            let v = p.free_group(strip)
+            for i in slot..SLOTS { if p.group[strip * SLOTS + i] == was { p.group[strip * SLOTS + i] = v } }
+        }
+    }
 }
 
 /// The same song as version 11 stored it, before buses had racks, for testing. What didn't fit then is lost.

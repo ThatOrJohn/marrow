@@ -1,0 +1,126 @@
+/// Teaching knobs to MIDI controllers: choosing the knob, waiting for a controller to move, and the list of what
+/// has been learned. See `engine/turning.blood` for what a controller does with its knob, and `steer` for the edits.
+namespace app
+
+/// How many learned controllers the list shows at a time.
+const LEARNED_ROWS: u64 = 9
+
+/// "Controller 21, channel 1".
+pub fn controller_name(cc: u64) -> str {
+    let n = cc % engine.CONTROLS
+    let what = if n == 1 { "Mod wheel" } else { "Controller $n" }
+    "$what, channel ${cc / engine.CONTROLS + 1}"
+}
+
+/// The controllers that have learned something, and what, in order.
+fn learned_by(p: engine.Project) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for cc in 0..engine.LEARNABLE { if p.learned[cc] > 0 && p.has_knob(p.learned[cc] - 1) { out.push((cc, p.learned[cc] - 1)) } }
+    out
+}
+
+/// Waits for a controller to move knob `p`, or stops waiting if it already did.
+fn teach(mut s: State, p: u64) needs { device.Sys } {
+    if s.teaching == .Some(p) {
+        stop_teaching(mut s)
+        return
+    }
+    if !s.song.has_knob(p) { return }
+    s.teaching = .Some(p)
+    s.armed = .None
+    s.listing = false
+    send(mut s, .Listen(p + 1))
+    s.notice = "Waiting for a controller to learn ${s.lane_title(p)}. ${teach_words(s)} Escape cancels."
+}
+
+fn teach_words(s: State) -> str {
+    if s.keyboards == 0 { "No MIDI controller is connected. Plug one in, then move a knob or slider on it." } else { "Move a knob or slider on your MIDI controller." }
+}
+
+fn stop_teaching(mut s: State) needs { device.Sys } {
+    if s.teaching is .None { return }
+    s.teaching = .None
+    send(mut s, .Listen(0))
+}
+
+/// Hears from the engine that controller `cc` moved while it was listening for control `p`.
+fn taught(mut s: State, cc: u64, p: u64) needs { device.Sys } {
+    // It may have been on its way when the player gave up, or chose another knob.
+    if s.teaching != .Some(p) { return }
+    let before = s.song.learned[cc]
+    take_all_back(mut s)
+    if before != p + 1 { edit_all(mut s, s.song.learn(cc, p)) }
+    stop_teaching(mut s)
+    let instead = if before > 0 && before != p + 1 && s.song.has_knob(before - 1) { ", not ${s.lane_title(before - 1)}" } else { "" }
+    s.notice = "${controller_name(cc)} now moves ${s.lane_title(p)}$instead. Turn it to where the knob is, ${value_words(s, p, s.reads(p))}, to take hold."
+}
+
+/// Makes knob `p` free of its controller.
+fn forget(mut s: State, p: u64) needs { device.Sys } {
+    let .Some(cc) = s.song.controller_of(p) else { return }
+    edit_all(mut s, s.song.unlearn(p))
+    s.notice = "${controller_name(cc)} no longer moves ${s.lane_title(p)}. Cmd-Z brings it back."
+}
+
+/// After anything the player did: stops waiting for a knob that is gone, or behind something else, and takes the
+/// knobs back from controllers if what they had learned is no longer what `was` says.
+fn mind_learned(mut s: State, was: [u64]) needs { device.Sys } {
+    if s.teaching is .Some(p) {
+        let away = s.asking || s.songs || s.naming is .Some(_) || s.export is .Some(_) || s.capturing || s.listing
+        if away || !s.song.has_knob(p) { stop_teaching(mut s) }
+    }
+    if !s.steered.is_empty() && was.len() > 0 && s.song.learned != was { take_all_back(mut s) }
+    let pages = (std.num.max(learned_by(s.song).len(), 1) - 1) / LEARNED_ROWS
+    s.learned_page = std.num.min(s.learned_page, pages)
+}
+
+/// Stands where the modulators are while a knob waits for its controller.
+fn teach_row(mut v: ui.View<Msg>, s: State, p: u64) {
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 9.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(ink(NEWS_INK)) })
+    let title = v.style(words(12.5, ui.FACE_SEMIBOLD, NEWS_INK))
+    let body = v.style(words(12.0, ui.FACE_REGULAR, TEXT))
+    v.row("teach", ui.Box { w: .Fill, h: .Fixed(52.0), gap: 14.0, align: .Center, style: st }) { mut v =>
+        v.text("title", "Learning  ${s.lane_title(p)}", title)
+        v.text("body", teach_words(s), body)
+        v.space()
+        if s.song.controller_of(p) is .Some(cc) { v.text("now", "Now: ${controller_name(cc)}", v.style(words(12.0, ui.FACE_REGULAR, DIM))) }
+        chip(mut v, s, "cancel", "Cancel", 70.0, .None, .StopTeaching)
+    }
+}
+
+/// Everything that controllers have learned, in place of the window.
+fn learned_screen(mut v: ui.View<Msg>, s: State) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.all(20.0) })
+    let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
+    let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+    let name = v.style(words(13.0, ui.FACE_MEDIUM, TEXT))
+    let all = learned_by(s.song)
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("learned", ui.Box { w: .Fixed(640.0), gap: 12.0, style: st }) { mut v =>
+            v.text("title", "MIDI controllers", title)
+            v.text("how", "To teach one, right-click a knob and choose Learn, or Tab to the knob and press Cmd-K.", dim)
+            v.text("why", if all.is_empty() { "No controller has learned a knob in this song yet." } else { "Each takes hold of its knob once it reaches where the knob is, so nothing jumps." }, dim)
+            let first = s.learned_page * LEARNED_ROWS
+            for i in first..std.num.min(first + LEARNED_ROWS, all.len()) {
+                let (cc, p) = all[i]
+                v.row("c$cc", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                    v.row("which", ui.Box { w: .Fixed(190.0) }) { mut v => v.text("name", controller_name(cc), dim) }
+                    v.text("knob", s.lane_title(p), name)
+                    v.space()
+                    chip(mut v, s, "forget", "Forget", 70.0, .None, .Forget(p))
+                    v.describe(0, "Forget ${controller_name(cc)}, which moves ${s.lane_title(p)}")
+                }
+            }
+            if !s.notice.is_empty() { v.text("notice", s.notice, loud_words(mut v, s)) }
+            v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                if all.len() > LEARNED_ROWS {
+                    chip(mut v, s, "more", "More", 70.0, .None, .MoreLearned)
+                    v.text("page", "${first + 1} to ${std.num.min(first + LEARNED_ROWS, all.len())} of ${all.len()}", dim)
+                }
+                v.space()
+                chip(mut v, s, "close", "Close", 80.0, .Some(MASTER_INK), .ShowLearned)
+            }
+        }
+    }
+}

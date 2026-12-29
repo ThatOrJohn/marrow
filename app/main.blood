@@ -57,6 +57,11 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
             if msg == 0 { break }
             e.midi((msg & 0xFFFF_FFFF).to_u32(), (msg >> 32).to_f64() + late)
         }
+        while true {
+            let x = device.Sys.turn_pop().to_u64()
+            if x == 0 { break }
+            e.turn(x >> 8 & 0x7FFF, x & 127)
+        }
         e.prepare(lanes, engine.BLOCK)
         device.Sys.jobs_open(engine.TRACKS.to_u32())
         render_jobs(lanes)
@@ -86,6 +91,7 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
         for slot in 0..engine.SLOTS {
             for i in 0..engine.INNER { device.Sys.tel_set((engine.TEL_INNER + slot * engine.INNER + i).to_u32(), e.shown_inner(slot, i)) }
         }
+        for i in 0..engine.GROUPS * engine.MACROS { device.Sys.tel_set((engine.TEL_MACRO + i).to_u32(), e.shown_macro(i)) }
         for i in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_TRACK_SPOT + i).to_u32(), e.track_spot[i].to_f32()) }
         for i in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_CLIP + i).to_u32(), e.clip[i].to_f32()) }
         for i in 0..engine.TRACKS { device.Sys.tel_set((engine.TEL_PART + i).to_u32(), e.part[i].to_f32()) }

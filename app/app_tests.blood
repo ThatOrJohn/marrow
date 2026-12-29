@@ -619,6 +619,11 @@ priv fn run(mut s: State, mut e: engine.Engine, lanes: engine.Lanes, blocks: u64
     let out: Vec<f32> = Vec.filled(engine.BLOCK * 2, 0.0)
     for i in 0..blocks {
         while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { e.apply(lanes, c) }
+        while true {
+            let x = device.Sys.turn_pop().to_u64()
+            if x == 0 { break }
+            e.turn(x >> 8 & 0x7FFF, x & 127)
+        }
         e.render(lanes, mut out)
         heard.append_copy(out)
         for c in e.taken { let _ = device.Sys.take_push(c.encode()) }

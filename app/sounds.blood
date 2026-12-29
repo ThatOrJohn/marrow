@@ -95,7 +95,7 @@ fn plain_name(stem: str) -> str {
 }
 
 /// Puts a sound's file in the song's folder.
-priv fn write_sound(folder: str, name: str, bytes: Vec<u8>) -> bool needs { std.sys.Fs } {
+fn write_sound(folder: str, name: str, bytes: Vec<u8>) -> bool needs { std.sys.Fs } {
     try {
         std.sys.Fs.make_dir_all("$folder/audio")?
         std.sys.Fs.write("$folder/audio/$name", bytes)?

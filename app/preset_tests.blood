@@ -35,9 +35,15 @@ test "a group with branches is saved from one song and loads into another" {
         assert t.song.params[engine.param(2, 2, 0)] == 0.9 && t.song.group_span(2, 3) == (2, 4)
         // The choice stays open, so that another can take its place, and each is an undo step.
         assert t.picking == .Some(.Slot { strip: 2, slot: 2 }) && t.notice.len() > 0
+        // The same one again changes nothing.
+        let same = t.song.clone()
+        send_all(mut t, [.UsePreset(0)])
+        assert t.song == same
+        open_step(mut t)
+        edit(mut t, .Param { p: engine.param(2, 2, 0), v: 0.1 })
         let one = t.song.clone()
         send_all(mut t, [.UsePreset(0)])
-        assert t.song.last_effect(2) == 4
+        assert t.song.last_effect(2) == 4 && t.song.params[engine.param(2, 2, 0)] == 0.9
         send_all(mut t, [.Undo])
         assert t.song == one
         // Not for a whole track.
@@ -46,7 +52,7 @@ test "a group with branches is saved from one song and loads into another" {
         send_all(mut t, [.UsePreset(0), .Cancel, .Save])
         assert t.song == one && load("b.osso/song.json") == .Some(one.clone())
         assert engine_copy_with_devices(mut t, start.clone()) == t.song
-        send_all(mut t, [.Undo])
+        send_all(mut t, [.Undo, .Undo])
         assert t.song == start
         let _ = engine_copy_with_devices(mut t, start)
     }

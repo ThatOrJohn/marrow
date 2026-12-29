@@ -155,7 +155,7 @@ pub fn Project.reorder(p: Project, order: [u64]) -> Option<Vec<Cmd>> {
     let clock = p.clone()
     for k in 0..LANES {
         if p.lanes[k].is_empty() { continue }
-        let strip = k / (SLOTS * KNOBS)
+        let strip = strip_of(k)
         if strip < TRACKS && !p.used(strip) { continue }
         let lane = reordered_lane(p.lanes[k], order)
         if lane.len() > POINTS { return .None }

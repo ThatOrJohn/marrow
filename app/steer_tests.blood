@@ -1,0 +1,155 @@
+/// Knobs moved by a MIDI controller, from the MIDI message to the song in the window. Nothing here needs a real one.
+namespace app
+
+/// `paired`, playing one long note, with controller 21 on channel 1 moving the first macro, which turns Cutoff up
+/// and Drive down.
+priv fn learned() -> (engine.Project, u64) {
+    let p = paired()
+    let m = engine.macro(0, 1, 0)
+    p.apply(.Note { at: 0, n: engine.Note { start: 0, len: engine.BAR, pitch: 40, vel: 110 } })
+    for bar in 0..2u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    p.apply(.MacroDepth { p: engine.param(0, 2, 0), k: 0, v: 0.4 })
+    p.apply(.MacroDepth { p: engine.param(0, 3, 0), k: 0, v: -0.3 })
+    for c in p.learn(21, m) { p.apply(c) }
+    (p, m)
+}
+
+priv fn dial(at: u64) needs { device.Sys } { device.Sys.midi_feed([0x20B01500 | at.to_u32()]) }
+
+test "a controller turns a macro: heard at once, one undo step, and saved" {
+    provide { device.Sys, std.sys.MemFs } {
+        let (p, m) = learned()
+        let s = State.new(p.clone(), "knob.osso")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        while device.Sys.turn_pop() != 0 {}
+        for i in 0..101u64 {
+            dial(i)
+            let _ = run(mut s, mut e, lanes, 12)
+        }
+        // Still moving, and the window shows it.
+        assert s.steered == [m] && s.reads(m) > 0.7
+        let _ = run(mut s, mut e, lanes, 600)
+        let end = 100.0f32 / 127.0
+        assert s.steered.is_empty() && s.song.params[m] == end && e.project.params == s.song.params
+        assert (e.eff[engine.param(0, 2, 0)] - (p.params[engine.param(0, 2, 0)] + 0.4 * end)).abs() < 0.0001
+        assert (e.eff[engine.param(0, 3, 0)] - (p.params[engine.param(0, 3, 0)] - 0.3 * end)).abs() < 0.0001
+        send_all(mut s, [.Save])
+        assert load("knob.osso/song.json") == .Some(s.song.clone())
+        let turned = s.song.clone()
+        send_all(mut s, [.Undo])
+        assert s.song == p && !s.can_undo()
+        send_all(mut s, [.Redo])
+        assert s.song == turned
+        let _ = run(mut s, mut e, lanes, 24)
+        assert e.project.params == s.song.params
+        lanes.close()
+    }
+}
+
+test "a recorded move of a controller plays back and bounces the same, and undoes in one step" {
+    provide { device.Sys, std.sys.MemFs } {
+        let (p, m) = learned()
+        let s = State.new(p.clone(), "ride.osso")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        while device.Sys.turn_pop() != 0 {}
+        dial(0)
+        send_all(mut s, [.ToggleWrite, .TogglePlay])
+        let _ = run(mut s, mut e, lanes, 120)
+        for i in 1..90u64 {
+            dial(i)
+            let _ = run(mut s, mut e, lanes, 12)
+        }
+        assert s.sweeping
+        let _ = run(mut s, mut e, lanes, 600)
+        assert !s.sweeping && s.steered.is_empty()
+        let lane = s.song.lanes[m].clone()
+        assert lane.len() > 1 && lane.len() < 30 && lane[0].v == 0 && (lane[lane.len() - 1].value() - 89.0 / 127.0).abs() < 0.001
+        send_all(mut s, [.TogglePlay, .Save])
+        let _ = run(mut s, mut e, lanes, 12)
+        assert e.project.lanes[m] == lane && e.project.params == s.song.params
+        let .Some(saved) = load("ride.osso/song.json") else { assert false; return }
+        let s2 = State.new(saved.clone(), "again.osso")
+        let e2 = engine.Engine.new(saved)
+        let lanes2 = engine.Lanes.new(saved)
+        send_all(mut s2, [.TogglePlay])
+        let heard = run(mut s2, mut e2, lanes2, 3000)
+        let buf = engine.bounce(saved)
+        assert heard.view_of() == buf.samples[0..heard.len()] && buf.samples != engine.bounce(p).samples
+        send_all(mut s, [.Undo])
+        assert s.song == p
+        lanes.close()
+        lanes2.close()
+    }
+}
+
+test "undo and a hand on the screen take a knob away from a controller that is still moving" {
+    provide { device.Sys, std.sys.MemFs } {
+        let (p, m) = learned()
+        let s = State.new(p.clone(), "knob.osso")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        while device.Sys.turn_pop() != 0 {}
+        for i in 0..50u64 {
+            dial(i)
+            let _ = run(mut s, mut e, lanes, 12)
+        }
+        dial(60)
+        send_all(mut s, [.Undo])
+        // More of it was on the way, and none of it comes after the undo.
+        let _ = run(mut s, mut e, lanes, 60)
+        assert s.song == p && s.taken_back.is_empty() && e.project.params == p.params && e.eff[m] == 0.0
+        // Back down to where the knob is, and it is picked up again.
+        dial(0)
+        dial(1)
+        let _ = run(mut s, mut e, lanes, 24)
+        dial(40)
+        let _ = run(mut s, mut e, lanes, 24)
+        assert s.steered == [m]
+        // A drag of the same knob wins, and is its own step.
+        send_all(mut s, [.KnobDown(m), .DragTo(40.0)])
+        let by_hand = s.song.params[m]
+        dial(127)
+        let _ = run(mut s, mut e, lanes, 48)
+        assert s.song.params[m] == by_hand && s.steered.is_empty()
+        send_all(mut s, [.Release])
+        let _ = run(mut s, mut e, lanes, 600)
+        assert s.song.params[m] == by_hand && e.project.params == s.song.params && e.eff[m] == by_hand
+        send_all(mut s, [.Undo])
+        assert (s.song.params[m] - 40.0 / 127.0).abs() < 0.0001
+        send_all(mut s, [.Undo])
+        assert s.song == p
+        lanes.close()
+    }
+}
+
+test "a controller and a drag of another knob at the same time undo apart" {
+    provide { device.Sys, std.sys.MemFs } {
+        let (p, m) = learned()
+        let pan = engine.param(0, 0, 1)
+        let s = State.new(p.clone(), "two.osso")
+        let e = engine.Engine.new(p)
+        let lanes = engine.Lanes.new(p)
+        while device.Sys.turn_pop() != 0 {}
+        dial(0)
+        let _ = run(mut s, mut e, lanes, 12)
+        send_all(mut s, [.KnobDown(pan)])
+        for i in 1..40u64 {
+            dial(i)
+            send_all(mut s, [.DragTo(i.to_f32())])
+            let _ = run(mut s, mut e, lanes, 12)
+        }
+        // The controller rests while the drag goes on.
+        let _ = run(mut s, mut e, lanes, 600)
+        send_all(mut s, [.DragTo(60.0), .Release])
+        let _ = run(mut s, mut e, lanes, 24)
+        let both = s.song.clone()
+        assert both.params[m] > 0.3 && both.params[pan] > 0.8 && e.project.params == both.params
+        send_all(mut s, [.Undo])
+        assert s.song.params[pan] == p.params[pan] && s.song.params[m] == both.params[m]
+        send_all(mut s, [.Undo])
+        assert s.song == p && !s.can_undo()
+        lanes.close()
+    }
+}

@@ -10,7 +10,7 @@ pub const LIMIT: u64 = 320
 const SETTINGS: u64 = 321
 
 pub fn Project.init_session(mut p: Project) {
-    p.version = 15
+    p.version = 16
     p.order.clear()
     for t in 0..TRACKS { p.order.push(t) }
     p.settings = Vec.filled(SETTINGS, 0)
@@ -98,6 +98,8 @@ pub fn Project.duplicate(p: Project, src: u64, t: u64) -> Option<Vec<Cmd>> {
     if src >= TRACKS || t >= TRACKS || !p.used(src) || p.used(t) { return .None }
     let out: Vec<Cmd> = [.Sample { t, v: p.samples[src] }, .Mute { t, on: p.mute[src] }, .Solo { t, on: p.solo[src] }, .Setting { i: ROUTE + t, v: p.settings[ROUTE + src] }, .Setting { i: LABEL + t, v: 0 }]
     out.append_copy(p.recut(t, p.cuts[src]))
+    // One controller moves one knob, so the copy has none.
+    out.append_copy(p.unlearn_strip(t))
     let free: Vec<u64> = []
     for i in 0..REGIONS {
         let r = p.regions[i]
@@ -133,10 +135,19 @@ pub fn Project.duplicate(p: Project, src: u64, t: u64) -> Option<Vec<Cmd>> {
         if slot >= 2 {
             out.push(.Branch { strip: t, slot, v: p.branch_of(src, slot) })
             out.push(.Group { strip: t, slot, v: p.group_of(src, slot) })
+            out.append_copy(p.copy_reaches(t, slot, src, slot))
         }
         for k in 0..KNOBS {
             let a = param(src, slot, k)
             let b = param(t, slot, k)
+            out.push(.Param { p: b, v: p.params[a] })
+            out.append_copy(p.relane(b, p.lanes[a]))
+            for m in 0..MODS { out.push(.Depth { m, p: b, v: p.depth[m * PARAMS + a] }) }
+        }
+    }
+    for g in 1..GROUPS + 1 {
+        for k in 0..MACROS {
+            let (a, b) = (macro(src, g, k), macro(t, g, k))
             out.push(.Param { p: b, v: p.params[a] })
             out.append_copy(p.relane(b, p.lanes[a]))
             for m in 0..MODS { out.push(.Depth { m, p: b, v: p.depth[m * PARAMS + a] }) }

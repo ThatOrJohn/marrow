@@ -28,10 +28,10 @@ To begin a starter task, read the item below, the [architecture notes](ARCHITECT
 
 | Inspired by | Works now | Biggest gap |
 |---|---|---|
-| Reason | One instrument and twelve effects per track, in a chain that can split into four branches | Splits inside splits, and knobs that turn several others |
+| Reason | One instrument and twelve effects per track, in a chain that can split into four branches. Groups have macros, knobs that turn several others | Splits inside splits |
 | Logic | 256-bar timeline, mute, solo, sends, buses with racks, sidechain, limiter, master strip, metronome, MIDI keyboards, automation, audio tracks | Comping takes, more than two buses |
-| FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler | Sliced audio |
-| Bitwig | Four song-wide modulators that can move any knob, three inside each device, and a Live grid that launches patterns, audio and scenes | Modulation per voice, knobs on a MIDI controller |
+| FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler that slices drum loops | Slices with effects of their own |
+| Bitwig | Four song-wide modulators that can move any knob, three inside each device, and a Live grid that launches patterns, audio and scenes. MIDI controllers can learn to move any knob | Modulation per voice |
 
 Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automation lane, 4/4 only, a minimum window size, and macOS on Apple Silicon only.
 
@@ -46,7 +46,15 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 
 **Done when** you can chop a drum loop, rearrange it, change the tempo, and have it reopen and bounce the same, and when a track on a bus with effects can be exported on its own.
 
-Knobs on a MIDI controller and knobs on a group come after this, together.
+### 0.19.0: turn real knobs
+
+- **[Core]** Macros: four knobs on a group that each turn several of its effects' knobs. The [architecture notes](ARCHITECTURE.md#macros) have the design. The song and preset formats change. Built on 2026-12-29. Still to do: follow the steps for macros in the README, listen to the results, Space Lead's macro included, and try them with VoiceOver.
+- **[Core]** MIDI Learn: move a knob or slider on a controller to choose what it moves, and save that with the song. Built on 2026-12-29, and tested with simulated MIDI. Still to do: try it with a real controller, and with VoiceOver.
+- **Save As** copies the open song and its sounds under a new name, and carries on in the copy. Built on 2026-12-29, and tried by hand through its dialog.
+
+**Done when** a controller moves a macro that turns two knobs in opposite directions, a recorded move of it plays back and bounces the same, and all of it survives saving and reopening.
+
+Left out: macros on a whole track, naming macros, knobs that send steps instead of positions, 14-bit controllers, lights or motors on a controller, and mappings shared between songs.
 
 ### First: an app to download
 

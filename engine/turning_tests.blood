@@ -1,0 +1,247 @@
+/// Knobs moved by a MIDI controller: picked up without a jump, heard at once, and edited by the window alone.
+namespace engine
+
+/// A track whose filter and drive are pushed opposite ways by the first macro of their group, which controller
+/// 21 on channel 1 has learned to move.
+priv fn steered() -> (Project, u64) {
+    let p = one_track(3)
+    for (slot, kind) in [(2u64, 1u64), (3, 2)] { for c in p.install(2, slot, kind) { p.apply(c) } }
+    for c in p.group_back(2, 3) { p.apply(c) }
+    p.apply(.MacroDepth { p: param(2, 2, 0), k: 0, v: 0.3 })
+    p.apply(.MacroDepth { p: param(2, 3, 0), k: 0, v: -0.3 })
+    let at = macro(2, 1, 0)
+    p.apply(.Param { p: at, v: 0.5 })
+    for c in p.learn(21, at) { p.apply(c) }
+    assert p.valid()
+    (p, at)
+}
+
+/// What a window does with what the engine hands over: `song` is its copy.
+priv fn answer(mut e: Engine, lanes: Lanes, mut song: Project) {
+    let said = e.taken.clone()
+    e.taken.clear()
+    for c in said {
+        let .Turn { p, v, rest } = c else { continue }
+        if !rest {
+            song.apply(.Param { p, v })
+            e.apply(lanes, .Param { p, v })
+        }
+        if v >= 0.0 { e.apply(lanes, c) }
+    }
+}
+
+test "a controller does nothing until it reaches the knob, then moves two knobs opposite ways without a jump" {
+    let (p, at) = steered()
+    let (cut, drive) = (param(2, 2, 0), param(2, 3, 0))
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let song = e.project.clone()
+    // Far below, and coming closer.
+    for x in [0u64, 10, 30, 60] {
+        e.turn(21, x)
+        let _ = render_n(mut e, lanes, BLOCK)
+        assert e.eff[at] == 0.5 && e.taken.is_empty()
+    }
+    let last = e.eff[at]
+    e.turn(21, 127)
+    for i in 0..200u64 {
+        let _ = render_n(mut e, lanes, BLOCK)
+        assert e.eff[at] >= last && e.eff[at] - last < 0.07
+        last = e.eff[at]
+        assert (e.eff[cut] - (p.params[cut] + 0.3 * last)).abs() < 0.0001 && (e.eff[drive] - (p.params[drive] - 0.3 * last)).abs() < 0.0001
+        if i % 12 == 0 { answer(mut e, lanes, mut song) }
+    }
+    assert last == 1.0 && song.params[at] == 1.0 && e.project == song && e.grips.len() == 1
+    // It lets go after half a second, and stays where it was put.
+    for _ in 0..80u64 {
+        let _ = render_n(mut e, lanes, BLOCK * 12)
+        answer(mut e, lanes, mut song)
+    }
+    assert e.grips.is_empty() && e.eff[at] == 1.0 && e.project == song
+    // Nobody else moved it, so the next move takes hold at once, however far it goes.
+    e.turn(21, 100)
+    assert e.grips.len() == 1
+    // Other controllers, and this one on another channel, do nothing.
+    let q = Engine.new(p)
+    for cc in [20u64, 22, CONTROLS + 21, 64, LEARNABLE] { for x in 0..128u64 { q.turn(cc, x) } }
+    assert q.grips.is_empty()
+    lanes.close()
+}
+
+/// A number below `n`, the same ones in every run.
+priv fn dice(mut seed: u64, n: u64) -> u64 {
+    seed = (seed * 48271) % 2147483647
+    (seed >> 4) % n
+}
+
+test "both copies of the song end up the same after any moves, with a slow window and edits in between" {
+    let p = steered().0
+    let keys: [u64; 4] = [param(2, 2, 0), param(2, 3, 1), param(2, 0, 0), param(MASTER, 0, 4)]
+    for i in 0..4u64 { for c in p.learn(30 + i, keys[i]) { p.apply(c) } }
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let song = e.project.clone()
+    let seed: u64 = 7
+    let spots: [u64; 5] = [64; 5]
+    for i in 0..4000u64 {
+        let which = dice(mut seed, 5)
+        if dice(mut seed, 3) > 0 {
+            spots[which] = std.num.min(spots[which] + dice(mut seed, 9), 131) - std.num.min(4, spots[which])
+            e.turn(if which == 4 { 21 } else { 30 + which }, std.num.min(spots[which], 127))
+        }
+        let _ = render_n(mut e, lanes, BLOCK)
+        assert e.taken.len() <= GRIPS * 2
+        if dice(mut seed, 20) == 0 { answer(mut e, lanes, mut song) }
+        if dice(mut seed, 200) == 0 {
+            let c: Cmd = .Param { p: keys[dice(mut seed, 4)], v: 0.4 }
+            song.apply(c)
+            e.apply(lanes, c)
+        }
+    }
+    for _ in 0..200u64 {
+        let _ = render_n(mut e, lanes, BLOCK * 12)
+        answer(mut e, lanes, mut song)
+    }
+    assert e.grips.is_empty() && e.project == song
+    // One of these is pushed by the macro too, so ask an engine that never had a controller.
+    let fresh = Engine.new(song)
+    for k in keys { assert e.eff[k] == fresh.eff[k] }
+    lanes.close()
+}
+
+test "a window that doesn't answer is asked again, and one that wants the knob gets it" {
+    let (p, at) = steered()
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    e.turn(21, 64)
+    e.turn(21, 90)
+    let _ = render_n(mut e, lanes, 48000 * 3)
+    // The same thing about once a second, not once a block.
+    assert e.taken.len() >= 2 && e.taken.len() <= 4 && e.taken[0] == .Turn { p: at, v: 90.0 / 127.0, rest: false }
+    e.taken.clear()
+    e.apply(lanes, .Turn { p: at, v: -1.0, rest: true })
+    assert e.grips.is_empty() && e.taken == [.Turn { p: at, v: -1.0, rest: true }]
+    // Not while a hand on the screen has it.
+    e.apply(lanes, .Touch { p: at, write: false })
+    e.turn(21, 64)
+    assert e.grips.is_empty()
+    e.apply(lanes, .Untouch)
+    e.turn(21, 63)
+    assert e.grips.len() == 1
+    // Taking the group apart takes the macro away, controller and all.
+    for c in p.ungroup(2, 2) { e.apply(lanes, c) }
+    let _ = render_n(mut e, lanes, BLOCK)
+    assert e.grips.is_empty()
+    lanes.close()
+}
+
+test "a controller's move is recorded as it was heard, from where the knob was" {
+    let (p, at) = steered()
+    p.apply(.Note { at: clip_slot(2, 0), n: Note { start: 0, len: BAR, pitch: 60, vel: 110 } })
+    for bar in 0..2u64 { p.apply(.Clip { t: 2, bar, v: 1 }) }
+    // Slow, so that a block is less than a tick.
+    p.apply(.Tempo(40.0))
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let song = e.project.clone()
+    e.apply(lanes, .Play(true))
+    let _ = render_n(mut e, lanes, 48000)
+    let heard: Vec<f32> = []
+    let points: Vec<Point> = []
+    let ends: u64 = 0
+    for i in 0..3000u64 {
+        if i < 750 && i % 8 == 0 { e.turn(21, 64 + i / 12) }
+        // The window says to record it some 16 ms after it starts.
+        if i == 12 { e.apply(lanes, .Touch { p: at, write: true }) }
+        if i == 2000 { e.apply(lanes, .Untouch) }
+        let _ = render_n(mut e, lanes, BLOCK)
+        heard.push(e.eff[at])
+        for c in e.taken {
+            if c is .Point { at: when, v, .. } { points.push(Point { at: when, v }) }
+            if c is .Untouch { ends += 1 }
+        }
+        if i % 12 == 0 { answer(mut e, lanes, mut song) } else { e.taken.retain { c => c is .Turn { .. } } }
+    }
+    assert ends == 1
+    assert points.len() < 60
+    assert (points[0].value() - 0.5).abs() < 0.0001
+    for x in points { song.apply(.Point { p: at, at: x.at, v: x.v }) }
+    assert song.valid()
+    let again = Engine.new(song)
+    let lanes2 = Lanes.new(song)
+    again.apply(lanes2, .Play(true))
+    let live = render_n(mut again, lanes2, 48000)
+    for i in 0..3000u64 {
+        live.append_copy(render_n(mut again, lanes2, BLOCK))
+        assert (again.eff[at] - heard[i]).abs() < 0.02
+    }
+    let buf = bounce(song)
+    assert live.view_of() == buf.samples[0..live.len()] && buf.samples != bounce(p).samples
+    lanes.close()
+    lanes2.close()
+}
+
+test "a controller never makes the engine allocate" {
+    let (p, at) = steered()
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let out: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    e.render(lanes, mut out)
+    let before = std.perf.heap_allocs()
+    for i in 0..3000u64 {
+        e.turn(21, i % 128)
+        e.render(lanes, mut out)
+        if i % 9 == 0 {
+            e.taken.clear()
+            e.apply(lanes, .Turn { p: at, v: 0.5, rest: i % 2 == 0 })
+        }
+    }
+    assert std.perf.heap_allocs() == before
+    lanes.close()
+}
+
+test "while it listens, the first controller that really moves is told to the window, and none moves a knob" {
+    let (p, at) = steered()
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let cut = param(2, 2, 0)
+    // One that has been heard of before, and is where its knob is.
+    e.turn(21, 64)
+    e.turn(21, 63)
+    for i in 0..100u64 { let _ = render_n(mut e, lanes, BLOCK * 12); if i % 4 == 0 { let song = p.clone(); answer(mut e, lanes, mut song) } }
+    assert e.grips.is_empty()
+    let c = Cmd.Listen(cut + 1)
+    assert Cmd.decode(c.encode()) == .Some(c) && p.inverse(c) is .None
+    e.apply(lanes, c)
+    // The first word of one that is new says only where it is, and a slider at rest can flicker by a step or two.
+    e.turn(40, 90)
+    for i in 0..20u64 { e.turn(41, 50 + i % 3) }
+    e.turn(64, 127)
+    assert e.taken.is_empty()
+    e.turn(21, 90)
+    e.turn(21, 100)
+    e.turn(40, 20)
+    let _ = render_n(mut e, lanes, BLOCK * 4)
+    assert e.taken == [.Learn { cc: 21, v: cut + 1 }] && e.grips.is_empty() && e.project.learned[21] == at + 1
+    // The window makes the edit. The controller has to reach the knob, which is at 0.6.
+    e.taken.clear()
+    for x in p.learn(21, cut) { e.apply(lanes, x) }
+    e.apply(lanes, .Listen(0))
+    e.turn(21, 110)
+    assert e.grips.is_empty()
+    e.turn(21, 60)
+    assert e.grips.len() == 1 && e.grips[0].p == cut
+    // A button goes from one end to the other. Nothing is told twice, or after it stopped.
+    let q = Engine.new(p)
+    q.apply(lanes, .Listen(cut + 1))
+    q.turn(30, 127)
+    q.turn(30, 0)
+    q.turn(30, 127)
+    assert q.taken == [.Learn { cc: 30, v: cut + 1 }]
+    q.taken.clear()
+    q.apply(lanes, .Listen(cut + 1))
+    q.apply(lanes, .Listen(0))
+    q.turn(30, 0)
+    assert q.taken.is_empty()
+    lanes.close()
+}

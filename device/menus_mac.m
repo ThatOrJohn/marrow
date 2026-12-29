@@ -14,15 +14,19 @@ static NSArray<NSMenu *> *menus;
 @end
 static OssoActions *actions;
 
-static NSMenu *makeMenu(NSString *title, NSInteger position, NSArray *items) {
-    NSMenu *m = [[NSMenu alloc] initWithTitle:title];
-    m.autoenablesItems = NO;
+static void fillMenu(NSMenu *m, NSArray *items) {
     for (NSArray *spec in items) {
         if (!spec.count) { [m addItem:NSMenuItem.separatorItem]; continue; }
         NSMenuItem *item = [m addItemWithTitle:spec[1] action:@selector(choose:) keyEquivalent:spec.count > 2 ? spec[2] : @""];
         item.target = actions;
         item.tag = [spec[0] integerValue];
     }
+}
+
+static NSMenu *makeMenu(NSString *title, NSInteger position, NSArray *items) {
+    NSMenu *m = [[NSMenu alloc] initWithTitle:title];
+    m.autoenablesItems = NO;
+    fillMenu(m, items);
     NSMenuItem *root = [NSApp.mainMenu insertItemWithTitle:title action:nil keyEquivalent:@"" atIndex:position];
     root.submenu = m;
     return m;
@@ -34,7 +38,7 @@ uint32_t daw_menu_next(uint32_t flags) {
         actions = [OssoActions new];
         pending = [NSMutableArray new];
         NSMenu *file = makeMenu(@"File", 1, @[
-            @[@1,@"New Song…",@"n"], @[@2,@"Open…",@"o"], @[@3,@"Save",@"s"], @[],
+            @[@1,@"New Song…",@"n"], @[@2,@"Open…",@"o"], @[@3,@"Save",@"s"], @[@8,@"Save As…",@"S"], @[],
             @[@4,@"Export WAV…",@"e"], @[@5,@"Export Stems…"], @[@7,@"Export Tracks Before Buses…"], @[@6,@"Export MIDI…"]]);
         tracks = makeMenu(@"Track", 3, @[
             @[@10,@"New Track…",@"t"], @[@11,@"Rename Track…",@"r"], @[@12,@"Duplicate Track",@"d"],
@@ -50,7 +54,7 @@ uint32_t daw_menu_next(uint32_t flags) {
         NSMenu *mix = makeMenu(@"Mix", 5, @[
             @[@31,@"Bus A Level…"], @[@32,@"Bus B Level…"], @[@36,@"Turn Limiter On or Off"], @[],
             @[@33,@"Master Audio Unit…"],
-            @[@34,@"Bypass Master Audio Unit"], @[@35,@"Remove Master Audio Unit"]]);
+            @[@34,@"Bypass Master Audio Unit"], @[@35,@"Remove Master Audio Unit"], @[], @[@52,@"Learned MIDI Controllers…"]]);
         menus = @[file, tracks, arrange, mix];
     }
     for (NSMenu *m in menus) for (NSMenuItem *i in m.itemArray) {
@@ -70,6 +74,16 @@ void daw_track_menu(void) {
         item.keyEquivalent = @"";
         if (!item.isSeparatorItem && item.tag != 10 && item.tag != 12) item.enabled = YES;
     }
+    [popup popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
+}
+
+// The menu of a knob, which a controller has `learned` or not.
+void daw_knob_menu(uint32_t learned) {
+    if (!actions) return;
+    NSMenu *popup = [[NSMenu alloc] initWithTitle:@"Knob"];
+    popup.autoenablesItems = NO;
+    fillMenu(popup, @[@[@50,@"Learn MIDI Controller"], @[@51,@"Forget MIDI Controller"], @[], @[@52,@"Show Learned Controllers"]]);
+    popup.itemArray[1].enabled = learned != 0;
     [popup popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
 }
 

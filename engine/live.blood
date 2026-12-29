@@ -114,7 +114,7 @@ pub fn Project.performance(p: Project, events: [Cmd], first: u64, bars: u64) -> 
     let clock = p.clone()
     for k in 0..LANES {
         if p.lanes[k].is_empty() { continue }
-        let t = std.num.min(k / (SLOTS * KNOBS), MASTER)
+        let t = std.num.min(strip_of(k), MASTER)
         if !changed[t] { continue }
         let base = if k == TEMPO { tempo_value(p.tempo) } else { p.params[k] }
         let lane = copied_lane(p.lanes[k], base, order[t * BARS..(t + 1) * BARS], bars)
