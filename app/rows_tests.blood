@@ -222,3 +222,38 @@ test "a MIDI file is written from the window, which says what it left out" {
         while device.Sys.cmd_pop() != 0 {}
     }
 }
+
+test "one press anywhere on a track's row chooses it, apart from M and S" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "rows.osso")
+        let w = ui.Scene.open<Msg>(4096u64, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let missed: u64 = 0
+        for strip in [1u64, engine.MASTER] {
+            for n in 0..26u64 {
+                // Every part of the row but its buttons, and last the M button.
+                let on_mute = n == 25
+                if on_mute && strip == engine.MASTER { continue }
+                s.track = 0
+                w.invalidate()
+                let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+                let row = ui.key("root").child("middle").child("tracks").child("t$strip").child("strip")
+                let .Some(i) = w.slab.shown.find(if on_mute { row.child("mute") } else { row }) else { assert false; return }
+                let b = w.slab.shown.presented[i]
+                let x = b.x + b.w * (if on_mute { 0.5 } else { [0.04f32, 0.12, 0.3, 0.45, 0.6][n % 5] })
+                let y = b.y + b.h * (if on_mute { 0.5 } else { [0.1f32, 0.3, 0.5, 0.7, 0.9][n / 5] })
+                w.input_with(mut s, .Move { x, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+                w.input_with(mut s, .Down { x, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+                // While a song plays, the meters move and the pointer slips a little before the release.
+                s.tel[engine.TEL_PEAK + strip] = 0.1 + n.to_f32() / 40.0
+                w.invalidate()
+                let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+                w.input_with(mut s, .Move { x: x + 1.5, y: y + 1.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+                w.input_with(mut s, .Up { x: x + 1.5, y: y + 1.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+                if on_mute { assert s.song.mute[1] && s.track == 0 } else if s.track != strip { missed += 1 }
+            }
+        }
+        assert missed == 0
+    }
+}
