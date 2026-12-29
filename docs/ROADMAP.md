@@ -61,7 +61,9 @@ Left out: macros on a whole track, naming macros, knobs that send steps instead 
 - Every control has help in Quick Help, and a test keeps it so. Built on 2026-12-29.
 - Lessons on slicing a loop and on macros, with room for more in Learn. Built on 2026-12-29, followed by hand and listened to.
 - **Start over** in Learn puts a lesson's practice song in the Trash and begins again with a new one. Built on 2026-12-29, and tried by hand.
-- The main feature isn't chosen yet. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md) suggests audio that follows the tempo, and comping takes.
+- **[Core]** Audio clips that follow the song's tempo and keep their pitch. The [plan](TEMPO-AUDIO.md) has the design and the order of work. The song format changes. Not built yet. Combining takes comes after it.
+
+**Done when** a loop and a recorded take both stay on the beat through a tempo change and a tempo ramp, at their own pitch, in Song and on Live pads, and the song reopens and bounces the same.
 
 ### First: an app to download
 
