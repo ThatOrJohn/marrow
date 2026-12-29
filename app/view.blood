@@ -173,6 +173,7 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, color: u32) {
     let rgb = if out { 0x4A536B } else { color }
     let value = s.reads(p)
     let has_lane = !s.song.lanes[p].is_empty()
+    let mapped = s.song.controller_of(p) is .Some(_) || s.teaching == .Some(p)
     let label = v.style(words(11.0, ui.FACE_MEDIUM, if out { 0x6B7590 } else if s.armed is .Some(_) { TEXT } else { DIM }))
     let number = v.style(words(11.0, ui.FACE_TABULAR_MONO, if s.armed is .Some(x) { if can_reach(s.song, x, p) { source_ink(x) } else { DIM } } else { rgb }))
     let aim = v.style(if s.aims_at(.KnobDown(p)) { ui.Style { border_w: 2.0, border: .Some(ink(AIM)), radius: 6.0, pad: ui.Insets.xy(0.0, 2.0) } } else { ui.Style {} })
@@ -200,6 +201,8 @@ priv fn knob(mut v: ui.View<Msg>, s: State, p: u64, name: str, color: u32) {
             }
             // A mark in the gap at the bottom: this knob has a lane.
             if has_lane { c.line(ui.canvas.Pt.new(19.0, 37.0), ui.canvas.Pt.new(25.0, 37.0), ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) }) }
+            // And one beside the dial: a MIDI controller moves it.
+            if mapped { c.arc(ui.canvas.Pt.new(40.5, 4.0), 1.5, 0.0, 6.283, ui.canvas.StrokeStyle { width: 3.0, ink: ink(NEWS_INK) }) }
             // Each modulator that reaches this control draws its range outside the dial, and a dot
             // where it has pushed the value right now.
             let live = value
@@ -231,6 +234,8 @@ fn knob_control(mut v: ui.View<Msg>, s: State, p: u64, key: str) {
     v.describe(0, knob_speech(s, p))
     v.on_key(.Space, NONE, .TogglePlay)
     v.on_key(.Escape, NONE, .LeaveKnob)
+    v.on_key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .Teach(p))
+    v.on_input { move ev => if ev.kind is .Down { button: .Right, .. } { .Send(.KnobMenu(p)) } else { .Pass } }
     for fine in [false, true] {
         let mods = ui.Mods { opt: fine }
         let step: i32 = if fine { 1 } else { 5 }
@@ -1607,6 +1612,15 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         show_songs(mut v, s)
         return
     }
+    if s.listing {
+        v.key(.Escape, NONE, .ShowLearned)
+        v.key(.Enter, NONE, .ShowLearned)
+        v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .ShowLearned)
+        v.key(.Char { ch: 'z' }, ui.Mods { cmd: true }, .Undo)
+        v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
+        learned_screen(mut v, s)
+        return
+    }
     let root = v.style(ui.Style { bg: .Some(ink(BG)), pad: ui.Insets.all(14.0) })
     // Five gaps give the expanded footer 35 extra points without shrinking any editor.
     v.col("root", ui.Box { h: .Fill, gap: if s.quick_help { 4.0 } else { 11.0 }, style: root }) { mut v =>
@@ -1714,6 +1728,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'n' }, cmd, .NewSong)
         v.key(.Char { ch: 'o' }, cmd, .OpenSong)
         v.key(.Char { ch: 'e' }, cmd, .Export)
+        v.key(.Char { ch: 'k' }, cmd, .ShowLearned)
         for n in 0..engine.PATTERNS { v.key(.Char { ch: '1' + n.to_u32() }, NONE, if s.page == .Live { .Fire { t: engine.MASTER, v: n + 1 } } else { .Pattern(n) }) }
         let keys: [u8] = PLAY_KEYS
         for i in 0..keys.len() { v.key(.Char { ch: keys[i].to_u32() }, NONE, .Hit(i)) }
@@ -1739,7 +1754,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if s.lesson is .Some(l) { lesson_strip(mut v, s, l) } else { modulators(mut v, s) }
+        if s.teaching is .Some(p) { teach_row(mut v, s, p) } else if s.lesson is .Some(l) { lesson_strip(mut v, s, l) } else { modulators(mut v, s) }
         path(mut v, s)
         rack(mut v, s)
         let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
@@ -1785,7 +1800,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 /// How a notice looks on the pages that have a place of their own for it.
-priv fn loud_words(mut v: ui.View<Msg>, s: State) -> ui.StyleId { v.style(words(13.0, ui.FACE_SEMIBOLD, if s.warned { WARN_INK } else { NEWS_INK })) }
+fn loud_words(mut v: ui.View<Msg>, s: State) -> ui.StyleId { v.style(words(13.0, ui.FACE_SEMIBOLD, if s.warned { WARN_INK } else { NEWS_INK })) }
 
 /// How a notice settles after it comes in: it swings past its place a few times.
 const WIGGLE: motion.Token = motion.Token { enter: motion.Spring { duration: 0.55, bounce: 0.72 }, exit: motion.Spring { duration: 0.55, bounce: 0.72 } }

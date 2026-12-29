@@ -199,3 +199,49 @@ test "a controller never makes the engine allocate" {
     assert std.perf.heap_allocs() == before
     lanes.close()
 }
+
+test "while it listens, the first controller that really moves is told to the window, and none moves a knob" {
+    let (p, at) = steered()
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let cut = param(2, 2, 0)
+    // One that has been heard of before, and is where its knob is.
+    e.turn(21, 64)
+    e.turn(21, 63)
+    for i in 0..100u64 { let _ = render_n(mut e, lanes, BLOCK * 12); if i % 4 == 0 { let song = p.clone(); answer(mut e, lanes, mut song) } }
+    assert e.grips.is_empty()
+    let c = Cmd.Listen(cut + 1)
+    assert Cmd.decode(c.encode()) == .Some(c) && p.inverse(c) is .None
+    e.apply(lanes, c)
+    // The first word of one that is new says only where it is, and a slider at rest can flicker by a step or two.
+    e.turn(40, 90)
+    for i in 0..20u64 { e.turn(41, 50 + i % 3) }
+    e.turn(64, 127)
+    assert e.taken.is_empty()
+    e.turn(21, 90)
+    e.turn(21, 100)
+    e.turn(40, 20)
+    let _ = render_n(mut e, lanes, BLOCK * 4)
+    assert e.taken == [.Learn { cc: 21, v: cut + 1 }] && e.grips.is_empty() && e.project.learned[21] == at + 1
+    // The window makes the edit. The controller has to reach the knob, which is at 0.6.
+    e.taken.clear()
+    for x in p.learn(21, cut) { e.apply(lanes, x) }
+    e.apply(lanes, .Listen(0))
+    e.turn(21, 110)
+    assert e.grips.is_empty()
+    e.turn(21, 60)
+    assert e.grips.len() == 1 && e.grips[0].p == cut
+    // A button goes from one end to the other. Nothing is told twice, or after it stopped.
+    let q = Engine.new(p)
+    q.apply(lanes, .Listen(cut + 1))
+    q.turn(30, 127)
+    q.turn(30, 0)
+    q.turn(30, 127)
+    assert q.taken == [.Learn { cc: 30, v: cut + 1 }]
+    q.taken.clear()
+    q.apply(lanes, .Listen(cut + 1))
+    q.apply(lanes, .Listen(0))
+    q.turn(30, 0)
+    assert q.taken.is_empty()
+    lanes.close()
+}

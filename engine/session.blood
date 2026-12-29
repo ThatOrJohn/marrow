@@ -98,6 +98,8 @@ pub fn Project.duplicate(p: Project, src: u64, t: u64) -> Option<Vec<Cmd>> {
     if src >= TRACKS || t >= TRACKS || !p.used(src) || p.used(t) { return .None }
     let out: Vec<Cmd> = [.Sample { t, v: p.samples[src] }, .Mute { t, on: p.mute[src] }, .Solo { t, on: p.solo[src] }, .Setting { i: ROUTE + t, v: p.settings[ROUTE + src] }, .Setting { i: LABEL + t, v: 0 }]
     out.append_copy(p.recut(t, p.cuts[src]))
+    // One controller moves one knob, so the copy has none.
+    out.append_copy(p.unlearn_strip(t))
     let free: Vec<u64> = []
     for i in 0..REGIONS {
         let r = p.regions[i]

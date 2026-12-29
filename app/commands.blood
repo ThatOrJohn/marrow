@@ -2,7 +2,7 @@ namespace app
 
 /// Resolve menu commands against the selection when the window handles them.
 fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
-    let active = !s.asking && !s.songs && s.naming is .None && s.export is .None
+    let active = !s.asking && !s.songs && s.naming is .None && !s.listing && s.export is .None
     let flags: u32 = (if active { 1 } else { 0 }) + (if s.track < engine.MASTER { 2 } else { 0 }) + (if s.free_track() is .Some(_) { 4 } else { 0 })
     match device.Sys.menu_next(flags) {
         0 => .None
@@ -15,6 +15,9 @@ fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
         7 => .Some(.TracksAlone)
         8 => .Some(.SaveAs)
         10 => .Some(.Ask(.NewTrack))
+        50 => .Some(.Teach(s.menu_knob))
+        51 => .Some(.Forget(s.menu_knob))
+        52 => .Some(.ShowLearned)
         18 => if s.track < engine.MASTER { .Some(.RemoveTrack) } else { .None }
         n => .Some(.Command(n.to_u64()))
     }

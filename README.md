@@ -442,7 +442,7 @@ A copy takes the place of whatever was in the stretch it lands on. Lanes play in
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
-blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big", "wide" or "notice" for a subset
+blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big", "wide", "notice" or "midi" for a subset
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.

@@ -117,7 +117,7 @@ fn Project.reset_macros(p: Project, strip: u64, group: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
     for k in 0..MACROS {
         let at = macro(strip, group, k)
-        let moved = p.params[at] != 0.0 || !p.lanes[at].is_empty()
+        let moved = p.params[at] != 0.0 || !p.lanes[at].is_empty() || p.controller_of(at) is .Some(_)
         for m in 0..MODS { if p.depth[m * PARAMS + at] != 0.0 { moved = true } }
         if moved { out.append_copy(p.reset(at, 0.0)) }
     }
@@ -150,6 +150,32 @@ pub fn Project.learn(p: Project, cc: u64, at: u64) -> Vec<Cmd> {
     if !can_learn(cc) || at >= PARAMS { return [] }
     let out = p.unlearn(at)
     out.push(.Learn { cc, v: at + 1 })
+    out
+}
+
+/// The controller that moves control `at`.
+@budget(max_heap_allocs: 0)
+pub fn Project.controller_of(p: Project, at: u64) -> Option<u64> {
+    for cc in 0..LEARNABLE { if p.learned[cc] == at + 1 { return .Some(cc) } }
+    .None
+}
+
+/// The edits after which no controller moves anything on a strip.
+fn Project.unlearn_strip(p: Project, strip: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for cc in 0..LEARNABLE { if p.learned[cc] > 0 && strip_of(p.learned[cc] - 1) == strip { out.push(.Learn { cc, v: 0 }) } }
+    out
+}
+
+/// The edits that make the controllers of slot `from`'s knobs move those in slot `to`, and nothing else move them.
+fn Project.move_learned(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    let (a, b) = (param(strip, from, 0), param(strip, to, 0))
+    for cc in 0..LEARNABLE {
+        let v = p.learned[cc]
+        if v > b && v <= b + KNOBS { out.push(.Learn { cc, v: 0 }) }
+        if v > a && v <= a + KNOBS { out.push(.Learn { cc, v: v - a + b }) }
+    }
     out
 }
 

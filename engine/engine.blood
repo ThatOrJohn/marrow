@@ -260,6 +260,11 @@ pub struct Engine {
     /// The knobs that MIDI controllers hold, and where each controller last was, or -1 if it hasn't moved yet.
     grips: Vec<Grip>
     wheels: Vec<f32>
+    /// The control that waits for a controller, plus one, or 0. Where each controller was when that began, and
+    /// whether the window has been told of one.
+    listening: u64 = 0
+    rests: Vec<f32>
+    picked: bool = false
     /// Where the hand was last seen, or -1 before the first look, with what value, and when that changed.
     priv seen: f64 = -1.0
     priv hand: f32 = 0.0
@@ -331,6 +336,7 @@ pub fn Engine.new(project: Project) -> Engine {
         sweep: Sweep.new(0.0, 0.0)
         grips: Vec.with_capacity(GRIPS)
         wheels: Vec.filled(LEARNABLE, -1.0)
+        rests: Vec.filled(LEARNABLE, -1.0)
         eff: project.params.clone()
         delay: Repeats.new()
         reverb: audio.HouseholderFdnReverb.new(2.0, 12.0, 0.45)
@@ -475,6 +481,7 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             e.touched = PARAMS
         }
         .Turn { p, v, rest } => e.answered(p, v, rest)
+        .Listen(v) => e.listen(v)
         .Device { strip, slot, kind } => {
             if device_fits(strip, slot, kind) && slot > 0 {
                 if slot == 1 { e.clear_out(strip) }

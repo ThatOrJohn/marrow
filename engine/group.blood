@@ -112,6 +112,15 @@ fn Project.regroup(p: Project, strip: u64, mut cmds: Vec<Cmd>) {
         }
         if was && !is { cmds.append_copy(p.reset_macros(strip, g)) }
     }
+    keep_moved(mut cmds)
+}
+
+/// A controller goes along with a knob that moves to another slot, although the slot it leaves is cleared.
+fn keep_moved(mut cmds: Vec<Cmd>) {
+    let moved: Vec<u64> = []
+    for c in cmds { if c is .Learn { cc, v } { if v > 0 { moved.push(cc) } } }
+    if moved.is_empty() { return }
+    cmds.retain { c => if c is .Learn { cc, v } { v > 0 || !moved.contains(cc) } else { true } }
 }
 
 /// The edits that put `slot` in one group with the effect before it, and with whatever either of them is

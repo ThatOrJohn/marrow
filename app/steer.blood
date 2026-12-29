@@ -11,7 +11,7 @@ fn steer(mut s: State, p: u64, v: f32, rest: bool) needs { device.Sys } {
     }
     if s.taken_back.contains(p) { return }
     let held = if s.gesture is .Knob { p: hand, .. } { hand == p } else { false }
-    if held || !s.song.has_knob(p) {
+    if held || !s.song.has_knob(p) || s.song.controller_of(p) is .None {
         take_back(mut s, p)
         return
     }

@@ -16,6 +16,8 @@ const PATIENCE: u64 = 48000
 const EASE: f32 = 0.12
 /// A little more than one step of a controller.
 const NEAR: f32 = 0.0085
+/// How far a controller has to move to be learned: some three steps, because one that nobody touches can flicker.
+const MEANT: f32 = 0.02
 
 /// A controller holding a knob.
 struct Grip {
@@ -38,10 +40,12 @@ struct Grip {
 /// Whether the song has something for control `at` to do: a device with that knob, or a group with that macro.
 @budget(max_heap_allocs: 0)
 pub fn Project.has_knob(p: Project, at: u64) -> bool {
-    if macro_at(at) is .Some((group, _)) { return p.find_group(strip_of(at), group) is .Some(_) }
-    if at >= RACK { return false }
-    let (strip, slot, k) = (strip_of(at), at / KNOBS % SLOTS, at % KNOBS)
+    if at >= PARAMS { return false }
+    let strip = strip_of(at)
+    // A track that was removed keeps its effects and their groups, for undo.
     if strip < TRACKS && !p.used(strip) { return false }
+    if macro_at(at) is .Some((group, _)) { return p.find_group(strip, group) is .Some(_) }
+    let (slot, k) = (at / KNOBS % SLOTS, at % KNOBS)
     if slot >= 2 && k == LEVEL { return p.branch_of(strip, slot) > 0 }
     knob_there(strip, slot, p.device(strip, slot), k)
 }
@@ -76,6 +80,10 @@ pub fn Engine.turn(mut e: Engine, cc: u64, at: u64) {
     let v = at.to_f32() / 127.0
     let was = e.wheels[cc]
     e.wheels[cc] = v
+    if e.listening > 0 {
+        e.hear_out(cc, v)
+        return
+    }
     if e.project.learned[cc] == 0 { return }
     let p = e.project.learned[cc] - 1
     for i in 0..e.grips.len() {
@@ -98,6 +106,24 @@ pub fn Engine.turn(mut e: Engine, cc: u64, at: u64) {
     let since = e.heard_spot(p)
     // The knob itself may be somewhere else than its lane, and then the window has to hear even of no move.
     e.grips.push(Grip { cc, p, now: from, goal: v, sent: e.project.params[p], from, since })
+}
+
+/// Starts to listen for a controller to move control `v - 1`, or stops with 0. Until then, controllers move nothing.
+@budget(max_heap_allocs: 0)
+fn Engine.listen(mut e: Engine, v: u64) {
+    e.listening = if v <= PARAMS { v } else { 0 }
+    e.picked = false
+    for cc in 0..LEARNABLE { e.rests[cc] = e.wheels[cc] }
+}
+
+/// Tells the window which controller moved, once, if that is what it is waiting for.
+@budget(max_heap_allocs: 0)
+priv fn Engine.hear_out(mut e: Engine, cc: u64, v: f32) {
+    // Where it was before is only known once it has moved.
+    if e.rests[cc] < 0.0 { e.rests[cc] = v }
+    if e.picked || (v - e.rests[cc]).abs() < MEANT || e.taken.len() == TAKEN { return }
+    e.taken.push(.Learn { cc, v: e.listening })
+    e.picked = true
 }
 
 @budget(max_heap_allocs: 0)

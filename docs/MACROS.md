@@ -1,6 +1,6 @@
 # Macros and MIDI Learn
 
-The plan for 0.19.0. Macros work. MIDI Learn isn't built yet. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for 0.19.0. Macros and MIDI Learn work, and what is left is under "Order of work". When that is done, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -27,6 +27,8 @@ New command: `MacroDepth { p, k, v }`. The macro itself moves by `Param`.
 
 - `Project.learned` has a place for each of 128 controllers on 16 channels, holding the slot it moves plus one, or 0. It is saved with the song. One controller moves one slot, and one slot has one controller. To move several knobs, use a macro.
 - New command: `Learn { cc, v }`, undone like any other.
+- While a knob waits to learn, `Listen` has the engine leave every knob alone. It answers with a `Learn` for the first controller that moves three steps or more, because one at rest can flicker. The window makes the edit.
+- `copy_slot` takes along what was learned, `reset` forgets it, and `regroup` settles which of the two counts for a knob that moved. A copy of a track learns nothing.
 - The pedal (64) and the messages from 120 up keep their meaning and can't be learned. Neither can bank select (0 and 32), or the messages that pick a parameter by number (6, 38 and 96 to 101).
 - `device_mac.c` lets controllers through to the engine thread, apart from the notes. It keeps only the latest position of each one, so there is no queue to fill up: nothing can cost a note-off, or lose where a knob ended up.
 - The engine plays the new position at once, over the top of its copy of the song, and tells the window with `Turn`. Only the window edits the song. Its edit comes back like any other, followed by its answer, and once the knob has rested the engine lets go. So both copies end the same, whatever else is edited meanwhile. See `engine/turning.blood` and `app/steer.blood`.
@@ -45,17 +47,12 @@ Presets become version 4. A preset of a group, or of a whole rack, carries its m
 1. Built on 2026-12-29: the format, in `engine/macros.blood`: macro slots, `macro_depth`, `learned`, both commands, version 16 and its conversion. The demo, and a version 15 song with groups, a tempo lane and automation, export to the same bytes as in 0.18.0.
 2. Built on 2026-12-29: macros in the engine, group edits and presets. `regroup` clears what a group leaves behind, so no edit to a rack can forget to.
 3. Built on 2026-12-29: macros in the window, in `app/macros.blood`. **Macros** on a group's tray shows them where the song's modulators are, and **Assign** works as it does there. Tested by pressing the real controls, once by mouse and once with only Tab, Enter and the arrow keys. Still to do: follow the steps for macros in the README, and listen, and try it with VoiceOver.
-4. Built on 2026-12-29: controllers through `device_mac.c` and the engine, with picking up, gliding and recording. Tested with simulated MIDI, from the message to the saved song. Nothing in the window can teach a controller yet, so it can't be tried by hand until step 5.
-5. **[Core]** **Learn** in the window, by mouse and by keyboard, and a list of what is learned. `Project.learn` and `Project.unlearn` make the edits, and `Engine.turn` already moves whatever is learned. What is missing:
-   - The window can't hear a controller that hasn't been learned. `Engine.turn` stops when `learned[cc]` is 0, so while the window waits to learn, the engine has to tell it which one moved.
-   - Right-clicking a knob does nothing yet. There has to be a way without the mouse too, and a way to cancel.
-   - After learning, the controller still has to reach the knob before it moves it. Say so, or it looks broken.
-   - What is learned has to follow a device that moves along the rack, and be forgotten when the device, its group or its track goes, in the same undo step. Look at `copy_slot`, `install`, `vacate`, `regroup` and `Project.duplicate`. A copy of a track learns nothing, because one controller moves one knob. Test it with racks edited at random, as the reaches are.
-   - `Project.has_knob` says whether a knob is there. The window and the engine both ignore a controller whose knob is gone.
+4. Built on 2026-12-29: controllers through `device_mac.c` and the engine, with picking up, gliding and recording. Tested with simulated MIDI, from the message to the saved song.
+5. Built on 2026-12-29: **Learn** in the window, in `app/teach.blood`. Right-click a knob, or Tab to it and press Cmd-K. A panel waits for a controller to move, and Escape cancels. Then a notice says where the controller has to be to take hold. Cmd-K anywhere else, or **Mix → Learned MIDI Controllers**, lists what was learned and forgets it. What was learned follows its device along the rack, and is forgotten with it. Tested with simulated MIDI and by pressing the real keys. The right-click menu can't be tested that way, so try it by hand.
 6. Quick Help and the README for Learn, and a starter sound that uses macros. Macros have theirs.
-7. Before the release: a picture of Learn in `app.shot.main`, the version in `tools/Info.plist`, `docs/releases/0.19.0.md`, `docs/COMMERCIAL-GAPS.md`, the probe on its own, and the byte comparison with 0.18.0.
+7. Before the release: the version in `tools/Info.plist`, `docs/releases/0.19.0.md`, `docs/COMMERCIAL-GAPS.md`, the probe on its own, and the byte comparison with 0.18.0.
 
-Still to do by hand: the README's steps for macros, listening to the result, **Save As** through its dialog, macros with VoiceOver, and a real MIDI controller.
+Still to do by hand: the README's steps for macros, listening to the result, **Save As** through its dialog, macros and Learn with VoiceOver, the right-click menu on a knob, and a real MIDI controller.
 
 ## Tests
 

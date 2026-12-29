@@ -239,6 +239,30 @@ priv fn shoot_notices(dir: str) -> bool needs { ui.WindowHost } {
     a && b && c && d
 }
 
+/// A knob waiting for a MIDI controller, one that has learned, and the list of them.
+priv fn shoot_learn(dir: str) -> bool needs { ui.WindowHost } {
+    let s = mid_song(2, .Notes)
+    for (slot, kind) in [(2u64, 1u64), (3, 2)] { for c in s.song.install(2, slot, kind) { s.song.apply(c) } }
+    for c in s.song.group_back(2, 3) { s.song.apply(c) }
+    let m = engine.macro(2, 1, 0)
+    let knobs: [u64; 6] = [m, engine.param(2, 2, 0), engine.param(2, 1, 3), engine.param(0, 0, 0), engine.param(engine.MASTER, 0, 0), engine.param(2, 3, 1)]
+    for i in 0..6u64 { for c in s.song.learn(if i == 5 { 1 } else { 21 + i }, knobs[i]) { s.song.apply(c) } }
+    s.keyboards = 1
+    let list = app.State.new(s.song.clone(), "song.osso")
+    list.listing = true
+    list.notice = "Controller 26, channel 1 no longer moves Strings, Filter + Drive Macro 2. Cmd-Z brings it back."
+    let done = mid_song(2, .Notes)
+    done.song = s.song.clone()
+    done.macros = .Some(1)
+    done.notice = "Controller 21, channel 1 now moves Strings, Filter + Drive Macro 1, not Strings, Filter + Drive Macro 2. Turn it to where the knob is, 40 percent, to take hold."
+    s.teaching = .Some(engine.param(2, 2, 0))
+    s.notice = "Waiting for a controller to learn Strings, Filter Cutoff. No MIDI controller is connected. Plug one in, then move a knob or slider on it. Escape cancels."
+    let a = shoot("$dir/teach_wait.png", move s)
+    let b = shoot("$dir/teach_done.png", move done)
+    let c = shoot("$dir/teach_list.png", move list)
+    a && b && c
+}
+
 /// The Notes page in a window as big as a laptop's screen.
 priv fn shoot_wide(dir: str) -> bool needs { ui.WindowHost } {
     let a = shoot_at("$dir/wide_slices.png", sliced_loop(), 1728.0, 1080.0)
@@ -270,14 +294,15 @@ priv fn shoot_big(dir: str) -> bool needs { ui.WindowHost } {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice") {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big|wide|notice]")
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice" || part == "midi") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big|wide|notice|midi]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
     provide { ui.WindowHost } {
         if part == "big" { return if shoot_big(args[0]) { 0 } else { 1 } }
         if part == "notice" { return if shoot_notices(args[0]) { 0 } else { 1 } }
+        if part == "midi" { return if shoot_learn(args[0]) { 0 } else { 1 } }
         if part == "wide" { return if shoot_wide(args[0]) { 0 } else { 1 } }
         if part == "help" {
             let s = mid_song(1, .Arrange)

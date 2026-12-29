@@ -246,6 +246,9 @@ pub enum Cmd {
     /// window, which edits the song and then sends it back as its answer. With `v` below 0, the window takes
     /// the knob away from the controller, and the engine answers.
     Turn { p: u64, v: f32, rest: bool }
+    /// Listen for a controller to move control `v - 1` with, or stop with `0`. The engine answers with a `Learn`
+    /// for the one that moves, and leaves it to the window to make that edit.
+    Listen(u64)
     /// From the engine only: an audio recording starts here, at this bar.
     Began(u64)
 }
@@ -317,6 +320,7 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .MacroDepth { p, k, v } => pack(44, k, p, v.to_bits())
         .Learn { cc, v } => pack(45, 0, cc, v.to_u32())
         .Turn { p, v, rest } => pack(46, if rest { 1 } else { 0 }, p, v.to_bits())
+        .Listen(v) => pack(47, 0, 0, v.to_u32())
         .Group { strip, slot, v } => pack(34, strip, slot, v.to_u32())
     }
 }
@@ -369,6 +373,7 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         44 => .Some(.MacroDepth { p: a, k: b, v: f })
         45 => .Some(.Learn { cc: a, v: hi })
         46 => .Some(.Turn { p: a, v: f, rest: b != 0 })
+        47 => .Some(.Listen(hi))
         35 => .Some(.SwapRows { a, b })
         36 => .Some(.Setting { i: a, v: hi })
         38 => .Some(.Scene(hi))
@@ -718,11 +723,12 @@ pub fn Project.relane(p: Project, at: u64, now: [Point]) -> Vec<Cmd> {
     out
 }
 
-/// The edits that put control `at` to `v`, with nothing else moving it.
+/// The edits that put control `at` to `v`, with nothing else moving it, not even a MIDI controller.
 fn Project.reset(p: Project, at: u64, v: f32) -> Vec<Cmd> {
     let out: Vec<Cmd> = [.Param { p: at, v }]
     for m in 0..MODS { if p.depth[m * PARAMS + at] != 0.0 { out.push(.Depth { m, p: at, v: 0.0 }) } }
     out.append_copy(p.relane(at, []))
+    out.append_copy(p.unlearn(at))
     out
 }
 
@@ -730,7 +736,10 @@ fn Project.reset(p: Project, at: u64, v: f32) -> Vec<Cmd> {
 /// them, not even from inside. In a branch it stays there, as loud as it was.
 pub fn Project.install(p: Project, strip: u64, slot: u64, kind: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = [.Device { strip, slot, kind }]
-    if kind == 0 { return out }
+    if kind == 0 {
+        for k in 0..KNOBS { if slot < 2 || k != LEVEL { out.append_copy(p.unlearn(param(strip, slot, k))) } }
+        return out
+    }
     // They belonged to the device that was here.
     out.append_copy(p.reset_inners(strip, slot))
     out.append_copy(p.reset_reaches(strip, slot))
@@ -742,7 +751,7 @@ pub fn Project.install(p: Project, strip: u64, slot: u64, kind: u64) -> Vec<Cmd>
 }
 
 /// The edits that make effect slot `to` a copy of `from`: device, branch, group, knobs, modulation, inside and
-/// out, and automation.
+/// out, automation, and the MIDI controllers that move its knobs. `regroup` has to see them last.
 fn Project.copy_slot(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = [
         .Device { strip, slot: to, kind: p.device(strip, from) }, .Branch { strip, slot: to, v: p.branch_of(strip, from) }
@@ -756,6 +765,7 @@ fn Project.copy_slot(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd> {
     }
     out.append_copy(p.copy_inners(strip, to, from))
     out.append_copy(p.copy_reaches(strip, to, strip, from))
+    out.append_copy(p.move_learned(strip, to, from))
     out
 }
 
@@ -763,6 +773,7 @@ fn Project.copy_slot(p: Project, strip: u64, to: u64, from: u64) -> Vec<Cmd> {
 pub fn Project.swap_effects(p: Project, strip: u64, a: u64, b: u64) -> Vec<Cmd> {
     let out = p.copy_slot(strip, a, b)
     out.append_copy(p.copy_slot(strip, b, a))
+    keep_moved(mut out)
     out
 }
 
@@ -781,7 +792,7 @@ pub fn Project.take_out(p: Project, strip: u64, slot: u64) -> Vec<Cmd> {
     let last = p.last_effect(strip)
     if slot < 2 || slot > last { return [] }
     let between = slot > 2 && slot < last && p.branch_of(strip, slot - 1) > 0 && p.branch_of(strip, slot + 1) > 0
-    if between && p.branch_of(strip, slot) == 0 && p.device(strip, slot) > 0 { return [.Device { strip, slot, kind: 0 }] }
+    if between && p.branch_of(strip, slot) == 0 && p.device(strip, slot) > 0 { return p.install(strip, slot, 0) }
     let out: Vec<Cmd> = []
     for to in slot..last { out.append_copy(p.copy_slot(strip, to, to + 1)) }
     out.append_copy(p.vacate(strip, last))
@@ -817,6 +828,8 @@ pub fn Project.reroute(p: Project, strip: u64, slot: u64) -> Option<Vec<Cmd>> {
     let b = p.branch_of(strip, slot)
     if b > 0 {
         let out: Vec<Cmd> = [.Branch { strip, slot, v: (b + 1) % (BRANCHES + 1) }]
+        // The main chain has no Level.
+        if b == BRANCHES { out.append_copy(p.unlearn(param(strip, slot, LEVEL))) }
         p.regroup(strip, mut out)
         return .Some(out)
     }
@@ -828,9 +841,17 @@ pub fn Project.reroute(p: Project, strip: u64, slot: u64) -> Option<Vec<Cmd>> {
     .Some(out)
 }
 
+/// The edits that take a track away. What is on it stays for undo, but no controller moves it any more.
+pub fn Project.remove_track(p: Project, t: u64) -> Vec<Cmd> {
+    let out: Vec<Cmd> = [.Device { strip: t, slot: 1, kind: 0 }]
+    out.append_copy(p.unlearn_strip(t))
+    out
+}
+
 /// The edits that turn an unused track into a blank one playing `kind`.
 pub fn Project.add_track(p: Project, t: u64, kind: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
+    out.append_copy(p.unlearn_strip(t))
     for i in [LABEL + t, ROUTE + t] { if p.settings[i] != 0 { out.push(.Setting { i, v: 0 }) } }
     // A removed track keeps its contents for undo, so clear what is left of it.
     for at in clip_slot(t, 0)..clip_slot(t + 1, 0) {

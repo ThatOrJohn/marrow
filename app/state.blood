@@ -182,6 +182,16 @@ pub enum Msg {
     LookInside { slot: u64 }
     /// The same for a group's macros.
     LookAtMacros { group: u64 }
+    /// Open the menu of knob `p`, which is about MIDI controllers.
+    KnobMenu(u64)
+    /// Wait for a controller to move, so that it learns to move this knob. Again, or `StopTeaching`, gives up.
+    Teach(u64)
+    StopTeaching
+    /// Take a knob away from its controller.
+    Forget(u64)
+    /// Show everything that controllers have learned, or go back.
+    ShowLearned
+    MoreLearned
     KnobDown(u64)
     /// A VoiceOver press can arrive without keyboard focus.
     FocusKnob { p: u64, id: ui.Id }
@@ -488,6 +498,12 @@ pub struct State {
     moves: Vec<engine.Cmd> = []
     /// The knobs just taken away from a controller, until the engine says that it has heard.
     taken_back: Vec<u64> = []
+    /// The knob that waits for a controller to learn it, and the one whose menu was opened last.
+    pub teaching: Option<u64> = .None
+    menu_knob: u64 = 0
+    /// Whether the list of what controllers have learned is on show, and which page of it.
+    pub listing: bool = false
+    pub learned_page: u64 = 0
     /// The curve being drawn in a lane.
     pub stroke: Vec<engine.Point> = []
     /// Where the selected points of the lane on show are. Some may be gone: see `State.picked_points`.
@@ -650,6 +666,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
             .Point { p, at, v } => sweep_on(mut s, p, engine.Point { at, v })
             .Untouch => sweep_over(mut s)
             .Turn { p, v, rest } => steer(mut s, p, v, rest)
+            .Learn { cc, v } => if v > 0 { taught(mut s, cc, v - 1) }
             .Clip { bar, .. } | .Source { bar, .. } => if s.capturing {
                 s.printed = bar + 1
                 s.performance.push(c)
@@ -1060,6 +1077,9 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
     let lane_shown = s.lane()
     let was_on = s.track
     let rows_were = track_count(s.song)
+    // Only looked at while a controller holds a knob.
+    let none: Vec<u64> = []
+    let learned_were = if s.steered.is_empty() { none } else { s.song.learned.clone() }
     // Dragging a knob that refused the press mustn't wipe away the reason.
     let refused = s.gesture == .None && (msg is .DragTo(_) || msg is .Release)
     if !(msg is .Tick || msg is .Look || msg is .ToggleHelp || refused) { s.notice = ""; s.warned = false }
@@ -1072,6 +1092,10 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             .Close => halt(mut s)
             _ => { warn(mut s, "Stop capture before editing the song."); return }
         }
+    }
+    if s.teaching is .Some(_) && (msg is .Escape || msg is .LeaveKnob) {
+        stop_teaching(mut s)
+        return
     }
     if ends_recording(msg) { stop_recording(mut s) }
     // A key that changes the lane or the selection under a drag drops the drag, which was fitted to them.
@@ -1236,7 +1260,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .RemoveTrack => if is_track {
             let neighbor = s.neighbor(true) ?? (s.neighbor(false) ?? (0, engine.TRACKS))
             let name = strip_name(s.song, s.track)
-            edit_all(mut s, [.Device { strip: s.track, slot: 1, kind: 0 }])
+            edit_all(mut s, s.song.remove_track(s.track))
             // Keep the next row under the selection, or the previous one at the end.
             s.track = if neighbor.1 == engine.TRACKS { engine.MASTER } else { s.song.order[neighbor.1] }
             s.rack_left = 2
@@ -1278,6 +1302,19 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             s.armed = .None
         }
         .LookAtMacros { group } => look_at_macros(mut s, group)
+        .KnobMenu(p) => if s.song.has_knob(p) {
+            s.menu_knob = p
+            device.Sys.knob_menu(if s.song.controller_of(p) is .Some(_) { 1 } else { 0 })
+        }
+        .Teach(p) => teach(mut s, p)
+        .StopTeaching => stop_teaching(mut s)
+        .Forget(p) => forget(mut s, p)
+        .ShowLearned => {
+            s.listing = !s.listing
+            s.learned_page = 0
+            s.gesture = .None
+        }
+        .MoreLearned => s.learned_page = if (s.learned_page + 1) * LEARNED_ROWS < learned_by(s.song).len() { s.learned_page + 1 } else { 0 }
         .KnobDown(p) => start_knob(mut s, p)
         .FocusKnob { p, id } => if s.gesture == .None {
             cmds.focus(id)
@@ -1526,7 +1563,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             let loud = listen(mut s)
             mind_input(mut s)
             let teaching = mind_lesson(mut s, true)
-            s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || !s.steered.is_empty() || s.key_hold > 0 || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
+            s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || !s.steered.is_empty() || s.teaching is .Some(_) || s.key_hold > 0 || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
                 cmds.after(std.time.millis(16), .Tick)
             } else {
@@ -1560,6 +1597,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
     }
     mind_inside(mut s, was_on, msg)
     mind_macros(mut s, was_on)
+    mind_learned(mut s, learned_were)
     // Whatever chose another track, or moved this one, it stays on show.
     if s.track != was_on || rows_were != track_count(s.song) || msg is .Command(_) || msg is .Undo || msg is .Redo { show_track(mut s, s.track) }
     // However the drag ended, the engine has to hear that the hand is gone.

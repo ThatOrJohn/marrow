@@ -63,6 +63,8 @@ priv fn macro_card(mut v: ui.View<Msg>, s: State, p: u64, k: u64) {
                 if value > 0.004 { c.arc(mid, 10.5, a0, a0 + sweep * value, ui.canvas.StrokeStyle { width: 3.0, ink: ink(rgb) }) }
                 // As on the other knobs: this one has a lane.
                 if !s.song.lanes[p].is_empty() { c.line(ui.canvas.Pt.new(11.0, 25.0), ui.canvas.Pt.new(17.0, 25.0), ui.canvas.StrokeStyle { width: 3.0, ink: ink(rgb) }) }
+                // And a MIDI controller.
+                if s.song.controller_of(p) is .Some(_) || s.teaching == .Some(p) { c.arc(ui.canvas.Pt.new(26.0, 2.0), 1.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 2.0, ink: ink(NEWS_INK) }) }
                 let live = value
                 for m in 0..engine.MODS {
                     let d = reach(s.song, .Song(m), p)
