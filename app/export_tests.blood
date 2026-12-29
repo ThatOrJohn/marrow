@@ -158,8 +158,8 @@ test "every track can be exported as it is before its bus" {
         assert a.frames() == b.frames()
         let heard = s.song.clone()
         heard.mute[1] = false
-        let want = engine.bounce_strip(heard, engine.ALONE + 1, [], SLICE, { _, _ => true })
-        assert std.sys.Fs.read("Tracks/2 - Bass 2.wav")? == audio.encode_wav_i24(want ?? audio.Buffer.silent(48000, 0))?
+        let want = engine.bounce_parts(heard, [engine.ALONE + 1], [], SLICE, { _, _ => true }) ?? []
+        assert std.sys.Fs.read("Tracks/2 - Bass 2.wav")? == audio.encode_wav_i24(want[0])?
         assert std.sys.Fs.read("Tracks/2 - Bass 2.wav")? != audio.encode_wav_i24(audio.Buffer.silent(48000, a.frames()))?
         assert audio.decode_wav(std.sys.Fs.read("Tracks/3 - Delay and Reverb.wav")?)?.frames() == a.frames()
         assert !(std.sys.Fs.exists("Tracks/2 - Bus A.wav")?)

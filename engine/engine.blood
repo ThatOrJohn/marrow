@@ -225,8 +225,9 @@ pub struct Engine {
     priv previous: [f64; 33] = [-1.0; 33]
     pub track_spot: [f64; 32] = [-1.0; 32]
     pub launched: [u64; 32] = [1; 32]
-    /// What comes out: a strip, `RETURNS`, or `SUM`.
-    priv stem: u64 = MASTER
+    /// The parts of the mix to print beside it: strips, `ALONE` ones, `RETURNS` or `SUM`. Per part, its last block.
+    priv parts: Vec<u64> = []
+    priv prints: Vec<Vec<f32>> = []
     /// Per bus: its gain left and right, how much of it goes through the rack rather than past it, and how
     /// much of what comes out of the rack skips the master's pump. Below zero before the first block.
     priv bus_l: [f32; 2] = [-1.0; 2]
@@ -1185,10 +1186,19 @@ priv fn Engine.bus_goal(e: Engine, b: u64) -> (f32, f32) {
     (level * std.num.min(2.0 - pan, 1.0), level * std.num.min(pan, 1.0))
 }
 
+/// Where part `what` is printed, or the number of parts if nobody asked for it.
+@budget(max_heap_allocs: 0)
+priv fn Engine.print_of(e: Engine, what: u64) -> u64 {
+    let i: u64 = 0
+    while i < e.parts.len() && e.parts[i] != what { i += 1 }
+    i
+}
+
 /// Mixes the rendered lanes into `out` (interleaved stereo, `frames` long).
 @budget(max_heap_allocs: 0)
 pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
-    if e.stem != MASTER { for i in 0..frames * 2 { out[i] = 0.0 } }
+    let asked = e.parts.len()
+    for k in 0..asked { for i in 0..frames * 2 { e.prints[k][i] = 0.0 } }
     // The master pump leaves drums alone, so they collect separately. First what goes straight to the
     // master, then what goes to each bus.
     let drums: [f32; 384] = [0.0; 384]
@@ -1215,6 +1225,7 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
         let rev = e.eff[param(t, 0, 2)] * e.eff[param(t, 0, 2)]
         let dly = e.eff[param(t, 0, 3)] * e.eff[param(t, 0, 3)]
         let goal: f32 = if e.project.device(t, 1) == DRUMS { 1.0 } else { 0.0 }
+        let (print, print_alone) = (e.print_of(t), e.print_of(ALONE + t))
         lanes.all[t].with { mut l =>
             e.peak[t] = l[0].peak
             if l[0].idle { l[0].apart = goal }
@@ -1224,7 +1235,8 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
                 let x = raw * gains[to + i]
                 // Moves over while one instrument gives way to another.
                 if i % 2 == 0 && apart != goal { apart = clamp(apart + (goal * 2.0 - 1.0) / CHANGE.to_f32(), 0.0, 1.0) }
-                if e.stem == t { out[i] = x } else if e.stem == ALONE + t { out[i] = raw }
+                if print < asked { e.prints[print][i] = x }
+                if print_alone < asked { e.prints[print_alone][i] = raw }
                 drums[to + i] += raw * apart
                 rest[to + i] += raw * (1.0 - apart)
                 // A track's sends leave before the bus's effects, but follow its fader.
@@ -1239,6 +1251,7 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
         let rev = e.eff[param(BUS + b, 0, 2)] * e.eff[param(BUS + b, 0, 2)]
         let dly = e.eff[param(BUS + b, 0, 3)] * e.eff[param(BUS + b, 0, 3)]
         let kind: f32 = if e.only_drums(b) { 1.0 } else { 0.0 }
+        let print = e.print_of(BUS + b)
         lanes.all[BUS + b].with { mut l =>
             for i in 0..frames * 2 { l[0].out[i] = drums[from + i] + rest[from + i] }
             let goal: f32 = if l[0].bare() { 0.0 } else { 1.0 }
@@ -1264,13 +1277,14 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
                 rest[i] += x
                 to_rev[i] += (d + x) * rev
                 to_dly[i] += (d + x) * dly
-                if e.stem == BUS + b { out[i] = d + x }
+                if print < asked { e.prints[print][i] = d + x }
                 top = std.num.max(top, (d + x).abs())
             }
             e.peak[BUS + b] = std.num.max(top, e.peak[BUS + b] * 0.997)
         }
     }
     let next_kick: u64 = 0
+    let (print_returns, print_sum) = (e.print_of(RETURNS), e.print_of(SUM))
     lanes.all[MASTER].with { mut l =>
         for i in 0..frames {
             while next_kick < e.kicks.len() && e.kicks[next_kick].0 <= i {
@@ -1279,12 +1293,13 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
             }
             let (d_l, d_r) = e.delay.step(to_dly[i * 2], to_dly[i * 2 + 1])
             let (w_l, w_r) = e.reverb.step(to_rev[i * 2] + d_l * 0.2, to_rev[i * 2 + 1] + d_r * 0.2, false)
-            if e.stem == RETURNS {
-                out[i * 2] = d_l + w_l
-                out[i * 2 + 1] = d_r + w_r
-            } else if e.stem == SUM {
-                out[i * 2] = drums[i * 2] + rest[i * 2] + d_l + w_l
-                out[i * 2 + 1] = drums[i * 2 + 1] + rest[i * 2 + 1] + d_r + w_r
+            if print_returns < asked {
+                e.prints[print_returns][i * 2] = d_l + w_l
+                e.prints[print_returns][i * 2 + 1] = d_r + w_r
+            }
+            if print_sum < asked {
+                e.prints[print_sum][i * 2] = drums[i * 2] + rest[i * 2] + d_l + w_l
+                e.prints[print_sum][i * 2 + 1] = drums[i * 2 + 1] + rest[i * 2 + 1] + d_r + w_r
             }
             let (p_l, p_r) = e.duck.step(rest[i * 2] + d_l + w_l, rest[i * 2 + 1] + d_r + w_r)
             l[0].out[i * 2] = drums[i * 2] + p_l
@@ -1320,10 +1335,8 @@ pub fn Engine.mix(mut e: Engine, lanes: Lanes, mut out: [f32], frames: u64) {
             peak = std.num.max(peak, std.num.max(x.abs(), y.abs()))
             // After the mixer and its meter, so neither changes with the metronome.
             let tick = e.click()
-            if e.stem == MASTER {
-                out[i * 2] = if on > 0.0 { clamp(x + tick, -1.0, 1.0) } else { soft_clip(l_out + tick) }
-                out[i * 2 + 1] = if on > 0.0 { clamp(y + tick, -1.0, 1.0) } else { soft_clip(r_out + tick) }
-            }
+            out[i * 2] = if on > 0.0 { clamp(x + tick, -1.0, 1.0) } else { soft_clip(l_out + tick) }
+            out[i * 2 + 1] = if on > 0.0 { clamp(y + tick, -1.0, 1.0) } else { soft_clip(r_out + tick) }
         }
         e.peak[MASTER] = std.num.max(peak, e.peak[MASTER] * 0.997)
     }
@@ -1356,41 +1369,48 @@ pub fn bounce(project: Project) -> audio.Buffer { bounce_with(project, []) }
 /// The same, for a song with sounds: one for each of `project.sounds`, as interleaved stereo at 48 kHz.
 pub fn bounce_with(project: Project, move sounds: Vec<Vec<f32>>) -> audio.Buffer {
     let lanes = lanes_with(project, move sounds)
-    let buf = roll(project, MASTER, lanes, BLOCK * 1024, { _, _ => true }, { n => for t in 0..TRACKS { render_lane(lanes, t, n) } })
+    let got = roll(project, [MASTER], lanes, BLOCK * 1024, { _, _ => true }, { n => for t in 0..TRACKS { render_lane(lanes, t, n) } })
     lanes.close()
-    buf ?? audio.Buffer.silent(SR.to_u32(), 0)
+    only(move got) ?? audio.Buffer.silent(SR.to_u32(), 0)
 }
 
 /// The same samples as `bounce_with`, sooner, because several threads share out the tracks. It calls `more`
 /// with the frames done and the frames in all after every `slice` frames, and gives up if that says no.
 /// `slice` has to be a whole number of blocks, or the samples would change.
 pub fn bounce_while(project: Project, move sounds: Vec<Vec<f32>>, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
-    bounce_strip(project, MASTER, move sounds, slice, more)
+    only(bounce_parts(project, [MASTER], move sounds, slice, more))
 }
 
-/// Prints one part of the mix before the master: a track or bus after its rack and fader, `RETURNS`, or `SUM`,
-/// which is what those that `Project.stems` lists add up to.
-pub fn bounce_strip(project: Project, stem: u64, move sounds: Vec<Vec<f32>>, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
+/// Prints parts of the mix from before the master, each into a buffer of its own: tracks or buses after their
+/// rack and fader, tracks as they are before their bus (`ALONE`), `RETURNS`, or `SUM`, which is what those that
+/// `Project.stems` lists add up to. The song is rendered once however many there are, but all of them are held
+/// in memory. `MASTER` stands for the finished mix, and has to be asked for on its own.
+pub fn bounce_parts(project: Project, parts: Vec<u64>, move sounds: Vec<Vec<f32>>, slice: u64, more: (u64, u64) -> bool) -> Option<Vec<audio.Buffer>> needs { std.tasks.Tasks } {
     let lanes = lanes_with(project, move sounds)
     let crew = Crew.new()
-    let buf = roll_with(crew, project, stem, lanes, slice, more)
+    let got = roll_with(crew, project, parts, lanes, slice, more)
     lanes.close()
-    buf
+    got
+}
+
+priv fn only(move got: Option<Vec<audio.Buffer>>) -> Option<audio.Buffer> {
+    let .Some(all) = move got else { return .None }
+    (try all.pop()).ok()
 }
 
 /// `roll`, with threads to help.
-priv fn roll_with(crew: Crew, project: Project, stem: u64, lanes: Lanes, slice: u64, more: (u64, u64) -> bool) -> Option<audio.Buffer> needs { std.tasks.Tasks } {
+priv fn roll_with(crew: Crew, project: Project, parts: Vec<u64>, lanes: Lanes, slice: u64, more: (u64, u64) -> bool) -> Option<Vec<audio.Buffer>> needs { std.tasks.Tasks } {
     scope {
         // `CREW` of them. Blood 0.0.25 still refuses to build `more` below if these are forked in a loop, though `blood check` passes.
         let a = fork { crew.help(lanes) }
         let b = fork { crew.help(lanes) }
         let c = fork { crew.help(lanes) }
-        let buf = roll(project, stem, lanes, slice, more, { n => crew.render(lanes, n) })
+        let got = roll(project, parts, lanes, slice, more, { n => crew.render(lanes, n) })
         crew.finish()
         a.join_ok()
         b.join_ok()
         c.join_ok()
-        buf
+        got
     }
 }
 
@@ -1400,17 +1420,36 @@ priv fn lanes_with(project: Project, move sounds: Vec<Vec<f32>>) -> Lanes {
     lanes
 }
 
+/// How many frames the song lasts, without its tail. One that lasts a whole number of them shouldn't lose one to
+/// rounding.
+priv fn Project.song_frames(p: Project) -> u64 { (p.frame_at((p.length() * BAR).to_f64()) + 0.000001).to_u64() }
+
+/// How many frames each of the buffers from `bounce_parts` has.
+pub fn part_frames(project: Project) -> u64 {
+    let song = project.clone()
+    song.retime()
+    song.song_frames() + SR.to_u64() * 2
+}
+
 /// What every bounce does. `tracks` is as in `Engine.render_by`.
-priv fn roll(project: Project, stem: u64, lanes: Lanes, slice: u64, more: (u64, u64) -> bool, tracks: u64 -> ()) -> Option<audio.Buffer> {
+priv fn roll(project: Project, parts: Vec<u64>, lanes: Lanes, slice: u64, more: (u64, u64) -> bool, tracks: u64 -> ()) -> Option<Vec<audio.Buffer>> {
     assert slice > 0 && slice % BLOCK == 0
+    let mix = parts.len() == 1 && parts[0] == MASTER
+    assert mix || !parts.contains(MASTER)
     let e = Engine.new(project)
-    e.stem = stem
-    // A song that lasts a whole number of frames shouldn't lose one to rounding.
-    let song = (e.project.frame_at((e.project.length() * BAR).to_f64()) + 0.000001).to_u64()
+    let song = e.project.song_frames()
     // What the limiter holds back at the start comes off again below.
-    let late = if stem == MASTER { e.late() } else { 0 }
+    let late = if mix { e.late() } else { 0 }
     let frames = song + SR.to_u64() * 2 + late
-    let buf = audio.Buffer.silent(SR.to_u32(), frames)
+    let out: Vec<audio.Buffer> = []
+    for _ in parts { out.push(audio.Buffer.silent(SR.to_u32(), frames)) }
+    if !mix {
+        for i in 0..parts.len() { for k in 0..i { assert parts[k] != parts[i] } }
+        e.parts = parts.clone()
+        for _ in parts { e.prints.push(Vec.filled(BLOCK * 2, 0.0)) }
+    }
+    // The mix itself, which nobody asked for when it is parts that are printed.
+    let rest: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
     e.apply(lanes, .Follow(true))
     e.apply(lanes, .Play(song > 0))
     let at: u64 = 0
@@ -1418,15 +1457,23 @@ priv fn roll(project: Project, stem: u64, lanes: Lanes, slice: u64, more: (u64, 
     while going && at < frames {
         if at == song { e.apply(lanes, .Play(false)) }
         let end = std.num.min(at + slice, if at < song { song } else { frames })
-        e.render_by(lanes, mut buf.samples.slice_mut(at * 2, end * 2), tracks)
+        if mix { e.render_by(lanes, mut out[0].samples.slice_mut(at * 2, end * 2), tracks) } else {
+            let from = at
+            while from < end {
+                let n = std.num.min(end - from, BLOCK)
+                e.render_by(lanes, mut rest[0..n * 2], tracks)
+                for k in 0..parts.len() { for i in 0..n * 2 { out[k].samples[from * 2 + i] = e.prints[k][i] } }
+                from += n
+            }
+        }
         at = end
         going = more(at, frames)
     }
     if at < frames { return .None }
     if late > 0 {
         let kept = (frames - late) * 2
-        for i in 0..kept { buf.samples[i] = buf.samples[i + late * 2] }
-        buf.samples.truncate(kept)
+        for i in 0..kept { out[0].samples[i] = out[0].samples[i + late * 2] }
+        out[0].samples.truncate(kept)
     }
-    .Some(move buf)
+    .Some(move out)
 }

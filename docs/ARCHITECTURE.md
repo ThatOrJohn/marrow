@@ -133,7 +133,7 @@ Strip 32 is the master, and 33 and 34 are the buses. Before format 14 there were
 
 `engine/limiter.blood` is the last thing on the master before the metronome. It holds the song back by `AHEAD` frames. `Engine.late` says so to `app/main.blood`, which adds it to what the device reports, so that recordings land where the player heard them. `roll` drops as many from the start of an export.
 
-`Project.stems` lists what to print so that the files add up to `SUM`, everything that goes into the master. A test checks it. `Project.tracks_alone` lists every track as it is before its bus instead, which `Engine.mix` takes from the lane before the bus's gain.
+`Project.stems` lists what to print so that the files add up to `SUM`, everything that goes into the master. A test checks it. `Project.tracks_alone` lists every track as it is before its bus instead, which `Engine.mix` takes from the lane before the bus's gain. `bounce_parts` prints any number of them in one render, and `make_parts` in `app/export.blood` asks for as many at a time as fit in memory.
 
 ## Presets
 

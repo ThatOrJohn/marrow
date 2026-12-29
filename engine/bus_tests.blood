@@ -1,12 +1,14 @@
 namespace engine
 
-/// One part of the mix, as `bounce_strip` prints it, on this thread alone.
-priv fn part(p: Project, stem: u64) -> Vec<f32> {
+/// Parts of the mix, as `bounce_parts` prints them, on this thread alone.
+priv fn printed(p: Project, parts: Vec<u64>) -> Vec<audio.Buffer> {
     let lanes = lanes_with(p, [])
-    let buf = roll(p, stem, lanes, BLOCK * 1024, { _, _ => true }, { n => for t in 0..TRACKS { render_lane(lanes, t, n) } }) ?? audio.Buffer.silent(48000, 0)
+    let got = roll(p, parts, lanes, BLOCK * 1024, { _, _ => true }, { n => for t in 0..TRACKS { render_lane(lanes, t, n) } }) ?? []
     lanes.close()
-    buf.samples.clone()
+    got
 }
+
+priv fn part(p: Project, stem: u64) -> Vec<f32> { printed(p, [stem])[0].samples.clone() }
 
 priv fn most(a: [f32], b: [f32]) -> f32 {
     let top: f32 = 0.0
@@ -87,6 +89,19 @@ test "a track printed on its own leaves out everything its bus does" {
     for t in 0..TRACKS { assert list.contains(ALONE + t) == p.used(t) }
     for b in 0..BUSES { assert !list.contains(BUS + b) }
     assert list.contains(RETURNS) == p.stems().contains(RETURNS)
+}
+
+test "parts printed together are what each is on its own" {
+    let p = bussed()
+    for c in p.install(BUS, 2, 6) { p.apply(c) }
+    p.apply(.Param { p: param(1, 0, 2), v: 0.6 })
+    let parts: Vec<u64> = [0, ALONE + 2, BUS, RETURNS, SUM]
+    let all = printed(p, parts)
+    assert all.len() == parts.len()
+    for i in 0..parts.len() {
+        assert all[i].frames() == part_frames(p)
+        assert all[i].samples == part(p, parts[i])
+    }
 }
 
 test "a bus's effects work on all of its tracks at once, and on nothing else" {
