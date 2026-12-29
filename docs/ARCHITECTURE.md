@@ -260,6 +260,14 @@ The other lessons are in `app/courses.blood`: each `Course` has its steps, start
 
 To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If the finished step shows in the song, leave it out of the exceptions in `leaves_a_trace`. The first test in `app/lesson_tests.blood` follows every step by pressing what is outlined.
 
+### What has help and a lesson
+
+`FEATURES` in `app/features.blood` lists what a player can do, the names that start its hints in Quick Help, and the lesson step that teaches it. **Show me how** follows it. `blood run app.coverage.main` prints it, gaps first.
+
+1. A new feature needs an entry. If it has no lesson yet, say `.Gap`. If it can do without one, say `.NotNeeded` and why.
+2. A new knob or effect needs its name in an entry, or a test fails. Other controls aren't checked yet, so add the names of their hints by hand.
+3. When a feature changes, read its hints and its lesson again. Before a release, do this for everything in the release notes. No test can tell that a sentence is no longer true.
+
 ## Adding a device
 
 1. In `engine/devices.blood`, add its name to the end of `INSTRUMENT_NAMES` or `EFFECT_NAMES`, and eight knob names and starting values to the matching tables. An instrument also needs a `BASE_NOTE`. Update the array lengths.

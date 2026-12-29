@@ -1,0 +1,7 @@
+/// Prints what players can do, and which hints and lesson explain it: `blood run app.coverage.main`
+namespace app.coverage
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(app.coverage())?
+    0
+}

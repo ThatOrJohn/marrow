@@ -211,7 +211,7 @@ Each lesson has a separate practice song and bookmark. **Save** keeps the edits 
 
 **Quick Help** shipped in 0.8.0. The collapsible panel follows pointer hover and keyboard focus across the workstation. **Help ?** or `?` toggles it during playback. It checks for missing audio output, mute, solo, missing clips and empty patterns.
 
-**Show me how** arrived in 0.8.2. When a lesson covers the control being explained, Quick Help names it and Cmd-L opens it. `lesson_about` in `app/help.blood` holds the links. Quick Help also notices a track or master level at zero.
+**Show me how** arrived in 0.8.2. When a lesson covers the control being explained, Quick Help names it and Cmd-L opens it. The links come from the feature list in `app/features.blood`. Quick Help also notices a track or master level at zero.
 
 Quick Help now includes listening experiments for Level, Pan, Reverb, Delay, Swing, Cutoff, Attack, Release, Tight and Mix. Since 0.12.0 it says what each effect under **INSERT FX** is for before it is added.
 
@@ -239,16 +239,11 @@ Use the [playtest guide](learn-playtest.md) for both sessions.
 - **[Core]** Offer an optional challenge without highlighted controls. For example, ask the player to fade out the last four bars of a different track. Check the result and offer a hint on request.
 - **[Starter]** Add one lesson at a time using the README walkthroughs, `app/courses.blood` and `app/lesson.blood`. Aim for 3–8 minutes per follow-up lesson. Keep every lesson open without prerequisites. Test the actual edit, save, switching lessons, reopening and review in `app/courses_tests.blood`.
 
-| Track | Remaining lesson work |
-| --- | --- |
-| Beats & Rhythm | Accent single hits, use finer grids and quantize a played beat |
-| Melody & Harmony | Build bass lines and chords from scales and layer parts |
-| Recording | Trim, split, fade and balance recorded takes |
-| Sound Design | Shape a sound with oscillators and modulators |
-| Arrangement & Automation | Build sections and transitions, record knob moves and edit several points |
-| Mixing | Set gain, put an effect on a bus and duck one part under another |
-| Finishing & Sharing | Check final levels, export a mix and share stems |
-| Power User | Use shortcuts, routing, parallel effects and presets |
+`blood run app.coverage.main` prints every feature with its Quick Help topics and its lesson, gaps first. The list is in `app/features.blood`. MIDI Learn can wait, because its lesson needs a controller.
+
+Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, edit several automation points, and put an effect on a bus.
+
+The [help and lesson plan](HELP-COVERAGE.md) has the next steps for 0.20.0: a test for missing help, shared names, room in Learn, and lessons on slicing and macros.
 
 **Done when** a beginner can finish and share a song without leaving Osso for instructions, and an experienced player can hide all teaching aids and work uninterrupted.
 

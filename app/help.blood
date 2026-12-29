@@ -432,24 +432,15 @@ priv fn dial_detail(name: str, kind: u64, strip: u64, slot: u64) -> str {
     "Listen to the change while a phrase loops."
 }
 
-/// The lesson that teaches what `hint` explains, going by the name in front of it. A lesson in hand comes
+/// The lesson that teaches what `hint` explains, going by the name in front of it and `FEATURES`. A lesson in hand comes
 /// first, and nothing should lead away from a recording or a modulator being assigned.
 fn lesson_about(s: State, hint: str) -> Option<Course> {
     if s.lesson is .Some(_) || s.armed is .Some(_) || s.unfinished() || s.capturing || !s.notice.is_empty() { return .None }
     let end = hint.find("  ·  ") ?? 0
     if end == 0 { return .None }
     let name = hint[0..end]
-    for x in ["Live", "Scene", "Pad", "Capture"] { if name == x { return .Some(.Performance) } }
-    for x in ["Bell EQ", "Squeeze", "Freq", "Q", "Gain", "Output"] { if name == x { return .Some(.Shaping) } }
-    for x in ["Swing", "Velocity", "Pattern"] { if name == x { return .Some(.Beats) } }
-    for x in ["Cutoff", "Attack", "Release", "Add effect", "Filter", "Chorus"] { if name == x { return .Some(.Sound) } }
-    for x in ["Ruler", "Duplicate"] { if name == x { return .Some(.Arranging) } }
-    for x in ["Mixer", "Level", "Pan", "Reverb"] { if name == x { return .Some(.Mixing) } }
-    for x in ["Automate", "Automation"] { if name == x { return .Some(.Automation) } }
-    for x in ["Audio", "Import WAV", "Input", "Hear input"] { if name == x { return .Some(.Recording) } }
-    if name == "Record" && s.tape() { return .Some(.Recording) }
-    for x in ["Arrange", "Notes", "Add track"] { if name == x { return .Some(.First) } }
-    .None
+    // The same button records a keyboard, which has no lesson yet.
+    course_for(if name == "Record" && !s.tape() { "Record notes" } else { name })
 }
 
 /// Hints have a middle dot between the control name and the explanation. A knob's has another before what to say

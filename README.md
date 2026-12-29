@@ -469,6 +469,7 @@ blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
 blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big", "wide", "notice" or "midi" for a subset
+blood run app.coverage.main   # lists each feature with its help and lesson, gaps first
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.
@@ -477,7 +478,8 @@ On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts o
 
 1. In `tools/Info.plist`, increase `CFBundleShortVersionString` (for example, `0.5.0`) and increment `CFBundleVersion` (the build number).
 2. Optionally add `docs/releases/0.5.0.md` with highlights for musicians. Use the new version as the filename. GitHub adds the merged pull requests since the last release automatically.
-3. Open a pull request. The **Checks** run builds a downloadable **osso-zip** artifact for review. Merge when ready to publish.
+3. Read the Quick Help and lessons for each feature that changed. `blood run app.coverage.main` shows where they are.
+4. Open a pull request. The **Checks** run builds a downloadable **osso-zip** artifact for review. Merge when ready to publish.
 
 After checks pass on the push to `main`, the **release** job verifies the ZIP against the merged commit, tags it (for example, `v0.5.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
 
