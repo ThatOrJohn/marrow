@@ -205,6 +205,24 @@ priv fn sliced_loop() -> app.State {
     move chopped
 }
 
+/// Trouble and good news at the foot of the window, and a line being dragged.
+priv fn shoot_notices(dir: str) -> bool needs { ui.WindowHost } {
+    let bad = sliced_loop()
+    bad.notice = "This track isn't in the song yet. Choose Pattern at the top to loop it, or Arrange to place it in the song."
+    bad.warned = true
+    bad.gesture = .CutLine { i: 9, from: 400000, to: 425000 }
+    let good = sliced_loop()
+    good.notice = "16 slices, played in order by pattern 1. To hear it, choose Pattern at the top, then press Space. Its own tempo is about 120 BPM."
+    let help = sliced_loop()
+    help.notice = bad.notice.clone()
+    help.warned = true
+    help.quick_help = true
+    let a = shoot("$dir/notice_bad.png", move bad)
+    let b = shoot("$dir/notice_good.png", move good)
+    let c = shoot("$dir/notice_help.png", move help)
+    a && b && c
+}
+
 /// The Notes page in a window as big as a laptop's screen.
 priv fn shoot_wide(dir: str) -> bool needs { ui.WindowHost } {
     let a = shoot_at("$dir/wide_slices.png", sliced_loop(), 1728.0, 1080.0)
@@ -236,13 +254,14 @@ priv fn shoot_big(dir: str) -> bool needs { ui.WindowHost } {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big" || part == "wide") {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big|wide]")
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big|wide|notice]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
     provide { ui.WindowHost } {
         if part == "big" { return if shoot_big(args[0]) { 0 } else { 1 } }
+        if part == "notice" { return if shoot_notices(args[0]) { 0 } else { 1 } }
         if part == "wide" { return if shoot_wide(args[0]) { 0 } else { 1 } }
         if part == "help" {
             let s = mid_song(1, .Arrange)

@@ -53,7 +53,7 @@ fn paint_sample(s: State, rgb: u32, w: f32, h: f32, mut out: Vec<ui.engine.TriIn
     let end = s.reads(engine.param(s.track, 1, 1))
     let each = wave.frames.to_f32() / w
     let dim = ui.Color.mix_srgb(ink(WELL), ink(rgb), 0.3)
-    let cuts = s.song.cuts[s.track].clone()
+    let cuts = s.shown_cuts()
     let other = ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.45)
     let lit = s.lit_slices()
     for i in 0..cuts.len() {

@@ -143,7 +143,7 @@ fn erase_here(mut s: State) needs { device.Sys } {
 /// Selects the point at the cursor, so that the arrow keys move it.
 fn pick_point(mut s: State) {
     if s.lane_cursor() is .None { return }
-    if !s.point_here() { s.notice = "There is no point at the cursor. Press Enter to add one."; return }
+    if !s.point_here() { warn(mut s, "There is no point at the cursor. Press Enter to add one."); return }
     s.lane_v = .None
     s.psel = [s.lane_at]
     say(mut s, "1 point selected")

@@ -92,9 +92,9 @@ priv fn turn(mut s: State, p: u64, from: f32, v: f32) needs { device.Sys, std.sy
         send(mut s, .Touch { p, write: s.sweeping })
         if !s.sweeping {
             if s.write && s.playing && !s.follow {
-                s.notice = "Launch a pad or choose Song to record knobs."
+                warn(mut s, "Launch a pad or choose Song to record knobs.")
             } else if s.write && !s.playing {
-                s.notice = "Press Play first, then move a knob to record it."
+                warn(mut s, "Press Play first, then move a knob to record it.")
             } else if !s.song.lanes[p].is_empty() && s.control_spot(p) >= 0.0 {
                 s.notice = "This knob follows its lane again when you let go. Press W to record your moves."
             }
@@ -244,7 +244,7 @@ priv fn State.fit_points(s: State, held: Vec<engine.Point>, dt: i64, dv: i64, co
 /// Replaces the lane on show as one undo step, if there is room for it.
 priv fn replace_lane(mut s: State, now: Vec<engine.Point>) -> bool needs { device.Sys } {
     if now.len() > engine.POINTS {
-        s.notice = LANE_FULL
+        warn(mut s, LANE_FULL)
         return false
     }
     edit_all(mut s, s.song.relane(s.lane(), now))
@@ -274,7 +274,7 @@ priv fn paste_points(mut s: State) needs { device.Sys } {
     let new: Vec<engine.Point> = []
     for x in s.point_clipboard { if x.at + shift < engine.SONG_TICKS { new.push(engine.Point { at: x.at + shift, v: x.v }) } }
     if new.is_empty() {
-        s.notice = "No room to paste: the song ends here"
+        warn(mut s, "No room to paste: the song ends here")
         return
     }
     if !replace_lane(mut s, laid(s.song.lanes[s.lane()], new)) { return }

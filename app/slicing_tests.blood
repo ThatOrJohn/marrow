@@ -179,17 +179,17 @@ test "the lane under the notes shows the slices, and a press there plays one" {
         assert s.shows_slices()
         let was = s.song.clone()
         s.low = 80
-        press(mut s, [.TrySlice(0.3)])
+        press(mut s, [.SliceDown { at: 57600, grab: 100, how: .Plain }, .Release])
         // 0.3 of 16 slices is into the fifth, and its row is on show.
         assert s.lit_slices() == 16 && s.low <= 40 && s.low + ROLL_ROWS > 40 && s.song == was
-        press(mut s, [.TrySlice(1.0)])
+        press(mut s, [.SliceDown { at: 191999, grab: 100, how: .Plain }, .Release])
         assert s.lit_slices() == 32768
-        press(mut s, [.TrySlice(0.0)])
+        press(mut s, [.SliceDown { at: 0, grab: 100, how: .Plain }, .Release])
         assert s.lit_slices() == 1
         // It sounds while the song plays, too.
         s.playing = true
         let cmds = ui.Cmds.new<Msg>()
-        update(mut s, .TrySlice(0.3), mut cmds)
+        update(mut s, .SliceDown { at: 57600, grab: 100, how: .Plain }, mut cmds)
         assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(.Preview { t: 0, pitch: 40 })
         s.playing = false
         // Velocities, pans, then the slices again.
@@ -374,5 +374,126 @@ test "playing the song says so when the selected track isn't in it" {
         s.song.apply(.Clip { t: 0, bar: 3, v: 1 })
         press(mut s, [.TogglePlay])
         assert s.notice == ""
+    }
+}
+
+/// Notes as pitches, to see at a glance which slices they play.
+priv fn pitches_of(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for n in s.song.notes[s.slot()] { out.push(n.pitch) }
+    out
+}
+
+test "lines are dragged, added and removed with the mouse, one undo step each" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice])
+        let cuts = s.song.cuts[0].clone()
+        let whole = s.song.clone()
+        assert cuts.len() == 16
+        // A click close to a line plays the slice it was in, and moves nothing.
+        press(mut s, [.SliceDown { at: cuts[4] - 90, grab: 1600, how: .Plain }, .SliceMove(cuts[4] - 60), .Release])
+        assert s.song == whole && s.lit_slices() == 8
+
+        // The line follows the pointer, and the song changes when it is let go.
+        press(mut s, [.SliceDown { at: cuts[4] + 100, grab: 1600, how: .Plain }, .SliceMove(cuts[4] + 3100)])
+        assert s.shown_cuts()[4] == cuts[4] + 3000 && s.song == whole
+        press(mut s, [.Release])
+        assert s.song.cuts[0][4] == cuts[4] + 3000 && s.lit_slices() == 16 && s.gesture == .None
+        // The pattern that Slice wrote goes along.
+        assert s.loop_pattern() == .Some(s.pattern[0])
+        press(mut s, [.Undo])
+        assert s.song == whole
+
+        // It stops short of the next line, and of the one before.
+        press(mut s, [.SliceDown { at: cuts[4], grab: 1600, how: .Plain }, .SliceMove(191000), .Release])
+        assert s.song.cuts[0][4] == cuts[5] - NEAREST
+        press(mut s, [.Undo, .SliceDown { at: cuts[4], grab: 1600, how: .Plain }, .SliceMove(0), .Release])
+        assert s.song.cuts[0][4] == cuts[3] + NEAREST
+        press(mut s, [.Undo])
+
+        // Shift-click adds one, and Control-click takes it away.
+        let mid = (cuts[4] + cuts[5]) / 2
+        press(mut s, [.SliceDown { at: mid, grab: 1600, how: .Extend }, .Release])
+        assert s.song.cuts[0].len() == 17 && s.song.cuts[0][5] == mid && s.lit_slices() == 32
+        press(mut s, [.SliceDown { at: mid + 50, grab: 1600, how: .Erase }, .Release])
+        assert s.song.cuts[0] == cuts && s.lit_slices() == 16
+        press(mut s, [.Undo, .Undo])
+        assert s.song == whole
+
+        // Too close, not on a line, and the first line.
+        for (at, how) in [(cuts[4] + 100, Press.Extend), (mid, .Erase), (0, .Erase)] {
+            press(mut s, [.SliceDown { at, grab: 1600, how }, .Release])
+            assert s.song == whole && s.warned && !s.notice.is_empty()
+        }
+        // More starts over from the hits it finds, and says so.
+        press(mut s, [.SliceDown { at: cuts[4], grab: 1600, how: .Erase }, .Release, .MoreSlices(true)])
+        assert s.song.cuts[0] == cuts && s.warned && s.notice.contains("by hand")
+    }
+}
+
+test "a beat somebody made stays the same when lines come and go" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice])
+        let cuts = s.song.cuts[0].clone()
+        for c in s.song.rewrite(s.slot(), 2, [engine.Note { start: 0, len: 480, pitch: 44, vel: 100 }, engine.Note { start: 480, len: 480, pitch: 38, vel: 100 }]) { s.song.apply(c) }
+        press(mut s, [.SliceDown { at: (cuts[4] + cuts[5]) / 2, grab: 100, how: .Extend }, .Release])
+        assert pitches_of(s) == [45, 38]
+        press(mut s, [.Undo])
+        assert pitches_of(s) == [44, 38] && s.song.cuts[0] == cuts
+    }
+}
+
+test "lines can be edited from the keyboard" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        press(mut s, [.Slice, .StepSlice(true)])
+        let cuts = s.song.cuts[0].clone()
+        assert s.lit_slices() == 1 && s.spoken.contains("Slice 1 of 16")
+        press(mut s, [.StepSlice(true), .StepSlice(true)])
+        assert s.lit_slices() == 4
+        press(mut s, [.NudgeLine(480)])
+        assert s.song.cuts[0][2] == cuts[2] + 480 && s.spoken.contains("seconds")
+        press(mut s, [.NudgeLine(-480), .HalveSlice])
+        assert s.song.cuts[0].len() == 17 && s.song.cuts[0][3] == (cuts[2] + cuts[3]) / 2 && s.lit_slices() == 8
+        press(mut s, [.JoinSlice])
+        assert s.song.cuts[0] == cuts && s.lit_slices() == 4
+        press(mut s, [.StepSlice(false), .StepSlice(false), .StepSlice(false), .JoinSlice])
+        assert s.song.cuts[0] == cuts && s.warned
+
+        // Through the window: Tab to the waveform would focus it, and so does a click.
+        let w = ui.Scene.open<Msg>(8192, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let .Some(b) = w.rect_of(slices_id()) else { assert false; return }
+        let x = b.x + b.w * ((cuts[4] + cuts[5]) / 2).to_f32() / 192000.0
+        w.input_with(mut s, ui.Input.Down { x, y: b.y + 10.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.lit_slices() == 16 && w.focused() == slices_id()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "each notice counts once, and trouble is told from news" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        let n = s.alerts
+        press(mut s, [.Slice])
+        assert s.alerts == n + 1 && !s.warned
+        press(mut s, [.Tick, .Look])
+        assert s.alerts == n + 1 && !s.notice.is_empty()
+        // The same trouble twice shakes twice.
+        press(mut s, [.TogglePlay])
+        assert s.alerts == n + 2 && s.warned
+        press(mut s, [.TogglePlay])
+        assert s.alerts == n + 2 && !s.warned
+        press(mut s, [.TogglePlay])
+        assert s.alerts == n + 3 && s.warned
+        // One that didn't come from a message, such as an export that ended.
+        s.notice = "Made it"
+        mind_notice(mut s, false)
+        mind_notice(mut s, false)
+        assert s.alerts == n + 4
     }
 }

@@ -105,6 +105,59 @@ pub fn Project.rewrite(p: Project, at: u64, bars: u64, notes: [Note]) -> Vec<Cmd
     out
 }
 
+/// The edits that turn track `t`'s cuts into `now`, and keep its patterns playing what they did. Patterns that
+/// are as `loop_notes` wrote them are written again. In the others, notes on slice `from` and those after it
+/// move up a key, for a slice that was added before them, or down one, for a line that was taken away.
+priv fn Project.renumber(p: Project, t: u64, now: [u64], frames: u64, from: u64, up: bool) -> Vec<Cmd> {
+    let out = p.recut(t, now)
+    for i in 0..PATTERNS {
+        let at = clip_slot(t, i)
+        if p.notes[at].is_empty() { continue }
+        if p.notes[at] == loop_notes(p.cuts[t], frames, p.bars[at]) {
+            out.append_copy(p.rewrite(at, p.bars[at], loop_notes(now, frames, p.bars[at])))
+            continue
+        }
+        if now.len() == p.cuts[t].len() { continue }
+        // First they all leave, so that none lands on one that is about to move.
+        let moved: Vec<Note> = []
+        for n in p.notes[at] {
+            if n.pitch < FIRST_SLICE + from || (up && n.pitch >= 127) { continue }
+            out.push(.Note { at, n: n.gone() })
+            moved.push(Note { pitch: if up { n.pitch + 1 } else { n.pitch - 1 }, ..n })
+        }
+        for n in moved { out.push(.Note { at, n }) }
+    }
+    out
+}
+
+/// The edits that cut a slice of track `t` in two at frame `at`, in a sound `frames` long. Notes on that slice
+/// now play its first part. None if there is a cut already, or no room for one.
+pub fn Project.add_cut(p: Project, t: u64, at: u64, frames: u64) -> Option<Vec<Cmd>> {
+    let (i, there) = find_cut(p.cuts[t], at)
+    if there || p.cuts[t].len() >= CUTS || at >= frames { return .None }
+    let now = p.cuts[t].clone()
+    now.insert_copy(i, at) ?? ()
+    .Some(p.renumber(t, now, frames, i, true))
+}
+
+/// The edits that take away the line slice `i` starts at, which joins it to the one before. Notes on it play
+/// the two joined. The first line stays, because there is nothing before it to join.
+pub fn Project.drop_cut(p: Project, t: u64, i: u64, frames: u64) -> Option<Vec<Cmd>> {
+    if i == 0 || i >= p.cuts[t].len() { return .None }
+    let now = p.cuts[t].clone()
+    let _ = now.try_remove(i)
+    .Some(p.renumber(t, now, frames, i, false))
+}
+
+/// The edits that move the line slice `i` starts at to frame `at`, which has to be between its neighbors.
+pub fn Project.move_cut(p: Project, t: u64, i: u64, at: u64, frames: u64) -> Option<Vec<Cmd>> {
+    if i >= p.cuts[t].len() || at >= frames { return .None }
+    let now = p.cuts[t].clone()
+    now[i] = at
+    if !cuts_fit(now) { return .None }
+    .Some(p.renumber(t, now, frames, 0, true))
+}
+
 /// Which of track `t`'s patterns, `like` if it is one, still plays the slices exactly as `loop_notes` wrote them.
 pub fn Project.loop_pattern(p: Project, t: u64, frames: u64, like: u64) -> Option<u64> {
     if p.cuts[t].is_empty() { return .None }

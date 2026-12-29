@@ -247,7 +247,7 @@ fn autosave(mut s: State, now: u64) needs { std.sys.Fs } {
     s.snapshot_due = now + 30_000_000_000
     if write_rest(mut s) && save("${s.path}/.recovery", s.song) {
         s.pending_snapshot = false
-    } else { s.notice = "Autosave failed. Save the song before closing." }
+    } else { warn(mut s, "Autosave failed. Save the song before closing.") }
 }
 
 fn clear_snapshot(mut s: State) needs { std.sys.Fs } {
@@ -255,7 +255,7 @@ fn clear_snapshot(mut s: State) needs { std.sys.Fs } {
     s.snapshot_due = 0
     let file = "${s.path}/.recovery/song.json"
     if std.sys.Fs.exists(file) ?? false {
-        try { std.sys.Fs.remove(file)? } catch { _ => s.notice = "Couldn't remove the recovery copy." }
+        try { std.sys.Fs.remove(file)? } catch { _ => warn(mut s, "Couldn't remove the recovery copy.") }
     }
 }
 

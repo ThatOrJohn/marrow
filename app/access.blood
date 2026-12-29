@@ -70,7 +70,7 @@ fn bars_speech(s: State) -> str { if s.steering { s.spoken.clone() } else { "Tim
 fn lane_speech(s: State) -> str { if s.steering { s.spoken.clone() } else { "Automation lane, ${s.lane_title(s.lane())}. ${s.lane_text()}" } }
 
 /// The controls that say by themselves what a key did in them.
-fn speaks(id: ui.Id) -> bool { id == roll_grid() || id == clips_grid() || id == lane_grid_id() }
+fn speaks(id: ui.Id) -> bool { id == roll_grid() || id == clips_grid() || id == lane_grid_id() || id == slices_id() }
 
 /// Says what a key did to the notes, clips or points: as the grid's value, or as an announcement if the focus is elsewhere.
 fn say(mut s: State, text: str) {

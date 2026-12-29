@@ -69,7 +69,7 @@ priv fn select_row(mut s: State, t: u64) {
 fn put_clip(mut s: State) needs { device.Sys } {
     let .Some((t, bar)) = s.bar_cursor() else { return }
     if s.song.device(t, 1) == engine.AUDIO {
-        s.notice = "Enter places patterns. To add audio to this track, press I to import or R to record."
+        warn(mut s, "Enter places patterns. To add audio to this track, press I to import or R to record.")
         return
     }
     let v = s.pattern[t] + 1
@@ -79,7 +79,7 @@ fn put_clip(mut s: State) needs { device.Sys } {
 fn clear_clip(mut s: State) needs { device.Sys } {
     let .Some((t, bar)) = s.bar_cursor() else { return }
     if s.song.device(t, 1) == engine.AUDIO {
-        s.notice = "To delete audio, click the clip first, then press Delete."
+        warn(mut s, "To delete audio, click the clip first, then press Delete.")
         return
     }
     if s.song.timeline[t * engine.BARS + bar] == 0 { say(mut s, "empty") } else { set_clip(mut s, t, bar, 0) }

@@ -228,7 +228,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Tempo changes along the song: jumps, or gradual speeding up and slowing down. Notes, clips, echoes, modulators and the metronome all follow.
 - Audio tracks: import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. None of that changes the recording itself.
 - A sampler that plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
-- **Slice**, on the sampler's card, cuts a drum loop of up to a minute at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order at the song's tempo. Move, copy or erase its notes to make a new beat. **Fewer** and **More** change how many slices there are, and **Loop fills** how many bars the loop takes. Under the notes is the whole loop with its slices numbered. Click one to hear it. The button beside it switches to velocity and pan.
+- **Slice**, on the sampler's card, cuts a drum loop of up to a minute at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order at the song's tempo. Move, copy or erase its notes to make a new beat. **Fewer** and **More** change how many slices there are, and **Loop fills** how many bars the loop takes. Under the notes is the whole loop with its slices numbered. Click one to hear it. Drag a line to move it, Shift-click to add one, and Control-click a line to remove it. Notes you have moved around keep playing the same sounds. From the keyboard, Tab to the waveform: Left and Right go from slice to slice, Option-Left and Option-Right move the line by 10 ms, or 1 ms with Shift, Enter cuts the slice in half, and Delete joins it to the one before. The button beside it switches to velocity and pan.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
 - A metronome (**Click**), which exports leave out.
 - Arrange shows the notes inside each pattern when the rows are tall enough. Choose a pattern below the timeline, then drag across bars to place it.
@@ -417,7 +417,7 @@ A copy takes the place of whatever was in the stretch it lands on. Lanes play in
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
-blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big" or "wide" for a subset
+blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big", "wide" or "notice" for a subset
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.

@@ -40,11 +40,11 @@ pub fn go_to_song(mut s: State, path: str) needs { std.sys.Fs } {
     let parts = path.split("/")
     let name = parts[parts.len() - 1].clone()
     let .Some(file) = place.file else {
-        s.notice = "$name isn't a song"
+        warn(mut s, "$name isn't a song")
         return
     }
     if load(file) is .None {
-        s.notice = "$name isn't a song that this version can open"
+        warn(mut s, "$name isn't a song that this version can open")
         return
     }
     go(mut s, .Song(path.clone()))
@@ -76,11 +76,11 @@ pub fn start_from(mut s: State, path: str, song: engine.Project) needs { std.sys
     let folder = if path.ends_with(".osso") { path.clone() } else { "$path.osso" }
     // Never over anything: what is there could be a song.
     if std.sys.Fs.exists(folder) ?? true {
-        s.notice = "There is already something called that. Choose another name, or open it."
+        warn(mut s, "There is already something called that. Choose another name, or open it.")
         return
     }
     if !save(folder, song) {
-        s.notice = "Couldn't write to $folder"
+        warn(mut s, "Couldn't write to $folder")
         return
     }
     go(mut s, .Song(folder))

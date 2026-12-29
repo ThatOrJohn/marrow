@@ -148,14 +148,14 @@ pub fn write_midi(mut s: State, path: str) needs { std.sys.Fs } {
     for t in 0..engine.TRACKS { names.push(strip_name(s.song, t)) }
     let got = s.song.midi_file(names)
     if got.notes == 0 {
-        s.notice = "No notes are on the timeline, so there is nothing to put in a MIDI file."
+        warn(mut s, "No notes are on the timeline, so there is nothing to put in a MIDI file.")
         return
     }
     let parts = to.split("/")
     let name = parts[parts.len() - 1].clone()
     let done = try { std.sys.Fs.write(to, got.bytes)?; true } catch { _ => false }
     if !done {
-        s.notice = "Couldn't write $name. Check that there is room on the disk, or choose another folder."
+        warn(mut s, "Couldn't write $name. Check that there is room on the disk, or choose another folder.")
         return
     }
     let left: Vec<str> = []
@@ -168,9 +168,9 @@ pub fn write_midi(mut s: State, path: str) needs { std.sys.Fs } {
 /// Whether there is a finished song to export. If not, says why.
 priv fn can_export(mut s: State) -> bool {
     if s.unfinished() {
-        s.notice = "Still finishing the recording. Try again."
+        warn(mut s, "Still finishing the recording. Try again.")
     } else if s.song.length() == 0 {
-        s.notice = "The timeline is empty, so there is nothing to export. On the Arrange page, drag along a track to lay down its pattern."
+        warn(mut s, "The timeline is empty, so there is nothing to export. On the Arrange page, drag along a track to lay down its pattern.")
     } else {
         return true
     }
@@ -215,6 +215,7 @@ pub fn mind_export(mut s: State, x: Exporter) {
     match x.outcomes.try_recv() {
         .Ok(how) => {
             s.export = .None
+            s.warned = how is .Failed
             s.notice = match how {
                 .Mastered(report) => if s.au_lost.is_empty() { "Made $name. $report" } else { "Made $name. $report ${s.au_lost}" }
                 .Made(secs) => "Made $name, ${secs / 60} min ${secs % 60} s long. ${if stems || s.au_lost.is_empty() { "You can send it to anyone." } else { s.au_lost.clone() }}"
@@ -230,7 +231,7 @@ fn ask_stems(mut s: State) needs { device.Sys, std.sys.Fs } {
     if !can_export(mut s) { return }
     let home = std.bytes.of_str(s.home)
     let .Some(folder) = path_from({ mut buf => device.Sys.stem_folder(home, mut buf) }) else { return }
-    if std.sys.Fs.exists(folder) ?? true { s.notice = "Choose a new folder for the stems."; return }
+    if std.sys.Fs.exists(folder) ?? true { warn(mut s, "Choose a new folder for the stems."); return }
     halt(mut s)
     s.songs = false
     s.picking = .None

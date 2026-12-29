@@ -19,6 +19,8 @@ pub enum Gesture {
     Resize { note: engine.Note, dl: i64 }
     /// Selecting everything between two corners.
     Box { tick: u64, row: u64, to_tick: u64, to_row: u64 }
+    /// Dragging the line that slice `i` starts at. The press was at frame `from`, and the pointer is at `to`.
+    CutLine { i: u64, from: u64, to: u64 }
     /// Changing velocities or pans, starting from one that was `from`.
     Velocity { from: u64 }
     /// Laying pattern `v - 1` on the timeline, or erasing with `0`.
@@ -206,8 +208,17 @@ pub enum Msg {
     Slice
     /// Find more hits, or fewer.
     MoreSlices(bool)
-    /// Play the slice this share of the way through the sound.
-    TrySlice(f32)
+    /// A press on a sliced sound, at a frame. `grab` is how many frames away touches a line.
+    SliceDown { at: u64, grab: u64, how: Press }
+    SliceMove(u64)
+    /// Play the next slice, or the one before.
+    StepSlice(bool)
+    /// Move the line that the slice last heard starts at, by this many frames.
+    NudgeLine(i64)
+    /// Cut the slice last heard in half.
+    HalveSlice
+    /// Join the slice last heard to the one before it.
+    JoinSlice
     /// Have the sliced loop fill another number of bars.
     NextLoopBars
     /// Record another of the input's channels.
@@ -503,6 +514,12 @@ pub struct State {
     priv copied_from: u64 = 0
     /// Something to tell the player, until they do something else.
     pub notice: str = ""
+    /// Whether `notice` says that something is wrong or didn't happen: see `warn`.
+    pub warned: bool = false
+    /// How many notices there have been, so that each can catch the eye as it comes in.
+    pub alerts: u64 = 0
+    /// The notice that was counted last.
+    noticed: str = ""
     /// Where the player is in the tutorial, while it is open.
     pub lesson: Option<Lesson> = .None
     pub preview_side: Option<bool> = .None
@@ -550,9 +567,9 @@ fn open_step(mut s: State) { s.undo.push([]) }
 /// Makes an edit here and in the engine. Returns what takes it back, or `.None` if nothing changed.
 priv fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.Sys } {
     let .Some(back) = s.song.inverse(c) else {
-        if c is .Note { .. } { s.notice = FULL }
-        if c is .Point { .. } { s.notice = LANE_FULL }
-        if c is .Cut { .. } { s.notice = CUTS_FULL }
+        if c is .Note { .. } { warn(mut s, FULL) }
+        if c is .Point { .. } { warn(mut s, LANE_FULL) }
+        if c is .Cut { .. } { warn(mut s, CUTS_FULL) }
         return .None
     }
     if back == c { return .None }
@@ -581,7 +598,7 @@ priv fn stop_recording(mut s: State) needs { device.Sys } {
 
 priv fn start_recording(mut s: State) needs { device.Sys } {
     if s.tel[engine.TEL_LOAD] < 0.0 {
-        s.notice = "Recording needs an audio output to keep time with"
+        warn(mut s, "Recording needs an audio output to keep time with")
         return
     }
     if s.tape() && !open_tape(mut s) { return }
@@ -629,7 +646,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
                     }
                     finish_live_lesson_take(mut s)
                 } else {
-                    s.notice = "Capture didn't fit. Try fewer bars or simplify the clips and lanes. The song is unchanged."
+                    warn(mut s, "Capture didn't fit. Try fewer bars or simplify the clips and lanes. The song is unchanged.")
                 }
                 s.performance.clear()
             }
@@ -808,7 +825,7 @@ fn close_inside(mut s: State) {
 /// Moves an effect or its group towards the start, and the modulators on show along with their device.
 priv fn move_back(mut s: State, slot: u64) needs { device.Sys } {
     let .Some(from) = s.song.move_back(s.track, slot) else {
-        if slot > 2 { s.notice = "Moving it would make one split of the two beside it" }
+        if slot > 2 { warn(mut s, "Moving it would make one split of the two beside it") }
         return
     }
     edit_all(mut s, s.song.rearrange(s.track, from))
@@ -896,13 +913,13 @@ pub fn State.span_name(s: State) -> str {
 /// Start a new pass at bar one, so multi-bar clips replay in phase.
 priv fn capture(mut s: State) needs { device.Sys } {
     if s.capturing { halt(mut s); return }
-    if s.song.first_track() == engine.MASTER { s.notice = "Add a track to capture a performance."; return }
+    if s.song.first_track() == engine.MASTER { warn(mut s, "Add a track to capture a performance."); return }
     if s.unfinished() || s.tel[engine.TEL_LOAD] < 0.0 {
-        s.notice = "Finish recording and connect an audio output to capture a performance."
+        warn(mut s, "Finish recording and connect an audio output to capture a performance.")
         return
     }
     let .Some(from) = s.capture_from() else {
-        s.notice = "There are no bars left after the song. Capture from bar 1, or delete some bars first."
+        warn(mut s, "There are no bars left after the song. Capture from bar 1, or delete some bars first.")
         return
     }
     halt(mut s)
@@ -924,7 +941,7 @@ priv fn start_knob(mut s: State, p: u64) {
     // The drag has to stay with this knob, or a refused one would carry on moving the last.
     s.gesture = .None
     if s.armed is .Some(x) && !can_reach(x, p) {
-        s.notice = "A modulator inside a device only moves that device's own knobs. Click Done first to turn this one."
+        warn(mut s, "A modulator inside a device only moves that device's own knobs. Click Done first to turn this one.")
     } else {
         open_step(mut s)
         s.knob = p
@@ -979,7 +996,26 @@ priv fn step_knob(mut s: State, p: u64, by: i32) needs { device.Sys, std.sys.Fs 
     s.left_control = false
 }
 
+/// Says that something is wrong, or why what was asked for didn't happen. Good news goes in `notice` itself.
+fn warn(mut s: State, text: str) {
+    s.notice = text.clone()
+    s.warned = true
+}
+
+/// Counts a notice that has come in. The same one counts again if it was `asked` for again.
+fn mind_notice(mut s: State, asked: bool) {
+    if !s.notice.is_empty() && (asked || s.notice != s.noticed) { s.alerts += 1 }
+    if s.notice != s.noticed { s.noticed = s.notice.clone() }
+}
+
 pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
+    // These leave a notice as it is, or repeat it many times over.
+    let asked = !(msg is .Tick || msg is .Look || msg is .ToggleHelp || msg is .DragTo(_) || msg is .Release)
+    respond(mut s, msg, mut cmds)
+    mind_notice(mut s, asked)
+}
+
+priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys, std.sys.Fs } {
     if !(msg is .Tick || msg is .Look || msg is .CompareLoop(_)) { end_comparison(mut s) }
     let idle = msg is .Tick || msg is .Look
     if if idle { s.left_control } else { !(msg is .TogglePlay) } {
@@ -998,7 +1034,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
     let rows_were = track_count(s.song)
     // Dragging a knob that refused the press mustn't wipe away the reason.
     let refused = s.gesture == .None && (msg is .DragTo(_) || msg is .Release)
-    if !(msg is .Tick || msg is .Look || msg is .ToggleHelp || refused) { s.notice = "" }
+    if !(msg is .Tick || msg is .Look || msg is .ToggleHelp || refused) { s.notice = ""; s.warned = false }
     // Keep the track layout and undo step stable until the audio thread finishes the pass.
     if s.capturing {
         match msg {
@@ -1006,7 +1042,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             .FocusLive { .. } | .Browse { .. } | .Tick | .Look | .Capture | .ToggleHelp | .ToggleSoundCheck | .CheckInput | .CheckPlayback | .ToggleMetronome => ()
             .TogglePlay | .Record | .Escape | .LeaveKnob => { halt(mut s); return }
             .Close => halt(mut s)
-            _ => { s.notice = "Stop capture before editing the song."; return }
+            _ => { warn(mut s, "Stop capture before editing the song."); return }
         }
     }
     if ends_recording(msg) { stop_recording(mut s) }
@@ -1021,7 +1057,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             if !s.playing && s.page == .Live && !s.follow { begin_live(mut s) }
             s.playing = !s.playing
             send(mut s, .Play(s.playing))
-            if s.playing && s.left_out() { s.notice = "This track isn't in the song yet. Choose Pattern at the top to loop it, or Arrange to place it in the song." }
+            if s.playing && s.left_out() { warn(mut s, "This track isn't in the song yet. Choose Pattern at the top to loop it, or Arrange to place it in the song.") }
         }
         .Show(page) => {
             s.page = page
@@ -1030,7 +1066,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             if page == .Live && !s.follow && !s.launching { begin_live(mut s) }
         }
         .LiveSpan => {
-            if s.playing { s.notice = "Stop playback before changing bars per scene." } else {
+            if s.playing { warn(mut s, "Stop playback before changing bars per scene.") } else {
                 s.live_span = if s.live_span == 8 { 1 } else { s.live_span * 2 }
                 if s.launching { begin_live(mut s) }
             }
@@ -1149,7 +1185,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
                 s.notice = "Branches A and B now play side by side. B is dry, the sound without A's effect: press Dry to put another effect there."
             }
         } else {
-            s.notice = "This rack is full. Take an effect out to make room."
+            warn(mut s, "This rack is full. Take an effect out to make room.")
         }
         .TakeOut { slot } => {
             edit_all(mut s, s.song.take_out(s.track, slot))
@@ -1212,7 +1248,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .FocusKnob { p, id } => if s.gesture == .None {
             cmds.focus(id)
             if s.armed is .Some(x) && !can_reach(x, p) {
-                s.notice = "This modulator only moves knobs on its own device. Choose Done first."
+                warn(mut s, "This modulator only moves knobs on its own device. Choose Done first.")
             } else {
                 s.knob = p
                 s.notice = "${knob_description(s, p)}. Use arrows to adjust, Option-arrow for fine control."
@@ -1225,12 +1261,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.knob = engine.TEMPO
             s.gesture = .Tempo { from: s.song.tempo }
         }
-        .StepTempo(by) => if s.tempo_held() { s.notice = TEMPO_HELD } else {
+        .StepTempo(by) => if s.tempo_held() { warn(mut s, TEMPO_HELD) } else {
             edit_all(mut s, [.Tempo(engine.clamp(s.song.tempo + by.to_f32(), engine.SLOWEST, engine.FASTEST))])
         }
         .DragTo(up) => match s.gesture {
             .Knob { p, from } => move_knob(mut s, p, from, up / 160.0)
-            .Tempo { from } => if s.tempo_held() { s.notice = TEMPO_HELD } else { edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), engine.SLOWEST, engine.FASTEST))) }
+            .Tempo { from } => if s.tempo_held() { warn(mut s, TEMPO_HELD) } else { edit(mut s, .Tempo(engine.clamp((from + up / 3.0 + 0.5).to_u32().to_f32(), engine.SLOWEST, engine.FASTEST))) }
             .Gain { r, from } => {
                 // A tenth of a decibel each half point, in half decibels.
                 let v = (from.to_f32() + up * 2.0) / 5.0
@@ -1253,7 +1289,12 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .Slice => slice(mut s)
         .MoreSlices(more) => change_sense(mut s, more)
         .NextLoopBars => next_loop_bars(mut s)
-        .TrySlice(share) => try_slice(mut s, share)
+        .SliceDown { at, grab, how } => slice_down(mut s, at, grab, how)
+        .SliceMove(to) => if s.gesture is .CutLine { i, from, .. } { s.gesture = .CutLine { i, from, to } }
+        .StepSlice(ahead) => step_slice(mut s, ahead)
+        .NudgeLine(by) => nudge_line(mut s, by)
+        .HalveSlice => halve_slice(mut s)
+        .JoinSlice => join_slice(mut s)
         .NextInput => {
             s.input = (s.input + 1) % INPUT_NAMES.len()
             device.Sys.hear_pick(s.input.to_u32())
@@ -1299,7 +1340,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             s.gesture = .None
             // A click changes nothing, so say what would.
             if s.tempo_held() { s.notice = TEMPO_HELD } else if s.song.tempo == from { s.notice = "Tempo  ·  Drag the number up to speed up or down to slow down, or press - and + for one beat per minute at a time." }
-        } else if s.gesture is .Section { .. } { settle_section(mut s) } else if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
+        } else if s.gesture is .Section { .. } { settle_section(mut s) } else if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if s.gesture is .CutLine { .. } { slice_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
         .Hit(row) => if is_track && row < s.song.rows(s.track) {
             let pitch = s.song.note(s.track, row)
             s.tried_on = s.track
@@ -1309,7 +1350,7 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
         .Record => if s.recording {
             stop_recording(mut s)
         } else if !is_track {
-            s.notice = "Select a track to record"
+            warn(mut s, "Select a track to record")
         } else if !s.taking {
             start_recording(mut s)
         }
@@ -1395,11 +1436,11 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.Sys
             if s.dirty || s.taking || s.sweeping { s.asking = true } else { close(mut s, mut cmds) }
         }
         .SaveAndClose => if s.taking || s.sweeping {
-            s.notice = "Still finishing the recording. Try again."
+            warn(mut s, "Still finishing the recording. Try again.")
         } else if save_song(mut s) {
             close(mut s, mut cmds)
         } else {
-            s.notice = "Couldn't save ${s.path}"
+            warn(mut s, "Couldn't save ${s.path}")
         }
         .CloseAnyway => { clear_snapshot(mut s); close(mut s, mut cmds) }
         .AskSongs => { s.songs = !s.songs; s.learning = false; s.starting = false }

@@ -361,7 +361,7 @@ priv fn put_note(mut s: State) needs { device.Sys } {
 /// Selects the note at the cursor.
 priv fn pick_note(mut s: State) {
     let .Some(n) = s.note_at_cursor() else {
-        if s.cursor_on { s.notice = "There is no note at the cursor. Press Enter to write one." }
+        if s.cursor_on { warn(mut s, "There is no note at the cursor. Press Enter to write one.") }
         return
     }
     s.sel = [n]
@@ -405,7 +405,7 @@ priv fn accent(mut s: State, by: i64) needs { device.Sys } {
 /// Pulls the selected notes to the grid, or every note if none are selected.
 priv fn quantize(mut s: State) needs { device.Sys } {
     if s.grid == 0 {
-        s.notice = "Choose a grid to quantize to first"
+        warn(mut s, "Choose a grid to quantize to first")
         return
     }
     let all = s.song.notes[s.slot()].clone()
@@ -433,7 +433,7 @@ priv fn paste(mut s: State) needs { device.Sys } {
     let new: Vec<engine.Note> = []
     for n in s.clipboard { if n.start + shift < end { new.push(engine.Note { start: n.start + shift, ..n }) } }
     if new.is_empty() {
-        s.notice = "No room to paste: make the pattern longer"
+        warn(mut s, "No room to paste: make the pattern longer")
         return
     }
     swap_notes(mut s, [], new)
@@ -446,7 +446,7 @@ priv fn paste(mut s: State) needs { device.Sys } {
 priv fn toggle_slide(mut s: State) needs { device.Sys } {
     let old = s.picked()
     if s.drums() || old.is_empty() {
-        s.notice = if s.drums() { "Drums can't slide" } else { "Select the notes to turn into slides first" }
+        warn(mut s, if s.drums() { "Drums can't slide" } else { "Select the notes to turn into slides first" })
         return
     }
     let slide = !s.all_slides()

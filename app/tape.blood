@@ -102,7 +102,7 @@ fn tape_down(mut s: State, t: u64, tick: u64, y: f32, grab: u64, how: Press) nee
 priv fn split(mut s: State, i: u64, at: u64) needs { device.Sys } {
     let free = s.song.free_regions(1)
     if free.is_empty() {
-        s.notice = "This song can't hold any more clips"
+        warn(mut s, "This song can't hold any more clips")
         return
     }
     let (a, b) = s.song.cut(s.song.regions[i], at)
@@ -156,7 +156,7 @@ fn tape_up(mut s: State) needs { device.Sys } {
     }
     let free = s.song.free_regions(1)
     if free.is_empty() {
-        s.notice = "This song can't hold any more clips"
+        warn(mut s, "This song can't hold any more clips")
         return
     }
     edit_all(mut s, s.song.reshape(free[0], now))

@@ -1,6 +1,6 @@
 # Beat slicing: the plan for 0.18.0
 
-A loop can be sliced, played and rearranged. Moving the cuts by hand is still to come. When the rest is, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+A loop can be sliced, played and rearranged, and the cuts moved by hand. A lesson is still to come. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -53,6 +53,8 @@ It goes in the selected pattern if that is empty, or else in the track's first e
 
 While the pattern is still just as **Slice** wrote it, it follows the slices: **Fewer**, **More** and **Loop fills** rewrite it, and taking the slices away empties it. Once a note is changed it is the player's, and none of them touch it. Nothing is stored for this: `Project.loop_pattern` compares the notes with what it would write.
 
+When a line is added or taken away by hand, the slices after it get other numbers. Notes on them move along by a key, in all eight patterns, so a beat somebody has made stays the same. Notes on a slice that was cut in two play its first part, and notes on one that was joined play both. **Fewer** and **More** find the hits anew, so there notes stay where they are, and lines put in by hand are lost, which Osso says.
+
 A slice isn't stretched. Slower than the original, there are small gaps between slices. Faster, each is cut short by its note ending.
 
 ## Order of work
@@ -61,7 +63,7 @@ A slice isn't stretched. Slower than the original, there are small gaps between 
 2. Built on 2026-12-28: playing slices, in `engine/sampler.blood`, tested in `engine/slice_sound_tests.blood`. Nothing in the window makes or shows slices yet.
 3. Built on 2026-12-28: finding the hits, in `engine/onsets.blood`. A loop cut there and played back in order is the same loop, to within rounding. A minute of sound takes about a quarter of a second, so the window can wait for it.
 4. Built on 2026-12-28: writing the pattern, and **Slice** on the sampler's card, in `app/slicing.blood`. On a sliced sampler the computer's keys play the first slices in a row.
-5. **[Starter]** Adding, dragging and erasing cuts by mouse and by keyboard. They go in the wide waveform under the notes, `slice_strip` in `app/slicing.blood`, which already plays the slice that is pressed. Pattern: `app/lane_keys.blood`.
+5. Built on 2026-12-28: adding, dragging and erasing cuts by mouse and by keyboard, in the wide waveform under the notes, `slice_strip` in `app/slicing.blood`. The edits are in `engine/slices.blood`.
 6. **[Starter]** A lesson, if there is time. Quick Help and the README cover what is built.
 
 ## Tests

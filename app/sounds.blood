@@ -51,7 +51,7 @@ pub fn State.bring(mut s: State, move sounds: Vec<Vec<f32>>) {
         s.waves.push(Wave.of(sounds[i]))
         s.arrivals.push(Arrival { slot: i, samples: std.mem.take(mut sounds[i]) })
     }
-    if lost > 0 { s.notice = if lost == 1 { "One of this song's sounds is missing from its audio folder, so it stays silent" } else { "$lost of this song's sounds are missing from its audio folder, so they stay silent" } }
+    if lost > 0 { warn(mut s, if lost == 1 { "One of this song's sounds is missing from its audio folder, so it stays silent" } else { "$lost of this song's sounds are missing from its audio folder, so they stay silent" }) }
 }
 
 /// Gives the engine every sound that has come in since the last time, and the commands that wait for a
@@ -109,7 +109,7 @@ fn add_sound(mut s: State, stem: str, move bytes: Vec<u8>, move samples: Vec<f32
     let name = s.free_name(stem)
     let slot = s.song.sounds.len()
     if !write_sound(s.path, name, bytes) {
-        s.notice = "Couldn't write to ${s.path}. The sound is only in memory until you save."
+        warn(mut s, "Couldn't write to ${s.path}. The sound is only in memory until you save.")
         s.unwritten.push(Unwritten { name: name.clone(), bytes: move bytes })
     }
     s.waves.push(Wave.of(samples))
@@ -131,9 +131,9 @@ fn write_rest(mut s: State) -> bool needs { std.sys.Fs } {
 /// Whether there is room for another sound, and for a region on an audio track.
 priv fn has_room(mut s: State) -> bool {
     if s.song.sounds.len() >= engine.SOUNDS {
-        s.notice = "This song can't hold any more sounds"
+        warn(mut s, "This song can't hold any more sounds")
     } else if s.tape() && s.song.free_regions(1).is_empty() {
-        s.notice = "This song can't hold any more clips"
+        warn(mut s, "This song can't hold any more clips")
     } else {
         return true
     }
@@ -143,7 +143,7 @@ priv fn has_room(mut s: State) -> bool {
 /// Asks for a WAV file. Waits for the answer, while the engine plays on.
 fn ask_for_sound(mut s: State) needs { device.Sys, std.sys.Fs } {
     if !s.tape() && !s.samples() {
-        s.notice = "Select an audio or sampler track to import into"
+        warn(mut s, "Select an audio or sampler track to import into")
         return
     }
     if !has_room(mut s) { return }
@@ -160,11 +160,11 @@ pub fn import(mut s: State, path: str) needs { device.Sys, std.sys.Fs } {
     let parts = path.split("/")
     let file = parts[parts.len() - 1].clone()
     let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { _ => {
-        s.notice = "Couldn't read $file"
+        warn(mut s, "Couldn't read $file")
         return
     } }
     let .Some(samples) = decode_sound(bytes) else {
-        s.notice = "$file isn't a WAV file of ten minutes or less that this can read"
+        warn(mut s, "$file isn't a WAV file of ten minutes or less that this can read")
         return
     }
     let len = samples.len() / 2
@@ -204,7 +204,7 @@ fn mind_input(mut s: State) needs { device.Sys } {
         s.hearing = e == 0
         if e != 0 {
             s.hear = false
-            s.notice = if e == -1 { "Hearing yourself needs an audio output" } else { input_trouble(e) }
+            warn(mut s, if e == -1 { "Hearing yourself needs an audio output" } else { input_trouble(e) })
         }
     }
     s.delay = if s.hearing { device.Sys.hear_delay() } else { -1.0 }
@@ -215,7 +215,7 @@ fn open_tape(mut s: State) -> bool needs { device.Sys } {
     if !has_room(mut s) { return false }
     let e = device.Sys.in_start()
     if e != 0 {
-        s.notice = input_trouble(e)
+        warn(mut s, input_trouble(e))
         return false
     }
     s.taping = true
@@ -262,7 +262,7 @@ fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
     let got = std.mem.replace(mut s.captured, [])
     let .Some(bar) = s.began else { return }
     if s.lead == std.i64.MIN || (got.len() / 2).to_i64() - s.lead <= engine.EDGE.to_i64() {
-        s.notice = "Nothing came in from the input"
+        warn(mut s, "Nothing came in from the input")
         return
     }
     if s.lead < 0 {
@@ -276,7 +276,7 @@ fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
     let top: f32 = 0.0
     for x in got { top = std.num.max(top, x.abs()) }
     if top == 0.0 {
-        s.notice = "Only silence came in. Check the input in System Settings, Sound, and that the app you started this from may use the microphone."
+        warn(mut s, "Only silence came in. Check the input in System Settings, Sound, and that the app you started this from may use the microphone.")
         return
     }
     let one: Vec<f32> = []
@@ -287,11 +287,11 @@ fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
     let bytes: Vec<u8> = try {
         if s.input < 2 { audio.encode_wav_mono_f32(one, 48000)? } else { audio.encode_wav_f32(audio.Buffer { sample_rate: 48000, samples: got.clone() })? }
     } catch { _ => {
-        s.notice = "The input sent something that isn't sound"
+        warn(mut s, "The input sent something that isn't sound")
         return
     } }
     let slot = add_sound(mut s, "${strip_name(s.song, s.tape_track)} take", move bytes, move got)
-    if top >= 0.999 && s.notice.len() == 0 { s.notice = "The input was too loud, and clipped. Turn it down and try again." }
+    if top >= 0.999 && s.notice.len() == 0 { warn(mut s, "The input was too loud, and clipped. Turn it down and try again.") }
     let now = engine.Region { track: s.tape_track, at: bar * engine.BAR, sound: slot, from, len }
     let r = s.song.free_regions(1)[0]
     let cmds = s.song.clear_stretch(now.track, now.at, std.f64.ceil(s.song.region_end(now)).to_u64(), 1)

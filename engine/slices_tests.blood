@@ -174,3 +174,51 @@ test "the pattern that plays the slices is known until it is changed" {
     p.apply(.Note { at, n: Note { vel: 90, ..n } })
     assert p.loop_pattern(t, 96000, 0) is .None
 }
+
+test "cutting by hand keeps every note on the sound it played" {
+    let t = TRACKS - 1
+    let cuts: [u64; 4] = [0, 24000, 48000, 72000]
+    let p = chopped(cuts)
+    // One pattern as Slice wrote it, and one that somebody has made their own, with a low note that plays no slice.
+    let own = clip_slot(t, 0)
+    let beat = clip_slot(t, 3)
+    for c in p.rewrite(own, 1, loop_notes(cuts, 96000, 1)) { p.apply(c) }
+    let keys: [u64; 6] = [38, 36, 39, 37, 38, 12]
+    for i in 0..6u64 { p.apply(.Note { at: beat, n: Note { start: i * 480, len: 480, pitch: keys[i], vel: 100 } }) }
+
+    // Slice 2 in two: what was on it plays its first half, and the later slices keep their notes.
+    let q = p.clone()
+    for c in q.add_cut(t, 36000, 96000) ?? [] { q.apply(c) }
+    assert q.cuts[t] == [0, 24000, 36000, 48000, 72000]
+    assert q.notes[own] == loop_notes(q.cuts[t], 96000, 1)
+    let after: [u64; 6] = [39, 36, 40, 37, 39, 12]
+    for i in 0..6u64 { assert q.notes[beat][i].pitch == after[i] && q.notes[beat][i].start == i * 480 }
+    // It leaves the song edited, so it gets a copy.
+    let spare = p.clone()
+    there_and_back(mut spare, p.add_cut(t, 36000, 96000) ?? [])
+
+    // Taking that line away again puts it all back.
+    for c in q.drop_cut(t, 2, 96000) ?? [] { q.apply(c) }
+    assert q.cuts[t] == cuts && q.notes[own] == p.notes[own] && q.notes[beat] == p.notes[beat]
+
+    // Notes on both halves of a join can meet. Undo has to bring back the two.
+    let r = p.clone()
+    r.apply(.Note { at: beat, n: Note { start: 0, len: 240, pitch: 37, vel: 50 } })
+    there_and_back(mut r, r.drop_cut(t, 2, 96000) ?? [])
+
+    // Moving a line changes no numbers.
+    let m = p.clone()
+    for c in m.move_cut(t, 1, 30000, 96000) ?? [] { m.apply(c) }
+    assert m.cuts[t] == [0, 30000, 48000, 72000] && m.notes[beat] == p.notes[beat]
+    assert m.notes[own] == loop_notes(m.cuts[t], 96000, 1)
+    let other = p.clone()
+    there_and_back(mut other, p.move_cut(t, 1, 30000, 96000) ?? [])
+
+    // What can't be done.
+    assert p.add_cut(t, 24000, 96000) is .None && p.add_cut(t, 96000, 96000) is .None
+    assert p.drop_cut(t, 0, 96000) is .None && p.drop_cut(t, 4, 96000) is .None
+    assert p.move_cut(t, 1, 48000, 96000) is .None && p.move_cut(t, 3, 96000, 96000) is .None
+    let full: Vec<u64> = []
+    for i in 0..CUTS { full.push(i * 1000) }
+    assert chopped(full).add_cut(t, 500, 96000) is .None
+}

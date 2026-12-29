@@ -46,20 +46,20 @@ fn settle_section(mut s: State) needs { device.Sys } {
 /// One undo step that changes the same bars on every track.
 fn edit_section(mut s: State, what: engine.Section) needs { device.Sys } {
     let .Some((from, to)) = s.section() else {
-        s.notice = "Choose a section first: drag across the bar numbers above the tracks."
+        warn(mut s, "Choose a section first: drag across the bar numbers above the tracks.")
         return
     }
-    if s.unfinished() { s.notice = "Still finishing the recording. Try again."; return }
+    if s.unfinished() { warn(mut s, "Still finishing the recording. Try again."); return }
     if what is .Move(at) && at >= from && at <= to {
         s.notice = "Click a bar number outside the section to say where it goes, then move it."
         return
     }
     let .Some(order) = s.song.section_order(what, from, to) else {
-        s.notice = "There isn't room: a song holds ${engine.BARS} bars. Delete some first."
+        warn(mut s, "There isn't room: a song holds ${engine.BARS} bars. Delete some first.")
         return
     }
     let .Some(cmds) = s.song.reorder(order) else {
-        s.notice = "That would need more audio clips or automation points than a song can hold. Nothing changed."
+        warn(mut s, "That would need more audio clips or automation points than a song can hold. Nothing changed.")
         return
     }
     let was = s.song.clone()

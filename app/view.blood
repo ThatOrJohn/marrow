@@ -1234,7 +1234,7 @@ priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
         v.col("ask", ui.Box { w: .Fixed(420.0), gap: 14.0, style: st }) { mut v =>
             v.text("title", "Save changes to $name?", title)
-            v.text("why", if s.notice.len() > 0 { s.notice.clone() } else { "If you don't save, they will be lost." }, dim)
+            v.text("why", if s.notice.len() > 0 { s.notice.clone() } else { "If you don't save, they will be lost." }, if s.notice.len() > 0 { loud_words(mut v, s) } else { dim })
             if s.quick_help {
                 let answers = v.scope_id().child("answers")
                 let h = help_id(s, mut v)
@@ -1358,7 +1358,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
         v.space()
         v.col("songs", ui.Box { w: .Fixed(502.0), gap: 12.0 }) { mut v =>
             v.text("title", if s.welcome { "Welcome" } else { "Home" }, v.style(words(32.0, ui.FACE_SEMIBOLD, TEXT)))
-            if s.notice.len() > 0 { v.text("why", s.notice, dim) }
+            if s.notice.len() > 0 { v.text("why", s.notice, loud_words(mut v, s)) }
             way(mut v, "new", "New song", "plus", MASTER_INK, "Start with an empty session.", "⌘ N", .NewSong)
             way(mut v, "starts", "Starter songs", "square.grid.2x2", INKS[5], "Make one of four arrangements your own.", "", .BrowseStarts)
             way(mut v, "open", "Open song", "folder", INKS[2], "Continue a saved project.", "⌘ O", .OpenSong)
@@ -1453,7 +1453,7 @@ priv fn starts_screen(mut v: ui.View<Msg>, s: State) {
                 v.space()
                 chip(mut v, s, "back", "Home  ·  Esc", 108.0, .None, .BackHome)
             }
-            v.text("intro", if s.notice.len() > 0 { s.notice.clone() } else { "Choose one, name your copy, then change whatever you like: the notes, the sounds or the order." }, dim)
+            v.text("intro", if s.notice.len() > 0 { s.notice.clone() } else { "Choose one, name your copy, then change whatever you like: the notes, the sounds or the order." }, if s.notice.len() > 0 { loud_words(mut v, s) } else { dim })
             for i in 0..engine.SONG_STARTS.len() {
                 let (what, facts, color) = about[i]
                 let fact = v.style(words(13.0, ui.FACE_SEMIBOLD, color))
@@ -1511,7 +1511,7 @@ priv fn ask_for_name(mut v: ui.View<Msg>, s: State, name: str) {
             v.text("title", "Name this preset", title)
             if s.quick_help { v.text("help", "Enter saves the preset. Escape cancels naming.", dim) }
             v.field("name", "Preset name", name, ui.FieldSpec { style: field }, { move x => .Typed(move x) })
-            v.text("why", if s.notice.len() > 0 { s.notice.clone() } else if taken { "There is a preset called that. Saving replaces it." } else if name.trim().len() == 0 { "Type a name, or save it as ${s.usual_name()}." } else { "You can use it in any song." }, dim)
+            v.text("why", if s.notice.len() > 0 { s.notice.clone() } else if taken { "There is a preset called that. Saving replaces it." } else if name.trim().len() == 0 { "Type a name, or save it as ${s.usual_name()}." } else { "You can use it in any song." }, if s.notice.len() > 0 { loud_words(mut v, s) } else { dim })
             v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
                 v.space()
                 chip(mut v, s, "cancel", "Cancel", 80.0, .None, .StopNaming)
@@ -1730,6 +1730,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else {
             if s.drums() {
                 "Click or drag to write hits, click one to clear it. Shift-drag selects, option-drag copies, Control-drag erases. R records, Q quantizes."
+            } else if s.shows_slices() {
+                "Click a slice in the waveform to hear it. Drag a line to move it, Shift-click to add one, Control-click a line to remove it. Notes work as on other tracks."
             } else {
                 "Click or drag to write notes. Drag a note to move it, or its end to stretch it. Shift-drag selects, option-drag copies, Control-drag erases. R records, Q quantizes, B slides."
             }
@@ -1738,14 +1740,70 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+/// How a notice looks on the pages that have a place of their own for it.
+priv fn loud_words(mut v: ui.View<Msg>, s: State) -> ui.StyleId { v.style(words(13.0, ui.FACE_SEMIBOLD, if s.warned { WARN_INK } else { NEWS_INK })) }
+
+/// How a notice settles after it comes in: it swings past its place a few times.
+const WIGGLE: motion.Token = motion.Token { enter: motion.Spring { duration: 0.55, bounce: 0.72 }, exit: motion.Spring { duration: 0.55, bounce: 0.72 } }
+/// Good news, and trouble.
+const NEWS_INK: u32 = 0x53DEB8
+const WARN_INK: u32 = 0xFFC24B
+
+/// How far a notice still is from rest: 1 as it comes in, then to either side of 0. It stays 0 for players
+/// who asked macOS for less motion. Ask on every draw, or the next notice comes in without moving.
+priv fn swing(mut v: ui.View<Msg>, s: State) -> f32 {
+    let to = s.alerts.to_f32()
+    engine.clamp(to - v.spring("alert", to, WIGGLE), -1.0, 1.0)
+}
+
+/// A small bone, for that is what Osso means, turned by `turn` radians.
+priv fn bone(mut v: ui.View<Msg>, rgb: u32, turn: f32) {
+    v.canvas("bone", ui.Size { w: 24.0, h: 18.0 }) { mut c, _ =>
+        let (dx, dy) = (std.f32.cos(turn - 0.45), std.f32.sin(turn - 0.45))
+        let (a, b) = (ui.canvas.Pt.new(12.0 - dx * 6.0, 9.0 - dy * 6.0), ui.canvas.Pt.new(12.0 + dx * 6.0, 9.0 + dy * 6.0))
+        c.line(a, b, ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) })
+        // Two knobs at each end, either side of the shaft.
+        for (x, y, out) in [(a.x, a.y, -1.0f32), (b.x, b.y, 1.0)] {
+            for side in [-2.3f32, 2.3] {
+                let at = ui.canvas.Pt.new(x + dx * out - dy * side, y + dy * out + dx * side)
+                c.arc(at, 1.35, 0.0, motion.TAU, ui.canvas.StrokeStyle { width: 2.8, ink: ink(rgb) })
+            }
+        }
+    }
+}
+
+/// The colors of a notice, ground and words. It flashes as it comes in, and trouble stays filled in.
+priv fn notice_look(s: State, swing: f32) -> (ui.Color, u32) {
+    if s.warned { (ui.Color.mix_srgb(ink(WARN_INK), ink(0xFFFFFF), swing.abs() * 0.8), BG) } else { (ui.Color.mix_srgb(ink(PANEL), ink(NEWS_INK), 0.2 + swing.abs() * 0.6), TEXT) }
+}
+
+/// A notice, in place of the hint.
+priv fn notice_bar(mut v: ui.View<Msg>, s: State, swing: f32) {
+    let (ground, rgb) = notice_look(s, swing)
+    let st = v.style(ui.Style { bg: .Some(ground), radius: 7.0, border_w: 1.0, border: .Some(ink(if s.warned { WARN_INK } else { NEWS_INK })) })
+    // The longest ones have to fit on one line too.
+    let size: f32 = if s.notice.len() > 150 { 11.5 } else { 13.0 }
+    let text = v.style(words(size, ui.FACE_SEMIBOLD, rgb))
+    // Trouble shakes its bone. Good news only glows.
+    v.row("notice", ui.Box { w: .Fill, pad: ui.Insets.xy(8.0, 3.0), gap: 6.0, align: .Center, style: st }) { mut v =>
+        bone(mut v, if s.warned { BG } else { NEWS_INK }, if s.warned { swing * 1.3 } else { 0.0 })
+        v.text("hint", s.notice, text)
+    }
+}
+
 /// Keep the toggle at the same control ID in both layouts so opening help preserves Tab order.
 priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, more: Option<Course>, dim: ui.StyleId) {
     let load = s.tel[engine.TEL_LOAD]
     let status = if load < 0.0 { "No audio output" } else if s.status.len() > 0 && !s.dirty { s.status.clone() } else { "Engine ${percent(load)}%" }
     let midi = if s.keyboards == 0 { "No MIDI keyboard" } else if s.keyboards == 1 { "1 MIDI input" } else { "${s.keyboards} MIDI inputs" }
+    let swing = swing(mut v, s)
     if !s.quick_help {
         v.row("foot", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
             dot(mut v, s, "help", "Help ?", 48.0, .None, .ToggleHelp)
+            if !s.notice.is_empty() {
+                notice_bar(mut v, s, swing)
+                return
+            }
             v.text("hint", hint, dim)
             v.space()
             v.text("note", status, dim)
@@ -1755,10 +1813,11 @@ priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, more: Option<Course>, d
         return
     }
     let notice = !s.notice.is_empty()
-    let accent = if notice { MASTER_INK } else { 0x53DEB8 }
-    let box = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.xy(10.0, 6.0) })
+    let (ground, lead) = notice_look(s, swing)
+    let accent = if notice && s.warned { lead } else { NEWS_INK }
+    let box = v.style(ui.Style { bg: .Some(if notice { ground } else { ink(PANEL) }), radius: 6.0, pad: ui.Insets.xy(10.0, 6.0) })
     let heading = v.style(words(12.0, ui.FACE_SEMIBOLD, accent))
-    let body = v.style(words(13.0, ui.FACE_REGULAR, TEXT))
+    let body = v.style(words(13.0, if notice { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if notice { lead } else { TEXT }))
     let rule = v.style(ui.Style { bg: .Some(ink(LINE)) })
     let (title, detail) = help_lines(hint, notice)
     if more is .Some(course) { title = "$title      Show me how: Cmd-L opens the ${course.title()} lesson" }
@@ -1778,6 +1837,7 @@ priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, more: Option<Course>, d
             chip(mut v, s, "input", if input { "Recheck" } else { "Check input" }, 94.0, .None, .CheckInput)
         } else {
             chip(mut v, s, "help", "Hide help  ?", 86.0, .Some(0x53DEB8), .ToggleHelp)
+            if notice { bone(mut v, if s.warned { BG } else { NEWS_INK }, if s.warned { swing * 1.3 } else { 0.0 }) }
             v.col("panel", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
                 v.text("title", title, heading)
                 v.text("detail", detail, body)
@@ -1785,8 +1845,9 @@ priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, more: Option<Course>, d
             chip(mut v, s, "sound", "No sound?", 84.0, .None, .ToggleSoundCheck)
             v.rect("rule", ui.Box { w: .Fixed(1.0), h: .Fixed(32.0), style: rule })
             v.col("status", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
-                v.text("note", status, dim)
-                v.text("midi", midi, dim)
+                let quiet = if notice && s.warned { v.style(words(12.0, ui.FACE_REGULAR, BG)) } else { dim }
+                v.text("note", status, quiet)
+                v.text("midi", midi, quiet)
             }
         }
     }
