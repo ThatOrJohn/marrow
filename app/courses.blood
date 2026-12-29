@@ -2,7 +2,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing }
 
 const LIVE_RETURN_STEP: u64 = 5
 const LIVE_REPLAY_STEP: u64 = 9
@@ -14,6 +14,11 @@ const LIVE_STEPS: [Task; 13] = [
 const SHAPE_STEPS: [Task; 13] = [
     .ShapeIntro, .PlayPractice, .AddEq, .FindMud, .CutMud, .AddSqueeze, .EvenOut,
     .GroupStrings, .GroupBells, .MoveGroup, .StopPractice, .SaveIt, .ShapeFinish,
+]
+
+const SLICE_STEPS: [Task; 12] = [
+    .SliceIntro, .HearLoop, .CutLoop, .HearSlices, .TrySlice, .ClearBeat, .Stutter,
+    .NewTempo, .PlaceBeat, .StopPractice, .SaveIt, .SliceFinish,
 ]
 
 const RECORD_STEPS: [Task; 8] = [
@@ -69,7 +74,7 @@ pub struct Listing {
 ///
 /// A new lesson needs a `Course`, an entry here, and its steps in `Course.count` and `Lesson.current`. Without a song of
 /// its own in `Course.song`, it starts from the practice song.
-pub const COURSES: [Listing; 9] = [
+pub const COURSES: [Listing; 10] = [
     Listing {
         course: .First, id: "first", title: "Make your first song", folder: "First song.osso", bookmark: ".first-song-step"
         goal: "Write a beat and melody, arrange them and mix."
@@ -115,6 +120,11 @@ pub const COURSES: [Listing; 9] = [
         goal: "Clear space with EQ, even out the drums and mix two tracks on one fader."
         needs: "Four tracks ready to play", color: 0x7FD0D8
     }
+    Listing {
+        course: .Slicing, id: "slicing", title: "Slice a Loop", folder: "Slicing.osso", bookmark: ".slicing-step"
+        goal: "Cut up a drum loop and make a new beat from it."
+        needs: "Drum loop ready to slice", color: 0xE8C15A
+    }
 ]
 
 fn Course.place(c: Course) -> u64 {
@@ -139,6 +149,7 @@ fn Course.count(c: Course) -> u64 {
         .Arranging => ARRANGE_STEPS.len()
         .Performance => LIVE_STEPS.len()
         .Shaping => SHAPE_STEPS.len()
+        .Slicing => SLICE_STEPS.len()
     }
 }
 
@@ -153,6 +164,7 @@ fn Lesson.current(l: Lesson) -> Task {
         .Arranging => ARRANGE_STEPS[l.step]
         .Performance => LIVE_STEPS[l.step]
         .Shaping => SHAPE_STEPS[l.step]
+        .Slicing => SLICE_STEPS[l.step]
     }
 }
 
@@ -180,7 +192,7 @@ fn practice_song() -> engine.Project {
 }
 
 /// The song that a course starts from.
-fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else { practice_song() } }
+fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else { practice_song() } }
 
 /// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
 fn beat_song() -> engine.Project {
@@ -283,6 +295,16 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         if l.current() == .LiveStop { s.lesson = .Some(Lesson { course, step: LIVE_REPLAY_STEP }) }
     }
     if course == .Shaping && s.lesson is .Some(l) && l.step >= 7 { s.page = .Mixer }
+    if course == .Slicing && s.track_of(engine.SAMPLER) is .Some(t) {
+        s.track = t
+        s.focus = t
+        s.page = .Notes
+        if s.sliced() {
+            s.pattern[t] = BEAT_PATTERN
+            s.slice_lane = true
+        }
+        show_notes(mut s)
+    }
     if course == .Arranging {
         s.page = .Arrange
         s.span = ARRANGED_BARS
@@ -319,6 +341,7 @@ priv fn practice_trace(task: Task) -> bool {
         .Hats | .SoftHats | .Swing | .Fill | .PlaceFill => true
         .Darken | .Swell | .Ring | .AddChorus => true
         .AddEq | .FindMud | .CutMud | .AddSqueeze | .EvenOut | .GroupStrings | .GroupBells | .MoveGroup => true
+        .CutLoop | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => true
         .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
     }

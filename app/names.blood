@@ -34,6 +34,12 @@ const CAPTURE_TO_SONG: str = "Capture to song"
 const IMPORT_WAV: str = "Import WAV"
 const HEAR_INPUT: str = "Hear input"
 const EXPORT_WAV: str = "Export WAV"
+/// Cuts a sampler's loop at its hits.
+const SLICE_LOOP: str = "Slice"
+/// The lane under the notes that shows the whole loop.
+const SLICES: str = "Slices"
+/// What stands beside the tempo.
+const BPM: str = "BPM"
 
 // The lesson's own buttons.
 const NEXT: str = "Next"
@@ -47,6 +53,7 @@ const STRINGS_NAME: str = engine.INSTRUMENT_NAMES[STRINGS]
 const LEAD_NAME: str = engine.INSTRUMENT_NAMES[4]
 const BELLS_NAME: str = engine.INSTRUMENT_NAMES[BELLS]
 const AUDIO_NAME: str = engine.INSTRUMENT_NAMES[engine.AUDIO]
+const SAMPLER_NAME: str = engine.INSTRUMENT_NAMES[engine.SAMPLER]
 const CHORUS_NAME: str = engine.EFFECT_NAMES[CHORUS]
 const ECHO_NAME: str = engine.EFFECT_NAMES[ECHO]
 const REVERB_NAME: str = engine.EFFECT_NAMES[5]

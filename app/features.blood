@@ -58,7 +58,7 @@ pub const FEATURES: [Feature; 62] = [
     Feature { name: "Import a WAV", topics: IMPORT_WAV, lesson: .Gap }
     Feature { name: "Edit audio clips", topics: "Clip gain", lesson: .Gap }
     Feature { name: "Play a WAV in the Sampler", topics: "Start, End", lesson: .Gap }
-    Feature { name: "Slice a drum loop", topics: "Slice, Slices, Fewer slices, More slices, Loop fills", lesson: .Gap }
+    Feature { name: "Slice a drum loop", topics: "${SLICE_LOOP}, ${SLICES}, Fewer slices, More slices, Loop fills", lesson: .Taught { course: .Slicing, step: .CutLoop } }
     Feature { name: "Draw automation", topics: "${AUTOMATE}, Automation", lesson: .Taught { course: .Automation, step: .FadeStart } }
     Feature { name: "Record knob moves and clear lanes", topics: "Write, Clear lane", lesson: .Gap }
     Feature { name: "Move knobs with modulators", topics: "Assign, Shape, Rate, Mod, Song's", lesson: .Gap }

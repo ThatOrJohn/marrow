@@ -348,10 +348,10 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         }
         v.row("pace", ui.Box { w: .Hug, h: .Fill, gap: 1.0, align: .Center }) { mut v =>
             tool(mut v, s, "slower", "−", "", true, 19.0, .None, .StepTempo(-1))
-            let dial = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 4.0, border_w: 1.0, border: .Some(ink(LINE)), hover_border: .Some(ink(DIM)) })
+            let dial = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 4.0, border_w: 1.0, border: .Some(ink(if s.aims_at(.TempoDown) { AIM } else { LINE })), hover_border: .Some(ink(DIM)) })
             v.row("tempo", ui.Box { w: .Fixed(66.0), h: .Fill, gap: 3.0, align: .Center, justify: .Center, style: dial }) { mut v =>
                 v.text("bpm", "${(s.bpm() + 0.5).to_u32()}", big)
-                v.text("unit", "BPM", if s.song.tempo_moves() { moves } else { dim })
+                v.text("unit", BPM, if s.song.tempo_moves() { moves } else { dim })
             }
             v.on_drag { ev => match ev.kind {
                 .Start => .Some(.TempoDown)
@@ -997,7 +997,7 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                     let name = if n == 0 { IMPORT_WAV } else { s.song.sounds[n - 1].clone() }
                     if name.len() > 20 { name = "${name[0..name.floor_char_boundary(18)]}..." }
                     dot(mut v, s, "sound", name, 130.0, .None, .Import)
-                    if n > 0 { dot(mut v, s, "slice", "Slice", 44.0, if s.sliced() { .Some(rgb) } else { .None }, .Slice) }
+                    if n > 0 { dot(mut v, s, "slice", SLICE_LOOP, 44.0, if s.sliced() { .Some(rgb) } else { .None }, .Slice) }
                 }
                 if slot == 1 { dot(mut v, s, "remove", "Delete track", 84.0, .None, .RemoveTrack) }
                 if slot > 1 && slot <= s.song.last_effect(s.track) {

@@ -8,7 +8,7 @@ The plan for keeping Quick Help and lessons complete as Osso changes, and for fi
 | 2 | **[Starter]** A test that every control has help | Done | 1 |
 | 3 | **[Starter]** Shared names for controls | Done | 2 |
 | 4 | **[Starter]** Room for more lessons in Learn | Done | 1 |
-| 5 | **[Core]** A lesson on slicing a loop | To do | 4 |
+| 5 | **[Core]** A lesson on slicing a loop | Done | 4 |
 | 6 | **[Starter]** A lesson on macros | To do | 4, and 5 as the pattern |
 | 7 | Close the plan | To do | 2 to 6 |
 
@@ -84,32 +84,16 @@ What the next steps need to know:
 
 ## Step 5: a lesson on slicing
 
-**Why:** slicing is the largest feature without a lesson. The [slicing plan](SLICING.md) describes how it works.
+Done. **Slice a Loop** is the tenth lesson. It was followed by hand and listened to on 2026-12-29.
 
-**Settle this first.** The lesson needs a drum loop, and Osso doesn't come with one. The suggestion is to make it when the practice song is created: bounce a short beat with `engine.bounce_with`, and save it as a WAV in the practice song's `audio` folder. That adds nothing to the download and raises no question of rights. The other lessons only build a `Project`, in `Course.song`, so find where a new practice song is first saved, and how `load_sounds` finds its sounds. `app/slicing_tests.blood` has tests that make a loop and slice it. If this doesn't work out, stop and ask before adding a sound file to the app.
+What the next steps need to know:
 
-Check that the slicer finds the hits in that loop at its starting sensitivity. Give the loop another tempo than the song, so that slicing audibly brings it into time.
-
-**The steps,** about ten, in the voice of the other lessons: what to do, then what to listen for.
-
-1. What slicing is for, then Next.
-2. Play the loop as it is. It drifts from the beat.
-3. Press **Slice** on the sampler's card. Each hit gets a key, and a pattern plays them in order.
-4. Play again. The loop is in time.
-5. Open Notes, and click a slice in the strip under the notes to hear it.
-6. Move or erase a few notes to make a new beat. Say exactly which ones.
-7. Change the tempo. The beat follows, and the pitch stays.
-8. Stop, save, finish.
-
-**Do this**
-
-1. Add `Course.Slicing` and its tasks. "The tutorial" in the architecture notes says how. The compiler points out each `match` that needs the new tasks.
-2. Judge every step from `State`, never from which button was pressed. Undo must reopen a step.
-3. In `FEATURES`, change "Slice a drum loop" from `.Gap` to `.Taught`. **Show me how** then works by itself. Add the course to the list in `app/features_tests.blood`.
-4. Follow the pattern of the other lesson tests in `app/courses_tests.blood`: do the real edits, undo, save, switch lessons, reopen, resume and review. Check too that rendering the finished song differs from the song at the start.
-5. Add the lesson to the README's Learn section and the table in the roadmap.
-
-**Done when** the tests above pass, the lesson can be finished without a microphone or a MIDI keyboard, and someone has followed it by hand and listened.
+- The steps, their order and the course are in `app/courses.blood`, and the words in `app/lesson.blood`, like the others. How the steps are judged, the way back and the warnings are in `app/slicing_lesson.blood`. Step 6 can follow that pattern with a file of its own.
+- Osso makes the drum loop: `supply_loop` renders it when the practice song opens without it. Nothing was added to the download.
+- The loop is two bars at 90 BPM and the song plays at 120, so slices are cut short and never leave gaps. The tempo step asks for about 100 for the same reason.
+- `State.lesson_aim` can outline the tempo now, with `.TempoDown`.
+- `follow_step` turns knobs, writes and erases notes and lays bars. It doesn't drag the tempo, so a test does that itself.
+- Tests check that a step's words are short: under 200 letters for what to do, and under 260 for why.
 
 ## Step 6: a lesson on macros
 

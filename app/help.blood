@@ -318,7 +318,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("hear") { return "${HEAR_INPUT}  ·  Listen while recording. Use headphones to keep the microphone from picking up the speakers." }
     let dynamics = ed.child("dynamics")
     if h == dynamics.child("label").child("which") { return if s.sliced() { "Velocity and pan  ·  Switch between the sliced loop, each note’s strength and its left or right position." } else { "Velocity and pan  ·  Switch between editing each note’s strength and its left or right position." } }
-    if within(s, h, dynamics, mut v) { return area(s, h, h == slices_id() || h == dynamics.child("velocity"), if s.shows_slices() { "Slices  ·  The whole loop, cut at the lines. Click a slice to hear it. Drag a line to move it. Shift-click adds one, Control-click removes it." } else if s.pans { "Pan  ·  Drag to place individual notes across the stereo field." } else { "Velocity  ·  Drag to change note strength. Accent the first beat to give the pattern a pulse." }) }
+    if within(s, h, dynamics, mut v) { return area(s, h, h == slices_id() || h == dynamics.child("velocity"), if s.shows_slices() { "${SLICES}  ·  The whole loop, cut at the lines. Click a slice to hear it. Drag a line to move it. Shift-click adds one, Control-click removes it." } else if s.pans { "Pan  ·  Drag to place individual notes across the stereo field." } else { "Velocity  ·  Drag to change note strength. Accent the first beat to give the pattern a pulse." }) }
     if h == lane_grid_id() && h == s.help_target.focus { return "Automation  ·  Arrows move along the curve or set a height. Enter adds or erases a point. Option-arrows jump between points." }
     if s.page == .Automate { return area(s, h, false, "Automation  ·  Click to add a point. Shift-drag a line, Cmd-drag to select or Control-drag to erase.") }
     if s.page == .Arrange || s.track >= engine.MASTER { return area(s, h, false, "${ARRANGE}  ·  Drag to place a pattern or drag over it again to clear it. Shift-click an audio clip to split it.") }
@@ -368,7 +368,7 @@ priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         if h == head.child("inside") { return "Mod  ·  Show modulators for this device. Assign one to a knob on the same card." }
         if h == head.child("remove") { return DELETE_HELP }
         if h == head.child("sound") { return "${IMPORT_WAV}  ·  Import a WAV into the sampler. Use Start and End to choose the part each note plays." }
-        if h == head.child("slice") { return if s.sliced() { "Slice  ·  Put the sound back together. Cmd-Z brings the slices back." } else { "Slice  ·  Cut a drum loop at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order." } }
+        if h == head.child("slice") { return if s.sliced() { "${SLICE_LOOP}  ·  Put the sound back together. Cmd-Z brings the slices back." } else { "${SLICE_LOOP}  ·  Cut a drum loop at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order." } }
         for k in 0..engine.KNOBS {
             let p = engine.param(s.track, slot, k)
             if h == card.child("knobs").child("k$p") { return with_midi(s, h, p, dial_help(s, s.track, slot, k)) }

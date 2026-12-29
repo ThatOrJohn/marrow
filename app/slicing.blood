@@ -350,6 +350,11 @@ fn slice_strip(mut v: ui.View<Msg>, s: State, g: Sheet) {
                 slab_in(mut shapes, g.w, x - 2.5, g.lane - 7.0, 6.0, 7.0, ink(DIM))
             }
         }
+        // The lesson asks for a click anywhere on it.
+        if s.task() == .Some(.TrySlice) && !s.step_done() && !s.playing && s.detour() is .None {
+            for (y, h) in [(0.0f32, 2.0f32), (g.lane - 2.0, 2.0)] { slab_in(mut shapes, g.w, 0.0, y, g.w, h, ink(AIM)) }
+            for x in [0.0f32, g.w - 2.0] { slab_in(mut shapes, g.w, x, 0.0, 2.0, g.lane, ink(AIM)) }
+        }
         v.tris(shapes)
         v.row("numbers", ui.Box { w: .Fixed(g.w), h: .Fixed(g.lane) }) { mut v =>
             if cuts.len() > 0 && cuts[0] > 0 { v.spacer("before", .Fixed(cuts[0].to_f32() / each), .Fixed(1.0)) }

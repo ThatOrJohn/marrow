@@ -436,7 +436,7 @@ test "the new lessons change what is heard" {
 
 test "every lesson fits on the Learn screen and answers to its key" {
     provide { device.Sys, std.sys.MemFs } {
-        let keys: [u32; 9] = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
+        let keys: [u32; 10] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
         for i in 0..COURSES.len() {
             let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.osso") }
             menu.state.home = "home"
@@ -496,12 +496,12 @@ test "the Learn screen has room for twelve lessons" {
 }
 
 test "the lesson list keeps the names that players' files have" {
-    let kept: [(Course, str, str); 9] = [
+    let kept: [(Course, str, str); 10] = [
         (.First, "h/First song.osso", "f/.first-song-step"), (.Recording, "h/Recording audio.osso", "f/.recording-step")
         (.Automation, "h/Automation.osso", "f/.automation-step"), (.Mixing, "h/Mixing.osso", "f/.mixing-step")
         (.Beats, "h/Beats and rhythm.osso", "f/.beats-step"), (.Sound, "h/Sound design.osso", "f/.sound-step")
         (.Arranging, "h/Arrangement.osso", "f/.arrangement-step"), (.Performance, "h/Live performance.osso", "f/.live-step")
-        (.Shaping, "h/EQ and buses.osso", "f/.eq-step"),
+        (.Shaping, "h/EQ and buses.osso", "f/.eq-step"), (.Slicing, "h/Slicing.osso", "f/.slicing-step"),
     ]
     for (course, folder, marker) in kept { assert course.folder("h") == folder && course.marker("f") == marker }
     // A course that isn't listed would get the first one's place.
@@ -901,6 +901,147 @@ test "the EQ and buses comparisons play their two sides and change nothing in th
         }
         s.lesson = .Some(Lesson { course: .Shaping, step: 9 })
         assert comparison(s) is .None
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the slicing lesson turns a loop into a new beat, and undo reopens its steps" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Slicing)
+        let start = s.song.clone()
+        assert s.task() == .Some(.SliceIntro) && s.song.valid() && s.song.length() == 4 && !s.dirty
+        assert s.track == 1 && s.samples() && s.waves[0].frames == LOOP_FRAMES
+        // Opening it made the loop, and nothing that would call the lesson started.
+        assert std.sys.Fs.exists("home/Slicing.osso/audio/$LOOP_FILE")? && lesson_label(.Slicing, "home") == "Start"
+        act(mut s, [.NextStep])
+        assert s.aims_at(.Follow(false))
+        press_on(mut s)
+        assert s.playing && !s.follow && s.step_done()
+        act(mut s, [.NextStep, .Track(0)])
+        assert s.aims_at(.Track(1))
+        // Sliced into another pattern than the one the lesson works on.
+        act(mut s, [.Track(1), .Pattern(4)])
+        assert s.aims_at(.Pattern(0))
+        act(mut s, [.Slice])
+        assert !s.step_done() && s.aims_at(.Undo)
+        act(mut s, [.Undo, .Pattern(0)])
+        assert s.aims_at(.Slice)
+        act(mut s, [.Slice])
+        assert s.step_done() && s.song.cuts[1].len() == LOOP_SLICES && s.pattern[1] == BEAT_PATTERN && s.song.bars[s.slot()] == 2
+        for i in 0..LOOP_SLICES {
+            let n = s.song.notes[s.slot()][i]
+            assert n.start <= i * 480 && n.start + 10 > i * 480
+        }
+        act(mut s, [.Undo])
+        assert !s.step_done()
+        act(mut s, [.Redo, .Pattern(1), .NextStep])
+        // It is still playing, so the slices can be heard at once.
+        assert s.task() == .Some(.HearSlices) && s.step_done()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.TrySlice) && !s.step_done() && s.aims_at(.TogglePlay)
+        act(mut s, [.TogglePlay, .TogglePans])
+        assert s.aims_at(.TogglePans)
+        press_on(mut s)
+        assert s.shows_slices() && s.detour() is .None
+        act(mut s, [.SliceDown { at: LOOP_FRAMES / 7, grab: 10, how: .Plain }, .Release])
+        assert s.step_done()
+        act(mut s, [.NextStep, .Save])
+        assert lesson_label(.Slicing, "home") == "Resume  ·  6 / 12"
+
+        // Another lesson in between, and the next day.
+        assert reopened(.Mixing).task() == .Some(.MixIntro)
+        let b = reopened(.Slicing)
+        assert b.task() == .Some(.ClearBeat) && b.song == s.song && b.track == 1 && b.page == .Notes && b.detour() is .None
+        assert b.waves[0].frames == LOOP_FRAMES
+        // One of the two notes isn't enough.
+        act(mut b, [.RollDown { tick: 28 * engine.STEP + 100, row: 50, grab: 10, how: .Erase }])
+        assert !b.step_done()
+        act(mut b, [.RollMove { tick: 30 * engine.STEP + 100, row: 51 }, .Release])
+        assert b.step_done() && b.song.notes[b.slot()].len() == 14
+        act(mut b, [.Undo])
+        assert !b.step_done()
+        act(mut b, [.Redo, .NextStep])
+        assert b.task() == .Some(.Stutter) && b.notes_left().len() == 4 && b.lesson_warning() is .None
+        // With other slices, the numbers in the words would be wrong.
+        act(mut b, [.SliceDown { at: 20000, grab: 10, how: .Extend }, .Release])
+        assert b.lesson_warning() is .Some(_)
+        act(mut b, [.Undo])
+        for n in b.notes_left() {
+            assert n.pitch >= b.low && n.pitch < b.low + b.pitches
+            act(mut b, [.RollDown { tick: n.start + 20, row: b.row_of(n), grab: 10, how: .Plain }, .Release])
+        }
+        assert b.step_done()
+        // Going back finds the step before still done.
+        act(mut b, [.LastStep])
+        assert b.task() == .Some(.ClearBeat) && b.step_done()
+        act(mut b, [.NextStep, .Undo])
+        assert !b.step_done()
+        act(mut b, [.Redo, .NextStep])
+        assert b.task() == .Some(.NewTempo) && !b.step_done()
+        act(mut b, [.Follow(false), .TogglePlay])
+        assert b.aims_at(.TempoDown)
+        let notes = b.song.notes[b.slot()].clone()
+        act(mut b, [.TempoDown, .DragTo(-60.0), .Release])
+        assert b.song.tempo == 100.0 && b.step_done() && b.song.notes[b.slot()] == notes
+        act(mut b, [.Undo])
+        assert !b.step_done()
+        act(mut b, [.Redo, .NextStep])
+        assert b.task() == .Some(.PlaceBeat) && b.lesson_count() == (0, 4) && b.aims_at(.Show(.Arrange))
+        follow_step(mut b)
+        assert b.step_done() && b.lesson_count() == (4, 4) && b.page == .Arrange
+        act(mut b, [.Undo])
+        assert !b.step_done()
+        act(mut b, [.Redo, .NextStep, .Follow(true)])
+        assert b.task() == .Some(.StopPractice)
+        press_on(mut b)
+        act(mut b, [.NextStep, .Save, .NextStep])
+        assert b.task() == .Some(.SliceFinish) && lesson_label(.Slicing, "home") == "Review" && b.song.valid()
+
+        // The timeline plays the new beat now, not the loop.
+        let sounds = load_sounds("home/Slicing.osso", b.song)
+        assert apart(engine.bounce_with(start, [sounds[0].clone()]).samples, engine.bounce_with(b.song, [sounds[0].clone()]).samples) > 0.05
+
+        // A review keeps the beat, and has no uncut loop left to play.
+        let review = reopened(.Slicing)
+        assert review.task() == .Some(.SliceIntro) && review.song == b.song
+        act(mut review, [.NextStep])
+        assert review.task() == .Some(.HearLoop) && review.step_done()
+        // Without its bookmark, the song says how far the player got.
+        std.sys.write_text("home/Slicing.osso/.slicing-step", "nope")?
+        assert reopened(.Slicing).task() == .Some(.StopPractice)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the slicing lesson's loop drifts, and its slices land with the kick" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Slicing)
+        let sound = drum_loop_sound()
+        assert sound.len() == LOOP_FRAMES * 2
+        // It starts at full strength.
+        let top: f32 = 0.0
+        for x in sound[0..4800] { top = std.num.max(top, x.abs()) }
+        assert top > 0.2
+        // Slice takes it for two bars at the song's tempo, though it was made at its own.
+        assert engine.loop_bars(LOOP_FRAMES, s.song.tempo) == 2 && (engine.loop_tempo(LOOP_FRAMES, 2) - LOOP_TEMPO).abs() < 0.01
+        let hits = engine.hear_hits(sound).cuts(0.5)
+        assert hits.len() == LOOP_SLICES
+        for i in 0..hits.len() { assert hits[i] <= i * 16000 && hits[i] + 300 > i * 16000 }
+    }
+}
+
+test "the slicing lesson makes its loop again if it is missing, and never over a file" {
+    provide { device.Sys, std.sys.MemFs } {
+        let file = "home/Slicing.osso/audio/$LOOP_FILE"
+        let s = reopened(.Slicing)
+        act(mut s, [.Save])
+        let whole = std.sys.Fs.read(file)?
+        std.sys.Fs.remove(file)?
+        let again = reopened(.Slicing)
+        assert std.sys.Fs.read(file)? == whole && again.waves[0].frames == LOOP_FRAMES && again.unwritten.is_empty()
+        std.sys.Fs.write(file, [1, 2, 3])?
+        let odd = reopened(.Slicing)
+        assert std.sys.Fs.read(file)? == [1, 2, 3] && !odd.notice.is_empty()
         while device.Sys.cmd_pop() != 0 {}
     }
 }

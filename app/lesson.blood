@@ -7,6 +7,16 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    SliceIntro
+    HearLoop
+    CutLoop
+    HearSlices
+    TrySlice
+    ClearBeat
+    Stutter
+    NewTempo
+    PlaceBeat
+    SliceFinish
     ShapeIntro
     AddEq
     FindMud
@@ -134,6 +144,56 @@ pub fn State.task(s: State) -> Option<Task> {
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .SliceIntro => (
+            "Make a loop your own",
+            "Press ${NEXT} to cut a drum loop into pieces, play it at another tempo and turn it into a new beat.",
+            "A loop is a recording, so its rhythm is fixed. Slicing cuts it at each hit. Then every hit is a note that you can move, repeat or erase."
+        )
+        .HearLoop => (
+            "Hear the problem",
+            "Press ${PATTERN}, then ${PLAY} or Space. Listen to the loop against the steady kick.",
+            "The kick plays at 120 beats per minute. The loop was made at 90, so it falls behind at once and never gets to finish."
+        )
+        .CutLoop => (
+            "Slice it",
+            "Press ${SLICE_LOOP} on the ${SAMPLER_NAME} card, at the bottom. Keep the song playing.",
+            "Osso finds the hits and gives each slice its own key. It also writes pattern 2, which plays the slices in order."
+        )
+        .HearSlices => (
+            "Hear it fall into place",
+            "Listen to pattern 2. Every hit now lands with the kick.",
+            "It is the same recording, but each slice starts when its note says so. The notes follow the song’s tempo, so the loop does too."
+        )
+        .TrySlice => (
+            "Try the slices",
+            "Press ${STOP}. Then click a few numbers in the strip under the notes.",
+            "The strip is the whole loop, with a line at each cut. Slice 1 has a kick, slice 2 only a hat, and slice 3 a clap."
+        )
+        .ClearBeat => (
+            "Make some room",
+            "Hold Control and drag across the two notes inside the outline, slices 15 and 16.",
+            "They are the last beat of the loop. The slices themselves stay, so you can use them again at any time."
+        )
+        .Stutter => (
+            "Repeat a slice",
+            "Click the four outlined boxes in the Slice 3 row, then press ${PLAY} to hear them.",
+            "One clap becomes a quick burst of four, which leads back to the start. The recording never had that."
+        )
+        .NewTempo => (
+            "Change the tempo",
+            "Drag the ${BPM} number at the top down to about 100. Listen as the beat slows down.",
+            "The drums keep their pitch. Slowing down a whole recording would make them sound lower. Here only the time between slices changes."
+        )
+        .PlaceBeat => (
+            "Put your beat in the song",
+            "Press ${ARRANGE}. In the ${SAMPLER_NAME} row, drag across bars 1 to 4.",
+            "The bars change from pattern 1, the uncut loop, to pattern 2, your beat. Press ${SONG} to hear them from the timeline."
+        )
+        .SliceFinish => (
+            "A beat of your own",
+            "Press ${FINISH}. Try moving a few notes up or down in ${NOTES}, so that other slices play.",
+            "For a loop of your own, add a ${SAMPLER_NAME} track, press ${IMPORT_WAV}, then ${SLICE_LOOP}. Fewer and More change how many hits it finds."
+        )
         .OpenLive => (
             "Find the grid",
             "Open ${LIVE} (Cmd-5). You’ll turn a scene change into a song.",
@@ -577,6 +637,7 @@ fn State.track_of(s: State, kind: u64) -> Option<u64> {
 /// The instrument that a step is about, or `0`.
 fn instrument_of(task: Task) -> u64 {
     match task {
+        .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => engine.SAMPLER
         .OpenLane | .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => STRINGS
         .Darken | .Swell | .Ring | .AddChorus => STRINGS
         .AddEq | .FindMud | .CutMud | .GroupStrings => STRINGS
@@ -592,7 +653,13 @@ fn instrument_of(task: Task) -> u64 {
 }
 
 /// The pattern that a step is about, counted from 0.
-fn pattern_of(task: Task) -> u64 { if task == .Fill || task == .PlaceFill { 1 } else { 0 } }
+fn pattern_of(task: Task) -> u64 {
+    match task {
+        .Fill | .PlaceFill => 1
+        .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => BEAT_PATTERN
+        _ => 0
+    }
+}
 
 /// The notes that a step asks for, all in the step's pattern.
 fn notes_of(task: Task) -> Vec<engine.Note> {
@@ -605,6 +672,11 @@ fn notes_of(task: Task) -> Vec<engine.Note> {
             row
         }
         .Fill => [(10, 1, 36), (12, 1, 39), (13, 1, 39), (14, 1, 39), (15, 1, 39)]
+        .Stutter => {
+            let row: Vec<(u64, u64, u64)> = []
+            for i in LAST_BEAT..LAST_BEAT + 4 { row.push((i, 1, CLAP_SLICE)) }
+            row
+        }
         .BassLine => [(2, 1, 36), (6, 1, 36), (10, 1, 39), (14, 1, 43)]
         .Melody => [(0, 4, 67), (4, 2, 72), (6, 2, 70), (8, 6, 67), (14, 2, 63)]
         _ => []
@@ -619,6 +691,7 @@ fn bars_of(task: Task) -> (u64, u64) {
         .LayBass => (4, SONG_BARS)
         .LayBells => (BELLS_IN, SONG_BARS)
         .PlaceFill => (FILL_BAR, FILL_BAR + 1)
+        .PlaceBeat => (0, LOOP_BARS)
         _ => (0, 0)
     }
 }
@@ -669,8 +742,8 @@ pub fn State.lesson_count(s: State) -> (u64, u64) {
     if s.track_of(instrument_of(task)) is .Some(t) {
         for bar in from..to {
             let v = s.song.timeline[t * engine.BARS + bar]
-            // A bar for the fill already plays the plain beat.
-            if if task == .PlaceFill { v == pattern_of(task) + 1 } else { v > 0 } { got += 1 }
+            // These bars already play another pattern.
+            if if task == .PlaceFill || task == .PlaceBeat { v == pattern_of(task) + 1 } else { v > 0 } { got += 1 }
         }
     }
     (got, to - from)
@@ -686,6 +759,8 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
+        .SliceIntro | .SliceFinish => false
+        .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .NewTempo => s.slicing_done(task)
         .OpenLive => s.page == .Live
         .LiveBeat | .LiveReturn => s.live_scene(2, false)
         .LiveLead => s.live_scene(2, true)
@@ -726,7 +801,7 @@ pub fn State.step_done(s: State) -> bool {
         .StopTake => !s.playing
         .AddDrums | .AddBass | .AddBells => s.track_of(instrument_of(task)) is .Some(_)
         .OpenNotes => s.page == .Notes && s.drums()
-        .Kick | .ClapAndHat | .BassLine | .Melody | .LayDrums | .LayBass | .LayBells | .Hats | .Fill | .PlaceFill => {
+        .Kick | .ClapAndHat | .BassLine | .Melody | .LayDrums | .LayBass | .LayBells | .Hats | .Fill | .PlaceFill | .Stutter | .PlaceBeat => {
             let (got, all) = s.lesson_count()
             got == all
         }
@@ -758,6 +833,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     if s.step_done() { return .None }
     if s.lesson is .Some(l) && l.course == .Performance { return s.live_detour(task) }
     if s.lesson is .Some(l) && l.course == .Shaping { return s.shape_detour(task) }
+    if s.lesson is .Some(l) && l.course == .Slicing { return s.slicing_detour(task) }
     if task == .Swing {
         if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see ${SWING_NAME}.")) }
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
@@ -834,7 +910,8 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
         let .Some(t) = s.track_of(kind) else { return .Some("The ${engine.INSTRUMENT_NAMES[kind]} track isn't there. Press ${UNDO} to bring it back.") }
         if s.pattern[t] != 0 { return .Some("Pattern ${s.pattern[t] + 1} is chosen for ${engine.INSTRUMENT_NAMES[kind]}, so a drag writes it instead of clearing. Choose pattern 1.") }
     }
-    if (task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if s.slicing_warning(task) is .Some(why) { return .Some(why.clone()) }
+    if (task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press ${PATTERN}.") }
@@ -866,6 +943,10 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
+        .SliceIntro | .SliceFinish => .Some(.NextStep)
+        .CutLoop => .Some(.Slice)
+        .TrySlice => if s.playing { .Some(.TogglePlay) } else { .None }
+        .NewTempo => .Some(.TempoDown)
         .OpenLive => .Some(.Show(.Live))
         .LiveBeat | .LiveReturn => .Some(.Fire { t: engine.MASTER, v: 2 })
         .LiveLead => .Some(.Fire { t: 3, v: 3 })
@@ -996,6 +1077,11 @@ pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
             update(mut s, .DragTo(-30.0), mut cmds)
             update(mut s, .Release, mut cmds)
         }
+    }
+    if s.erase_box() is .Some((row, _, from)) {
+        update(mut s, .RollDown { tick: from + engine.STEP, row, grab: 10, how: .Erase }, mut cmds)
+        update(mut s, .RollMove { tick: from + 3 * engine.STEP, row: row + 1 }, mut cmds)
+        update(mut s, .Release, mut cmds)
     }
     for n in s.notes_left() {
         let row = s.row_of(n)

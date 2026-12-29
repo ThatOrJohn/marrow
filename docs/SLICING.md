@@ -1,6 +1,6 @@
 # Beat slicing
 
-A loop can be sliced, played and rearranged, and the cuts moved by hand. A lesson is still to come. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+A loop can be sliced, played and rearranged, and the cuts moved by hand. The lesson is done too. When the [help and lesson plan](HELP-COVERAGE.md) closes, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -64,7 +64,7 @@ A slice isn't stretched. Slower than the original, there are small gaps between 
 3. Built on 2026-12-28: finding the hits, in `engine/onsets.blood`. A loop cut there and played back in order is the same loop, to within rounding. A minute of sound takes about a quarter of a second, so the window can wait for it.
 4. Built on 2026-12-28: writing the pattern, and **Slice** on the sampler's card, in `app/slicing.blood`. On a sliced sampler the computer's keys play the first slices in a row.
 5. Built on 2026-12-28: adding, dragging and erasing cuts by mouse and by keyboard, in the wide waveform under the notes, `slice_strip` in `app/slicing.blood`. The edits are in `engine/slices.blood`.
-6. **[Starter]** A lesson, if there is time. Quick Help and the README cover what is built.
+6. Built on 2026-12-29: a lesson, **Slice a Loop**, in `app/slicing_lesson.blood`. Followed by hand and listened to the same day.
 
 ## Tests
 
