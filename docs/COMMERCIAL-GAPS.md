@@ -29,7 +29,7 @@ The four design references come from Osso's roadmap. Ableton Live Intro adds an 
 
 **Mixing and handoff.** Two buses, shared reverb and delay, sidechain ducking and a limiter cover a small mix. A third independent subgroup or a bus feeding another bus requires a workaround. When a bus has effects, its processed stem replaces its member tracks. That preserves the bus sound but prevents a collaborator from adjusting those tracks separately. Since 0.18.0 a second export has every track before its bus, and Osso says which set sums to the mix.
 
-**Access and installation.** The download targets Apple Silicon Macs and requires a manual macOS security exception. Evaluate notarization separately from platform expansion. Since 0.18.0 audio clips can be chosen, moved and trimmed from the keyboard. Since 0.21.0 they can also be split, faded, copied and swapped for other takes that way, but choosing a section on the ruler still needs a mouse. The [roadmap](ROADMAP.md) also distinguishes implemented announcements from workflows verified with VoiceOver users. Test those before claiming end-to-end accessibility.
+**Access and installation.** The download targets Apple Silicon Macs and requires a manual macOS security exception. Evaluate notarization separately from platform expansion. Since 0.18.0 audio clips can be chosen, moved and trimmed from the keyboard. Since 0.21.0 they can also be split, faded, copied and swapped for other takes that way, and a section chosen from the menu. The [roadmap](ROADMAP.md) also distinguishes implemented announcements from workflows verified with VoiceOver users. Test those before claiming end-to-end accessibility.
 
 ## Suggested order and acceptance tests
 

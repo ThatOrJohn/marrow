@@ -526,6 +526,37 @@ test "pressing the timeline lays and clears clips, and the ruler moves the cue" 
     }
 }
 
+test "the menu chooses a section from the cursor, without a mouse, and recording repeats it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "s.json")
+        s.page = .Arrange
+        send_all(mut s, [.MoveBar { dbar: 0, down: 0 }, .MoveBar { dbar: 4, down: 0 }, .Command(20)])
+        assert s.section() is .None && s.spoken.contains("bar 5")
+        // An end before the start is refused.
+        send_all(mut s, [.MoveBar { dbar: -1, down: 0 }, .Command(21)])
+        assert s.section() is .None && s.warned
+        send_all(mut s, [.MoveBar { dbar: 4, down: 0 }, .Command(21)])
+        assert s.section() == .Some((4, 8)) && s.cue == 4 && s.spoken.starts_with("Bars 5–8")
+        // A press on the ruler puts the cursor away, so the green mark counts again.
+        send_all(mut s, [.RulerDown(9), .Release, .Command(20), .RulerDown(10), .Release, .Command(21)])
+        assert s.section() == .Some((9, 11)) && s.bar_cursor() is .None
+        // On other pages the cursor doesn't show, and doesn't count.
+        send_all(mut s, [.MoveBar { dbar: 0, down: 0 }, .MoveBar { dbar: 3, down: 0 }])
+        s.page = .Notes
+        assert s.aimed_bar() == s.cue
+        // An audio track records round it.
+        s.page = .Arrange
+        for c in s.song.add_track(6, engine.AUDIO) { s.song.apply(c) }
+        s.track = 6
+        s.tel[engine.TEL_LOAD] = 0.0
+        device.Sys.in_pretend()
+        send_all(mut s, [.Record])
+        assert s.taping && s.around == .Some((9 * engine.BAR, 11 * engine.BAR))
+        device.Sys.in_stop()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
 test "editing a section is one undo step that the engine follows, and the choice moves with it" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(engine.Project.demo(), "s.json")

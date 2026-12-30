@@ -294,7 +294,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if within(s, h, patterns, mut v) { return area(s, h, own, "Pattern  ·  Press 1–8 to choose which part to edit. Switch to Pattern playback to loop it.") }
     for kind in 1..engine.kinds_for(1) { if h == ed.child("start").child("kinds").child("first$kind") { own = true } }
     if within(s, h, ed.child("start"), mut v) { return area(s, h, own, "First track  ·  Start a track with this sound. Choose Audio for recordings or Sampler to play a WAV at different pitches.") }
-    if within(s, h, ed.child("ruler"), mut v) { return area(s, h, h == ed.child("ruler") || h == ed.child("ruler").child("cue"), "Ruler  ·  Click a bar to start there. Drag across bars to loop, duplicate, move or delete a section.") }
+    if within(s, h, ed.child("ruler"), mut v) { return area(s, h, h == ed.child("ruler") || h == ed.child("ruler").child("cue"), "Ruler  ·  Click a bar to start there. Drag across bars to choose a section, or use the Arrange menu to choose one by keyboard.") }
     if h == clips_grid() { return "Timeline  ·  Arrows choose a bar. Enter places the selected pattern, or clears it. Delete clears the bar. 1–8 change the pattern." }
     let section = ed.child("section")
     if h == section.child("duplicate") { return "${DUPLICATE}  ·  Repeat these bars on every track and move the rest along. Change one copy to keep the song developing." }

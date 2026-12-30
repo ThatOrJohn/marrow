@@ -1385,6 +1385,9 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         }
         .Seek(bar) => seek(mut s, bar)
         .RulerDown(bar) => {
+            // The mouse has taken over here too, so the menu's loop commands go by the green mark.
+            s.bar_on = false
+            s.bar_at = bar
             seek(mut s, bar)
             s.gesture = .Section { from: bar, moved: false }
         }

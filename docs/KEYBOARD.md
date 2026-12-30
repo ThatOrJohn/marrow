@@ -1,6 +1,6 @@
 # Keyboard and VoiceOver
 
-Most of Osso can be played and edited without a mouse. Choosing a section on the ruler still needs one. The [guide](GUIDE.md) explains what each feature is for.
+Most of Osso can be played and edited without a mouse. The [guide](GUIDE.md) explains what each feature is for.
 
 ## Shortcuts
 
@@ -38,6 +38,8 @@ On the **Notes** page, press an arrow key with no notes selected to show a curso
 ## Arrange
 
 On the **Arrange** page, press an arrow key to show a cursor, a white outline around one bar of the selected track. **Left** and **Right** move it by a bar, and **Up** and **Down** to another track. Press **1–8** to choose the track's pattern, then **Enter** to place it in that bar. **Enter** on the same pattern clears it, and **Delete** clears whichever pattern is there. **Cmd-Z** undoes one press at a time. **Escape** hides the cursor. VoiceOver reads the track, bar and contents, then only what changed.
+
+**To choose a section**, move the cursor to its first bar and choose **Set Loop Start at Cue** in the Arrange menu. Then move to its last bar and choose **Loop Through Cue**. **Control-F2** takes you to the menu bar, or **Fn-Control-F2** on some keyboards. The section loops when you press Space, and an audio track [records a take](GUIDE.md#combining-takes) each time round. **Escape** clears it.
 
 Try it: build a drum part by pressing **Enter**, then **Right**, four times. On an audio track the cursor only reads out where there is audio. To move or trim a clip, go to the Audio page.
 

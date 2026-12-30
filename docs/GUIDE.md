@@ -157,7 +157,7 @@ Press **R** to record from a MIDI keyboard into the current pattern, with a bar 
 
 Arrange shows the notes inside each pattern when the rows are tall enough. Choose a pattern below the timeline, then drag across bars to place it.
 
-The Arrange menu can also set the loop from the cue, with **Set Loop Start at Cue** and **Loop Through Cue**. Clear Loop returns to normal playback. To mark a section, click a bar and choose **Name Marker at Cue**. Yellow ticks identify markers. Jump between them from Arrange, or click a marked bar to see its name. Cmd-= and Cmd-minus zoom around the cue. Use Previous Page and Next Page to move through the song, or Cmd-0 to fit it. Markers are saved. When zoomed in, scroll sideways to see other bars. Loop and zoom are temporary and don't shorten exports.
+The Arrange menu can also choose the bars to loop, with **Set Loop Start at Cue** and **Loop Through Cue**. The cue is the green mark on the ruler, or the cursor if you are using the arrow keys. Clear Loop returns to normal playback. To mark a section, click a bar and choose **Name Marker at Cue**. Yellow ticks identify markers. Jump between them from Arrange, or click a marked bar to see its name. Cmd-= and Cmd-minus zoom around the cue. Use Previous Page and Next Page to move through the song, or Cmd-0 to fit it. Markers are saved. When zoomed in, scroll sideways to see other bars. Loop and zoom are temporary and don't shorten exports.
 
 ### Sections
 
@@ -275,7 +275,7 @@ To try it on the demo, with headphones on:
 2. The part after the cut is now selected. Press **Enter** again, move the line to the end of the phrase, and cut there too.
 3. Press **Up** to select the phrase between the cuts. Now **Option-Up** and **Option-Down** try the takes above and below in its place.
 
-Choosing the section in the first place still needs a mouse.
+To choose the section without a mouse as well, see [Arrange](KEYBOARD.md#arrange) on the keyboard page.
 
 **Recording without a section** makes one long recording, from the green mark until you stop. If it covers a clip, the old clip isn't lost: both become takes, and you hear the new one. The same goes for a single pass over a section.
 

@@ -35,15 +35,11 @@ To begin a starter task, read the item below, the [architecture notes](ARCHITECT
 
 Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automation lane, 4/4 only, a minimum window size, and macOS on Apple Silicon only.
 
-## Next: finish 0.21.0, then choose
+## Next: decide who Osso is for
 
-Combining takes is built, and the [guide](GUIDE.md#combining-takes) explains it. Left to do:
+Combining takes is built, for 0.21.0, and the [guide](GUIDE.md#combining-takes) explains it.
 
-- **[Starter]** Choose a section without a mouse. The ruler has no keys, and **Set Loop Start at Cue** and **Loop Through Cue** use a cue that only the mouse or a marker can move. Perhaps those two could use the cursor in Arrange while it shows.
-
-**Done when** you can record and combine three takes from the keyboard alone.
-
-After that, expand [plugins](#plugins) if people who already make music elsewhere are who we want to reach. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says why that comes next.
+Next, expand [plugins](#plugins) if people who already make music elsewhere are who we want to reach. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says why that comes next.
 
 ## To check by hand
 
@@ -140,7 +136,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 - **Teach each feature.** Update [in-app help and lessons](#in-app-help-and-lessons) as controls change. Explain what each action is for in the checks we ask players to try, too.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
 - **Window basics.** Notes fills a bigger window, with more pitches and wider bars: see `Sheet` in `app/roll_view.blood`. **[Core]** Do the same for Automate, Live and audio clips, and support smaller windows.
-- **No mouse needed.** New editing should work from the keyboard and with VoiceOver. Pattern: the note cursor in `app/roll.blood`. Choosing a section on the ruler still takes a mouse. The UI library shows knobs and faders to VoiceOver as buttons, because it has no sliders with increment and decrement actions. The sliders of the master Audio Unit do have them.
+- **No mouse needed.** New editing should work from the keyboard and with VoiceOver. Pattern: the note cursor in `app/roll.blood`. The UI library shows knobs and faders to VoiceOver as buttons, because it has no sliders with increment and decrement actions. The sliders of the master Audio Unit do have them.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Core]**, always.
 
 ### In-app help and lessons
