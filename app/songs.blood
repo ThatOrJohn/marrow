@@ -9,6 +9,8 @@ namespace app
 pub enum Next {
     /// A song that is there.
     Song(str)
+    /// One just made from a MIDI file, and what to say about it.
+    FromMidi { path: str, said: str }
     /// The tutorial, and its song.
     Learn(str)
     Recording(str)
@@ -52,38 +54,97 @@ pub fn go_to_song(mut s: State, path: str) needs { std.sys.Fs } {
 
 fn ask_for_song(mut s: State) needs { device.Sys, std.sys.Fs } {
     let home = std.bytes.of_str(s.home)
-    if path_from({ mut buf => device.Sys.pick_song(home, mut buf) }) is .Some(path) { go_to_song(mut s, path) }
+    if path_from({ mut buf => device.Sys.pick_song(home, mut buf) }) is .Some(path) { if is_midi(path) { ask_from_midi(mut s, path) } else { go_to_song(mut s, path) } }
+}
+
+fn is_midi(path: str) -> bool {
+    let lower = std.text.ascii_lower_str(path)
+    lower.ends_with(".mid") || lower.ends_with(".midi")
+}
+
+/// Asks for a MIDI file to make a new song of.
+fn ask_for_midi_song(mut s: State) needs { device.Sys, std.sys.Fs } {
+    if path_from({ mut buf => device.Sys.pick_midi(mut buf) }) is .Some(path) { ask_from_midi(mut s, path) }
+}
+
+/// Asks where to keep a song made from the MIDI file at `file`, once it is known to be fine.
+priv fn ask_from_midi(mut s: State, file: str) needs { device.Sys, std.sys.Fs } {
+    let .Some(got) = read_midi_song(mut s, file) else { return }
+    let home = std.bytes.of_str(s.home)
+    let parts = file.split("/")
+    let name = parts[parts.len() - 1].clone()
+    let stem = std.bytes.of_str(name[0..name.len() - (if name.ends_with("i") || name.ends_with("I") { 5 } else { 4 })])
+    if path_from({ mut buf => device.Sys.name_song(home, stem, mut buf) }) is .Some(path) { start_from_midi(mut s, path, got) }
+}
+
+/// The song in the MIDI file at `file`. If there isn't one, says why.
+pub fn read_midi_song(mut s: State, file: str) -> Option<engine.FromMidi> needs { std.sys.Fs } {
+    let parts = file.split("/")
+    let name = parts[parts.len() - 1].clone()
+    let bytes = try { std.sys.Fs.read(file)? } catch {
+        _ => {
+            warn(mut s, "Couldn't read $name")
+            return .None
+        }
+    }
+    match engine.Project.from_midi(bytes) {
+        .Ok(got) => .Some(move got)
+        .Err(why) => {
+            warn(mut s, "$name $why.")
+            .None
+        }
+    }
+}
+
+/// Saves a song from a MIDI file at `path`, and leaves for it.
+pub fn start_from_midi(mut s: State, path: str, got: engine.FromMidi) needs { std.sys.Fs } {
+    if make_song(mut s, path, got.song) is .Some(folder) { go(mut s, .FromMidi { path: folder, said: said_of(got) }) }
+}
+
+/// What came along from a MIDI file, and what didn't.
+priv fn said_of(got: engine.FromMidi) -> str {
+    let out = "Made ${got.tracks} ${if got.tracks == 1 { "track" } else { "tracks" }} with ${got.notes} ${if got.notes == 1 { "note" } else { "notes" }}."
+    if got.late > 0 { out = "$out Left out ${got.late} past bar ${engine.BARS}." }
+    if got.crowded > 0 { out = "$out Left out ${got.crowded} that didn't fit in ${engine.TRACKS} tracks." }
+    if got.other_meter { out = "$out It isn't all in 4/4, so its bars won't match the ones here." }
+    if got.other_tempo { out = "$out Its tempo goes past what Osso can play, 40 to 240 BPM." }
+    out
 }
 
 fn ask_for_new(mut s: State) needs { device.Sys, std.sys.Fs } {
     let home = std.bytes.of_str(s.home)
-    if path_from({ mut buf => device.Sys.name_song(home, mut buf) }) is .Some(path) { start_song(mut s, path) }
+    if path_from({ mut buf => device.Sys.name_song(home, [], mut buf) }) is .Some(path) { start_song(mut s, path) }
 }
 
 /// Asks where to keep a copy of starter song `i`.
 fn ask_for_start(mut s: State, i: u64) needs { device.Sys, std.sys.Fs } {
     if i >= engine.SONG_STARTS.len() { return }
     let home = std.bytes.of_str(s.home)
-    if path_from({ mut buf => device.Sys.name_song(home, mut buf) }) is .Some(path) { start_from(mut s, path, engine.starter_song(i)) }
+    if path_from({ mut buf => device.Sys.name_song(home, [], mut buf) }) is .Some(path) { start_from(mut s, path, engine.starter_song(i)) }
 }
 
 /// Makes an empty song at `path` and leaves for it.
 pub fn start_song(mut s: State, path: str) needs { std.sys.Fs } { start_from(mut s, path, engine.Project.empty()) }
 
-/// Makes a song at `path` that begins as `song`, and leaves for it. It is saved at once, so that it is where
-/// the player said even if they stop now.
+/// Makes a song at `path` that begins as `song`, and leaves for it.
 pub fn start_from(mut s: State, path: str, song: engine.Project) needs { std.sys.Fs } {
+    if make_song(mut s, path, song) is .Some(folder) { go(mut s, .Song(folder)) }
+}
+
+/// Saves `song` as a new one at `path` at once, so that it is where the player said even if they stop now. Returns
+/// its folder, or says why there is none.
+priv fn make_song(mut s: State, path: str, song: engine.Project) -> Option<str> needs { std.sys.Fs } {
     let folder = if path.ends_with(".osso") { path.clone() } else { "$path.osso" }
     // Never over anything: what is there could be a song.
     if std.sys.Fs.exists(folder) ?? true {
         warn(mut s, "There is already something called that. Choose another name, or open it.")
-        return
+        return .None
     }
     if !save(folder, song) {
         warn(mut s, "Couldn't write to $folder")
-        return
+        return .None
     }
-    go(mut s, .Song(folder))
+    .Some(folder)
 }
 
 /// A name for a copy that nothing in the songs folder has: "Mine 2" for "Mine", and "Mine 3" for "Mine 2".
@@ -167,6 +228,7 @@ fn mind_finder(mut s: State) needs { device.Sys, std.sys.Fs } {
 pub fn open_next(to: Next) -> Result<State, str> needs { std.sys.Fs } {
     let (path, song) = match to {
         .Song(p) => (p.clone(), engine.Project.empty())
+        .FromMidi { path, .. } => (path.clone(), engine.Project.empty())
         .Practice { course, path } => (path.clone(), course.song())
         .Recording(p) => (p.clone(), recording_song())
         .Learn(p) => (p.clone(), engine.Project.empty())
@@ -185,11 +247,12 @@ pub fn open_next(to: Next) -> Result<State, str> needs { std.sys.Fs } {
         s.dirty = true
         s.notice = "Recovered unsaved edits. Save to keep them or close without saving to return to the saved song."
     }
+    if to is .FromMidi { said, .. } { s.notice = said.clone() }
     let sounds = load_sounds(place.folder, song)
-    let loose: Option<Unwritten> = .None
-    if to is .Practice { course, .. } { if course == .Slicing { loose = supply_loop(place.folder, song, mut sounds) } }
+    let loose: Vec<Unwritten> = []
+    if to is .Practice { course, .. } { loose = supply_sounds(course, place.folder, song, mut sounds) }
     s.bring(move sounds)
-    if loose is .Some(x) { s.unwritten.push(Unwritten { name: x.name.clone(), bytes: x.bytes.clone() }) }
+    for x in loose { s.unwritten.push(Unwritten { name: x.name.clone(), bytes: x.bytes.clone() }) }
     if to is .Learn(_) { resume_course(mut s, .First) }
     if to is .Recording(_) { resume_course(mut s, .Recording) }
     if to is .Practice { course, .. } { resume_course(mut s, course) }

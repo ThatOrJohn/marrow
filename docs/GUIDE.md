@@ -4,7 +4,7 @@ How to do things in Osso, by task. New to music software? Start with **Learn →
 
 Many sections have steps to try on the demo, which is on the Home screen. For shortcuts, working without a mouse and VoiceOver, see [Keyboard and VoiceOver](KEYBOARD.md).
 
-- [Finding your way](#finding-your-way): [Starter songs](#starter-songs), [Starter sounds](#starter-sounds)
+- [Finding your way](#finding-your-way): [Starter songs](#starter-songs), [Starting from a MIDI file](#starting-from-a-midi-file), [Starter sounds](#starter-sounds)
 - [Learn](#learn): [Make your first song](#make-your-first-song), [Compare two sounds](#compare-two-sounds)
 - [Quick Help](#quick-help): [No sound?](#no-sound)
 - [Tracks and patterns](#tracks-and-patterns): [Working with tracks](#working-with-tracks), [Many tracks](#many-tracks)
@@ -30,6 +30,23 @@ Some buttons along the top are symbols: a house for **Home**, a triangle for **P
 ### Starter songs
 
 **Home → Starter songs** has four short songs to begin from: **Night Drive**, **Rainy Window**, **First Light** and **Warehouse**. Choose one and name your copy. It is a song like any other, so change the notes, the sounds, the tempo or the order. Choosing it again gives you a fresh copy.
+
+### Starting from a MIDI file
+
+A MIDI file holds the notes of a song, but no sound. Many programs can make one, and you can find them for well-known tunes. Taking one apart is a good way to see how a song is built, and it gives you something to try sounds and mixing on.
+
+1. Choose **File → New Song from MIDI File**. On **Home**, choose **Open song** and pick the MIDI file there.
+2. Name the new song. The MIDI file and the song you had open stay as they are.
+3. Osso opens the new song and says how many tracks and notes came along.
+4. Press **Play**. Then select a track and click its instrument's name to try another sound.
+
+The tempo and its changes, the markers and the key come along. Bars that repeat share one pattern, so changing it changes them all. Osso picks the instrument closest to what the file asks for, and turns on the master's [Limiter](#limiter), because many tracks at once can be loud.
+
+- A part with more than eight different patterns carries on in another track with the same instrument.
+- Notes that the sustain pedal holds are written as long as they sound. Swing stays in the notes, so the **Swing** knob starts at zero.
+- Volume, pan, pitch bends and effects in the file are ignored.
+- Osso's bars always have four beats. A song in 3/4 sounds right, but its bars don't line up with the ones on the timeline.
+- A song has room for 256 bars and 32 tracks. If anything is left out, Osso says how many notes.
 
 ### Starter sounds
 
@@ -60,6 +77,8 @@ The sound you have now is lit. **Plain** is the instrument with its starting set
 - **EQ, Compression & Buses** takes 13 steps. Cut the crowded part of the strings with Bell EQ, even out the drums with Squeeze, then send the strings and bells to Bus A and move them on one fader.
 - **Slice a Loop** takes 12 steps. Hear a drum loop drift from the beat, slice it into time, repeat one of its claps, change the tempo and put your new beat in the song. Osso makes the loop itself, so you don't need one.
 - **Macros** takes 10 steps. Group a filter and a drive on the bass, then make one knob that opens the filter as the drive backs off.
+- **Combine Takes** takes 9 steps. Three takes of a tune are ready, and each goes wrong in a different place. Choose the good bars of each to make one clean tune. You don't need a microphone.
+- **Follow the Tempo** takes 9 steps. Slow a song down, hear its recording leave the beat, then press **Follow tempo** to bring it back. Osso makes the recording itself here too.
 
 Each lesson has its own practice song in `Music/Osso`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 
@@ -241,6 +260,8 @@ The meter moves while you record or while **Hear input** is on. The rest of the 
 
 ### Combining takes
 
+**Learn → Combine Takes** teaches this with takes that are ready to use.
+
 Few people sing a whole verse perfectly in one go. Record it a few times instead, then put the best phrases together. Musicians call this *comping*.
 
 The Audio page then shows two kinds of thing:
@@ -282,6 +303,8 @@ To choose the section without a mouse as well, see [Arrange](KEYBOARD.md#arrange
 **When does it stop by itself?** After ten minutes, when a track has 16 takes of the same bars, or when the song can't hold more clips. Osso says which. Changing the section ends the recording too. A last pass shorter than a beat is dropped.
 
 ### Audio that follows the tempo
+
+**Learn → Follow the Tempo** teaches this with a recording that is ready to use.
 
 A recording has a speed of its own. If the song's tempo changes, the recording drifts off the beat. With **Follow tempo** on, the clip gets faster or slower with the song instead, and keeps its pitch, so a voice doesn't turn deeper or squeakier.
 
@@ -511,7 +534,9 @@ If someone else is going to mix the song, they may want every track by itself, e
 
 ### MIDI files
 
-A MIDI file holds the notes of a song but not its sound, so you can carry on with them in another music program and give them instruments there. Choose File → Export MIDI. The file has a track for each instrument, with its notes as they fall along the timeline, how hard each is played, and swing. The tempo, its changes and your markers go along too. Drums are laid out like General MIDI, on channel 10. Muted tracks are included. Audio tracks, effects, pans and automation have no place in such a file. Slides are left out as well, and Osso says how many there were. Import isn't there yet.
+A MIDI file holds the notes of a song but not its sound, so you can carry on with them in another music program and give them instruments there. Choose File → Export MIDI. The file has a track for each instrument, with its notes as they fall along the timeline, how hard each is played, and swing. The tempo, its changes and your markers go along too. Drums are laid out like General MIDI, on channel 10. Muted tracks are included. Audio tracks, effects, pans and automation have no place in such a file. Slides are left out as well, and Osso says how many there were.
+
+To go the other way, see [Starting from a MIDI file](#starting-from-a-midi-file).
 
 ## Saving and recovery
 

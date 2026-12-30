@@ -61,6 +61,7 @@ fn takes_panel(mut v: ui.View<Msg>, s: State) {
                 if s.playing && spot >= 0.0 && x >= 0.0 && x <= LANE_W {
                     c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
                 }
+                aim_takes(mut c, s, rows)
             }
         }
         v.describe(0, "Takes. ${if rows.len() == 1 { "1 row" } else { "${rows.len()} rows" }} on show")

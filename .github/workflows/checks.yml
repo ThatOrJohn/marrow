@@ -50,8 +50,8 @@ jobs:
     timeout-minutes: 45
     env:
       # The toolchain in workspace.blood, and its line in the release's SHA256SUMS.txt.
-      BLOOD_VERSION: "0.0.26"
-      BLOOD_SHA256: d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028
+      BLOOD_VERSION: "0.0.28"
+      BLOOD_SHA256: 67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1
     steps:
       - uses: actions/checkout@v6
         with:

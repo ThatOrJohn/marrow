@@ -18,6 +18,36 @@ test "a new song is saved at once, and never over anything" {
     }
 }
 
+test "a MIDI file becomes a new song, which says what came along" {
+    provide { device.Sys, std.sys.MemFs } {
+        let names: Vec<str> = Vec.filled(engine.TRACKS, "Part")
+        let demo = engine.Project.demo()
+        let file = demo.midi_file(names)
+        std.sys.Fs.make_dir_all("in")?
+        std.sys.Fs.write("in/Tune.MID", file.bytes)?
+        assert is_midi("in/Tune.MID") && is_midi("a.midi") && !is_midi("a.osso")
+        let s = State.new(one_bass(), "s.osso")
+        let .Some(got) = read_midi_song(mut s, "in/Tune.MID") else { assert false; return }
+        start_from_midi(mut s, "home/Tune", got)
+        assert s.leaving && load("home/Tune.osso/song.json") == .Some(got.song.clone())
+        let .Some(to) = s.next else { assert false; return }
+        assert to is .FromMidi { .. }
+        match open_next(to) {
+            .Ok(t) => assert t.path == "home/Tune.osso" && !t.dirty && t.notice == "Made ${got.tracks} tracks with ${file.notes} notes."
+            .Err(_) => assert false
+        }
+
+        // A file that is no good leaves this song open, and so does a name that is taken.
+        std.sys.write_text("in/Bad.mid", "nope")?
+        let u = State.new(one_bass(), "s.osso")
+        assert read_midi_song(mut u, "in/Bad.mid") is .None && u.notice == "Bad.mid is damaged, or isn't a MIDI file."
+        assert read_midi_song(mut u, "in/None.mid") is .None && u.notice == "Couldn't read None.mid"
+        start_from_midi(mut u, "home/Tune", got)
+        assert !u.leaving && u.next is .None && u.notice.contains("already")
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
 test "another song opens only once this one is settled" {
     provide { device.Sys, std.sys.MemFs } {
         assert save("b.osso", engine.Project.demo())

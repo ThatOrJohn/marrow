@@ -19,7 +19,7 @@ After that it opens normally. Each new version you download asks once more.
 
 ## Start here
 
-- **New to music software?** Press **Learn**, then **Make your first song**. It takes you from an empty window to a short song in 20 steps, with no instrument or music knowledge needed. Ten more lessons follow.
+- **New to music software?** Press **Learn**, then **Make your first song**. It takes you from an empty window to a short song in 20 steps, with no instrument or music knowledge needed. Twelve more lessons follow.
 - **Want something to change?** **Home → Starter songs** has four short songs to make your own.
 - **Know your way around already?** Open the demo, and press **?** to have Quick Help explain whatever you point at.
 - **Can't hear anything?** Open **Help ? → No sound?**.
@@ -28,7 +28,7 @@ The [guide](docs/GUIDE.md) covers everything else, with steps to try.
 
 ## What it does
 
-- **Write.** Up to 32 tracks of [patterns](docs/GUIDE.md#tracks-and-patterns), with a [piano roll](docs/GUIDE.md#notes), slides, and recording from a MIDI keyboard.
+- **Write.** Up to 32 tracks of [patterns](docs/GUIDE.md#tracks-and-patterns), with a [piano roll](docs/GUIDE.md#notes), slides, recording from a MIDI keyboard, and songs [from MIDI files](docs/GUIDE.md#starting-from-a-midi-file).
 - **Sounds.** Drums, five pitched instruments, a [sampler](docs/GUIDE.md#the-sampler) that slices drum loops, and 24 starter sounds.
 - **Shape.** Up to twelve effects in a [rack](docs/GUIDE.md#the-rack) that can split into branches, with modulators, macros, presets and MIDI Learn.
 - **Record.** [Audio tracks](docs/GUIDE.md#audio-tracks) for microphones and WAV files. [Combine the best phrases](docs/GUIDE.md#combining-takes) of several takes, and have recordings follow the song's tempo at their own pitch.
@@ -37,7 +37,7 @@ The [guide](docs/GUIDE.md) covers everything else, with steps to try.
 - **Finish.** A [mixer](docs/GUIDE.md#mixing) with two buses and a limiter, and [export](docs/GUIDE.md#sending-a-song-to-someone) to WAV, stems or MIDI.
 - **Work without a mouse.** Most editing works from the [keyboard, and with VoiceOver](docs/KEYBOARD.md).
 
-Not there yet: MIDI file import, time signatures other than 4/4, and plug-ins beyond one Audio Unit effect on the master. The [roadmap](docs/ROADMAP.md) says what's next.
+Not there yet: time signatures other than 4/4, and plug-ins beyond one Audio Unit effect on the master. The [roadmap](docs/ROADMAP.md) says what's next.
 
 ## Docs
 

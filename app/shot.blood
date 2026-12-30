@@ -246,6 +246,22 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
         s.notice = ""
         if !shoot("$dir/lesson_macro_$stop.png", move s) { ok = false }
     }
+    for (name, course, stops) in [("takes", app.Course.Takes, [1u64, 2, 3, 4, 5, 8]), ("tempo", .Tempo, [1u64, 2, 3, 4, 5, 8])] {
+        for stop in stops {
+            let .Ok(s) = app.open_next(course.destination("home")) else { return false }
+            s.tel[engine.TEL_LOAD] = 0.12
+            for step in 0..stop {
+                s.lesson = .Some(app.Lesson { course, step })
+                app.follow_detour(mut s)
+                app.follow_step(mut s)
+            }
+            s.playing = true
+            s.lesson = .Some(app.Lesson { course, step: stop, clock: 130 })
+            if stop != 2 || course == .Tempo { app.follow_detour(mut s) }
+            s.notice = ""
+            if !shoot("$dir/lesson_${name}_$stop.png", move s) { ok = false }
+        }
+    }
     for (name, step) in [("lead", 2u64), ("break", 4)] {
         for (phase, clock) in [("outline", 30u64), ("fill", 90)] {
             let .Ok(s) = app.open_next(app.Course.Performance.destination("home")) else { return false }

@@ -7,6 +7,20 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    TakeIntro
+    HearNewest
+    OpenTakes
+    HearFirst
+    PickThird
+    PickFourth
+    TakeFinish
+    TempoIntro
+    HearTogether
+    SlowDown
+    PickClip
+    TurnFollow
+    SpeedUp
+    TempoFinish
     MacroIntro
     AddPair
     GroupPair
@@ -152,6 +166,76 @@ pub fn State.task(s: State) -> Option<Task> {
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .TakeIntro => (
+            "Three tries, one good tune",
+            "Press ${NEXT} to build a clean tune from three takes. Each one goes wrong in a different place.",
+            "Few people play or sing a whole part perfectly in one go. So they record it a few times and keep the best phrase of each. Musicians call this comping."
+        )
+        .HearNewest => (
+            "Hear the newest take",
+            "Press ${SONG}, then ${PLAY} or Space. Listen to the tune over the drums and bass.",
+            "After recording, you hear the last take. This one is out of tune and late until bar 4, where it comes right."
+        )
+        .OpenTakes => (
+            "Look at all three",
+            "Press ${AUDIO_PAGE}, then ${TAKES}.",
+            "The big waveform is a clip: what you hear. The numbered rows below are the takes, kept as they were recorded. A row is bright where you hear it."
+        )
+        .HearFirst => (
+            "Try take 1",
+            "Press 1, at the left end of the first row. Keep the song playing.",
+            "Bars 1 and 2 are right, but then it goes wrong. Choosing puts a copy among the clips. The take itself never changes, so you can always choose again."
+        )
+        .PickThird => (
+            "Take bar 3 from take 2",
+            "In row 2, drag across the outline, which is bar 3.",
+            "Only that phrase changes. It lights up in row 2 and goes dim in row 1, and the clip above now has a cut at each end of it."
+        )
+        .PickFourth => (
+            "Take bar 4 from take 3",
+            "In row 3, click inside the outline.",
+            "A click fills the space between two cuts, so it takes all of bar 4 here. Listen from the start: three takes now sound like one good one."
+        )
+        .TakeFinish => (
+            "One tune from three takes",
+            "Press ${FINISH}. To make takes of your own, drag across a few bar numbers, then press R on an ${AUDIO_NAME} track. Each time round is a take.",
+            "If you can hear a join, move it to a breath or a gap between notes. Drag across the phrase again, a little longer or shorter, with a finer ${GRID}."
+        )
+        .TempoIntro => (
+            "Change the tempo, keep the recording",
+            "Press ${NEXT} to slow a song down, hear its recording drift, and fix that.",
+            "Notes follow the tempo by themselves, because Osso plays each one when its beat comes. A recording has a speed of its own."
+        )
+        .HearTogether => (
+            "Hear them together",
+            "Press ${SONG}, then ${PLAY} or Space. Listen to the plucked riff against the drums.",
+            "The song plays at 100 beats per minute, and the riff was recorded at 100. So for now every note lands on the beat."
+        )
+        .SlowDown => (
+            "Slow the song down",
+            "Drag the ${BPM} number at the top down to about 85. Keep listening.",
+            "The drums slow down, but the riff doesn’t. It runs ahead of the beat and is over before the four bars are."
+        )
+        .PickClip => (
+            "Select the recording",
+            "Press ${AUDIO_PAGE}, then click the waveform.",
+            "A recording on the timeline is a clip. Its tools appear above it when it is selected. See how it stops short of the end of bar 4."
+        )
+        .TurnFollow => (
+            "Make it follow",
+            "Press ${FOLLOW_TEMPO}, above the waveform.",
+            "The clip now stretches to fill its four bars. It plays more slowly, but it isn’t any lower, because Osso changes the speed and keeps the pitch."
+        )
+        .SpeedUp => (
+            "Now go faster",
+            "Drag ${BPM} up to about 115.",
+            "The riff keeps up this time. Drums and single notes stretch well. Chords and full mixes sound rough sooner, so listen as you go further."
+        )
+        .TempoFinish => (
+            "It stays on the beat",
+            "Press ${FINISH}. What you record follows from the start. For a file that you import, select its clip and press ${FOLLOW_TEMPO}.",
+            "Osso guesses an imported loop’s tempo from its length. If it plays at half or twice the right speed, press ${HALF} or ${DOUBLE}. If it drifts, set ${OWN_TEMPO}."
+        )
         .MacroIntro => (
             "Turn two knobs with one",
             "Press ${NEXT} to build a macro: one knob that opens a filter and eases off the drive at the same time.",
@@ -694,6 +778,8 @@ fn instrument_of(task: Task) -> u64 {
         .GroupBells => BELLS
         .OpenBeat | .Hats | .SoftHats | .Fill | .PlaceFill => engine.DRUMS
         .AddAudio | .InputCheck | .CutTake | .HearTake => engine.AUDIO
+        .HearNewest | .OpenTakes | .HearFirst | .PickThird | .PickFourth => engine.AUDIO
+        .HearTogether | .SlowDown | .PickClip | .TurnFollow | .SpeedUp => engine.AUDIO
         .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums => engine.DRUMS
         .AddBass | .BassLine | .LayBass => BASS
         .AddBells | .Melody | .LayBells | .AddEcho | .Level | .Pan => BELLS
@@ -808,6 +894,9 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
+        .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish => false
+        .HearNewest | .OpenTakes | .HearFirst | .PickThird | .PickFourth => s.takes_done(task)
+        .HearTogether | .SlowDown | .PickClip | .TurnFollow | .SpeedUp => s.tempo_done(task)
         .MacroIntro | .MacroFinish => false
         .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => s.macros_done(task)
         .SliceIntro | .SliceFinish => false
@@ -886,6 +975,8 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     if s.lesson is .Some(l) && l.course == .Shaping { return s.shape_detour(task) }
     if s.lesson is .Some(l) && l.course == .Slicing { return s.slicing_detour(task) }
     if s.lesson is .Some(l) && l.course == .Macros { return s.macros_detour(task) }
+    if s.lesson is .Some(l) && l.course == .Takes { return s.takes_detour(task) }
+    if s.lesson is .Some(l) && l.course == .Tempo { return s.tempo_detour(task) }
     if task == .Swing {
         if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see ${SWING_NAME}.")) }
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
@@ -964,7 +1055,8 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
     }
     if s.slicing_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.macros_warning(task) is .Some(why) { return .Some(why.clone()) }
-    if (task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if s.takes_warning(task) is .Some(why) { return .Some(why.clone()) }
+    if (task == .HearNewest || task == .HearTogether || task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press ${PATTERN}.") }
@@ -996,12 +1088,17 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
+        .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish => .Some(.NextStep)
+        .HearNewest | .HearTogether => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }
+        .OpenTakes => .Some(.ToggleTakes)
+        .HearFirst => .Some(.HearTake(1))
+        .TurnFollow => .Some(.FollowTempo)
         .MacroIntro | .MacroFinish => .Some(.NextStep)
         .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => s.macros_aim(task)
         .SliceIntro | .SliceFinish => .Some(.NextStep)
         .CutLoop => .Some(.Slice)
         .TrySlice => if s.playing { .Some(.TogglePlay) } else { .None }
-        .NewTempo => .Some(.TempoDown)
+        .NewTempo | .SlowDown | .SpeedUp => .Some(.TempoDown)
         .OpenLive => .Some(.Show(.Live))
         .LiveBeat | .LiveReturn => .Some(.Fire { t: engine.MASTER, v: 2 })
         .LiveLead => .Some(.Fire { t: 3, v: 3 })
@@ -1132,6 +1229,21 @@ pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
             update(mut s, .DragTo(s.lesson_drag(p)), mut cmds)
             update(mut s, .Release, mut cmds)
         }
+        if msg == .TempoDown {
+            update(mut s, .DragTo(s.tempo_drag()), mut cmds)
+            update(mut s, .Release, mut cmds)
+        }
+    }
+    if s.take_box() is .Some((row, from, to)) {
+        // A click where the step asks for one, and a drag otherwise.
+        let last = if s.task() == .Some(.PickFourth) { from * engine.BAR + engine.BEAT } else { to * engine.BAR }
+        update(mut s, .TakeDown { row, tick: if last < to * engine.BAR { last } else { from * engine.BAR }, how: .Plain }, mut cmds)
+        update(mut s, .TakeMove { tick: last, grab: 10 }, mut cmds)
+        update(mut s, .Release, mut cmds)
+    }
+    if s.clip_box() {
+        update(mut s, .TapeDown { t: s.track, tick: engine.BAR, y: 0.5, grab: 10, how: .Plain }, mut cmds)
+        update(mut s, .Release, mut cmds)
     }
     if s.erase_box() is .Some((row, _, from)) {
         update(mut s, .RollDown { tick: from + engine.STEP, row, grab: 10, how: .Erase }, mut cmds)

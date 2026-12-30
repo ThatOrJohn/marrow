@@ -66,6 +66,25 @@ fn aim_bars(mut c: ui.canvas.Ctx, s: State) {
     outline(mut c, s.bar_w() * from.to_f32(), s.row_height() * row.to_f32(), s.bar_w() * (to - from).to_f32(), s.row_height())
 }
 
+/// Outlines the stretch of a take to choose. The rows on show are `rows`, from the top.
+fn aim_takes(mut c: ui.canvas.Ctx, s: State, rows: [u64]) {
+    let .Some((row, from, to)) = s.take_box() else { return }
+    for i in 0..rows.len() {
+        if rows[i] != row { continue }
+        let x = lane_x(s, (from * engine.BAR).to_f32())
+        outline(mut c, x, i.to_f32() * TAKE_H, lane_x(s, (to * engine.BAR).to_f32()) - x, TAKE_H - 1.0)
+    }
+}
+
+/// Outlines the clip to select, in a page `h` high.
+fn aim_clip(mut c: ui.canvas.Ctx, s: State, h: f32) {
+    if !s.clip_box() { return }
+    let .Some(i) = s.riff() else { return }
+    let r = s.song.regions[i]
+    let x = lane_x(s, r.at.to_f32())
+    outline(mut c, x, 0.0, std.num.min(lane_x(s, s.song.region_end(r).to_f32()), LANE_W) - x, h)
+}
+
 /// How far `now` is from `from` to `to`, `0..1`.
 priv fn between(now: f32, from: f32, to: f32) -> f32 { engine.clamp((now - from) / (to - from), 0.0, 1.0) }
 
@@ -206,6 +225,8 @@ priv fn picture_live(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
 priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
     let now = std.num.min(clock, PICTURE_TICKS - 1)
     match task {
+        .TakeIntro | .HearNewest | .OpenTakes | .HearFirst | .PickThird | .PickFourth | .TakeFinish => picture_takes(mut c, now)
+        .TempoIntro | .HearTogether | .SlowDown | .PickClip | .TurnFollow | .SpeedUp | .TempoFinish => picture_tempo(mut c, now)
         .MacroIntro | .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro | .MacroFinish => picture_macro(mut c, now)
         .SliceIntro | .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .SliceFinish => picture_slices(mut c, now)
         .OpenLive | .LiveBeat | .LiveLead | .LiveBand | .LiveBreak | .LiveReturn | .LiveStart | .LiveChange | .LiveEnd => picture_live(mut c, task, now)
@@ -269,7 +290,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         if !s.capturing {
             v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
                 let last = l.step + 1 == l.course.count()
-                let read = task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+                let read = task == .TakeIntro || task == .TempoIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
                 chip(mut v, s, "next", if last { FINISH } else if read { NEXT } else { "Skip this step" }, 132.0, .None, .NextStep)
                 v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                     if l.step > 0 { chip(mut v, s, "back", BACK, 50.0, .None, .LastStep) }
@@ -277,6 +298,36 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
                 }
             }
         }
+    }
+}
+
+/// Three takes, whose good bars light up and come together as one clip above them.
+priv fn picture_takes(mut c: ui.canvas.Ctx, clock: u64) {
+    let now = (clock % 320).to_f32()
+    let cell: f32 = 40.0
+    box_in(mut c, 4.0, 6.0, cell * 4.0 - 2.0, 20.0, ink(WELL))
+    for row in 0..3u64 {
+        let y = 34.0 + 15.0 * row.to_f32()
+        for bar in 0..4u64 {
+            let x = 4.0 + cell * bar.to_f32()
+            let far = between(now, 30.0 + 45.0 * bar.to_f32(), 60.0 + 45.0 * bar.to_f32())
+            let best = BEST_TAKES[bar] == row + 1
+            box_in(mut c, x, y, cell - 2.0, 12.0, ink(if best && far > 0.0 { INKS[row] } else { LINE }))
+            if best && far > 0.0 { box_in(mut c, x, y + (6.0 - y) * far, cell - 2.0, 12.0 + 8.0 * far, ink(INKS[row])) }
+        }
+    }
+}
+
+/// Beats that spread out as the song slows, and a recording that first runs ahead and then stretches along.
+priv fn picture_tempo(mut c: ui.canvas.Ctx, clock: u64) {
+    let now = (clock % 340).to_f32()
+    let slow = between(now, 40.0, 90.0) - between(now, 290.0, 330.0)
+    let along = if now >= 170.0 { between(now, 170.0, 210.0) - between(now, 290.0, 330.0) } else { 0.0 }
+    for i in 0..8u64 {
+        let beat = i.to_f32() * (15.0 + 5.0 * slow)
+        let note = i.to_f32() * (15.0 + 5.0 * along)
+        box_in(mut c, 4.0 + beat, 10.0, 6.0, 28.0, ink(INKS[0]))
+        box_in(mut c, 4.0 + note, 44.0, 12.0 + 4.0 * along, 28.0, ink(if (beat - note).abs() < 1.0 { LESSON_GREEN } else { AIM }))
     }
 }
 

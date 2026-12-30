@@ -1,0 +1,230 @@
+namespace app
+
+/// Drags across take `row` from one tick to another.
+priv fn drag_take(mut s: State, row: u64, from: u64, to: u64) needs { device.Sys, std.sys.Fs } {
+    act(mut s, [.TakeDown { row, tick: from, how: .Plain }, .TakeMove { tick: to, grab: 10 }, .Release])
+}
+
+test "the takes lesson builds a tune from three takes, and undo reopens its steps" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Takes)
+        assert s.task() == .Some(.TakeIntro) && s.song.valid() && s.song.length() == 4 && !s.dirty && s.track == 2
+        for name in TUNE_FILES { assert std.sys.Fs.exists("home/Combining takes.osso/audio/$name")? }
+        for w in s.waves[0..3] { assert w.frames == TAPE_FRAMES }
+        act(mut s, [.NextStep, .Follow(false)])
+        assert s.aims_at(.Follow(true))
+        act(mut s, [.Follow(true)])
+        assert s.aims_at(.TogglePlay)
+        act(mut s, [.TogglePlay])
+        assert s.step_done()
+        act(mut s, [.NextStep, .Track(0)])
+        assert s.task() == .Some(.OpenTakes) && s.aims_at(.Track(2))
+        act(mut s, [.Track(2)])
+        assert s.aims_at(.Show(.Notes))
+        act(mut s, [.Show(.Notes)])
+        assert s.aims_at(.ToggleTakes)
+        act(mut s, [.ToggleTakes])
+        assert s.step_done() && s.shown_takes().len() == 3
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.HearFirst) && s.aims_at(.HearTake(1))
+        // A section would keep a row's number to its own bars. It is cleared on another page.
+        act(mut s, [.RulerDown(1), .RulerMove(2), .Release])
+        assert s.aims_at(.Show(.Arrange))
+        act(mut s, [.Show(.Arrange)])
+        assert s.aims_at(.Command(22))
+        act(mut s, [.Command(22)])
+        assert s.aims_at(.Show(.Notes))
+        act(mut s, [.Show(.Notes), .ToggleTakes])
+        assert s.aims_at(.ToggleTakes)
+        act(mut s, [.ToggleTakes, .HearTake(2)])
+        assert !s.step_done()
+        act(mut s, [.HearTake(1)])
+        assert s.step_done()
+        act(mut s, [.Undo])
+        assert !s.step_done()
+        act(mut s, [.Redo, .NextStep])
+        assert s.task() == .Some(.PickThird) && s.take_box() == .Some((2, 2, 3))
+        // Too far, too short, and into the bars before.
+        drag_take(mut s, 2, 2 * engine.BAR, 4 * engine.BAR)
+        assert !s.step_done() && s.lesson_warning() is .Some(_)
+        act(mut s, [.Undo])
+        drag_take(mut s, 2, 2 * engine.BAR, 2 * engine.BAR + engine.BEAT)
+        assert !s.step_done() && s.lesson_warning() is .None
+        act(mut s, [.Undo])
+        drag_take(mut s, 2, engine.BAR, 3 * engine.BAR)
+        assert !s.step_done() && s.aims_at(.LastStep)
+        act(mut s, [.Undo])
+        drag_take(mut s, 2, 2 * engine.BAR + 30, 3 * engine.BAR - 30)
+        assert s.step_done() && s.take_box() is .None
+        act(mut s, [.Save, .NextStep])
+        assert lesson_label(.Takes, "home") == "Resume  ·  6 / 9"
+
+        // Another day.
+        let b = reopened(.Takes)
+        assert b.task() == .Some(.PickFourth) && b.song == s.song && b.tape() && b.shown_takes().len() == 3
+        assert b.aims_at(.TogglePlay)
+        act(mut b, [.TogglePlay])
+        assert b.take_box() == .Some((3, 3, 4))
+        // Row 1 is what plays there already.
+        act(mut b, [.TakeDown { row: 1, tick: 3 * engine.BAR + 900, how: .Plain }, .Release])
+        assert !b.step_done()
+        act(mut b, [.TakeDown { row: 3, tick: 3 * engine.BAR + 900, how: .Plain }, .Release])
+        assert b.step_done()
+        act(mut b, [.Undo])
+        assert !b.step_done()
+        act(mut b, [.Redo, .NextStep, .TogglePlay])
+        assert b.step_done()
+        act(mut b, [.NextStep, .Save, .NextStep])
+        assert b.task() == .Some(.TakeFinish) && lesson_label(.Takes, "home") == "Review" && b.song.valid()
+        // The takes are as they were.
+        for i in 0..3u64 { assert b.song.regions[i] == takes_song().regions[i] }
+        assert reopened(.Takes).task() == .Some(.TakeIntro)
+        // Without its bookmark, the song says how far the player got.
+        std.sys.write_text("home/Combining takes.osso/.takes-step", "nope")?
+        assert reopened(.Takes).task() == .Some(.StopPractice)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the tempo lesson lets a recording drift, then keeps it on the beat" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Tempo)
+        assert s.task() == .Some(.TempoIntro) && s.song.valid() && s.song.length() == 4 && !s.dirty && s.track == 1
+        assert std.sys.Fs.exists("home/Following the tempo.osso/audio/$RIFF_FILE")? && s.waves[0].frames == TAPE_FRAMES
+        act(mut s, [.NextStep, .TogglePlay])
+        assert s.step_done()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.SlowDown) && s.aims_at(.TempoDown)
+        act(mut s, [.TempoDown, .DragTo(-45.0), .Release])
+        assert s.song.tempo == 85.0 && s.step_done() && s.song.length() == 4
+        // It is over before the bars are.
+        assert s.song.region_end(s.song.regions[0]) < 3.5 * engine.BAR.to_f64()
+        act(mut s, [.Undo])
+        assert !s.step_done()
+        act(mut s, [.Redo, .NextStep])
+        assert s.task() == .Some(.PickClip) && s.aims_at(.Show(.Notes))
+        act(mut s, [.Show(.Notes)])
+        assert s.clip_box()
+        // A drag moves the clip, which would put it off the beat for good.
+        act(mut s, [.TapeDown { t: 1, tick: 2000, y: 0.5, grab: 10, how: .Plain }, .TapeMove(2000 + engine.BAR), .Release])
+        assert s.song.regions[0].at > 0 && s.aims_at(.Undo)
+        act(mut s, [.Undo, .TapeDown { t: 1, tick: 2000, y: 0.5, grab: 10, how: .Plain }, .Release])
+        assert s.step_done()
+        act(mut s, [.NextStep, .Save])
+        assert lesson_label(.Tempo, "home") == "Resume  ·  5 / 9"
+
+        // Which clip was selected isn't saved, so the lesson asks for it again.
+        let b = reopened(.Tempo)
+        assert b.task() == .Some(.TurnFollow) && b.page == .Notes && b.aims_at(.LastStep)
+        act(mut b, [.LastStep, .TogglePlay])
+        assert b.task() == .Some(.PickClip) && b.clip_box()
+        act(mut b, [.TapeDown { t: 1, tick: 2000, y: 0.5, grab: 10, how: .Plain }, .Release, .NextStep])
+        assert b.aims_at(.FollowTempo)
+        act(mut b, [.FollowTempo])
+        assert b.step_done() && (b.song.region_end(b.song.regions[0]) - 4.0 * engine.BAR.to_f64()).abs() < 1.0
+        act(mut b, [.Undo])
+        assert !b.step_done()
+        act(mut b, [.Redo, .NextStep])
+        assert b.task() == .Some(.SpeedUp) && b.aims_at(.TempoDown)
+        act(mut b, [.TempoDown, .DragTo(90.0), .Release])
+        assert b.song.tempo == 115.0 && b.step_done() && b.song.length() == 4
+        // Turned off again, the riff would run past the end of the song.
+        act(mut b, [.FollowTempo])
+        assert !b.step_done() && b.aims_at(.LastStep)
+        act(mut b, [.Undo, .NextStep, .TogglePlay, .NextStep, .Save, .NextStep])
+        assert b.task() == .Some(.TempoFinish) && lesson_label(.Tempo, "home") == "Review" && b.song.valid()
+        std.sys.write_text("home/Following the tempo.osso/.tempo-step", "nope")?
+        assert reopened(.Tempo).task() == .Some(.StopPractice)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "pressing what is outlined finishes the lessons about recordings" {
+    provide { device.Sys, std.sys.MemFs } {
+        for course in [Course.Takes, .Tempo] {
+            let s = reopened(course)
+            for i in 0..course.count() {
+                let .Some(l) = s.lesson else { assert false; return }
+                assert l.step == i
+                follow_step(mut s)
+                assert s.step_done() || s.aims_at(.NextStep)
+                act(mut s, [.NextStep])
+            }
+            assert s.lesson is .None && !s.dirty
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+/// How different two recordings are between two bars, next to how loud the first is.
+priv fn bars_apart(x: [f32], y: [f32], from: u64, to: u64) -> f64 {
+    let all: f64 = 0.0
+    let gap: f64 = 0.0
+    let bar = TAPE_FRAMES / 4 * 2
+    for i in from * bar..to * bar {
+        let (p, q) = (x[i].to_f64(), y[i].to_f64())
+        all += p * p
+        gap += (q - p) * (q - p)
+    }
+    gap / all
+}
+
+test "each take of the lesson is right in its own bars, and can be heard to go wrong elsewhere" {
+    let takes: Vec<Vec<f32>> = []
+    for name in TUNE_FILES { if practice_sound(.Takes, name) is .Some(x) { takes.push(x.clone()) } }
+    assert takes.len() == 3
+    for x in takes {
+        assert x.len() == TAPE_FRAMES * 2
+        let top: f32 = 0.0
+        for v in x { top = std.num.max(top, v.abs()) }
+        assert top > 0.1 && top <= 1.0
+    }
+    for bar in 0..4u64 {
+        let best = BEST_TAKES[bar] - 1
+        for k in 0..3u64 { if k != best { assert bars_apart(takes[best], takes[k], bar, bar + 1) > 0.5 } }
+    }
+    assert practice_sound(.Macros, RIFF_FILE) is .None && practice_sound(.Takes, RIFF_FILE) is .None
+}
+
+test "the lessons about recordings make a missing one again, and never write over a file" {
+    provide { device.Sys, std.sys.MemFs } {
+        let folder = "home/Combining takes.osso/audio"
+        let s = reopened(.Takes)
+        act(mut s, [.Save])
+        let whole = std.sys.Fs.read("$folder/Tune 2.wav")?
+        std.sys.Fs.remove("$folder/Tune 2.wav")?
+        std.sys.Fs.write("$folder/Tune 3.wav", [1, 2, 3])?
+        let again = reopened(.Takes)
+        assert std.sys.Fs.read("$folder/Tune 2.wav")? == whole && std.sys.Fs.read("$folder/Tune 3.wav")? == [1, 2, 3]
+        assert again.waves[1].frames == TAPE_FRAMES && !again.notice.is_empty()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the takes and the clip stay in the window under a lesson" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (course, step) in [(Course.Takes, 5u64), (.Tempo, 4)] {
+            let s = reopened(course)
+            for _ in 0..step { follow_step(mut s); act(mut s, [.NextStep]) }
+            for help in [false, true] {
+                s.quick_help = help
+                let w = ui.Scene.open<Msg>(4096, WIN_W, window_h(s))
+                w.prefer(.Instant)
+                let sh = ui.FakeShell {}
+                let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+                let editor = ui.key("root").child("middle").child("editor")
+                let .Some(page) = w.rect_of(editor) else { assert false; return }
+                let .Some(tape) = w.rect_of(editor.child("tape")) else { assert false; return }
+                assert tape.h > 40.0 && tape.bottom() <= page.bottom()
+                if course == .Takes {
+                    let .Some(rows) = w.rect_of(takes_id()) else { assert false; return }
+                    assert rows.y >= tape.bottom() && rows.bottom() <= page.bottom()
+                } else {
+                    let .Some(follow) = w.rect_of(editor.child("tools").child("follow")) else { assert false; return }
+                    assert follow.x >= page.x && follow.x + follow.w <= page.x + page.w
+                }
+            }
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

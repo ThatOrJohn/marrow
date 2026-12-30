@@ -48,22 +48,6 @@ fn slice_song() -> engine.Project {
     p
 }
 
-/// Makes the loop if the practice song's folder doesn't have it, and puts it in `sounds`. Returns the file if it
-/// couldn't be written, so that saving tries again.
-fn supply_loop(folder: str, p: engine.Project, mut sounds: Vec<Vec<f32>>) -> Option<Unwritten> needs { std.sys.Fs } {
-    for i in 0..p.sounds.len() {
-        if p.sounds[i] != LOOP_FILE || !sounds[i].is_empty() { continue }
-        // Never over a file that is there, even one that can't be read.
-        if std.sys.Fs.exists("$folder/audio/$LOOP_FILE") ?? true { return .None }
-        let samples = drum_loop_sound()
-        let bytes: Vec<u8> = try { audio.encode_wav_f32(audio.Buffer { sample_rate: 48000, samples: samples.clone() })? } catch { _ => return .None }
-        sounds[i] = move samples
-        if write_sound(folder, LOOP_FILE, bytes) { return .None }
-        return .Some(Unwritten { name: LOOP_FILE.clone(), bytes: move bytes })
-    }
-    .None
-}
-
 /// Whether the lesson's sampler has slices, and the notes that go with them.
 priv fn State.cut_up(s: State) -> bool {
     let .Some(t) = s.track_of(engine.SAMPLER) else { return false }

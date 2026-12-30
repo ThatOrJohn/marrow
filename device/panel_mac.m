@@ -28,18 +28,31 @@ uint64_t daw_pick_song(const uint8_t *home, size_t home_len, uint8_t *path, size
     p.canChooseDirectories = YES;
     p.canChooseFiles = YES;
     p.directoryURL = folder_at(home, home_len);
-    p.message = @"Choose a song. Their names end in .osso or .marrow.";
+    p.message = @"Choose a song, whose name ends in .osso or .marrow, or a MIDI file to make a new song from.";
     p.prompt = @"Open";
     return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
   }
 }
 
-// Main thread. Asks what to call a new song, and where to keep it.
-uint64_t daw_name_song(const uint8_t *home, size_t home_len, uint8_t *path, size_t cap) {
+// Main thread. Asks for a MIDI file to make a song from.
+uint64_t daw_pick_midi(uint8_t *path, size_t cap) {
+  @autoreleasepool {
+    NSOpenPanel *p = [NSOpenPanel openPanel];
+    UTType *mid = [UTType typeWithFilenameExtension:@"mid"], *midi = [UTType typeWithFilenameExtension:@"midi"];
+    if (mid && midi) p.allowedContentTypes = @[ mid, midi ];
+    p.message = @"Choose a MIDI file. Osso makes a new song from its notes, and leaves the file alone.";
+    p.prompt = @"Choose";
+    return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
+  }
+}
+
+// Main thread. Asks what to call a new song, and where to keep it. Suggests `name` if there is one.
+uint64_t daw_name_song(const uint8_t *home, size_t home_len, const uint8_t *name, size_t name_len, uint8_t *path, size_t cap) {
   @autoreleasepool {
     NSSavePanel *p = [NSSavePanel savePanel];
     p.directoryURL = folder_at(home, home_len);
-    p.nameFieldStringValue = @"My song";
+    NSString *suggested = name_len ? [[NSString alloc] initWithBytes:name length:name_len encoding:NSUTF8StringEncoding] : nil;
+    p.nameFieldStringValue = suggested ?: @"My song";
     p.nameFieldLabel = @"Name:";
     p.message = @"Name your new song";
     p.prompt = @"Create";
