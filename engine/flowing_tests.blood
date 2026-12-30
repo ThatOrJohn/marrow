@@ -246,3 +246,31 @@ test "playing and editing clips that follow never allocates in the engine" {
     assert std.perf.heap_allocs() == before
     lanes.close()
 }
+
+test "hits that come in while a clip plays at its own tempo are each heard once when that changes" {
+    let p = taped(0.0)
+    put(mut p, 0, Region { track: 1, len: 8 * WHOLE, tempo: 120 * OWN, follow: 1 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let sound = beats(32)
+    lanes.put(0, sound.clone())
+    // At its own tempo there is nothing to find yet.
+    lanes.listen(p)
+    e.apply(lanes, .Play(true))
+    // Partway between the fifth beat and the sixth.
+    let all = play_on(mut e, lanes, 4 * 24000 + 9600)
+    p.apply(.Tempo(80.0))
+    lanes.listen(p)
+    // Nothing is heard of the hits that went by.
+    let still = play_on(mut e, lanes, 4800)
+    for i in 0..still.len() { assert still[i].abs() < 0.0001 }
+    all.append_copy(still)
+    e.apply(lanes, .Tempo(80.0))
+    all.append_copy(play_on(mut e, lanes, 200000))
+    lanes.close()
+    let heard = onsets(all)
+    // The new tempo starts with the next sixteenth, the last before the sixth beat, which then takes half as long again.
+    let from = 4 * 24000 + 18000 + 9000
+    assert heard.len() == 5 + (4 * 24000 + 14400 + 200000 - from - 1) / 36000 + 1
+    for i in 5..heard.len() { assert (heard[i].to_f64() - (from + (i - 5) * 36000).to_f64()).abs() < 160.0 }
+}

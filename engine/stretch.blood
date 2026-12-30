@@ -36,6 +36,8 @@ pub struct Stretch {
     priv hit_age: u64 = 64
     /// The next of the sound's hits.
     priv next: u64 = 0
+    /// How many hits there were when `next` was found. They can come in while the sound plays at its own speed.
+    priv known: u64 = 0
     /// Frames that the first grain, and the one after each hit, are put off. Clips that play the same beat would
     /// otherwise all look for their next grain in one block. Less than `OVERLAP`.
     pub late: u64 = 0
@@ -66,9 +68,16 @@ pub fn Stretch.begin(mut s: Stretch, hits: [u64], at: f64) {
     s.age = OVERLAP
     s.alike = 1.0
     s.hit_age = EDGE
+    s.find_next(hits)
+    s.left = OVERLAP + s.wait(hits)
+}
+
+/// Finds the first hit that is still to come.
+@budget(max_heap_allocs: 0)
+priv fn Stretch.find_next(mut s: Stretch, hits: [u64]) {
+    s.known = hits.len()
     s.next = 0
     while s.next < hits.len() && hits[s.next].to_i64() <= s.new { s.next += 1 }
-    s.left = OVERLAP + s.wait(hits)
 }
 
 /// How long to put off the next grain: `late`, unless what plays until then would run into the next hit.
@@ -81,6 +90,7 @@ priv fn Stretch.wait(s: Stretch, hits: [u64]) -> u64 {
 /// interleaved stereo. `at` comes from the caller each time, so that nothing adds up to a drift.
 @budget(max_heap_allocs: 0)
 pub fn Stretch.play(mut s: Stretch, sound: [f32], hits: [u64], at: f64, speed: f64, mut out: [f32], frames: u64) {
+    if hits.len() != s.known { s.find_next(hits) }
     for n in 0..frames {
         let now = at + n.to_f64() * speed
         if s.next < hits.len() && hits[s.next].to_f64() <= now {

@@ -417,6 +417,10 @@ pub struct State {
     /// The bar where the take began, and how many frames came in before that.
     pub began: Option<u64> = .None
     pub lead: i64 = 0
+    /// The tempo it is being played at, as `Region.tempo` has it, or 0 once that has changed, and the tick up to
+    /// which that is certain: see `check_take`.
+    take_tempo: u64 = 0
+    checked: f64 = 0.0
     pub captured: Vec<f32> = []
     pub live: Wave = Wave {}
     pub status: str = ""
@@ -583,7 +587,7 @@ fn flush(mut s: State) needs { device.Sys } {
     let sent: u64 = 0
     for c in s.outbox {
         if c is .Device { .. } && !s.supplied { break }
-        if c is .Region { .. } && s.unheard() { break }
+        if (c is .Region { .. } || sets_tempo(c)) && s.unheard() { break }
         if device.Sys.cmd_push(c.encode()) == 0 { break }
         s.supplied = false
         sent += 1
@@ -595,9 +599,25 @@ fn flush(mut s: State) needs { device.Sys } {
     }
 }
 
-/// Whether a clip that follows the tempo plays a sound whose hits the engine doesn't have yet. `hand_over` sees to it.
+/// Whether an edit can change the song's tempo.
+priv fn sets_tempo(c: engine.Cmd) -> bool {
+    match c {
+        .Tempo(_) => true
+        .Point { p, .. } => p == engine.TEMPO
+        _ => false
+    }
+}
+
+/// Makes an edit to the song here. Every edit that a player makes goes through this, so that a take knows if the
+/// tempo changed under it.
+priv fn change_song(mut s: State, c: engine.Cmd) {
+    if s.taping && s.began is .Some(_) && sets_tempo(c) { check_take(mut s, s.tel[engine.TEL_SPOT].to_f64()) }
+    s.song.apply(c)
+}
+
+/// Whether a clip that is stretched plays a sound whose hits the engine doesn't have yet. `hand_over` sees to it.
 priv fn State.unheard(s: State) -> bool {
-    for r in s.song.regions { if r.len > 0 && r.follows() && (r.sound >= s.listened.len() || !s.listened[r.sound]) { return true } }
+    for r in s.song.regions { if s.song.stretches(r) && (r.sound >= s.listened.len() || !s.listened[r.sound]) { return true } }
     false
 }
 
@@ -624,7 +644,7 @@ fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.Sys } 
     s.redo.clear()
     s.dirty = true
     s.pending_snapshot = true
-    s.song.apply(c)
+    change_song(mut s, c)
     send(mut s, c)
     .Some(back)
 }
@@ -700,7 +720,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
                 }
                 s.performance.clear()
             }
-            .Began(bar) => s.began = .Some(bar)
+            .Began(bar) => begin_take(mut s, bar)
             _ => if s.taking {
                 s.taking = false
                 // The engine ends it by itself when the song runs out of bars.
@@ -747,7 +767,7 @@ priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
     step.reverse()
     for c in step {
         if s.song.inverse(c) is .Some(b) { back.push(b) }
-        s.song.apply(c)
+        change_song(mut s, c)
         send(mut s, c)
     }
     if undo { s.redo.push(move back) } else { s.undo.push(move back) }

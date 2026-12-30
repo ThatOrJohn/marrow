@@ -1,6 +1,6 @@
 # Audio that follows the tempo
 
-The plan for the main feature of 0.20.0. Steps 1 to 3 are done: the stretcher, which sounded good enough to go on, the song format, and the engine, which plays clips that follow. Nothing in the window makes a clip follow yet. Step 4 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for the main feature of 0.20.0. Steps 1 to 4 are done: the stretcher, which sounded good enough to go on, the song format, the engine, which plays clips that follow, and where a clip's tempo comes from. New takes follow the tempo. Nothing in the window makes any other clip follow yet, or stops one. Step 5 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -42,16 +42,16 @@ Two helpers in `engine/regions.blood`, `place_in` and `tick_in`, turn a tick int
 - **Hits.** On a slowed loop, a grain that repeats an attack sounds like a double hit. A grain that would do so starts exactly on the hit instead, unshifted. `hear_hits` finds them already, in sounds of up to a minute. Hits are worked out from the sound, not saved, and have to be there before a song plays or is exported, or two bounces could differ.
 - **State.** A `Stream` in `engine/streams.blood` is one place in one sound, being stretched: its last two grains, and a hit that is fading in over them. Each track's `Lane` has sixteen, made up front, so rendering doesn't allocate and tracks still share nothing. Eight clips that follow can sound at once on a track, and the other eight streams are for ones that are fading out. With more clips, the lowest clip numbers win, so that the result never depends on timing.
 - **Cuts.** A stream belongs to a place in a sound, not to a clip. `Lane.join` gives every clip that is at that place the same one. So where a clip was split, or a section or a Live take was joined, the next clip goes on with the same grains, and the cut can't be heard. An edit fades from the old gain to the new one in the same way.
-- **When hits are found.** `Lanes.listen` does it, for the sounds that a clip stretches. A bounce calls it before it starts. In the window, `hand_over` calls it, and `flush` holds back clip edits until it has, so the engine never stretches a sound without its hits.
+- **When hits are found.** `Lanes.listen` does it, for the sounds that a clip stretches. `Project.stretches` says which those are: a clip in a song that keeps to the clip's own tempo plays its exact samples, so it needs none. Otherwise every new take would hold up the window, and so would opening a song full of them. A bounce calls it before it starts. In the window, `hand_over` calls it, and `flush` holds back clip and tempo edits until it has, so the engine never stretches a sound without its hits. They can come in while the sound plays, and `Stretch.play` then finds its place among them. The first change of tempo still holds up the window, for up to half a second for each minute of sound that follows.
 - **Cost.** Finding the shift is the expensive part, and falls in one block of about 1.3 ms. It searches coarsely first, which takes about 25 microseconds in the slowest block measured. Clips mustn't all do it in the same block, and hits on the same beat line them up. So each stream puts off its first grain, and the one after each hit, by zero to seven blocks, depending on its track and number.
 
 Between about three quarters and one and a half times the original speed this should sound good on drums and single voices. Chords and full mixes will show it first, and extremes will sound rough. The clip stays in time regardless.
 
 ## Where the tempo comes from
 
-- **Recording.** A take stores the song's tempo and follows it from the start, which can't be heard until the tempo changes. If the tempo changed during the take, no single number is right, so it stores 0, doesn't follow, and Osso says why.
+- **Recording.** A take stores the song's tempo and follows it from the start, which can't be heard until the tempo changes. If the tempo changed during the take, no single number is right, so it stores 0, doesn't follow, and Osso says why. `check_take` looks at the stretch since its last check before every edit to the tempo, and at the end, so a tempo that was changed and put back is noticed too.
 - **Importing.** A clip doesn't follow until asked, because a whole song or a single hit shouldn't be stretched by a guess.
-- **Turning it on without a tempo.** An untrimmed sound that is close to 1, 2, 4 or 8 bars long is taken for a loop, with `loop_bars` and `loop_tempo`, as slicing does. Anything else gets the song's tempo where the clip starts, which changes nothing yet.
+- **Turning it on without a tempo.** `Project.following` gives the clip as it should be. An untrimmed sound is taken for a loop of 1, 2, 4 or 8 bars, with `loop_bars` and `loop_tempo`, as slicing does, but only if that gives it a whole tempo, to 0.02 BPM, or one within 4% of the song's. Loops are nearly always made at a whole tempo, and few other sounds are as long as that by chance. Anything else gets the song's tempo where the clip starts, which changes nothing yet. A loop at an odd tempo that is far from the song's needs **Own tempo**.
 
 ## In the window
 
@@ -62,7 +62,7 @@ The row of tools above the clips is full. The selected clip gets a second row, w
 1. **Done.** The stretcher alone, in `engine/stretch.blood`, and a small program that writes a WAV file stretched by a given amount. Listen to a busy loop, a sparse loop, a voice and a chord, at 75%, 90%, 110% and 150% of their speed, beside the library's vocoder. Measure the slowest block. The program is `app.stretch.main`.
 2. **Done.** The format: both fields, version 17 and its conversion, and the two helpers with everything that has to use them. The tests are in `engine/following_tests.blood`.
 3. **Done.** Clips that follow, in the engine: Song, Live, seeking, cutting, tails and exports, with hits ready in time. The tests are in `engine/flowing_tests.blood`.
-4. **[Core]** Recording a take's tempo, and guessing a loop's.
+4. **Done.** Recording a take's tempo, and guessing a loop's. **Follow tempo** only has to `reshape` the clip into what `Project.following` returns. The tests are in `engine/following_tests.blood` and `app/audio_tests.blood`.
 5. **[Starter]** The second row of tools, the keyboard and VoiceOver. Pattern: **Gain** in `app/tape_view.blood`, and `app/tape_keys.blood`.
 6. **[Starter]** Quick Help, the README, which now says that clips don't stretch, and the release notes. Say if a lesson is left for later.
 

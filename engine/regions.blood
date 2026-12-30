@@ -112,6 +112,53 @@ fn Region.sound_enough(r: Region) -> bool {
 @budget(max_heap_allocs: 0)
 pub fn Region.follows(r: Region) -> bool { r.follow != 0 && r.tempo != 0 }
 
+/// Whether `r` plays at another tempo than its own somewhere in the song. At its own it plays the sound's exact
+/// samples, so only a clip that this is true of needs its sound's hits.
+pub fn Project.stretches(p: Project, r: Region) -> bool { r.len > 0 && r.follows() && (p.tempo_moves() || own_tempo(p.tempo) != r.tempo) }
+
+/// `bpm` as `Region.tempo` has it.
+pub fn own_tempo(bpm: f32) -> u64 { (bpm.to_f64() * OWN.to_f64() + 0.5).to_u64() }
+
+/// The tempo the song keeps from one tick to another, as `Region.tempo` has it, or 0 if it changes on the way.
+pub fn Project.steady_tempo(p: Project, from: f64, to: f64) -> u64 {
+    let own = own_tempo(p.tempo_at(from))
+    if !p.tempo_moves() { return own }
+    let step = (from / STEP.to_f64()).to_u64() + 1
+    while (step * STEP).to_f64() < std.num.min(to, SONG_TICKS.to_f64()) {
+        if own_tempo(p.tempo_at((step * STEP).to_f64())) != own { return 0 }
+        step += 1
+    }
+    own
+}
+
+/// How far a loop's length can be from whole bars of the song and still be taken for one that was cut roughly.
+const ROUGHLY: f64 = 0.04
+/// How far its tempo can be from a whole number of BPM and still be taken for that. Loops are nearly always made
+/// at one, and few other sounds happen to be as long.
+const WHOLE_BPM: f64 = 0.02
+
+/// The tempo of a loop `frames` long, for a song at `tempo`, or 0 if it doesn't look like a loop of 1, 2, 4 or 8 bars.
+fn guess_loop(frames: u64, tempo: f32) -> u64 {
+    let bars = loop_bars(frames, tempo)
+    let own = loop_tempo(frames, bars)
+    // How many times faster than the song it is. Past this it is nearer to another number of bars.
+    let ratio = own.to_f64() / tempo.to_f64()
+    if ratio > 1.4143 || ratio < 0.7071 { return 0 }
+    let bpm = std.f64.round(own.to_f64())
+    if (own.to_f64() - bpm).abs() <= WHOLE_BPM || (ratio - 1.0).abs() <= ROUGHLY { own_tempo(own) } else { 0 }
+}
+
+/// `r` told to follow the tempo. If nobody knows its own tempo, a whole sound, `frames` long, that looks like a loop
+/// gets the loop's. Anything else gets the song's where it starts, so that it sounds as it did until that changes.
+pub fn Project.following(p: Project, r: Region, frames: u64) -> Region {
+    let now = Region { follow: 1, ..r }
+    if r.tempo > 0 { return now }
+    let here = p.tempo_at(r.at.to_f64())
+    let guess: u64 = if r.from == 0 && r.len == frames { guess_loop(frames, here) } else { 0 }
+    now.tempo = if guess > 0 { guess } else { own_tempo(here) }
+    now
+}
+
 /// How many frames of its sound a tick takes, at the tempo it was made at.
 @budget(max_heap_allocs: 0)
 fn Region.tick_frames(r: Region) -> f64 { SR.to_f64() * 60.0 * OWN.to_f64() / (r.tempo.to_f64() * BEAT.to_f64()) }

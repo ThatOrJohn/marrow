@@ -225,3 +225,67 @@ test "in a version 16 song nothing follows, and it sounds the same" {
     old.lanes.push([])
     assert Project.from_v16(old) is .None
 }
+
+/// How many frames `bars` bars last at `bpm`.
+priv fn lasting(bars: u64, bpm: f64) -> u64 { std.f64.round(bars.to_f64() * 240.0 * 48000.0 / bpm).to_u64() }
+
+test "a loop's own tempo is guessed from its length, and nothing else is taken for a loop" {
+    let p = Project.empty()
+    // The song's tempo, how long the sound is, and the tempo it should get.
+    let cases: [(f32, u64, f64); 13] = [
+        (120.0, lasting(1, 120.0), 120.0), (120.0, lasting(2, 90.0), 90.0), (120.0, lasting(4, 97.0), 97.0)
+        (120.0, lasting(8, 140.0), 140.0), (100.0, lasting(4, 133.0), 133.0)
+        // Too far from the song to tell from one of half as many bars.
+        (120.0, lasting(4, 174.0), 87.0)
+        // Cut roughly, but close to whole bars.
+        (120.0, lasting(2, 120.0) + 3000, 118.1538)
+        // A phrase that is no number of bars, nor made at a whole tempo.
+        (120.0, 2 * 96000 + 47003, 120.0)
+        // A hit, a whole song and next to nothing.
+        (120.0, 24000, 120.0), (120.0, 96000 * 64, 120.0), (133.0, 1, 133.0)
+        // Three quarters of a bar and twelve bars are nobody's loop.
+        (120.0, 96000 * 5 / 8, 120.0), (120.0, 96000 * 12, 120.0)
+    ]
+    for (song, frames, want) in cases {
+        p.apply(.Tempo(song))
+        let r = p.following(Region { track: 1, at: BAR, len: frames }, frames)
+        assert r.follows() && (r.tempo.to_f64() / 10000.0 - want).abs() < 0.0002
+        for part in PARTS { assert part.fits(r.get(part)) }
+    }
+    p.apply(.Tempo(120.0))
+    // It fills whole bars, whatever tempo it was made at.
+    let whole = p.following(Region { track: 1, at: BAR, len: lasting(4, 97.0) }, lasting(4, 97.0))
+    assert (p.region_end(whole) - (5 * BAR).to_f64()).abs() < 0.01
+    // Trimmed, nobody can tell. And what is known already isn't guessed again.
+    let part = p.following(Region { track: 1, from: 10, len: lasting(4, 97.0) - 10 }, lasting(4, 97.0))
+    assert part.tempo == 120 * OWN
+    assert p.following(Region { tempo: 0, follow: 0, ..whole }, 9) == Region { tempo: 120 * OWN, ..whole }
+    assert p.following(Region { follow: 0, ..whole }, lasting(4, 97.0)) == whole
+    // Along a tempo lane, it is the tempo where the clip starts.
+    let q = bendy()
+    assert q.following(Region { track: 1, at: 6 * BAR, len: 777 }, 9999).tempo == 170 * OWN
+}
+
+test "a stretch of the song has one tempo only if no sixteenth of it has another" {
+    let p = Project.empty()
+    p.apply(.Tempo(133.33))
+    assert p.steady_tempo(0.0, SONG_TICKS.to_f64()) == 1333300
+    let q = bendy()
+    let bar = BAR.to_f64()
+    assert q.steady_tempo(3.0 * bar, 5.0 * bar) == 90 * OWN
+    assert q.steady_tempo(3.0 * bar, 5.0 * bar + 1.0) == 0 && q.steady_tempo(3.0 * bar - 1.0, 4.0 * bar) == 0
+    assert q.steady_tempo(bar, 2.0 * bar) == 0
+    assert q.steady_tempo(5.5 * bar, 1.0e9) == 170 * OWN && q.steady_tempo(1.0e9, 2.0e9) == 170 * OWN
+}
+
+test "a clip only needs hits while it plays at another tempo than its own" {
+    let p = Project.empty()
+    p.apply(.Tempo(97.0))
+    let r = Region { track: 1, len: 9600, tempo: 97 * OWN, follow: 1 }
+    assert !p.stretches(r) && p.stretches(Region { tempo: 96 * OWN, ..r })
+    assert !p.stretches(Region { tempo: 96 * OWN, follow: 0, ..r }) && !p.stretches(Region { tempo: 96 * OWN, len: 0, ..r })
+    p.apply(.Tempo(98.0))
+    assert p.stretches(r)
+    // With a lane, some part of the song may have another tempo.
+    assert bendy().stretches(r)
+}

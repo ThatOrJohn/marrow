@@ -61,7 +61,7 @@ Left out: macros on a whole track, naming macros, knobs that send steps instead 
 - Every control has help in Quick Help, and a test keeps it so. Built on 2026-12-29.
 - Lessons on slicing a loop and on macros, with room for more in Learn. Built on 2026-12-29, followed by hand and listened to.
 - **Start over** in Learn puts a lesson's practice song in the Trash and begins again with a new one. Built on 2026-12-29, and tried by hand.
-- **[Core]** Audio clips that follow the song's tempo and keep their pitch. The [plan](TEMPO-AUDIO.md) has the design and the order of work. The song format changes. Being built: the stretcher, the format and the engine are done, and storing a take's own tempo is next. Combining takes comes after it.
+- **[Core]** Audio clips that follow the song's tempo and keep their pitch. The [plan](TEMPO-AUDIO.md) has the design and the order of work. The song format changes. Being built: the stretcher, the format, the engine and storing a take's own tempo are done, and the controls for a clip are next. Combining takes comes after it.
 
 **Done when** a loop and a recorded take both stay on the beat through a tempo change and a tempo ramp, at their own pitch, in Song and on Live pads, and the song reopens and bounces the same.
 

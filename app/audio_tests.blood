@@ -408,3 +408,69 @@ test "a clip isn't told to follow the tempo before the engine has its sound's hi
         lanes.close()
     }
 }
+
+/// Records on the audio track from bar 2: `before` blocks, count-in included, then one step of the tempo after another,
+/// then `after` blocks. Returns the clip.
+priv fn take_of(mut s: State, steps: [i64], before: u64, after: u64) -> engine.Region needs { device.Sys, std.sys.Fs } {
+    // As between two songs: nothing is left over from the last one.
+    device.Sys.reset()
+    device.Sys.in_pretend()
+    s.track = 1
+    s.input = 2
+    let e = engine.Engine.new(s.song)
+    let lanes = engine.Lanes.new(s.song)
+    hand_over(mut s, lanes)
+    let heard: Vec<f32> = []
+    act(mut s, [.Seek(1), .Record])
+    roll_tape(mut s, mut e, lanes, before, mut heard)
+    for by in steps {
+        act(mut s, [.StepTempo(by)])
+        roll_tape(mut s, mut e, lanes, 24, mut heard)
+    }
+    roll_tape(mut s, mut e, lanes, after, mut heard)
+    act(mut s, [.Record])
+    roll_tape(mut s, mut e, lanes, 24, mut heard)
+    // The engine has the same clip as the window, whether or not it had to wait for hits.
+    assert !s.taping && s.outbox.is_empty() && e.project.regions == s.song.regions
+    lanes.close()
+    let .Some(i) = s.picked_region() else { return engine.Region {} }
+    s.song.regions[i]
+}
+
+test "a take follows the tempo it was played at, unless that changed under it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let steady = State.new(beat(), "steady.osso")
+        steady.song.apply(.Tempo(133.0))
+        let r = take_of(mut steady, [], 3000, 600)
+        assert r.tempo == 133 * engine.OWN && r.follow == 1 && steady.notice.is_empty()
+        // At its own tempo nobody has to look for its hits. At another, they come before the tempo does.
+        assert !steady.song.stretches(r) && !steady.listened[r.sound]
+        let lanes = engine.Lanes.new(steady.song)
+        while device.Sys.cmd_pop() != 0 {}
+        act(mut steady, [.StepTempo(-10)])
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) is .None
+        hand_over(mut steady, lanes)
+        assert steady.listened[r.sound] && engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(.Tempo(123.0))
+        lanes.close()
+
+        // Changed and put back, so that the song no longer shows it.
+        let nudged = State.new(beat(), "nudged.osso")
+        let r = take_of(mut nudged, [-20, 20], 3000, 300)
+        assert nudged.song.tempo == 120.0 && r.len > 0 && r.tempo == 0 && r.follow == 0
+        assert nudged.warned && nudged.notice.contains("tempo changed")
+
+        // A change during the count-in is before the take.
+        let early = State.new(beat(), "early.osso")
+        let r = take_of(mut early, [-20], 240, 4000)
+        assert r.tempo == 100 * engine.OWN && r.follow == 1
+
+        // A lane that jumps in bar 4. The first take ends before that, and the second doesn't.
+        for (blocks, own) in [(3600u64, 90u64), (9000, 0)] {
+            let p = beat()
+            for (at, x) in [(0u64, 90u64), (3 * engine.BAR - 1, 90), (3 * engine.BAR, 150)] { p.apply(.Point { p: engine.TEMPO, at, v: (x - 40) * engine.BPM }) }
+            let along = State.new(p, "lane$blocks.osso")
+            let r = take_of(mut along, [], blocks, 0)
+            assert r.len > 0 && r.tempo == own * engine.OWN && r.follow == (if own > 0 { 1 } else { 0 })
+        }
+    }
+}

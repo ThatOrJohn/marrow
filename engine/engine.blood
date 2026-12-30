@@ -189,10 +189,10 @@ pub fn Lanes.put(x: Lanes, i: u64, move samples: Vec<f32>) {
 }
 
 /// Finds the hits in every sound that a clip of `p` stretches, unless they are known. It has to be done before the
-/// engine gets such a clip. Not for the engine's thread: a minute of sound takes a good part of a second.
+/// engine gets such a clip, or a tempo that makes one of it. Not for the engine's thread: a minute of sound takes a good part of a second.
 pub fn Lanes.listen(x: Lanes, p: Project) {
     for r in p.regions {
-        if r.len == 0 || !r.follows() { continue }
+        if !p.stretches(r) { continue }
         let heard = x.sounds[r.sound].with { mut s => s.heard }
         if heard { continue }
         // From a copy, because the engine may be playing the sound.

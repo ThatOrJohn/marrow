@@ -61,7 +61,7 @@ pub fn hand_over(mut s: State, lanes: engine.Lanes) needs { device.Sys } {
     s.arrivals.clear()
     lanes.listen(s.song)
     while s.listened.len() < s.song.sounds.len() { s.listened.push(false) }
-    for r in s.song.regions { if r.len > 0 && r.follows() && r.sound < s.listened.len() { s.listened[r.sound] = true } }
+    for r in s.song.regions { if s.song.stretches(r) && r.sound < s.listened.len() { s.listened[r.sound] = true } }
     lanes.sweep()
     while !s.outbox.is_empty() {
         s.supplied = s.supplied || lanes.supply(s.outbox[0])
@@ -248,6 +248,21 @@ fn listen_in(mut s: State) needs { device.Sys } {
     s.lead = device.Sys.in_lead()
 }
 
+/// The take's first bar has come round.
+fn begin_take(mut s: State, bar: u64) {
+    s.began = .Some(bar)
+    s.checked = (bar * engine.BAR).to_f64()
+    s.take_tempo = engine.own_tempo(s.song.tempo_at(s.checked))
+}
+
+/// Notes whether the tempo changed between the last check and tick `to`. It has to be done before every edit to
+/// the tempo, because afterwards the song no longer says how fast it went until then.
+fn check_take(mut s: State, to: f64) {
+    let now = std.num.max(to, s.checked)
+    if s.song.steady_tempo(s.checked, now) != s.take_tempo { s.take_tempo = 0 }
+    s.checked = now
+}
+
 /// The take so far as a region, once it has begun.
 pub fn State.live_region(s: State) -> Option<engine.Region> {
     let .Some(bar) = s.began else { return .None }
@@ -296,6 +311,14 @@ fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
     let slot = add_sound(mut s, "${strip_name(s.song, s.tape_track)} take", move bytes, move got)
     if top >= 0.999 && s.notice.len() == 0 { warn(mut s, "The input was too loud, and clipped. Turn it down and try again.") }
     let now = engine.Region { track: s.tape_track, at: bar * engine.BAR, sound: slot, from, len }
+    check_take(mut s, s.song.region_end(now))
+    if s.take_tempo > 0 {
+        now.tempo = s.take_tempo
+        now.follow = 1
+    } else {
+        let why = "The tempo changed during this take, so its clip won't follow the song's tempo."
+        warn(mut s, if s.notice.is_empty() { why } else { "${s.notice} $why" })
+    }
     let r = s.song.free_regions(1)[0]
     let cmds = s.song.clear_stretch(now.track, now.at, std.f64.ceil(s.song.region_end(now)).to_u64(), 1)
     cmds.append_copy(s.song.reshape(r, now))
