@@ -68,11 +68,6 @@ These are built and pass their tests, but they still need a full check by ear, b
 - The rack and mixer again, now that announcements are shorter. The workflow was last tried on 2026-12-28.
 - Ask someone who uses VoiceOver every day to try the whole workflow.
 
-**Try a bigger window**
-
-- Resize the window on Automate, Audio with takes open, and Live with more than 16 tracks, while a song plays. Then make it small again.
-- Take [Shape a Build](GUIDE.md#learn), and listen for whether the build is easy to hear.
-
 **Try the dialogs**
 
 - Choose a song in **Open a song**, and a WAV file in the import dialog.
