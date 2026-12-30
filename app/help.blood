@@ -103,7 +103,7 @@ fn track_issue(s: State, t: u64) -> Option<SoundIssue> {
     if !selected || s.launching || s.recording { return .None }
     if s.song.device(t, 1) == engine.AUDIO {
         for r in s.song.regions {
-            if r.len == 0 || r.track != t { continue }
+            if !r.heard() || r.track != t { continue }
             if s.follow { return .None }
             return .Some(SoundIssue { detail: "Audio clips play in Song. Switch from Pattern to hear this track.", label: "Song", action: .Follow(true) })
         }

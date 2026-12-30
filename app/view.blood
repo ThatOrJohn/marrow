@@ -733,7 +733,7 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
                     let empty = if tape { true } else { s.song.notes[at].is_empty() }
                     if tape {
                         for r in s.song.regions {
-                            if r.track == t && r.len > 0 && r.at < start + span && s.song.region_end(r) > start.to_f64() { empty = false; break }
+                            if r.track == t && r.heard() && r.at < start + span && s.song.region_end(r) > start.to_f64() { empty = false; break }
                         }
                     }
                     let heard = active && now == n + 1

@@ -374,11 +374,16 @@ test "a clip that follows trims, fades and splits on its beats at another tempo,
         assert s.song.regions[1] == engine.Region { at: 3 * bar, from: 2 * 96000, len: 96000, ..first }
         assert save("s.osso", s.song) && load("s.osso/song.json") == .Some(s.song.clone())
         // A song from before clips could follow doesn't have the fields.
-        let text = std.json.encode(p.as_v16()).replace(",\"tempo\":0,\"follow\":0", "")
+        let text = std.json.encode(p.as_v16()).replace(",\"tempo\":0,\"follow\":0,\"take\":0", "")
         assert !text.contains("follow")
         std.sys.write_text("16.json", text)?
         let .Some(old) = load("16.json") else { assert false; return }
-        assert old.version == 17 && old.regions[0] == engine.Region { tempo: 0, follow: 0, ..first }
+        assert old.version == 18 && old.regions[0] == engine.Region { tempo: 0, follow: 0, ..first }
+        // Nor does one from before takes.
+        let before = std.json.encode(p.as_v17()).replace(",\"take\":0", "")
+        assert !before.contains("take")
+        std.sys.write_text("17.json", before)?
+        assert load("17.json") == .Some(p.clone())
     }
 }
 

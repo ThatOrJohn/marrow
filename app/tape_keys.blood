@@ -10,7 +10,7 @@ priv fn State.clips_in_order(s: State) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..engine.REGIONS {
         let r = s.song.regions[i]
-        if r.len == 0 || r.track != s.track { continue }
+        if !r.heard() || r.track != s.track { continue }
         let j = out.len()
         while j > 0 && s.song.regions[out[j - 1]].at > r.at { j -= 1 }
         let _ = try out.insert(j, i)

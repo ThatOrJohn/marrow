@@ -20,7 +20,7 @@ priv fn State.bar_holds(s: State, t: u64, bar: u64) -> str {
     if s.song.device(t, 1) == engine.AUDIO {
         let (from, to) = (bar * engine.BAR, (bar + 1) * engine.BAR)
         for r in s.song.regions {
-            if r.track == t && r.len > 0 && r.at < to && s.song.region_end(r) > from.to_f64() { return "audio" }
+            if r.track == t && r.heard() && r.at < to && s.song.region_end(r) > from.to_f64() { return "audio" }
         }
         return "empty"
     }

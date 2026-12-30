@@ -555,7 +555,8 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             // What was sounding fades out as the new version fades in.
             e.cut_region(r, e.now)
             e.project.apply(c)
-            if part == .At { e.locate(r) } else if part == .Tempo || part == .Follow { e.anchor(r) }
+            // An unused number has no place, so one that comes back into use needs it worked out.
+            if part == .At || (part == .Len && e.begun[r] == NEVER) { e.locate(r) } else if part == .Tempo || part == .Follow { e.anchor(r) }
             e.entered[r] = e.now
         }
         _ => e.project.apply(c)
@@ -582,7 +583,7 @@ priv fn Engine.on_tape(e: Engine) -> bool { e.rec < TRACKS && e.project.device(e
 /// Whether region `r` can be heard. What a recording is about to replace can't.
 @budget(max_heap_allocs: 0)
 priv fn Engine.plays(e: Engine, r: Region) -> bool {
-    r.len > 0 && e.project.device(r.track, 1) == AUDIO && !(e.taping && r.track == e.rec)
+    r.heard() && e.project.device(r.track, 1) == AUDIO && !(e.taping && r.track == e.rec)
 }
 
 /// Fades out region `i` from `frame` if it is sounding.

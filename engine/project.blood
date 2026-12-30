@@ -85,7 +85,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 17
+    pub version: u64 = 18
     @std.Json(omit_empty: true)
     pub order: Vec<u64> = []
     @std.Json(omit_empty: true)
@@ -501,7 +501,7 @@ pub fn Project.length(p: Project) -> u64 {
         if p.timeline[i] > 0 && p.used(i / BARS) { end = std.num.max(end, i % BARS + 1) }
     }
     for r in p.regions {
-        if r.len == 0 || p.device(r.track, 1) != AUDIO { continue }
+        if !r.heard() || p.device(r.track, 1) != AUDIO { continue }
         // Less than a tick over the line isn't worth another bar.
         let bars = std.f64.ceil((p.region_end(r) - 1.0) / BAR.to_f64()).to_u64()
         end = std.num.max(end, std.num.min(std.num.max(bars, 1), BARS))
@@ -511,7 +511,7 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 17 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 18 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != LANES { return false }

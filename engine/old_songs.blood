@@ -395,7 +395,7 @@ pub fn Project.from_v11(old: Project) -> Option<Project> {
             p.params[param(BUS + b, 0, 0)] = p.settings[V11_BUS + b].to_f32() / 150.0
         }
         if !p.regrow_session(0) { return .None }
-        p.version = 17
+        p.version = 18
     }
     p.retime()
     if p.valid() { .Some(p) } else { .None }
@@ -409,7 +409,7 @@ pub fn Project.from_v13(old: Project) -> Option<Project> {
     if !p.regrow(V13_STRIPS, SLOTS) || !p.regrow_session(old.settings[V13_LIMIT]) { return .None }
     p.renew_keys()
     if p.version == 12 { p.master_au = "" }
-    p.version = 17
+    p.version = 18
     // Whatever the file says about the tempo's map, the lane decides.
     p.retime()
     if p.valid() { .Some(p) } else { .None }
@@ -421,7 +421,7 @@ pub fn Project.from_v14(old: Project) -> Option<Project> {
     let p = old.clone()
     if !p.add_macros() { return .None }
     p.no_cuts()
-    p.version = 17
+    p.version = 18
     // Whatever the file says about the tempo's map, the lane decides.
     p.retime()
     if p.valid() { .Some(p) } else { .None }
@@ -440,7 +440,7 @@ pub fn Project.from_v15(old: Project) -> Option<Project> {
     if old.version != 15 { return .None }
     let p = old.clone()
     if !p.add_macros() { return .None }
-    p.version = 17
+    p.version = 18
     // The tempo's lane moved, so its map is worked out anew.
     p.retime()
     if p.valid() { .Some(p) } else { .None }
@@ -452,15 +452,34 @@ pub fn Project.from_v16(old: Project) -> Option<Project> {
     if old.version != 16 || old.lanes.len() != LANES { return .None }
     let p = old.clone()
     p.follow_nothing()
-    p.version = 17
+    p.version = 18
     // Whatever the file says about the tempo's map, the lane decides.
     p.retime()
     if p.valid() { .Some(p) } else { .None }
 }
 
+/// The same song in the current format, or `.None` if it isn't a sound version 17 song, in which every clip was heard.
+pub fn Project.from_v17(old: Project) -> Option<Project> {
+    if old.version != 17 || old.lanes.len() != LANES { return .None }
+    let p = old.clone()
+    for i in 0..p.regions.len() { p.regions[i].take = 0 }
+    p.version = 18
+    // Whatever the file says about the tempo's map, the lane decides.
+    p.retime()
+    if p.valid() { .Some(p) } else { .None }
+}
+
+/// The same song as version 17 stored it, for testing. Its takes are lost.
+pub fn Project.as_v17(p: Project) -> Project {
+    let old = p.clone()
+    old.version = 17
+    for i in 0..old.regions.len() { if old.regions[i].take > 0 { old.regions[i] = Region {} } }
+    old
+}
+
 /// The same song as version 16 stored it, for testing. Clips lose their own tempo.
 pub fn Project.as_v16(p: Project) -> Project {
-    let old = p.clone()
+    let old = p.as_v17()
     old.version = 16
     old.follow_nothing()
     old
@@ -470,6 +489,7 @@ priv fn Project.follow_nothing(mut p: Project) {
     for i in 0..p.regions.len() {
         p.regions[i].tempo = 0
         p.regions[i].follow = 0
+        p.regions[i].take = 0
     }
 }
 

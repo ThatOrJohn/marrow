@@ -1,0 +1,79 @@
+/// Takes: several recordings of the same bars, to build one good version from.
+///
+/// A take is a region like any other, except that it has a row and can't be heard. Choosing a phrase copies that
+/// stretch of it into a clip that can, so a take never changes, and undo, saving and moving sections need no cases
+/// of their own. Nothing says which take a clip came from: it is the one with the same sound at the same place.
+namespace engine
+
+/// Whether `b` carries on where `a` stops: the same sound, just as loud, without a fade between them. A cut rounds to
+/// a whole frame, so two of them can differ by one.
+priv fn Project.carries_on(p: Project, a: Region, b: Region) -> bool {
+    let gap = b.from.to_i64() - (a.from + a.len).to_i64()
+    a.sound == b.sound && a.gain == b.gain && a.tempo == b.tempo && a.follow == b.follow && a.fade_out == 0 && b.fade_in == 0
+        && gap >= -1 && gap <= 1 && (p.region_end(a) - b.at.to_f64()).abs() < 1.0
+}
+
+/// `a` and what carries on from it, as one.
+priv fn joined(a: Region, b: Region) -> Region { Region { len: b.from + b.len - a.from, fade_out: b.fade_out, ..a } }
+
+/// The edits that let the take in `row` of `track` be heard between two ticks, in place of what was. Where the take has
+/// nothing, nothing changes. `.None` if the song can't hold the clips that needs.
+pub fn Project.pick(p: Project, track: u64, row: u64, from: u64, to: u64) -> Option<Vec<Cmd>> {
+    let out: Vec<Cmd> = []
+    if row == 0 { return .Some(out) }
+    let q = p.clone()
+    for x in p.regions {
+        if x.len == 0 || x.track != track || x.take != row { continue }
+        let end = std.num.min((p.region_end(x) + 0.5).to_u64(), SONG_TICKS)
+        let (a, b) = (std.num.max(from, x.at), std.num.min(to, end))
+        if a >= b { continue }
+        // The end comes first, so that both cuts are measured from where the take starts.
+        let piece = Region { take: 0, ..x }
+        if b < end { piece = p.cut(piece, b).0 }
+        if a > x.at { piece = p.cut(piece, a).1 }
+        if piece.len == 0 { continue }
+        if !q.make_way(track, a, b, mut out) { return .None }
+        // What is on either side may be the same take. Then it is one clip again, or choosing back and forth would
+        // use them all up.
+        let slot: Option<u64> = .None
+        for i in 0..REGIONS {
+            let r = q.regions[i]
+            if !r.heard() || r.track != track { continue }
+            if q.carries_on(r, piece) {
+                piece = joined(r, piece)
+            } else if q.carries_on(piece, r) {
+                piece = joined(piece, r)
+            } else { continue }
+            if slot is .Some(old) { q.also(.Region { r: old, part: .Len, v: 0 }, mut out) }
+            slot = .Some(i)
+        }
+        if slot is .None {
+            let free = q.free_regions(1)
+            if free.is_empty() { return .None }
+            slot = .Some(free[0])
+        }
+        if slot is .Some(i) { for c in q.reshape(i, piece) { q.also(c, mut out) } }
+    }
+    .Some(out)
+}
+
+/// Makes an edit, and notes it.
+priv fn Project.also(mut p: Project, c: Cmd, mut out: Vec<Cmd>) {
+    p.apply(c)
+    out.push(c)
+}
+
+/// Empties `track` between two ticks. False if a clip would have to become two and there is no room for that.
+priv fn Project.make_way(mut p: Project, track: u64, from: u64, to: u64, mut out: Vec<Cmd>) -> bool {
+    let halves: u64 = 0
+    for r in p.regions { if r.heard() && r.track == track && r.at < from && p.region_end(r) > to.to_f64() { halves += 1 } }
+    if p.free_regions(halves).len() < halves { return false }
+    let was = p.regions.clone()
+    for c in p.clear_stretch(track, from, to, 0) { p.also(c, mut out) }
+    // Rounding can leave a frame or so of a clip that ended just here.
+    for i in 0..REGIONS {
+        let r = p.regions[i]
+        if r != was[i] && r.heard() && r.track == track && r.len < EDGE { p.also(.Region { r: i, part: .Len, v: 0 }, mut out) }
+    }
+    true
+}

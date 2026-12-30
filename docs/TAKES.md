@@ -1,6 +1,6 @@
 # Combining takes
 
-The plan for 0.21.0. Nothing is built yet, and step 1 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for 0.21.0. Step 1 is done: songs can hold takes, and `Project.pick` chooses a phrase from one. Nothing in the window makes or shows takes yet. Step 2 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 Combining takes, or *comping*, means recording the same part several times and building one good version from the best phrases of each. The release also makes splitting, fading and copying clips work from the keyboard, which choosing phrases needs, and stops the first change of tempo from holding up the window.
 
@@ -37,7 +37,7 @@ Moving, deleting or trimming one clip leaves its takes where they are. Moving a 
 
 ## Choosing a phrase
 
-`Project.pick(track, row, from, to)` in `engine/takes.blood` returns the edits, as one undo step:
+`Project.pick(track, row, from, to)` in `engine/takes.blood` returns the edits, as one undo step, or `.None` if the song has no room for the clips:
 
 1. Only the part of the stretch that the take covers changes. A short last pass can't leave a hole.
 2. `clear_stretch` empties that part, and `cut` makes the copy. Both already handle clips that follow the tempo.
@@ -97,7 +97,7 @@ So choosing a phrase takes a cut on either side of it, then **Option-Down** unti
 
 ## Order of work
 
-1. **[Core]** The format and the engine's side: `take`, version 18 and its conversion, everything that has to leave takes out, and `Project.pick`.
+1. **Done.** The format and the engine's side: `take`, version 18 and its conversion, everything that has to leave takes out, and `Project.pick`. The tests are in `engine/takes_tests.blood`.
 2. **[Core]** Recording: repeating a section, `Pass`, making takes, and keeping what a recording replaces. Try it with a real microphone.
 3. **[Core]** The rows, with a mouse. Then build a vocal from three passes and listen to the joins.
 4. **[Starter]** The keyboard and VoiceOver, with splitting, fades and copying. Patterns: `app/tape_keys.blood`, and **Gain** in `app/tape_view.blood`.
