@@ -31,7 +31,7 @@ fn State.clip_text(s: State) -> str {
     let k: u64 = 0
     while all[k] != i { k += 1 }
     let r = s.song.regions[i]
-    "Clip ${k + 1} of $n, ${s.song.sounds[r.sound]}, ${bar_beat(r.at)}, to ${bar_beat(s.clip_end(i))}"
+    "Clip ${k + 1} of $n, ${s.song.sounds[r.sound]}, ${bar_beat(r.at)}, to ${bar_beat(s.clip_end(i))}${if r.follows() { ", follows the tempo" } else { "" }}"
 }
 
 /// Scrolls the clips so that `tick` is on show.
@@ -92,6 +92,68 @@ fn trim_clip(mut s: State, start: bool, by: i64) needs { device.Sys } {
     let end = s.clip_end(i)
     show_clip_at(mut s, if start { now.at } else { std.num.max(end, 1) - 1 })
     say(mut s, if start { "Starts at ${bar_beat(now.at)}" } else { "Ends at ${bar_beat(end)}" })
+}
+
+/// The selected clip, if it follows the tempo.
+fn State.following_clip(s: State) -> Option<u64> {
+    let .Some(i) = s.picked_region() else { return .None }
+    if s.song.regions[i].follows() { .Some(i) } else { .None }
+}
+
+/// A clip's own tempo as it reads: "120", or "117.45" if it isn't whole.
+fn bpm_text(own: u64) -> str {
+    let n = (own + engine.OWN / 200) / (engine.OWN / 100)
+    let (whole, rest) = (n / 100, n % 100)
+    if rest == 0 { "$whole" } else if rest % 10 == 0 { "$whole.${rest / 10}" } else { "$whole.${rest / 10}${rest % 10}" }
+}
+
+/// Has the selected clip follow the song's tempo, or stop. Stopping keeps its own tempo for the next time.
+fn follow_tempo(mut s: State) needs { device.Sys } {
+    let .Some(i) = s.picked_region() else { return }
+    let r = s.song.regions[i]
+    let now = if r.follows() { engine.Region { follow: 0, ..r } } else { s.song.following(r, s.waves[r.sound].frames) }
+    edit_all(mut s, s.song.reshape(i, now))
+}
+
+/// The tempo a drag `up` points from `from` gives: a whole one, unless it hasn't got anywhere yet.
+fn dragged_tempo(from: u64, up: f32) -> u64 {
+    let by = (up / 3.0).to_i64()
+    if by == 0 { return from }
+    let own = engine.OWN.to_i64()
+    std.num.clamp((from.to_i64() + own / 2) / own * own + by * own, engine.OWN_SLOWEST.to_i64(), engine.OWN_FASTEST.to_i64()).to_u64()
+}
+
+/// Says why a number didn't move.
+priv fn say_limit(mut s: State, up: bool, most: str, least: str) { say(mut s, if up { most } else { least }) }
+
+fn step_gain(mut s: State, by: i64) needs { device.Sys } {
+    let .Some(r) = s.picked_region() else { return }
+    let was = s.song.regions[r].gain
+    let v = std.num.clamp(was.to_i64() + by, 0, engine.GAIN_TOP.to_i64()).to_u64()
+    if v == was { say_limit(mut s, by > 0, "As loud as it can be", "As quiet as it can be") } else { edit_all(mut s, [.Region { r, part: .Gain, v }]) }
+}
+
+fn step_own_tempo(mut s: State, by: i64, fine: bool) needs { device.Sys } {
+    let .Some(i) = s.following_clip() else { return }
+    let own = s.song.regions[i].tempo
+    let unit = if fine { engine.OWN / 10 } else { engine.OWN }
+    // From between two, the first step goes to the nearest one that way.
+    let line = (if by > 0 { own / unit } else { (own + unit - 1) / unit }).to_i64() + by
+    let to = std.num.clamp(line * unit.to_i64(), engine.OWN_SLOWEST.to_i64(), engine.OWN_FASTEST.to_i64()).to_u64()
+    if to == own { say_limit(mut s, by > 0, "As fast as it can be", "As slow as it can be") } else { edit_all(mut s, [.Region { r: i, part: .Tempo, v: to }]) }
+}
+
+/// For a loop that was taken for one twice as long, or half as long.
+fn scale_own_tempo(mut s: State, double: bool) needs { device.Sys } {
+    let .Some(i) = s.following_clip() else { return }
+    let own = s.song.regions[i].tempo
+    let to = if double { own * 2 } else { own / 2 }
+    if to > engine.OWN_FASTEST || to < engine.OWN_SLOWEST {
+        warn(mut s, "A clip's own tempo can be from 20 to 480 BPM")
+        return
+    }
+    edit_all(mut s, [.Region { r: i, part: .Tempo, v: to }])
+    say(mut s, "$OWN_TEMPO ${bpm_text(to)} BPM, ends at ${bar_beat(s.clip_end(i))}")
 }
 
 /// Removes the selected clip. The recording stays with the song.

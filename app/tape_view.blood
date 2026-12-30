@@ -1,7 +1,8 @@
 /// Draws an audio track: its clips along the song, close up, and the tools for them.
 namespace app
 
-const TAPE_H: f32 = 372.0
+const INPUTS_H: f32 = 24.0
+const TAPE_H: f32 = 372.0 - INPUTS_H
 /// How wide one bar of a waveform is.
 const COLUMN: f32 = 2.0
 
@@ -12,6 +13,10 @@ pub fn decibels(gain: u64) -> str {
     "${if n == 0 { "" } else if up { "+" } else { "-" }}${n / 10}.${n % 10} dB"
 }
 
+/// How many frames into clip `r` the song is at `tick`, kept inside the clip. The tempo can change on the way, so
+/// they aren't spread evenly.
+priv fn frame_in(p: engine.Project, r: engine.Region, tick: f32) -> f32 { engine.clamp(p.place_in(r, tick.to_f64()).to_f32(), 0.0, r.len.to_f32()) }
+
 /// One clip, over `span` ticks from `left`, in a strip `h` high starting `top` down.
 fn paint_region(width: f32, p: engine.Project, r: engine.Region, wave: Wave, left: f32, span: f32, top: f32, h: f32, rgb: u32, picked: bool, close: bool, mut out: Vec<ui.engine.TriInst>) {
     let x0 = (r.at.to_f32() - left) * width / span
@@ -19,24 +24,25 @@ fn paint_region(width: f32, p: engine.Project, r: engine.Region, wave: Wave, lef
     if x1 <= 0.0 || x0 >= width { return }
     slab_in(mut out, width, x0, top, x1 - x0 - 1.0, h, ui.Color.mix_srgb(ink(PANEL), ink(rgb), if picked { 0.42 } else { 0.26 }))
     let light = if picked { ui.Color.mix_srgb(ink(rgb), ink(0xFFFFFF), 0.5) } else { ink(rgb) }
-    let each = r.len.to_f32() / (x1 - x0)
     let gain = std.f32.pow(10.0, (r.gain.to_f32() - engine.UNITY.to_f32()) / 200.0)
     let x = std.num.max(x0, 0.0)
+    let f = frame_in(p, r, left + x * span / width)
     while x < std.num.min(x1 - 1.0, width) {
-        let f = (x - x0) * each
-        let level = wave.over(r.from + f.to_u64(), r.from + (f + COLUMN * each).to_u64()) * gain
+        let next = frame_in(p, r, left + (x + COLUMN) * span / width)
+        let level = wave.over(r.from + f.to_u64(), r.from + next.to_u64()) * gain
         if f < r.fade_in.to_f32() { level *= f / r.fade_in.to_f32() }
         if r.len.to_f32() - f < r.fade_out.to_f32() { level *= (r.len.to_f32() - f) / r.fade_out.to_f32() }
         let tall = std.num.max(engine.clamp(level, 0.0, 1.0) * (h - 2.0), 1.0)
         slab_in(mut out, width, x, top + (h - tall) / 2.0, COLUMN - if close { 0.5 } else { 0.0 }, tall, light)
         x += COLUMN
+        f = next
     }
     if !close { return }
     slab_in(mut out, width, x0, top, 2.0, h, light)
     slab_in(mut out, width, x1 - 3.0, top, 2.0, h, light)
     // The handles to drag for fades.
-    let a = x0 + r.fade_in.to_f32() / each
-    let b = x1 - r.fade_out.to_f32() / each
+    let a = (p.tick_in(r, r.fade_in.to_f64()).to_f32() - left) * width / span
+    let b = (p.tick_in(r, (r.len - std.num.min(r.fade_out, r.len)).to_f64()).to_f32() - left) * width / span
     slab_in(mut out, width, a, top, 8.0, 8.0, ink(TEXT))
     slab_in(mut out, width, b - 9.0, top, 8.0, 8.0, ink(TEXT))
 }
@@ -130,36 +136,80 @@ fn tape_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
     }
 }
 
+/// A number of the selected clip, to drag or to change with the arrow keys. `steps` are for up, down, and both with Option.
+priv fn clip_dial(mut v: ui.View<Msg>, key: str, label: str, value: str, speech: str, w: f32, move down: Msg, steps: [Msg; 4]) {
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    let number = v.style(words(12.0, ui.FACE_TABULAR_MONO, TEXT))
+    let id = v.scope_id().child(key)
+    v.row(key, ui.Box { w: .Fixed(w), gap: 6.0 }) { mut v =>
+        v.text("label", label, dim)
+        v.decorative()
+        v.text("value", value, number)
+        v.decorative()
+    }
+    v.on_click(.FocusClipDial(id))
+    v.describe(0, speech)
+    v.on_key(.Space, NONE, .TogglePlay)
+    v.on_key(.Escape, NONE, .LeaveKnob)
+    for fine in [false, true] {
+        let mods = ui.Mods { opt: fine }
+        let at: u64 = if fine { 2 } else { 0 }
+        for key in [ui.KeyIn.Up, .Right] { v.on_key(key, mods, steps[at].clone()) }
+        for key in [ui.KeyIn.Down, .Left] { v.on_key(key, mods, steps[at + 1].clone()) }
+    }
+    v.on_drag { ev => match ev.kind {
+        .Start => .Some(down)
+        .Move => .Some(.DragTo(ev.start_y - ev.y))
+        _ => .Some(.Release)
+    } }
+}
+
 priv fn tape_tools(mut v: ui.View<Msg>, s: State) {
     let title = v.style(words(13.0, ui.FACE_SEMIBOLD, strip_ink(s.track)))
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
-    let number = v.style(words(12.0, ui.FACE_TABULAR_MONO, TEXT))
     let grid: u64 = 0
     while GRIDS[grid] != s.grid { grid += 1 }
     v.row("tools", ui.Box { h: .Fixed(28.0), gap: 6.0 }) { mut v =>
         v.row("which", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("title", strip_name(s.song, s.track), title) }
-        dot(mut v, s, "import", "Import WAV", 84.0, .None, .Import)
-        dot(mut v, s, "input", INPUT_NAMES[s.input], 74.0, .None, .NextInput)
-        dot(mut v, s, "hear", "Hear input", 74.0, if s.hearing { .Some(strip_ink(s.track)) } else { .None }, .ToggleHear)
         dot(mut v, s, "span", s.span_name(), 84.0, .None, .NextSpan)
         dot(mut v, s, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
-        if s.delay >= 0.0 { v.text("delay", "${(s.delay + 0.5).to_u64()} ms late", dim) }
         v.space()
         if s.picked_region() is .Some(i) {
             let r = s.song.regions[i]
             let name = s.song.sounds[r.sound].clone()
-            if name.len() > 34 { name = "${name[0..name.floor_char_boundary(32)]}..." }
+            // The tools for its tempo need some of the room.
+            let most: u64 = if r.follows() { 20 } else { 34 }
+            if name.len() > most { name = "${name[0..name.floor_char_boundary(most - 2)]}..." }
             v.text("name", name, dim)
-            v.row("gain", ui.Box { w: .Fixed(118.0), gap: 6.0 }) { mut v =>
-                v.text("label", "Gain", dim)
-                v.text("value", decibels(r.gain), number)
+            clip_dial(mut v, "gain", "Gain", decibels(r.gain), "Clip gain, ${decibels(r.gain)}", 104.0, .GainDown, [.StepGain(10), .StepGain(-10), .StepGain(1), .StepGain(-1)])
+            dot(mut v, s, "follow", FOLLOW_TEMPO, 78.0, if r.follows() { .Some(strip_ink(s.track)) } else { .None }, .FollowTempo)
+            v.describe(if r.follows() { ui.SELECTED } else { 0u8 }, if r.follows() { "$FOLLOW_TEMPO on, own tempo ${bpm_text(r.tempo)} BPM" } else { "$FOLLOW_TEMPO off" })
+            if r.follows() {
+                let steps: [Msg; 4] = [.StepOwnTempo { by: 1, fine: false }, .StepOwnTempo { by: -1, fine: false }, .StepOwnTempo { by: 1, fine: true }, .StepOwnTempo { by: -1, fine: true }]
+                clip_dial(mut v, "own", OWN_TEMPO, bpm_text(r.tempo), "$OWN_TEMPO, ${bpm_text(r.tempo)} BPM", 118.0, .OwnTempoDown, steps)
+                dot(mut v, s, "half", HALF, 40.0, .None, .ScaleOwnTempo { double: false })
+                dot(mut v, s, "double", DOUBLE, 48.0, .None, .ScaleOwnTempo { double: true })
             }
-            v.on_drag { ev => match ev.kind {
-                .Start => .Some(.GainDown)
-                .Move => .Some(.DragTo(ev.start_y - ev.y))
-                _ => .Some(.Release)
-            } }
         }
+    }
+}
+
+/// What comes in: a file, or the input, which one that is and how loud.
+priv fn tape_inputs(mut v: ui.View<Msg>, s: State) {
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    let alarm = v.style(words(12.0, ui.FACE_MEDIUM, WARN_INK))
+    v.row("inputs", ui.Box { h: .Fixed(INPUTS_H), gap: 6.0 }) { mut v =>
+        dot(mut v, s, "import", IMPORT_WAV, 84.0, .None, .Import)
+        dot(mut v, s, "input", INPUT_NAMES[s.input], 74.0, .None, .NextInput)
+        dot(mut v, s, "hear", HEAR_INPUT, 74.0, if s.hearing { .Some(strip_ink(s.track)) } else { .None }, .ToggleHear)
+        v.col("level", ui.Box { w: .Fixed(120.0) }) { mut v =>
+            v.spacer("gap", .Fixed(1.0), .Fixed(6.0))
+            meter(mut v, s.in_level, 120.0, if s.in_hot > 0 { 0xF25555 } else { strip_ink(s.track) })
+        }
+        let (text, warns) = s.input_text()
+        v.text("device", text, if warns { alarm } else { dim })
+        v.space()
+        if s.delay >= 0.0 { v.text("delay", "You hear yourself ${(s.delay + 0.5).to_u64()} ms late", dim) }
     }
 }
 
@@ -169,6 +219,7 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
     v.col("editor", ui.Box { w: .Fixed(LABEL_W + CELL_W * 16.0 + 24.0), h: .Fill, style: st }) { mut v =>
         tape_tools(mut v, s)
+        tape_inputs(mut v, s)
         ruler(mut v, s, s.lane_left, s.span)
         v.stack("tape", ui.Box { w: .Fixed(LANE_W), h: .Fixed(TAPE_H) }) { mut v =>
             let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(2048)

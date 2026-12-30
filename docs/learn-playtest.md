@@ -16,7 +16,7 @@ On day one, say “Try Automation and Mixing. Make a change in each and leave bo
 
 On day two, reopen Osso at Home. Ask the player to continue each lesson and show what they changed yesterday. Before they select Resume, ask what they expect to see. Compare the restored edits and step with the last save in each lesson.
 
-Have them finish one lesson. Ask what they expect Review to do, then let them try it. Check that instructions restart and their song stays intact.
+Have them finish one lesson. Ask what they expect Review to do, then let them try it. Check that instructions restart and their song stays intact. Then ask what they expect **Start over** to do, and whether they can tell the two apart.
 
 ## Session notes
 

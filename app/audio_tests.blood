@@ -340,3 +340,273 @@ test "hearing the input follows the audio track, and never goes through speakers
         device.Sys.hear_pretend(0)
     }
 }
+
+test "a clip that follows trims, fades and splits on its beats at another tempo, and saves" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = beat()
+        p.sounds = ["a.wav"]
+        p.apply(.Tempo(80.0))
+        // Two bars from the second bar of a four-bar loop made at 120 BPM.
+        let first = engine.Region { track: 1, at: 2 * engine.BAR, from: 96000, len: 2 * 96000, tempo: 120 * engine.OWN, follow: 1 }
+        for c in p.reshape(0, first) { p.apply(c) }
+        let s = State.new(p.clone(), "s.osso")
+        s.bring([Vec.filled(4 * 96000 * 2, 0.5)])
+        s.track = 1
+        s.page = .Notes
+        s.span = 16
+        let bar = engine.BAR
+        // As far as the sound reaches either way, which is a bar.
+        act(mut s, [down(2 * bar + 9, 0.5, .Plain), .TapeMove(0), .Release])
+        assert s.song.regions[0] == engine.Region { at: bar, from: 0, len: 3 * 96000, ..first }
+        act(mut s, [.Undo, down(4 * bar - 9, 0.5, .Plain), .TapeMove(60 * bar), .Release])
+        assert s.song.regions[0] == engine.Region { len: 3 * 96000, ..first }
+        act(mut s, [.Undo, down(4 * bar - 9, 0.5, .Plain), .TapeMove(3 * bar), .Release])
+        assert s.song.regions[0] == engine.Region { len: 96000, ..first }
+        // The handles are where the fades end.
+        act(mut s, [.Undo, down(2 * bar + 9, 0.05, .Plain), .TapeMove(2 * bar + bar / 2), .Release])
+        assert s.song.regions[0].fade_in == 48000
+        act(mut s, [down(2 * bar + bar / 2, 0.05, .Plain), .TapeMove(2 * bar + bar / 4), .Release])
+        assert s.song.regions[0].fade_in == 24000
+        act(mut s, [down(4 * bar - 9, 0.05, .Plain), .TapeMove(3 * bar + bar / 2), .Release])
+        assert s.song.regions[0].fade_out == 48000
+        act(mut s, [.Undo, .Undo, .Undo, down(3 * bar + 30, 0.5, .Extend)])
+        assert s.song.regions[0].len == 96000
+        assert s.song.regions[1] == engine.Region { at: 3 * bar, from: 2 * 96000, len: 96000, ..first }
+        assert save("s.osso", s.song) && load("s.osso/song.json") == .Some(s.song.clone())
+        // A song from before clips could follow doesn't have the fields.
+        let text = std.json.encode(p.as_v16()).replace(",\"tempo\":0,\"follow\":0", "")
+        assert !text.contains("follow")
+        std.sys.write_text("16.json", text)?
+        let .Some(old) = load("16.json") else { assert false; return }
+        assert old.version == 17 && old.regions[0] == engine.Region { tempo: 0, follow: 0, ..first }
+    }
+}
+
+test "a clip isn't told to follow the tempo before the engine has its sound's hits" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = beat()
+        p.sounds = ["a.wav"]
+        for c in p.reshape(0, engine.Region { track: 1, len: 9600, tempo: 100 * engine.OWN }) { p.apply(c) }
+        let s = State.new(p, "song.osso")
+        let lanes = engine.Lanes.new(s.song)
+        s.bring([Vec.filled(19200, 0.1)])
+        hand_over(mut s, lanes)
+        let ask = engine.Cmd.Region { r: 0, part: .Follow, v: 1 }
+        let louder = engine.Cmd.Region { r: 0, part: .Gain, v: 620 }
+        // Nothing follows yet, so nothing waits.
+        s.song.apply(louder)
+        send(mut s, louder)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(louder)
+        s.song.apply(ask)
+        send(mut s, ask)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) is .None
+        hand_over(mut s, lanes)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(ask)
+        // From then on it goes straight through.
+        send(mut s, louder)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(louder)
+        lanes.close()
+    }
+}
+
+/// Records on the audio track from bar 2: `before` blocks, count-in included, then one step of the tempo after another,
+/// then `after` blocks. Returns the clip.
+priv fn take_of(mut s: State, steps: [i64], before: u64, after: u64) -> engine.Region needs { device.Sys, std.sys.Fs } {
+    // As between two songs: nothing is left over from the last one.
+    device.Sys.reset()
+    device.Sys.in_pretend()
+    s.track = 1
+    s.input = 2
+    let e = engine.Engine.new(s.song)
+    let lanes = engine.Lanes.new(s.song)
+    hand_over(mut s, lanes)
+    let heard: Vec<f32> = []
+    act(mut s, [.Seek(1), .Record])
+    roll_tape(mut s, mut e, lanes, before, mut heard)
+    for by in steps {
+        act(mut s, [.StepTempo(by)])
+        roll_tape(mut s, mut e, lanes, 24, mut heard)
+    }
+    roll_tape(mut s, mut e, lanes, after, mut heard)
+    act(mut s, [.Record])
+    roll_tape(mut s, mut e, lanes, 24, mut heard)
+    // The engine has the same clip as the window, whether or not it had to wait for hits.
+    assert !s.taping && s.outbox.is_empty() && e.project.regions == s.song.regions
+    lanes.close()
+    let .Some(i) = s.picked_region() else { return engine.Region {} }
+    s.song.regions[i]
+}
+
+test "a take follows the tempo it was played at, unless that changed under it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let steady = State.new(beat(), "steady.osso")
+        steady.song.apply(.Tempo(133.0))
+        let r = take_of(mut steady, [], 3000, 600)
+        assert r.tempo == 133 * engine.OWN && r.follow == 1 && steady.notice.is_empty()
+        // At its own tempo nobody has to look for its hits. At another, they come before the tempo does.
+        assert !steady.song.stretches(r) && !steady.listened[r.sound]
+        let lanes = engine.Lanes.new(steady.song)
+        while device.Sys.cmd_pop() != 0 {}
+        act(mut steady, [.StepTempo(-10)])
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) is .None
+        hand_over(mut steady, lanes)
+        assert steady.listened[r.sound] && engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(.Tempo(123.0))
+        lanes.close()
+
+        // Changed and put back, so that the song no longer shows it.
+        let nudged = State.new(beat(), "nudged.osso")
+        let r = take_of(mut nudged, [-20, 20], 3000, 300)
+        assert nudged.song.tempo == 120.0 && r.len > 0 && r.tempo == 0 && r.follow == 0
+        assert nudged.warned && nudged.notice.contains("tempo changed")
+
+        // A change during the count-in is before the take.
+        let early = State.new(beat(), "early.osso")
+        let r = take_of(mut early, [-20], 240, 4000)
+        assert r.tempo == 100 * engine.OWN && r.follow == 1
+
+        // A lane that jumps in bar 4. The first take ends before that, and the second doesn't.
+        for (blocks, own) in [(3600u64, 90u64), (9000, 0)] {
+            let p = beat()
+            for (at, x) in [(0u64, 90u64), (3 * engine.BAR - 1, 90), (3 * engine.BAR, 150)] { p.apply(.Point { p: engine.TEMPO, at, v: (x - 40) * engine.BPM }) }
+            let along = State.new(p, "lane$blocks.osso")
+            let r = take_of(mut along, [], blocks, 0)
+            assert r.len > 0 && r.tempo == own * engine.OWN && r.follow == (if own > 0 { 1 } else { 0 })
+        }
+    }
+}
+
+test "the Audio page names the input, warns of Bluetooth, and shows a level only while the input is open" {
+    provide { device.Sys, std.sys.MemFs } {
+        device.Sys.reset()
+        device.Sys.in_pretend()
+        device.Sys.hear_pretend(0)
+        let s = State.new(beat(), "song.osso")
+        s.track = 1
+        for (name, blue, warns) in [("Yeti X", 0u32, false), ("AirPods Max", 3, true), ("Yeti X", 2, true), ("", 0, true)] {
+            device.Sys.devices_pretend(std.bytes.of_str(name), blue)
+            // While nothing plays, the window only looks now and then.
+            act(mut s, [.Look])
+            let (text, alarm) = s.input_text()
+            assert s.in_name == name && alarm == warns && text.starts_with(if name.is_empty() { "No input" } else { name })
+            assert text.contains("Bluetooth") == (blue > 0) && !s.dirty && !s.taping && !s.hearing
+        }
+        device.Sys.devices_pretend(std.bytes.of_str("A microphone with a name that goes on for ever and ever"), 1)
+        act(mut s, [.Tick])
+        assert s.input_text().0.len() < 80
+
+        // Closed, whatever is out there doesn't show.
+        let loud: Vec<f32> = Vec.filled(256, 0.0)
+        for i in 0..128u64 { loud[i * 2 + 1] = 0.5 }
+        device.Sys.hear_feed(loud, 48000.0, 0)
+        act(mut s, [.Tick])
+        assert s.in_level == 0.0
+        // Only the channel that would be recorded counts.
+        act(mut s, [.ToggleHear])
+        device.Sys.hear_pick(0)
+        device.Sys.hear_feed(loud, 48000.0, 0)
+        act(mut s, [.Tick])
+        assert s.hearing && s.in_level == 0.0
+        act(mut s, [.NextInput])
+        device.Sys.hear_feed(loud, 48000.0, 0)
+        act(mut s, [.Tick])
+        assert s.in_level == 0.5 && s.in_hot == 0
+        // It falls slowly, and too loud stays on show for a while.
+        act(mut s, [.Tick])
+        assert s.in_level > 0.3 && s.in_level < 0.5
+        for i in 0..128u64 { loud[i * 2 + 1] = -1.2 }
+        device.Sys.hear_feed(loud, 48000.0, 0)
+        act(mut s, [.Tick, .Tick])
+        assert s.in_hot > 0 && s.input_text().0.starts_with("Too loud")
+        for _ in 0..HOT { act(mut s, [.Tick]) }
+        assert s.in_hot == 0
+        act(mut s, [.ToggleHear, .Tick])
+        assert s.in_level == 0.0
+
+        // While recording it shows the take itself, with Hear input off.
+        act(mut s, [.Record])
+        for i in 0..128u64 { loud[i * 2 + 1] = 0.25 }
+        device.Sys.in_feed(loud, 0)
+        act(mut s, [.Tick])
+        assert s.taping && s.in_level == 0.25
+        act(mut s, [.Record])
+        device.Sys.hear_pick(0)
+        device.Sys.devices_pretend(std.bytes.of_str("Test input"), 0)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+/// `beat()` at `tempo`, with a sound of `frames` on the audio track from bar 3, chosen.
+priv fn with_sound(tempo: f32, frames: u64) -> State needs { device.Sys, std.sys.Fs } {
+    let p = beat()
+    p.sounds = ["loop.wav"]
+    p.apply(.Tempo(tempo))
+    for c in p.reshape(0, engine.Region { track: 1, at: 2 * engine.BAR, len: frames }) { p.apply(c) }
+    let s = State.new(p, "song.osso")
+    s.bring([Vec.filled(frames * 2, 0.1)])
+    s.track = 1
+    s.page = .Notes
+    s.clip = .Some(0)
+    s
+}
+
+test "Follow tempo makes a loop fill whole bars, and each tool is one undo step" {
+    provide { device.Sys, std.sys.MemFs } {
+        // Two bars made at 120 BPM, in a song at 100.
+        let s = with_sound(100.0, 192000)
+        let was = s.song.regions[0]
+        act(mut s, [.FollowTempo])
+        let on = s.song.regions[0]
+        assert on == engine.Region { tempo: 120 * engine.OWN, follow: 1, ..was }
+        assert (s.song.region_end(on) - (4 * engine.BAR).to_f64()).abs() < 0.01
+        act(mut s, [.Undo])
+        assert s.song.regions[0] == was
+        act(mut s, [.Redo, .ScaleOwnTempo { double: true }])
+        assert s.song.regions[0].tempo == 240 * engine.OWN && s.spoken.contains("240 BPM")
+        assert (s.song.region_end(s.song.regions[0]) - (6 * engine.BAR).to_f64()).abs() < 0.01
+        // 960 BPM is more than a song can hold.
+        act(mut s, [.ScaleOwnTempo { double: true }, .ScaleOwnTempo { double: true }])
+        assert s.song.regions[0].tempo == 480 * engine.OWN && s.warned
+        act(mut s, [.Undo, .Undo])
+        assert s.song.regions[0] == on
+        act(mut s, [.ScaleOwnTempo { double: false }, .ScaleOwnTempo { double: false }, .ScaleOwnTempo { double: false }])
+        assert s.song.regions[0].tempo == 30 * engine.OWN && s.warned && s.song.valid()
+        act(mut s, [.Undo, .Undo])
+        assert s.song.regions[0] == on
+        // A whole drag is one step, however far it went.
+        act(mut s, [.OwnTempoDown, .DragTo(1.0)])
+        assert s.song.regions[0] == on
+        act(mut s, [.DragTo(9.0), .DragTo(30.0), .Release])
+        assert s.song.regions[0].tempo == 130 * engine.OWN && s.gesture is .None
+        act(mut s, [.OwnTempoDown, .DragTo(9000.0), .Release])
+        assert s.song.regions[0].tempo == engine.OWN_FASTEST
+        act(mut s, [.OwnTempoDown, .DragTo(-9000.0), .Release])
+        assert s.song.regions[0].tempo == engine.OWN_SLOWEST
+        act(mut s, [.Undo, .Undo, .Undo])
+        assert s.song.regions[0] == on
+        // Off and on again, it still knows its tempo, even one that was set by hand.
+        act(mut s, [.StepOwnTempo { by: 1, fine: false }, .FollowTempo])
+        assert s.song.regions[0] == engine.Region { tempo: 121 * engine.OWN, ..was }
+        // While it is off, there is nothing to correct.
+        act(mut s, [.StepOwnTempo { by: 1, fine: false }, .ScaleOwnTempo { double: true }, .OwnTempoDown, .DragTo(30.0), .Release])
+        assert s.song.regions[0].tempo == 121 * engine.OWN
+        act(mut s, [.FollowTempo])
+        assert s.song.regions[0] == engine.Region { tempo: 121 * engine.OWN, ..on }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a clip's own tempo steps to whole numbers, or tenths, and reads plainly" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (own, text) in [(1200000u64, "120"), (1174532, "117.45"), (1175000, "117.5"), (1170500, "117.05"), (1199999, "120")] { assert bpm_text(own) == text }
+        let s = with_sound(100.0, 192000)
+        act(mut s, [.FollowTempo])
+        // From, by, fine, to.
+        for (from, by, fine, to) in [(1174532u64, 1i64, false, 1180000u64), (1174532, -1, false, 1170000), (1174532, 1, true, 1175000), (1174532, -1, true, 1174000), (1200000, 1, false, 1210000), (4800000, 1, false, 4800000), (200000, -1, true, 200000)] {
+            s.song.apply(.Region { r: 0, part: .Tempo, v: from })
+            act(mut s, [.StepOwnTempo { by, fine }])
+            assert s.song.regions[0].tempo == to
+        }
+        assert s.spoken == "As slow as it can be"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

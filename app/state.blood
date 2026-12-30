@@ -40,6 +40,8 @@ pub enum Gesture {
     Tape { r: u64, hold: Hold, tick: u64, now: engine.Region }
     /// Changing a clip's gain.
     Gain { r: u64, from: u64 }
+    /// Changing the tempo that a clip was made at.
+    OwnTempo { r: u64, from: u64 }
     /// Choosing a section on the ruler, from the bar that was pressed. Until the pointer has been over
     /// another bar it is only a click, which leaves the section alone.
     Section { from: u64, moved: bool }
@@ -221,6 +223,17 @@ pub enum Msg {
     TapeDown { t: u64, tick: u64, y: f32, grab: u64, how: Press }
     TapeMove(u64)
     GainDown
+    /// Change the selected clip's gain by this many tenths of a decibel.
+    StepGain(i64)
+    /// Have the selected clip follow the song's tempo, or stop.
+    FollowTempo
+    OwnTempoDown
+    /// Move the tempo it was made at to the next whole BPM, or the one before, or with `fine` the next tenth.
+    StepOwnTempo { by: i64, fine: bool }
+    /// Double that tempo, or halve it.
+    ScaleOwnTempo { double: bool }
+    /// A click on one of the clip's numbers gives it the arrow keys.
+    FocusClipDial(ui.Id)
     /// Ask for a WAV file for the selected track.
     Import
     /// Cut the selected sampler's sound at its hits, or put it back together.
@@ -309,6 +322,9 @@ pub enum Msg {
     /// Show the songs to start from, or start from one, by its number in `engine.SONG_STARTS`.
     BrowseStarts
     StartFrom(u64)
+    /// Ask whether to begin a lesson again with a new practice song, or go back to the list. Then do it.
+    AskStartOver(Option<Course>)
+    StartOver
     BackHome
     NewSong
     OpenSong
@@ -390,6 +406,8 @@ pub struct State {
     /// One for each of the song's sounds.
     pub waves: Vec<Wave> = []
     pub arrivals: Vec<Arrival> = []
+    /// Per sound: whether the engine has its hits, which it needs to stretch it.
+    listened: Vec<bool> = []
     pub unwritten: Vec<Unwritten> = []
     /// The hits in the last sound that was sliced, and which sound that is.
     heard: Option<engine.Hits> = .None
@@ -406,12 +424,25 @@ pub struct State {
     /// That is happening now, and how many milliseconds late it is, or less than 0 if that isn't known.
     pub hearing: bool = false
     pub delay: f32 = -1.0
+    /// The input that macOS has chosen, or nothing if there is none, and which of the devices are on Bluetooth: 1 for
+    /// the input, 2 for the output, 3 for both.
+    pub in_name: str = ""
+    pub bluetooth: u32 = 0
+    /// How loud the input is while it is open, falling slowly, and for how many more ticks to say that it was too loud.
+    pub in_level: f32 = 0.0
+    pub in_hot: u64 = 0
+    /// The loudest that `listen_in` heard since the last tick.
+    in_peak: f32 = 0.0
     /// Audio is coming in for `tape_track`: from pressing Record until the engine says it is over.
     pub taping: bool = false
     pub tape_track: u64 = 0
     /// The bar where the take began, and how many frames came in before that.
     pub began: Option<u64> = .None
     pub lead: i64 = 0
+    /// The tempo it is being played at, as `Region.tempo` has it, or 0 once that has changed, and the tick up to
+    /// which that is certain: see `check_take`.
+    take_tempo: u64 = 0
+    checked: f64 = 0.0
     pub captured: Vec<f32> = []
     pub live: Wave = Wave {}
     pub status: str = ""
@@ -426,15 +457,10 @@ pub struct State {
     pub learning: bool = false
     /// Choosing a song to start from.
     pub starting: bool = false
-    pub first_label: str = "Start"
-    pub recording_label: str = "Start"
-    pub automation_label: str = "Start"
-    pub mixing_label: str = "Start"
-    pub beats_label: str = "Start"
-    pub performance_label: str = "Start"
-    pub shaping_label: str = "Start"
-    pub arrange_label: str = "Start"
-    pub sound_label: str = "Start"
+    /// What the buttons on the Learn screen say, in the order of `COURSES`. Without one, a button says "Start".
+    pub labels: Vec<str> = []
+    /// Asking whether to start this lesson over. Nothing else can be done until that is answered.
+    pub restart: Option<Course> = .None
     /// Where the player's songs are kept, unless they choose another place.
     pub home: str = ""
     /// The WAV file being made. Nothing else can be done until it is finished or stopped.
@@ -583,6 +609,7 @@ fn flush(mut s: State) needs { device.Sys } {
     let sent: u64 = 0
     for c in s.outbox {
         if c is .Device { .. } && !s.supplied { break }
+        if (c is .Region { .. } || sets_tempo(c)) && s.unheard() { break }
         if device.Sys.cmd_push(c.encode()) == 0 { break }
         s.supplied = false
         sent += 1
@@ -592,6 +619,28 @@ fn flush(mut s: State) needs { device.Sys } {
     } else if sent > 0 {
         s.outbox = s.outbox.slice(sent, s.outbox.len())
     }
+}
+
+/// Whether an edit can change the song's tempo.
+priv fn sets_tempo(c: engine.Cmd) -> bool {
+    match c {
+        .Tempo(_) => true
+        .Point { p, .. } => p == engine.TEMPO
+        _ => false
+    }
+}
+
+/// Makes an edit to the song here. Every edit that a player makes goes through this, so that a take knows if the
+/// tempo changed under it.
+priv fn change_song(mut s: State, c: engine.Cmd) {
+    if s.taping && s.began is .Some(_) && sets_tempo(c) { check_take(mut s, s.tel[engine.TEL_SPOT].to_f64()) }
+    s.song.apply(c)
+}
+
+/// Whether a clip that is stretched plays a sound whose hits the engine doesn't have yet. `hand_over` sees to it.
+priv fn State.unheard(s: State) -> bool {
+    for r in s.song.regions { if s.song.stretches(r) && (r.sound >= s.listened.len() || !s.listened[r.sound]) { return true } }
+    false
 }
 
 fn send(mut s: State, c: engine.Cmd) needs { device.Sys } {
@@ -617,7 +666,7 @@ fn make(mut s: State, c: engine.Cmd) -> Option<engine.Cmd> needs { device.Sys } 
     s.redo.clear()
     s.dirty = true
     s.pending_snapshot = true
-    s.song.apply(c)
+    change_song(mut s, c)
     send(mut s, c)
     .Some(back)
 }
@@ -693,7 +742,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
                 }
                 s.performance.clear()
             }
-            .Began(bar) => s.began = .Some(bar)
+            .Began(bar) => begin_take(mut s, bar)
             _ => if s.taking {
                 s.taking = false
                 // The engine ends it by itself when the song runs out of bars.
@@ -714,7 +763,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .TracksAlone | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
+        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .StepGain(_) | .FollowTempo | .OwnTempoDown | .StepOwnTempo { .. } | .ScaleOwnTempo { .. } | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
         .PutNote | .Stretch(_) | .TrimStart(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
@@ -740,7 +789,7 @@ priv fn travel(mut s: State, undo: bool) needs { device.Sys } {
     step.reverse()
     for c in step {
         if s.song.inverse(c) is .Some(b) { back.push(b) }
-        s.song.apply(c)
+        change_song(mut s, c)
         send(mut s, c)
     }
     if undo { s.redo.push(move back) } else { s.undo.push(move back) }
@@ -780,7 +829,7 @@ pub fn State.song_name(s: State) -> str {
     parts[parts.len() - 1].clone()
 }
 
-priv fn save_song(mut s: State) -> bool needs { std.sys.Fs } {
+fn save_song(mut s: State) -> bool needs { std.sys.Fs } {
     let ok = write_rest(mut s) && save(s.path, s.song)
     if ok { s.dirty = false; clear_snapshot(mut s); bookmark_lesson(mut s) }
     // Only the name: a whole path is too long for the line it shares with the hint.
@@ -1180,6 +1229,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .Cancel => {
             s.picking = .None
             s.asking = false
+            s.restart = .None
             s.next = .None
             s.songs = false
             s.welcome = false
@@ -1343,6 +1393,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
                 let v = (from.to_f32() + up * 2.0) / 5.0
                 edit(mut s, .Region { r, part: .Gain, v: (engine.clamp(v, 0.0, engine.GAIN_TOP.to_f32() / 5.0) + 0.5).to_u64() * 5 })
             }
+            .OwnTempo { r, from } => edit(mut s, .Region { r, part: .Tempo, v: dragged_tempo(from, up) })
             _ => ()
         }
         .TapeDown { t, tick, y, grab, how } => {
@@ -1355,6 +1406,18 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .GainDown => if s.picked_region() is .Some(r) {
             open_step(mut s)
             s.gesture = .Gain { r, from: s.song.regions[r].gain }
+        }
+        .StepGain(by) => if s.gesture is .None { step_gain(mut s, by) }
+        .FollowTempo => follow_tempo(mut s)
+        .OwnTempoDown => if s.following_clip() is .Some(r) {
+            open_step(mut s)
+            s.gesture = .OwnTempo { r, from: s.song.regions[r].tempo }
+        }
+        .StepOwnTempo { by, fine } => if s.gesture is .None { step_own_tempo(mut s, by, fine) }
+        .ScaleOwnTempo { double } => scale_own_tempo(mut s, double)
+        .FocusClipDial(id) => if s.gesture is .None {
+            cmds.focus(id)
+            s.notice = "Drag the number up or down, or use the arrow keys. Option-arrow makes smaller changes."
         }
         .Import => ask_for_sound(mut s)
         .Slice => slice(mut s)
@@ -1520,6 +1583,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             s.gesture = .None
             s.picking = .None
             s.naming = .None
+            s.restart = .None
             s.next = .None
             if s.dirty || s.taking || s.sweeping { s.asking = true } else { close(mut s, mut cmds) }
         }
@@ -1538,16 +1602,13 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             s.learning = true
             s.starting = false
             s.songs = true
-            s.first_label = lesson_label(.First, s.home)
-            s.recording_label = lesson_label(.Recording, s.home)
-            s.automation_label = lesson_label(.Automation, s.home)
-            s.mixing_label = lesson_label(.Mixing, s.home)
-            s.beats_label = lesson_label(.Beats, s.home)
-            s.sound_label = lesson_label(.Sound, s.home)
-            s.performance_label = lesson_label(.Performance, s.home)
-            s.shaping_label = lesson_label(.Shaping, s.home)
-            s.arrange_label = lesson_label(.Arranging, s.home)
+            s.labels = lesson_labels(s.home)
         }
+        .AskStartOver(course) => {
+            s.restart = course
+            s.labels = lesson_labels(s.home)
+        }
+        .StartOver => start_over(mut s) { folder => device.Sys.trash(std.bytes.of_str(folder)) == 1 }
         .BackHome => { s.learning = false; s.starting = false }
         .NewSong => ask_for_new(mut s)
         .OpenSong => ask_for_song(mut s)
@@ -1562,6 +1623,8 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             if s.key_hold == 1 { end_key_hold(mut s) } else if s.key_hold > 1 { s.key_hold -= 1 }
             let loud = listen(mut s)
             mind_input(mut s)
+            mind_devices(mut s)
+            mind_level(mut s)
             let teaching = mind_lesson(mut s, true)
             s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || !s.steered.is_empty() || s.teaching is .Some(_) || s.key_hold > 0 || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
@@ -1578,6 +1641,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .EndLesson => s.lesson = .None
         .Look => {
             mind_finder(mut s)
+            mind_devices(mut s)
             let loud = listen(mut s)
             // A controller can start to move while nothing plays.
             collect(mut s)

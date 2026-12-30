@@ -1,0 +1,276 @@
+/// Clips that follow the tempo, as the engine plays them. Whether they sound good takes someone to listen.
+namespace engine
+
+/// Bars at 120 BPM.
+const WHOLE: u64 = 96000
+
+priv fn taped(swing: f32) -> Project {
+    let p = Project.empty()
+    for c in p.add_track(1, AUDIO) { p.apply(c) }
+    p.sounds = ["a.wav"]
+    p.apply(.Param { p: param(MASTER, 0, 1), v: swing })
+    p
+}
+
+priv fn ramp(mut p: Project, points: [(u64, u64)]) { for (at, x) in points { p.apply(.Point { p: TEMPO, at, v: (x - 40) * BPM }) } }
+
+/// Track 1 alone, without the master, which bends levels.
+priv fn track_of(p: Project, sound: Vec<f32>) -> Vec<f32> {
+    let lanes = lanes_with(p, [sound.clone()])
+    let got = roll(p, [ALONE + 1], lanes, BLOCK * 1024, { _, _ => true }, { n => for t in 0..TRACKS { render_lane(lanes, t, n) } }) ?? []
+    lanes.close()
+    got[0].samples.clone()
+}
+
+priv fn hum_at(hz: f64, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..frames {
+        let x = std.f64.sin(i.to_f64() * hz / 48000.0 * 2.0 * std.f64.PI).to_f32() * 0.4
+        out.push(x)
+        out.push(x)
+    }
+    out
+}
+
+/// A click on every beat at 120 BPM, starting right on it.
+priv fn beats(count: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(count * 24000 * 2, 0.0)
+    for i in 0..count { for k in 0..400u64 {
+        let x = (if k % 6 < 3 { 0.8f32 } else { -0.8f32 }) * (1.0 - k.to_f32() / 400.0)
+        out[(i * 24000 + k) * 2] = x
+        out[(i * 24000 + k) * 2 + 1] = x
+    } }
+    out
+}
+
+/// The frames where something is heard after a tenth of a second of quiet.
+priv fn onsets(xs: [f32]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let quiet: u64 = 4800
+    for i in 0..xs.len() / 2 {
+        if xs[i * 2].abs() > 0.05 {
+            if quiet >= 2400 { out.push(i) }
+            quiet = 0
+        } else { quiet += 1 }
+    }
+    out
+}
+
+
+priv fn play_on(mut e: Engine, lanes: Lanes, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(frames * 2, 0.0)
+    e.render(lanes, mut out)
+    out
+}
+
+test "at its own tempo a clip that follows gives the same samples as one that doesn't, with swing too" {
+    for (tempo, swing) in [(120.0f32, 0.0f32), (97.0, 0.8), (133.0, 1.0)] {
+        let p = taped(swing)
+        p.apply(.Tempo(tempo))
+        let still = Region { track: 1, at: 3 * STEP, from: 777, len: 300000, fade_out: 5000 }
+        put(mut p, 0, still)
+        let q = p.clone()
+        put(mut q, 0, Region { tempo: (tempo * 10000.0).to_u64(), follow: 1, ..still })
+        let sound = hiss(310000)
+        let (a, b) = (track_of(p, sound), track_of(q, sound))
+        assert a.len() == b.len()
+        for i in 0..a.len() { assert a[i] == b[i] }
+    }
+}
+
+test "beats of a clip that follows land on the song's, at any tempo and through a ramp" {
+    let sound = beats(16)
+    for tempo in [60u64, 80, 100, 140, 180, 240, 0] {
+        let p = taped(0.0)
+        if tempo > 0 { p.apply(.Tempo(tempo.to_f32())) } else { ramp(mut p, [(0, 150), (2 * BAR, 90), (3 * BAR, 90), (3 * BAR + 1, 170)]) }
+        put(mut p, 0, Region { track: 1, at: BEAT, len: 4 * WHOLE, tempo: 120 * OWN, follow: 1 })
+        let heard = onsets(track_of(p, sound))
+        assert heard.len() == 16
+        for i in 0..16u64 { assert (heard[i].to_f64() - p.frame_at(((i + 1) * BEAT).to_f64())).abs() < 96.0 }
+    }
+}
+
+test "a tone keeps its pitch and its level while the tempo ramps" {
+    let p = taped(0.0)
+    ramp(mut p, [(0, 60), (4 * BAR, 240)])
+    put(mut p, 0, Region { track: 1, len: 4 * WHOLE, tempo: 120 * OWN, follow: 1 })
+    let got = track_of(p, hum_at(440.0, 4 * WHOLE))
+    let end = p.region_end(p.regions[0])
+    assert (end - (4 * BAR).to_f64()).abs() < 0.01
+    let last = p.frame_at(end).to_u64() - 2400
+    let i: u64 = 4800
+    // The level it has at its own speed, from the fader.
+    let usual: f32 = 0.0
+    for k in 4800..9600u64 { usual = std.num.max(usual, got[k * 2].abs()) }
+    while i + 9600 < last {
+        let (waves, top): (u64, f32) = (0, 0.0)
+        let (first, final): (f64, f64) = (-1.0, 0.0)
+        for k in i..i + 9600 {
+            let (a, b) = (got[k * 2 - 2], got[k * 2])
+            top = std.num.max(top, b.abs())
+            if a < 0.0 && b >= 0.0 {
+                final = k.to_f64() - (b / (b - a)).to_f64()
+                if first < 0.0 { first = final } else { waves += 1 }
+            }
+        }
+        assert (waves.to_f64() * 48000.0 / (final - first) - 440.0).abs() < 1.0
+        assert top > usual * 0.9 && top < usual * 1.1
+        i += 9600
+    }
+}
+
+test "a clip that follows sounds the same in one piece and in several" {
+    let p = taped(0.6)
+    ramp(mut p, [(0, 150), (2 * BAR, 80), (4 * BAR, 190)])
+    put(mut p, 0, Region { track: 1, at: STEP, len: 4 * WHOLE, tempo: 120 * OWN, follow: 1, fade_in: 3000, fade_out: 5000 })
+    let q = p.clone()
+    let ats = [BAR, BAR + 777, 2 * BAR + 5 * STEP, 3 * BAR]
+    for i in 0..ats.len() {
+        let (a, b) = q.cut(q.regions[i], ats[i])
+        put(mut q, i, a)
+        put(mut q, i + 1, b)
+    }
+    let sound = hum_at(200.0, 4 * WHOLE)
+    let (a, b) = (track_of(p, sound), track_of(q, sound))
+    assert roughest(a) < 0.03 && roughest(b) < 0.03
+    assert furthest(a, b) < 0.05
+}
+
+test "a clip that follows lands on the beat after a seek, and on a pad under another scene's tempo" {
+    let p = taped(0.0)
+    ramp(mut p, [(0, 90), (2 * BAR - 1, 90), (2 * BAR, 160), (4 * BAR, 160)])
+    put(mut p, 0, Region { track: 1, len: 4 * WHOLE, tempo: 120 * OWN, follow: 1 })
+    for pad in [false, true] {
+        let e = Engine.new(p)
+        let lanes = Lanes.new(p)
+        lanes.put(0, beats(16))
+        lanes.listen(p)
+        if pad {
+            e.apply(lanes, .Follow(false))
+            e.apply(lanes, .Live(1))
+            // The song's third bar sets the tempo, and the track plays its second.
+            e.apply(lanes, .Scene(3))
+            e.apply(lanes, .Launch { t: 1, v: 2 })
+        } else {
+            e.apply(lanes, .Seek(2))
+        }
+        e.apply(lanes, .Play(true))
+        // Bars of 160 BPM last 72000 frames, and beats 18000.
+        let heard = onsets(play_on(mut e, lanes, 140000))
+        lanes.close()
+        assert heard.len() == 8
+        // The fader comes up from nothing as playback starts, which hides the first frames of the first beat.
+        assert heard[0] < 240
+        for i in 1..8u64 { assert (heard[i].to_f64() - (i * 18000).to_f64()).abs() < 96.0 }
+    }
+}
+
+test "dragging the tempo, editing, jumping and stopping never click in a clip that follows" {
+    let p = taped(0.5)
+    put(mut p, 0, Region { track: 1, len: 8 * WHOLE, tempo: 110 * OWN, follow: 1 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    lanes.put(0, hum_at(200.0, 8 * WHOLE))
+    lanes.listen(p)
+    e.apply(lanes, .Play(true))
+    let all = play_on(mut e, lanes, 30011)
+    for i in 0..60u64 {
+        e.apply(lanes, .Tempo(80.0 + (i * 37 % 120).to_f32()))
+        if i % 4 == 0 { e.apply(lanes, .Region { r: 0, part: .Gain, v: 560 + i % 40 }) }
+        if i % 9 == 0 { e.apply(lanes, .Region { r: 0, part: .From, v: i * 100 }) }
+        if i % 11 == 0 { e.apply(lanes, .Region { r: 0, part: .Tempo, v: (100 + i) * OWN }) }
+        if i % 13 == 0 { e.apply(lanes, .Region { r: 0, part: .Follow, v: i % 2 }) }
+        if i % 17 == 0 { e.apply(lanes, .Seek(i % 3)) }
+        if i % 5 == 0 { e.apply(lanes, .Param { p: param(MASTER, 0, 1), v: (i % 10).to_f32() * 0.1 }) }
+        all.append_copy(play_on(mut e, lanes, 5003))
+    }
+    e.apply(lanes, .Play(false))
+    all.append_copy(play_on(mut e, lanes, 3000))
+    lanes.close()
+    assert roughest(all) < 0.04
+    let top: f32 = 0.0
+    for i in all.len() - 2000..all.len() { top = std.num.max(top, all[i].abs()) }
+    assert top < 0.001
+}
+
+test "with too many clips that follow at once, the first ones are heard, without a click" {
+    let p = taped(0.0)
+    p.apply(.Tempo(100.0))
+    // Region 0 starts last, and takes the place of region 8.
+    for i in 0..9u64 { put(mut p, i, Region { track: 1, at: if i == 0 { BAR } else { 0 }, from: i * 1000, len: 2 * WHOLE, tempo: 120 * OWN, follow: 1, gain: 450 }) }
+    let q = p.clone()
+    q.apply(.Region { r: 8, part: .Len, v: 0 })
+    let sound = hum_at(200.0, 3 * WHOLE)
+    let (a, b) = (track_of(p, sound), track_of(q, sound))
+    let bar = p.frame_at(BAR.to_f64()).to_u64()
+    assert furthest(a[0..bar * 2], b[0..bar * 2]) > 0.001
+    assert furthest(a[(bar + 200) * 2..bar * 4 - 400], b[(bar + 200) * 2..bar * 4 - 400]) < 0.000001
+    assert roughest(a) < 0.03
+}
+
+test "a song with clips that follow reopens and bounces the same, on one thread and on four" {
+    provide { std.tasks.PoolTasks } {
+        let p = taped(0.4)
+        for t in 2..6u64 { for c in p.add_track(t, AUDIO) { p.apply(c) } }
+        ramp(mut p, [(0, 90), (4 * BAR, 170)])
+        for t in 1..6u64 { put(mut p, t, Region { track: t, at: t * STEP, len: 3 * WHOLE, tempo: (100 + t * 9) * OWN, follow: 1 }) }
+        let sound = beats(12)
+        let noise = hiss(3 * WHOLE)
+        for i in 0..sound.len() { sound[i] += noise[i] * 0.2 }
+        let back = std.json.decode<Project>(std.json.encode(p))?
+        assert back.valid() && back == p
+        let one = bounce_with(p, [sound.clone()]).samples
+        let .Some(four) = bounce_while(back, [sound.clone()], BLOCK * 256, { _, _ => true }) else { assert false; return }
+        assert one == four.samples
+    }
+}
+
+test "playing and editing clips that follow never allocates in the engine" {
+    let p = taped(0.3)
+    for i in 0..40u64 { put(mut p, i, Region { track: 1, at: i * 500, from: i * 50, len: 50000, tempo: (90 + i) * OWN, follow: 1 }) }
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    lanes.put(0, beats(4))
+    lanes.listen(p)
+    let out: Vec<f32> = Vec.filled(BLOCK * 2, 0.0)
+    e.apply(lanes, .Play(true))
+    e.render(lanes, mut out)
+    let before = std.perf.heap_allocs()
+    for i in 0..2000u64 {
+        e.apply(lanes, .Region { r: i % 40, part: if i % 3 == 0 { .Gain } else { .Tempo }, v: if i % 3 == 0 { i % 800 } else { (60 + i % 200) * OWN } })
+        if i % 50 == 0 { e.apply(lanes, .Tempo(60.0 + (i % 170).to_f32())) }
+        e.render(lanes, mut out)
+    }
+    e.apply(lanes, .Play(false))
+    e.render(lanes, mut out)
+    assert std.perf.heap_allocs() == before
+    lanes.close()
+}
+
+test "hits that come in while a clip plays at its own tempo are each heard once when that changes" {
+    let p = taped(0.0)
+    put(mut p, 0, Region { track: 1, len: 8 * WHOLE, tempo: 120 * OWN, follow: 1 })
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    let sound = beats(32)
+    lanes.put(0, sound.clone())
+    // At its own tempo there is nothing to find yet.
+    lanes.listen(p)
+    e.apply(lanes, .Play(true))
+    // Partway between the fifth beat and the sixth.
+    let all = play_on(mut e, lanes, 4 * 24000 + 9600)
+    p.apply(.Tempo(80.0))
+    lanes.listen(p)
+    // Nothing is heard of the hits that went by.
+    let still = play_on(mut e, lanes, 4800)
+    for i in 0..still.len() { assert still[i].abs() < 0.0001 }
+    all.append_copy(still)
+    e.apply(lanes, .Tempo(80.0))
+    all.append_copy(play_on(mut e, lanes, 200000))
+    lanes.close()
+    let heard = onsets(all)
+    // The new tempo starts with the next sixteenth, the last before the sixth beat, which then takes half as long again.
+    let from = 4 * 24000 + 18000 + 9000
+    assert heard.len() == 5 + (4 * 24000 + 14400 + 200000 - from - 1) / 36000 + 1
+    for i in 5..heard.len() { assert (heard[i].to_f64() - (from + (i - 5) * 36000).to_f64()).abs() < 160.0 }
+}

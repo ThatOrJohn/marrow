@@ -39,7 +39,7 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 
 ### 0.18.0: chop a loop
 
-- **[Core]** Slice a drum loop in the Sampler: find the hits, put each on its own key, and write a pattern that plays them in order. The [slicing plan](SLICING.md) has the design. The song format changes.
+- **[Core]** Slice a drum loop in the Sampler: find the hits, put each on its own key, and write a pattern that plays them in order. The [architecture notes](ARCHITECTURE.md#slices) have the design. The song format changes.
 - Export every track before its bus, as a second choice in the File menu. Each file has the track's effects, fader and pan, but not the bus's effects or fader. The stems stay as they were, and the window says which set adds up to the mix. Built on 2026-12-28. Still to do: open the files in another program and check that they start together.
 - Move and trim audio clips from the keyboard, in `app/tape_keys.blood`. Built on 2026-12-29. Tested by pressing the keys through the window. Still to do: try it with VoiceOver.
 - Go through the starter sounds in the [listening checklist](listening-checklist.md) before the release.
@@ -55,6 +55,18 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 **Done when** a controller moves a macro that turns two knobs in opposite directions, a recorded move of it plays back and bounces the same, and all of it survives saving and reopening.
 
 Left out: macros on a whole track, naming macros, knobs that send steps instead of positions, 14-bit controllers, lights or motors on a controller, and mappings shared between songs.
+
+### 0.20.0: learn what is there
+
+- Every control has help in Quick Help, and a test keeps it so. Built on 2026-12-29.
+- Lessons on slicing a loop and on macros, with room for more in Learn. Built on 2026-12-29, followed by hand and listened to.
+- **Start over** in Learn puts a lesson's practice song in the Trash and begins again with a new one. Built on 2026-12-29, and tried by hand.
+- The Audio page names the input that macOS has chosen, warns of Bluetooth, and shows the input's level while it is open. Built on 2026-12-29, and tried by hand with a real microphone.
+- **[Core]** Audio clips that follow the song's tempo and keep their pitch. The [architecture notes](ARCHITECTURE.md#clips-that-follow-the-tempo) have the design. The song format changes. Built on 2026-12-29. Tested by timing clicks through tempo changes and a ramp, by measuring the pitch of a steady tone, and by comparing bounces of a reopened song. Still to do: follow the steps in the README, listen to real loops and takes at other tempos, and try the controls with VoiceOver. The first change of tempo can hold up the window while it finds the hits in the recordings. Combining takes comes next.
+
+**Done when** a loop and a recorded take both stay on the beat through a tempo change and a tempo ramp, at their own pitch, in Song and on Live pads, and the song reopens and bounces the same.
+
+Left for later: a lesson on audio that follows the tempo. `app.coverage.main` lists it as a gap.
 
 ### First: an app to download
 
@@ -117,7 +129,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 - **Hear input** plays the input through headphones, without the track's effects. Built on 2026-12-25 and tested with made-up devices at five rates and with drifting clocks. Still to do: run `app.mic.main`, and sing with it.
 - A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
-- Changing the tempo moves clips but doesn't stretch them.
+- Changing the tempo moves clips. Since 0.20.0 it also stretches the ones that follow it.
 - Only WAV files can be imported.
 
 ### Loose ends from milestones 1 to 4
@@ -193,7 +205,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 
 #### Done so far
 
-**Home → Learn** has nine independent lessons. Open any lesson with its button or number key. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has eleven independent lessons. Open any lesson with its button, or one of the first ten with its number key. **0** opens the tenth. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
@@ -206,12 +218,14 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 | 7 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
 | 8 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | 0.11.0 |
 | 9 | EQ, Compression & Buses | 13 | Cut the strings with EQ, compress the drums and move two tracks on one bus fader | 0.12.0 |
+| 0 | Slice a Loop | 12 | Slice a drum loop into time, repeat a clap, change the tempo and lay the new beat along the timeline | 0.20.0 |
+| None | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
 
-Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
+Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. **Start over** moves that song to the Trash and begins with a new one. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
 
 **Quick Help** shipped in 0.8.0. The collapsible panel follows pointer hover and keyboard focus across the workstation. **Help ?** or `?` toggles it during playback. It checks for missing audio output, mute, solo, missing clips and empty patterns.
 
-**Show me how** arrived in 0.8.2. When a lesson covers the control being explained, Quick Help names it and Cmd-L opens it. `lesson_about` in `app/help.blood` holds the links. Quick Help also notices a track or master level at zero.
+**Show me how** arrived in 0.8.2. When a lesson covers the control being explained, Quick Help names it and Cmd-L opens it. The links come from the feature list in `app/features.blood`. Quick Help also notices a track or master level at zero.
 
 Quick Help now includes listening experiments for Level, Pan, Reverb, Delay, Swing, Cutoff, Attack, Release, Tight and Mix. Since 0.12.0 it says what each effect under **INSERT FX** is for before it is added.
 
@@ -239,16 +253,11 @@ Use the [playtest guide](learn-playtest.md) for both sessions.
 - **[Core]** Offer an optional challenge without highlighted controls. For example, ask the player to fade out the last four bars of a different track. Check the result and offer a hint on request.
 - **[Starter]** Add one lesson at a time using the README walkthroughs, `app/courses.blood` and `app/lesson.blood`. Aim for 3–8 minutes per follow-up lesson. Keep every lesson open without prerequisites. Test the actual edit, save, switching lessons, reopening and review in `app/courses_tests.blood`.
 
-| Track | Remaining lesson work |
-| --- | --- |
-| Beats & Rhythm | Accent single hits, use finer grids and quantize a played beat |
-| Melody & Harmony | Build bass lines and chords from scales and layer parts |
-| Recording | Trim, split, fade and balance recorded takes |
-| Sound Design | Shape a sound with oscillators and modulators |
-| Arrangement & Automation | Build sections and transitions, record knob moves and edit several points |
-| Mixing | Set gain, put an effect on a bus and duck one part under another |
-| Finishing & Sharing | Check final levels, export a mix and share stems |
-| Power User | Use shortcuts, routing, parallel effects and presets |
+`blood run app.coverage.main` prints every feature with its Quick Help topics and its lesson, gaps first. The list is in `app/features.blood`. MIDI Learn can wait, because its lesson needs a controller.
+
+Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, edit several automation points, and put an effect on a bus.
+
+The [architecture notes](ARCHITECTURE.md#what-has-help-and-a-lesson) say what a new control, feature or lesson needs.
 
 **Done when** a beginner can finish and share a song without leaving Osso for instructions, and an experienced player can hide all teaching aids and work uninterrupted.
 

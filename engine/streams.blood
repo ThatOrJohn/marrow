@@ -1,0 +1,112 @@
+/// Clips that follow the tempo, as a lane plays them.
+///
+/// A stream is one place in one sound, being stretched. It belongs to no clip: every voice that is at that place
+/// is heard through it, each with its own fades and gain. So where a clip was cut, the next one goes on with the
+/// same grains, and an edit fades from the old gain to the new one without a sound of its own.
+namespace engine
+
+/// The most clips that follow at once on a track. With more, the lowest region numbers are heard.
+const FOLLOWING: u64 = 8
+/// Room for those, and for as many that are fading out. Also what `Voice.stream` is before `join`.
+const STREAMS: u64 = 16
+
+struct Stream {
+    grains: Stretch
+    sound: u64 = 0
+    /// The clips' own tempo, or 0 while nothing is heard through this.
+    tempo: u64 = 0
+    /// Where in the sound this block starts, and how many frames of it go by in each.
+    at: f64 = 0.0
+    speed: f64 = 1.0
+    /// The first frame of the block that it plays.
+    start: u64 = 0
+    used: bool = false
+}
+
+/// The streams of strip `strip`. Only tracks have clips.
+fn streams_of(strip: u64) -> Vec<Stream> {
+    let out: Vec<Stream> = []
+    if strip < TRACKS { for k in 0..STREAMS { out.push(Stream { grains: Stretch { late: (strip + k) % 8 * BLOCK, ..Stretch.new() } }) } }
+    out
+}
+
+/// Finds the stream that voice `v` carries on, or `STREAMS`.
+@budget(max_heap_allocs: 0)
+priv fn Lane.stream_at(l: Lane, v: Voice) -> u64 {
+    let at = v.what.from.to_f64() + v.place
+    for k in 0..l.streams.len() {
+        let x = l.streams[k]
+        // A cut is only as near as a frame of the sound, and a clip starts on a whole frame of the song.
+        if x.tempo == v.what.tempo && x.sound == v.what.sound && (x.at - at).abs() <= 1.0 + v.speed { return k }
+    }
+    STREAMS
+}
+
+/// Gives every voice that follows its stream. A stream that nothing carries on is free for another.
+@budget(max_heap_allocs: 0)
+fn Lane.join(mut l: Lane, frames: u64) {
+    for k in 0..l.streams.len() { l.streams[k].used = false }
+    for fresh in [false, true] {
+        for i in 0..l.voices.len() {
+            let v = l.voices[i]
+            if !v.what.follows() || v.stream < STREAMS { continue }
+            let k = l.stream_at(v)
+            if k < STREAMS {
+                if !l.streams[k].used {
+                    l.streams[k].used = true
+                    l.streams[k].at = v.what.from.to_f64() + v.place
+                    l.streams[k].speed = v.speed
+                    l.streams[k].start = 0
+                }
+            } else if fresh {
+                k = 0
+                while k < l.streams.len() && l.streams[k].used { k += 1 }
+                if k == l.streams.len() { continue }
+                // It may come in partway through the block, and just there the tempo may change.
+                let start = std.num.max(std.num.max(-v.local, v.rise - v.local), 0).to_u64()
+                if start > 0 && start < frames {
+                    let end = v.place + frames.to_f64() * v.speed
+                    v.speed = own_speed((end - v.enter) / (frames - start).to_f64())
+                    v.place = v.enter - start.to_f64() * v.speed
+                }
+                l.streams[k].used = true
+                l.streams[k].sound = v.what.sound
+                l.streams[k].tempo = v.what.tempo
+                l.streams[k].at = v.what.from.to_f64() + v.place
+                l.streams[k].speed = v.speed
+                l.streams[k].start = std.num.min(start, frames)
+                // `Lane.flow` starts it, because it needs the hits.
+                l.streams[k].grains.stop()
+            } else {
+                continue
+            }
+            v.stream = k
+            l.voices[i] = v
+        }
+    }
+    for k in 0..l.streams.len() { if !l.streams[k].used { l.streams[k].tempo = 0 } }
+}
+
+/// Plays this block of stream `k` into `part`.
+@budget(max_heap_allocs: 0)
+fn Lane.flow(mut l: Lane, k: u64, sound: [f32], hits: [u64], frames: u64) {
+    let (at, speed, start) = (l.streams[k].at, l.streams[k].speed, l.streams[k].start)
+    for i in 0..frames * 2 { l.part[i] = 0.0 }
+    let from = at + start.to_f64() * speed
+    if l.streams[k].grains.stopped { l.streams[k].grains.begin(hits, from) }
+    l.streams[k].grains.play(sound, hits, from, speed, mut l.part[start * 2..frames * 2], frames - start)
+    l.streams[k].at = at + frames.to_f64() * speed
+}
+
+/// Adds the voices that are heard through stream `k` to `out`.
+@budget(max_heap_allocs: 0)
+fn Lane.shape(mut l: Lane, k: u64, frames: u64) {
+    for i in 0..l.voices.len() {
+        let v = l.voices[i]
+        if v.what.follows() && v.stream == k { v.shape(l.part, mut l.out, frames) }
+    }
+}
+
+/// A clip at its own tempo plays its exact samples, which rounding mustn't spoil.
+@budget(max_heap_allocs: 0)
+fn own_speed(speed: f64) -> f64 { if (speed - 1.0).abs() < 0.000001 { 1.0 } else { speed } }

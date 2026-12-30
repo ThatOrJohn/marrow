@@ -7,6 +7,24 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    MacroIntro
+    AddPair
+    GroupPair
+    LowerCutoff
+    OpenMacros
+    AssignMacro
+    TurnMacro
+    MacroFinish
+    SliceIntro
+    HearLoop
+    CutLoop
+    HearSlices
+    TrySlice
+    ClearBeat
+    Stutter
+    NewTempo
+    PlaceBeat
+    SliceFinish
     ShapeIntro
     AddEq
     FindMud
@@ -134,9 +152,99 @@ pub fn State.task(s: State) -> Option<Task> {
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .MacroIntro => (
+            "Turn two knobs with one",
+            "Press ${NEXT} to build a macro: one knob that opens a filter and eases off the drive at the same time.",
+            "Some changes only sound right together. A macro makes them in one move, each as far as you decide, up or down."
+        )
+        .AddPair => (
+            "Add two effects",
+            "Under INSERT FX, at the bottom, press ${FILTER_NAME}. Then press ${DRIVE_NAME}.",
+            "${FILTER_NAME} holds back high frequencies. ${DRIVE_NAME} roughens what is left. The macro will turn a knob on each."
+        )
+        .GroupPair => (
+            "Put them in a group",
+            "Press ${DRIVE_NAME} at the top of its card, then ${GROUP_WITH} ${FILTER_NAME}.",
+            "A macro turns the knobs of one group. Once they are grouped, both names share a tray on the line above the rack."
+        )
+        .LowerCutoff => (
+            "Start with a dull sound",
+            "On the ${FILTER_NAME} card, drag ${FILTER_CUTOFF_NAME} down to about 20. The ${BASS_NAME} card has one too: leave it alone.",
+            "The macro will start from here. A dull bass leaves it plenty to open up."
+        )
+        .OpenMacros => (
+            "Open the macros",
+            "Press ${MACROS_NAME}, after ${FILTER_NAME} and ${DRIVE_NAME} on the line above the rack.",
+            "A group has four. They appear in a row below these steps, and they don’t turn anything yet."
+        )
+        .AssignMacro => (
+            "Choose what it turns",
+            "Press ${ASSIGN} beside ${MACRO} 1. Drag ${FILTER_CUTOFF_NAME} on the ${FILTER_NAME} card up to about +60, and ${DRIVE_KNOB_NAME} on the ${DRIVE_NAME} card down to about -30. Then press ${DONE}.",
+            "The numbers say how far the macro will turn each knob, and which way. The sound stays the same until you turn the macro."
+        )
+        .TurnMacro => (
+            "Turn one, hear both",
+            "Drag ${MACRO} 1 slowly up from 0 to about 100 while the song plays.",
+            "The bass gets brighter as the filter opens, and smoother as the drive backs off. Watch the white pointers on ${FILTER_CUTOFF_NAME} and ${DRIVE_KNOB_NAME}. Their numbers stay, because those are the settings that the macro starts from."
+        )
+        .MacroFinish => (
+            "One knob, two changes",
+            "Press ${FINISH}. Try ${MACRO} 2: assign other knobs on the same two cards, a little up or a little down.",
+            "You can automate a macro like any knob, so one line in ${AUTOMATE} can move a whole sound."
+        )
+        .SliceIntro => (
+            "Make a loop your own",
+            "Press ${NEXT} to cut a drum loop into pieces, play it at another tempo and turn it into a new beat.",
+            "A loop is a recording, so its rhythm is fixed. Slicing cuts it at each hit. Then every hit is a note that you can move, repeat or erase."
+        )
+        .HearLoop => (
+            "Hear the problem",
+            "Press ${PATTERN}, then ${PLAY} or Space. Listen to the loop against the steady kick.",
+            "The kick plays at 120 beats per minute. The loop was made at 90, so it falls behind at once and never gets to finish."
+        )
+        .CutLoop => (
+            "Slice it",
+            "Press ${SLICE_LOOP} on the ${SAMPLER_NAME} card, at the bottom. Keep the song playing.",
+            "Osso finds the hits and gives each slice its own key. It also writes pattern 2, which plays the slices in order."
+        )
+        .HearSlices => (
+            "Hear it fall into place",
+            "Listen to pattern 2. Every hit now lands with the kick.",
+            "It is the same recording, but each slice starts when its note says so. The notes follow the song’s tempo, so the loop does too."
+        )
+        .TrySlice => (
+            "Try the slices",
+            "Press ${STOP}. Then click a few numbers in the strip under the notes.",
+            "The strip is the whole loop, with a line at each cut. Slice 1 has a kick, slice 2 only a hat, and slice 3 a clap."
+        )
+        .ClearBeat => (
+            "Make some room",
+            "Hold Control and drag across the two notes inside the outline, slices 15 and 16.",
+            "They are the last beat of the loop. The slices themselves stay, so you can use them again at any time."
+        )
+        .Stutter => (
+            "Repeat a slice",
+            "Click the four outlined boxes in the Slice 3 row, then press ${PLAY} to hear them.",
+            "One clap becomes a quick burst of four, which leads back to the start. The recording never had that."
+        )
+        .NewTempo => (
+            "Change the tempo",
+            "Drag the ${BPM} number at the top down to about 100. Listen as the beat slows down.",
+            "The drums keep their pitch. Slowing down a whole recording would make them sound lower. Here only the time between slices changes."
+        )
+        .PlaceBeat => (
+            "Put your beat in the song",
+            "Press ${ARRANGE}. In the ${SAMPLER_NAME} row, drag across bars 1 to 4.",
+            "The bars change from pattern 1, the uncut loop, to pattern 2, your beat. Press ${SONG} to hear them from the timeline."
+        )
+        .SliceFinish => (
+            "A beat of your own",
+            "Press ${FINISH}. Try moving a few notes up or down in ${NOTES}, so that other slices play.",
+            "For a loop of your own, add a ${SAMPLER_NAME} track, press ${IMPORT_WAV}, then ${SLICE_LOOP}. Fewer and More change how many hits it finds."
+        )
         .OpenLive => (
             "Find the grid",
-            "Open Live (Cmd-5). You’ll turn a scene change into a song.",
+            "Open ${LIVE} (Cmd-5). You’ll turn a scene change into a song.",
             "Each row is a track. Each numbered column is a scene. A dash is a rest."
         )
         .LiveBeat => (
@@ -146,7 +254,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .LiveLead => (
             "Add one part",
-            "Click the pink Lead pad in column 3. Listen for a high tune over the same beat.",
+            "Click the pink ${LEAD_NAME} pad in column 3. Listen for a high tune over the same beat.",
             "Next means the pad is waiting for the next bar. Only the Lead row changes."
         )
         .LiveBand => (
@@ -166,7 +274,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .LiveStart => (
             "Start a take",
-            "Click Capture to song below the grid to restart scene 2.",
+            "Click ${CAPTURE_TO_SONG} below the grid to restart scene 2.",
             "This replaces the bars you play in your practice song, starting at bar 1."
         )
         .LiveChange => (
@@ -181,74 +289,74 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .LiveReplay => (
             "Hear your take",
-            "Choose Song and press Play. Listen for the bell and claps without touching the grid.",
+            "Choose ${SONG} and press ${PLAY}. Listen for the bell and claps without touching the grid.",
             "The timeline now plays your scene change. Later bars of the demo still play."
         )
-        .LiveStop => ("Stop playback", "Press Stop or Space when you hear the change.", "Only the bars you captured changed. The rest of the demo is still there.")
+        .LiveStop => ("Stop playback", "Press ${STOP} or Space when you hear the change.", "Only the bars you captured changed. The rest of the demo is still there.")
         .LiveFinish => (
             "You captured a performance",
-            "Press Finish, then open Arrange to see where the clips change from 2 to 3.",
+            "Press ${FINISH}, then open ${ARRANGE} to see where the clips change from 2 to 3.",
             "Try another take with a breakdown. Cmd-Z undoes a whole take."
         )
         .ArrangeIntro => (
             "Turn a loop into a song",
-            "Press Next to grow four bars into sixteen, with an intro, a main part, a breakdown and an ending.",
+            "Press ${NEXT} to grow four bars into sixteen, with an intro, a main part, a breakdown and an ending.",
             "All four tracks play from start to finish here. That makes a good loop but a dull song. You’ll copy it, then take parts away."
         )
         .ChooseLoop => (
             "Choose the loop",
             "On the bar numbers above the tracks, press 1 and drag across to 4.",
-            "The shaded bars are a section: the same stretch of every track at once. It also loops, so you can press Play to hear it."
+            "The shaded bars are a section: the same stretch of every track at once. It also loops, so you can press ${PLAY} to hear it."
         )
         .CopyLoop => (
             "Double it",
-            "Press Duplicate, below the tracks.",
-            "Duplicate puts a copy of every track straight after the section. One Undo takes the whole copy back."
+            "Press ${DUPLICATE}, below the tracks.",
+            "${DUPLICATE} puts a copy of every track straight after the section. One ${UNDO} takes the whole copy back."
         )
         .CopyAgain => (
             "Double it again",
-            "Drag across the bar numbers from 1 to 8, then press Duplicate.",
+            "Drag across the bar numbers from 1 to 8, then press ${DUPLICATE}.",
             "Now you have sixteen bars, enough for four parts of four bars. They’re all the same so far."
         )
         .ThinIntro => (
             "Start with less",
-            "In the Strings row, drag across bars 1 to 4 to clear them. Do the same in the Bells row.",
+            "In the ${STRINGS_NAME} row, drag across bars 1 to 4 to clear them. Do the same in the ${BELLS_NAME} row.",
             "The song now opens with drums and bass. When the strings and bells arrive at bar 5, that change is what makes it the main part."
         )
         .Breakdown => (
             "Take the beat away",
-            "In the Drums row, drag across bars 9 to 12 to clear them.",
+            "In the ${DRUMS_NAME} row, drag across bars 9 to 12 to clear them.",
             "This is a breakdown. The rest feels as if it floats, and the listener waits for the drums. Their return at bar 13 lands harder than if they had never left."
         )
         .WindDown => (
             "Let it end",
-            "Clear bars 15 and 16 in the Drums row, then in the Bass row.",
+            "Clear bars 15 and 16 in the ${DRUMS_NAME} row, then in the ${BASS_NAME} row.",
             "A loop just stops. An ending lets go of things in turn, so the last sounds you hear are the strings and bells."
         )
         .HearArrangement => (
             "Hear the whole song",
-            "Press Play, or Space, and listen from bar 1 past bar 9.",
+            "Press ${PLAY}, or Space, and listen from bar 1 past bar 9.",
             "Listen for each change: the main part at 5, the breakdown at 9, the drums back at 13. Same loop, but now it goes somewhere."
         )
         .ArrangeFinish => (
             "From loop to song",
-            "Press Finish. Try choosing bars 5 to 8 and duplicating them for a longer main part.",
-            "This works on any loop: copy it, then take parts away. Home → Starter songs has four more arrangements to open up and look at."
+            "Press ${FINISH}. Try choosing bars 5 to 8 and duplicating them for a longer main part.",
+            "This works on any loop: copy it, then take parts away. ${HOME} → Starter songs has four more arrangements to open up and look at."
         )
         .BeatIntro => (
             "Bring a beat to life",
-            "Press Next to turn a plain kick and clap into a groove with hats, swing and a fill.",
+            "Press ${NEXT} to turn a plain kick and clap into a groove with hats, swing and a fill.",
             "A groove is the feel of a rhythm. How hard each hit lands and exactly when it lands matter as much as which drums you choose."
         )
         .OpenBeat => (
             "Open the beat",
-            "Select Drums if needed, then press Notes or Cmd-2.",
+            "Select ${DRUMS_NAME} if needed, then press ${NOTES} or Cmd-2.",
             "Each row is a drum and each box is a sixteenth, a quarter of a beat. The kick and clap already mark the four beats."
         )
         .LoopBeat => (
             "Loop the pattern",
-            "Press Pattern, then Play or Space. Leave it running while you work.",
-            "Pattern repeats the bar you’re editing, so you hear every change on the next pass."
+            "Press ${PATTERN}, then ${PLAY} or Space. Leave it running while you work.",
+            "${PATTERN} repeats the bar you’re editing, so you hear every change on the next pass."
         )
         .Hats => (
             "Fill the Hat row",
@@ -262,117 +370,117 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .Swing => (
             "Add some swing",
-            "Press Master in the track list. On the Master card in the rack, drag Swing up to about 50.",
-            "Swing makes every other sixteenth land a little late. Listen for the hats going from a straight tick to a lilt. It applies to the whole song."
+            "Press Master in the track list. On the Master card in the rack, drag ${SWING_NAME} up to about 50.",
+            "${SWING_NAME} makes every other sixteenth land a little late. Listen for the hats going from a straight tick to a lilt. It applies to the whole song."
         )
         .Fill => (
             "Write a drum fill",
-            "Go back to Drums and press pattern 2. Click the outlined boxes to finish it.",
+            "Go back to ${DRUMS_NAME} and press pattern 2. Click the outlined boxes to finish it.",
             "A fill is a short burst that breaks the pattern. It tells the listener that something new is about to start."
         )
         .PlaceFill => (
             "Put the fill in bar 4",
-            "Press Arrange. With pattern 2 chosen, click bar 4 in the Drums row.",
+            "Press ${ARRANGE}. With pattern 2 chosen, click bar 4 in the ${DRUMS_NAME} row.",
             "Three bars set up the groove and the fourth breaks it. Fills usually go at the end of a group of four or eight bars."
         )
         .HearFill => (
             "Hear the fill arrive",
-            "Press Song, then Play. Listen through to bar 4.",
-            "Song follows the timeline. Notice how three steady bars make the change in the fourth stand out."
+            "Press ${SONG}, then ${PLAY}. Listen through to bar 4.",
+            "${SONG} follows the timeline. Notice how three steady bars make the change in the fourth stand out."
         )
         .BeatFinish => (
             "Keep the groove going",
-            "Press Finish. Try moving Swing between 0 and 70, or write a different fill in pattern 3.",
-            "Hats, swing and fills work with any beat. Undo and Redo let you compare the straight and swung versions."
+            "Press ${FINISH}. Try moving ${SWING_NAME} between 0 and 70, or write a different fill in pattern 3.",
+            "Hats, swing and fills work with any beat. ${UNDO} and ${REDO} let you compare the straight and swung versions."
         )
         .SoundIntro => (
             "Shape a sound",
-            "Press Next to turn bright strings into a soft, slow pad using the instrument’s own knobs.",
+            "Press ${NEXT} to turn bright strings into a soft, slow pad using the instrument’s own knobs.",
             "The notes stay the same. You’ll change how bright the sound is, how it starts and ends, and how wide it feels."
         )
         .Darken => (
             "Take the edge off",
-            "On the Strings card in the rack, drag Cutoff down to about 25.",
-            "Cutoff belongs to a filter that holds back frequencies above it. Listen for the fizz going first, leaving the warm part of the chord."
+            "On the ${STRINGS_NAME} card in the rack, drag ${CUTOFF_NAME} down to about 25.",
+            "${CUTOFF_NAME} belongs to a filter that holds back frequencies above it. Listen for the fizz going first, leaving the warm part of the chord."
         )
         .Swell => (
             "Let each chord swell",
-            "Drag Attack up to about 65.",
-            "Attack is how long a note takes to reach full strength. A slow one fades in like a bowed string. A fast one starts at once, like a key being struck."
+            "Drag ${ATTACK_NAME} up to about 65.",
+            "${ATTACK_NAME} is how long a note takes to reach full strength. A slow one fades in like a bowed string. A fast one starts at once, like a key being struck."
         )
         .Ring => (
             "Blur the changes",
-            "Drag Release up to about 80. Listen to the end of each chord.",
-            "Release is how long a note takes to fade after it ends. A long one lets a chord hang over the start of the next."
+            "Drag ${RELEASE_NAME} up to about 80. Listen to the end of each chord.",
+            "${RELEASE_NAME} is how long a note takes to fade after it ends. A long one lets a chord hang over the start of the next."
         )
         .AddChorus => (
             "Make it wider",
-            "Press Add effect, then Chorus.",
-            "Chorus mixes in copies that drift slightly out of tune, as if several players had joined in. Headphones make the width easier to hear."
+            "Press ${ADD_EFFECT}, then ${CHORUS_NAME}.",
+            "${CHORUS_NAME} mixes in copies that drift slightly out of tune, as if several players had joined in. Headphones make the width easier to hear."
         )
         .SoundFinish => (
             "Your own pad",
-            "Press Finish. Try Attack near 0 and Release near 20 for a short stab from the same instrument.",
-            "Cutoff, Attack and Release appear on many instruments and do the same job. Press the Strings card’s name to save the sound as a preset."
+            "Press ${FINISH}. Try ${ATTACK_NAME} near 0 and ${RELEASE_NAME} near 20 for a short stab from the same instrument.",
+            "${CUTOFF_NAME}, ${ATTACK_NAME} and ${RELEASE_NAME} appear on many instruments and do the same job. Press the ${STRINGS_NAME} card’s name to save the sound as a preset."
         )
         .ShapeIntro => (
             "Make room for every part",
-            "Press Next to clear some space with EQ, even out the drums and control two tracks with one fader.",
+            "Press ${NEXT} to clear some space with EQ, even out the drums and control two tracks with one fader.",
             "Mixing starts with level and pan. These three tools help when parts still get in each other’s way. Headphones make the changes easier to hear."
         )
         .AddEq => (
             "Give the strings an EQ",
-            "Press Strings in the track list or its name in the Mixer. Then press Bell EQ under INSERT FX.",
+            "Press ${STRINGS_NAME} in the track list or its name in the ${MIXER}. Then press ${BELL_EQ_NAME} under INSERT FX.",
             "An EQ turns part of a sound up or down and leaves the rest alone. A bell shape changes most at one frequency and less on either side."
         )
         .FindMud => (
             "Find the crowded part",
-            "On the Bell EQ card, drag Freq down to about 35.",
+            "On the ${BELL_EQ_NAME} card, drag ${FREQ_NAME} down to about 35.",
             "That is about 280 Hz, where strings and bass overlap. Too much there can sound thick or muddy."
         )
         .CutMud => (
             "Turn it down",
-            "Drag Gain down to about 25. Listen to the bass under the strings.",
-            "A Gain of 50 changes nothing. Lower cuts and higher boosts. Cutting one part often makes another clearer without turning it up."
+            "Drag ${GAIN_NAME} down to about 25. Listen to the bass under the strings.",
+            "A ${GAIN_NAME} of 50 changes nothing. Lower cuts and higher boosts. Cutting one part often makes another clearer without turning it up."
         )
         .AddSqueeze => (
             "Put a compressor on the drums",
-            "Press Drums in the track list or its name in the Mixer. Then press Squeeze under INSERT FX.",
-            "Squeeze is a compressor. It turns down the loudest moments, so the loud and quiet hits end up closer together."
+            "Press ${DRUMS_NAME} in the track list or its name in the ${MIXER}. Then press ${SQUEEZE_NAME} under INSERT FX.",
+            "${SQUEEZE_NAME} is a compressor. It turns down the loudest moments, so the loud and quiet hits end up closer together."
         )
         .EvenOut => (
             "Even out the hits",
-            "On the Squeeze card, drag Amount up to about 75. Listen to the start of each kick.",
-            "A little holds the beat together. A lot flattens its punch. Gain on the same card makes up for the level you lose."
+            "On the ${SQUEEZE_NAME} card, drag ${AMOUNT_NAME} up to about 75. Listen to the start of each kick.",
+            "A little holds the beat together. A lot flattens its punch. ${MAKEUP_NAME} on the same card makes up for the level you lose."
         )
         .GroupStrings => (
             "Send the strings to a bus",
-            "In the Mixer, press To Master above M and S on the Strings channel. It changes to To Bus A.",
+            "In the ${MIXER}, press To Master above M and S on the ${STRINGS_NAME} channel. It changes to To Bus A.",
             "A bus is a channel that other tracks play through on their way to the master. The strings sound the same for now."
         )
         .GroupBells => (
             "Send the bells there too",
-            "Press To Master on the Bells channel, so that it says To Bus A.",
+            "Press To Master on the ${BELLS_NAME} channel, so that it says To Bus A.",
             "Both tracks keep their own faders and effects. Bus A now carries the two of them together."
         )
         .MoveGroup => (
             "Move them together",
             "Drag the Bus A fader down until it reads about 65.",
-            "Strings and Bells get quieter together, and the balance between them stays. An effect on Bus A would work on both at once."
+            "${STRINGS_NAME} and ${BELLS_NAME} get quieter together, and the balance between them stays. An effect on Bus A would work on both at once."
         )
         .ShapeFinish => (
             "A clearer mix",
-            "Press Finish. Try a Reverb on Bus A, or move the EQ’s Freq while its Gain is low.",
+            "Press ${FINISH}. Try a ${REVERB_NAME} on Bus A, or move the EQ’s ${FREQ_NAME} while its ${GAIN_NAME} is low.",
             "The numbers were starting points. In your own songs, make a cut, then compare with Cmd-Z and Shift-Cmd-Z."
         )
         .AutoIntro => (
             "Draw a fade",
-            "Press Next to make the strings fade away over four bars of drums.",
+            "Press ${NEXT} to make the strings fade away over four bars of drums.",
             "Automation remembers how a control changes over time. You’ll draw two points and hear the level move between them."
         )
         .OpenLane => (
             "Find the level lane",
-            "Open Automate, select Strings and click Level in the Mix card if needed.",
+            "Open ${AUTOMATE}, select ${STRINGS_NAME} and click ${LEVEL_NAME} in the Mix card if needed.",
             "The lane shows time from left to right. Higher points mean louder strings. The drums have their own lane."
         )
         .FadeStart => (
@@ -387,108 +495,108 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .AutoFinish => (
             "Try the opposite",
-            "Press Finish. Try moving the first point low and the last one high for a fade in.",
-            "The drums stay steady because the lane belongs to Strings. Cmd-Z takes back the last edit."
+            "Press ${FINISH}. Try moving the first point low and the last one high for a fade in.",
+            "The drums stay steady because the lane belongs to ${STRINGS_NAME}. Cmd-Z takes back the last edit."
         )
         .MixIntro => (
             "Mix two tracks",
-            "Press Next to balance drums and strings. Use headphones or two speakers to hear the stereo placement.",
+            "Press ${NEXT} to balance drums and strings. Use headphones or two speakers to hear the stereo placement.",
             "You’ll change how loud the strings are, where they sit and how far away they sound."
         )
         .OpenMixer => (
             "Open the mixer",
-            "Press Mixer or Cmd-4. Find the Strings channel next to Drums.",
+            "Press ${MIXER} or Cmd-4. Find the ${STRINGS_NAME} channel next to ${DRUMS_NAME}.",
             "Each column controls one channel. The tall fader changes its level and the meter shows the peaks."
         )
         .Balance => (
             "Make room for the drums",
-            "Drag the Strings fader down until it reads about 45. Keep the drums where they are.",
+            "Drag the ${STRINGS_NAME} fader down until it reads about 45. Keep the drums where they are.",
             "Listen for the attack of each drum hit. Lowering a competing part can bring a quieter one forward."
         )
         .Spread => (
             "Move the strings right",
-            "Drag Pan up on the Strings channel to about 70.",
+            "Drag ${PAN_NAME} up on the ${STRINGS_NAME} channel to about 70.",
             "The center is 50. A little separation can make the two parts easier to follow."
         )
         .SendReverb => (
             "Add a little space",
-            "Drag Reverb up on Strings to about 25. Listen for the sound that lingers after each chord.",
+            "Drag ${SEND_NAME} up on ${STRINGS_NAME} to about 25. Listen for the sound that lingers after each chord.",
             "This sends part of the strings to a shared reverb. The original sound stays in the mix."
         )
         .MixFinish => (
             "Make the mix yours",
-            "Press Finish and try balancing the channels again at a quieter listening volume.",
+            "Press ${FINISH} and try balancing the channels again at a quieter listening volume.",
             "Listen for both parts. The numbers were starting points, and your ears can guide the next changes."
         )
         .PlayPractice => (
             "Listen to the song",
-            "Press Song if needed, then Play or Space. Listen to the strings against the drums.",
-            "Song follows the timeline and its automation. Pattern repeats the notes without those changes."
+            "Press ${SONG} if needed, then ${PLAY} or Space. Listen to the strings against the drums.",
+            "${SONG} follows the timeline and its automation. ${PATTERN} repeats the notes without those changes."
         )
         .StopPractice => (
             "Listen through the last bar",
-            "When you have heard the four bars, press Stop or Space.",
-            "Think about what changed as it played. Go Back if you want to adjust your work."
+            "When you have heard the four bars, press ${STOP} or Space.",
+            "Think about what changed as it played. Go ${BACK} if you want to adjust your work."
         )
         .MicIntro => (
             "Record your first take",
-            "Put on headphones and press Next. You’ll record a short sound over four bars of drums.",
+            "Put on headphones and press ${NEXT}. You’ll record a short sound over four bars of drums.",
             "Try saying a few words or clapping along. Headphones keep the beat out of your recording."
         )
         .AddAudio => (
             "Give the microphone a track",
-            "Press Add track, then choose Audio at the bottom.",
-            "The drums play notes. An Audio track holds the sound you record as a clip."
+            "Press ${ADD_TRACK}, then choose ${AUDIO_NAME} at the bottom.",
+            "The drums play notes. An ${AUDIO_NAME} track holds the sound you record as a clip."
         )
         .InputCheck => (
             "Choose an input",
-            "Find Input 1 at the top of the Audio panel, to the right of Import WAV. If your microphone uses another channel, click to change it. Then press Next.",
-            "For a built-in, headset or USB microphone, keep Input 1. On an audio interface, match the socket. Leave Hear input off unless you’re wearing headphones."
+            "Find Input 1 at the top of the ${AUDIO_PAGE} panel, to the right of ${IMPORT_WAV}. Beside it is the name of your microphone. If your microphone uses another channel, click to change it. Then press ${NEXT}.",
+            "For a built-in, headset or USB microphone, keep Input 1. On an audio interface, match the socket. Leave ${HEAR_INPUT} off unless you’re wearing headphones."
         )
         .CutTake => (
             "Catch a phrase",
-            "Press Record or R. Allow microphone access if asked. Wait for the count-in, then speak or clap along.",
+            "Press ${RECORD} or R. Allow microphone access if asked. Wait for the count-in, then speak or clap along.",
             "Press Space to stop after a few beats. The waveform shows where your sound begins and ends."
         )
         .HearTake => (
             "Listen back",
-            "Press Play or Space to hear your take with the drums.",
-            "Listen for where your words or claps fall against the beat. Undo removes a take if you want to try again."
+            "Press ${PLAY} or Space to hear your take with the drums.",
+            "Listen for where your words or claps fall against the beat. ${UNDO} removes a take if you want to try again."
         )
         .StopTake => (
             "Stop playback",
-            "Press Stop or Space when you have heard your phrase.",
-            "For another try, undo the recording and go Back to the recording step."
+            "Press ${STOP} or Space when you have heard your phrase.",
+            "For another try, undo the recording and go ${BACK} to the recording step."
         )
         .AudioFinish => (
             "Your audio project",
-            "Press Finish to keep editing. Try dragging the top corner of the clip to soften its start.",
-            "The song folder keeps the WAV with the project. Home lets you export a mix or choose another lesson."
+            "Press ${FINISH} to keep editing. Try dragging the top corner of the clip to soften its start.",
+            "The song folder keeps the WAV with the project. ${HOME} lets you export a mix or choose another lesson."
         )
         .Welcome => (
             "Make your first song",
-            "You'll write a beat, a bass line and a tune, put them in order, and save the result. Whatever to press next has a yellow outline. Press Next.",
+            "You'll write a beat, a bass line and a tune, put them in order, and save the result. Whatever to press next has a yellow outline. Press ${NEXT}.",
             "This is a DAW, a digital audio workstation: one program that holds the instruments, the notes and the mixing desk. You write short patterns, then lay them along a timeline. That is all a song is here."
         )
         .AddDrums => (
             "Add the drums",
-            "Press Add track, at the top left. Then press Drums, at the bottom.",
+            "Press ${ADD_TRACK}, at the top left. Then press ${DRUMS_NAME}, at the bottom.",
             "A track is one player in your band. It holds one instrument and everything that instrument plays. Most songs in this style start from the drums, because the rest leans on them."
         )
         .OpenNotes => (
             "Open the drums' pattern",
-            "Press Notes, at the top.",
+            "Press ${NOTES}, at the top.",
             "A pattern is a short phrase that repeats. This page shows it like a page of music: time runs from left to right, and each row is one drum. The brighter lines are the four beats that you would tap your foot to."
         )
         .Kick => (
             "Write the kick drum",
-            "Click the four outlined boxes in the Kick row. Clicking a hit again clears it, and Undo, the left-curving arrow at the top right, takes back anything.",
+            "Click the four outlined boxes in the Kick row. Clicking a hit again clears it, and ${UNDO}, the left-curving arrow at the top right, takes back anything.",
             "The kick is the deep thump. One on every beat is what makes people nod along."
         )
         .Loop => (
             "Hear it",
-            "Press Pattern, at the top. Then press Play, or the space bar.",
-            "Pattern repeats just what you are writing. Song plays the timeline, which is still empty. If you hear nothing, check that your Mac's sound is on. Leave it playing: you can write while you listen."
+            "Press ${PATTERN}, at the top. Then press ${PLAY}, or the space bar.",
+            "${PATTERN} repeats just what you are writing. ${SONG} plays the timeline, which is still empty. If you hear nothing, check that your Mac's sound is on. Leave it playing: you can write while you listen."
         )
         .ClapAndHat => (
             "Add claps and hats",
@@ -497,7 +605,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .AddBass => (
             "Add a bass",
-            "Press Add track, then Bass.",
+            "Press ${ADD_TRACK}, then ${BASS_NAME}.",
             "The bass is low, so you may feel it more than you hear it. It ties the drums to the tune: it plays notes, as a tune does, but its rhythm belongs with the drums. Small speakers hide it, so headphones help here."
         )
         .BassLine => (
@@ -507,7 +615,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .AddBells => (
             "Add something for the tune",
-            "Press Add track, then Bells.",
+            "Press ${ADD_TRACK}, then ${BELLS_NAME}.",
             "Drums and bass are the floor. The tune is what people hum afterwards, and bells are bright enough to be heard above the rest."
         )
         .Melody => (
@@ -517,53 +625,53 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .OpenArrange => (
             "Go to the timeline",
-            "Press Stop. Then press Arrange.",
+            "Press ${STOP}. Then press ${ARRANGE}.",
             "Three patterns that repeat aren't a song yet. On this page you decide which of them plays when. Each row is a track, and the numbers along the top count bars. A bar is four beats, as long as each of your patterns."
         )
         .LayDrums => (
             "Lay down the drums",
-            "In the Drums row, press at the left end of the outline and drag to its right end.",
+            "In the ${DRUMS_NAME} row, press at the left end of the outline and drag to its right end.",
             "Each block is your pattern, played once. Sixteen bars last about half a minute."
         )
         .LayBass => (
             "Bring in the bass",
-            "In the Bass row, drag along the outline. It starts at bar 5.",
+            "In the ${BASS_NAME} row, drag along the outline. It starts at bar 5.",
             "The drums get four bars alone first. When something new joins, people listen up. Holding things back is most of what arranging is."
         )
         .LayBells => (
             "Bring in the tune",
-            "In the Bells row, drag along the outline. It starts at bar 9.",
+            "In the ${BELLS_NAME} row, drag along the outline. It starts at bar 9.",
             "Now the song grows in three steps: a beat, then a groove, then a tune. If you drag over the wrong bars, drag over them again to clear them."
         )
         .Listen => (
             "Hear your song",
-            "Press Song, then Play. Listen until the bells come in, about 16 seconds.",
+            "Press ${SONG}, then ${PLAY}. Listen until the bells come in, about 16 seconds.",
             "The line that moves across the timeline shows where you are. Listen for the change as each track joins."
         )
         .AddEcho => (
             "Give the bells an echo",
-            "Press Bells in the track list, then Add effect, below. Then press Echo.",
+            "Press ${BELLS_NAME} in the track list, then ${ADD_EFFECT}, below. Then press ${ECHO_NAME}.",
             "An effect changes the sound of a track without changing its notes. An echo repeats each one more quietly, which fills the gaps and makes the bells sound as if they are in a bigger place."
         )
         .Level => (
             "Set how loud the bells are",
-            "On the Mix card, at the bottom right, drag Level up or down. The song can carry on playing.",
+            "On the Mix card, at the bottom right, drag ${LEVEL_NAME} up or down. The song can carry on playing.",
             "This is mixing: making room for everything to be heard. Turn the bells down until they sit among the drums and bass, not on top of them. There is no right number, so trust your ears."
         )
         .Pan => (
             "Move the bells to one side",
-            "Drag Pan, beside Level, up for right or down for left.",
-            "Pan places a sound between your ears. The kick and bass usually stay in the middle. Moving other things a little to the side keeps them from covering each other. You need headphones or two speakers to hear it."
+            "Drag ${PAN_NAME}, beside ${LEVEL_NAME}, up for right or down for left.",
+            "${PAN_NAME} places a sound between your ears. The kick and bass usually stay in the middle. Moving other things a little to the side keeps them from covering each other. You need headphones or two speakers to hear it."
         )
         .SaveIt => (
             "Save it",
-            "Press Save, at the top right.",
-            "A star beside Save means there are changes that aren't on disk yet."
+            "Press ${SAVE}, at the top right.",
+            "A star beside ${SAVE} means there are changes that aren't on disk yet."
         )
         .Finish => (
             "You've made a song",
-            "Press Finish to have the whole window to yourself. Try this next: press Drums, then Notes, then pattern 2, write a busier beat, and lay it over the last bars.",
-            "Finish also brings back the four modulators, which move knobs for you. To send your song to someone, press Home, the house at the top left, then Export WAV. README.md explains the rest."
+            "Press ${FINISH} to have the whole window to yourself. Try this next: press ${DRUMS_NAME}, then ${NOTES}, then pattern 2, write a busier beat, and lay it over the last bars.",
+            "${FINISH} also brings back the four modulators, which move knobs for you. To send your song to someone, press ${HOME}, the house at the top left, then ${EXPORT_WAV}. README.md explains the rest."
         )
     }
 }
@@ -577,6 +685,8 @@ fn State.track_of(s: State, kind: u64) -> Option<u64> {
 /// The instrument that a step is about, or `0`.
 fn instrument_of(task: Task) -> u64 {
     match task {
+        .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => BASS
+        .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => engine.SAMPLER
         .OpenLane | .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => STRINGS
         .Darken | .Swell | .Ring | .AddChorus => STRINGS
         .AddEq | .FindMud | .CutMud | .GroupStrings => STRINGS
@@ -592,7 +702,13 @@ fn instrument_of(task: Task) -> u64 {
 }
 
 /// The pattern that a step is about, counted from 0.
-fn pattern_of(task: Task) -> u64 { if task == .Fill || task == .PlaceFill { 1 } else { 0 } }
+fn pattern_of(task: Task) -> u64 {
+    match task {
+        .Fill | .PlaceFill => 1
+        .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => BEAT_PATTERN
+        _ => 0
+    }
+}
 
 /// The notes that a step asks for, all in the step's pattern.
 fn notes_of(task: Task) -> Vec<engine.Note> {
@@ -605,6 +721,11 @@ fn notes_of(task: Task) -> Vec<engine.Note> {
             row
         }
         .Fill => [(10, 1, 36), (12, 1, 39), (13, 1, 39), (14, 1, 39), (15, 1, 39)]
+        .Stutter => {
+            let row: Vec<(u64, u64, u64)> = []
+            for i in LAST_BEAT..LAST_BEAT + 4 { row.push((i, 1, CLAP_SLICE)) }
+            row
+        }
         .BassLine => [(2, 1, 36), (6, 1, 36), (10, 1, 39), (14, 1, 43)]
         .Melody => [(0, 4, 67), (4, 2, 72), (6, 2, 70), (8, 6, 67), (14, 2, 63)]
         _ => []
@@ -619,6 +740,7 @@ fn bars_of(task: Task) -> (u64, u64) {
         .LayBass => (4, SONG_BARS)
         .LayBells => (BELLS_IN, SONG_BARS)
         .PlaceFill => (FILL_BAR, FILL_BAR + 1)
+        .PlaceBeat => (0, LOOP_BARS)
         _ => (0, 0)
     }
 }
@@ -669,8 +791,8 @@ pub fn State.lesson_count(s: State) -> (u64, u64) {
     if s.track_of(instrument_of(task)) is .Some(t) {
         for bar in from..to {
             let v = s.song.timeline[t * engine.BARS + bar]
-            // A bar for the fill already plays the plain beat.
-            if if task == .PlaceFill { v == pattern_of(task) + 1 } else { v > 0 } { got += 1 }
+            // These bars already play another pattern.
+            if if task == .PlaceFill || task == .PlaceBeat { v == pattern_of(task) + 1 } else { v > 0 } { got += 1 }
         }
     }
     (got, to - from)
@@ -686,6 +808,10 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
+        .MacroIntro | .MacroFinish => false
+        .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => s.macros_done(task)
+        .SliceIntro | .SliceFinish => false
+        .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .NewTempo => s.slicing_done(task)
         .OpenLive => s.page == .Live
         .LiveBeat | .LiveReturn => s.live_scene(2, false)
         .LiveLead => s.live_scene(2, true)
@@ -726,7 +852,7 @@ pub fn State.step_done(s: State) -> bool {
         .StopTake => !s.playing
         .AddDrums | .AddBass | .AddBells => s.track_of(instrument_of(task)) is .Some(_)
         .OpenNotes => s.page == .Notes && s.drums()
-        .Kick | .ClapAndHat | .BassLine | .Melody | .LayDrums | .LayBass | .LayBells | .Hats | .Fill | .PlaceFill => {
+        .Kick | .ClapAndHat | .BassLine | .Melody | .LayDrums | .LayBass | .LayBells | .Hats | .Fill | .PlaceFill | .Stutter | .PlaceBeat => {
             let (got, all) = s.lesson_count()
             got == all
         }
@@ -758,19 +884,21 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     if s.step_done() { return .None }
     if s.lesson is .Some(l) && l.course == .Performance { return s.live_detour(task) }
     if s.lesson is .Some(l) && l.course == .Shaping { return s.shape_detour(task) }
+    if s.lesson is .Some(l) && l.course == .Slicing { return s.slicing_detour(task) }
+    if s.lesson is .Some(l) && l.course == .Macros { return s.macros_detour(task) }
     if task == .Swing {
-        if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see Swing.")) }
+        if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see ${SWING_NAME}.")) }
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
-        return if !s.playing { .Some((.TogglePlay, "Press Play to hear the swing as you add it.")) } else { .None }
+        return if !s.playing { .Some((.TogglePlay, "Press ${PLAY} to hear the swing as you add it.")) } else { .None }
     }
     if s.arranging() {
-        if s.page != .Arrange { return .Some((.Show(.Arrange), "This is done on the timeline. Press Arrange.")) }
-        if task == .CopyAgain && s.song.length() < 2 * LOOP_BARS { return .Some((.LastStep, "The first copy is missing. Press Back to make it.")) }
+        if s.page != .Arrange { return .Some((.Show(.Arrange), "This is done on the timeline. Press ${ARRANGE}.")) }
+        if task == .CopyAgain && s.song.length() < 2 * LOOP_BARS { return .Some((.LastStep, "The first copy is missing. Press ${BACK} to make it.")) }
         if task == .HearArrangement {
-            if s.section() is .Some((from, to)) { return .Some((.Command(22), "${bars_name(from, to)} would loop. Press Clear, below the tracks, to hear the whole song.")) }
-            if !s.follow { return .Some((.Follow(true), "Press Song to hear the timeline.")) }
+            if s.section() is .Some((from, to)) { return .Some((.Command(22), "${bars_name(from, to)} would loop. Press ${CLEAR}, below the tracks, to hear the whole song.")) }
+            if !s.follow { return .Some((.Follow(true), "Press ${SONG} to hear the timeline.")) }
         } else if !clears_of(task).is_empty() && s.song.length() < ARRANGED_BARS {
-            return .Some((.LastStep, "The song is shorter than sixteen bars. Press Back to copy the loop again."))
+            return .Some((.LastStep, "The song is shorter than sixteen bars. Press ${BACK} to copy the loop again."))
         }
         return .None
     }
@@ -780,47 +908,47 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     let name = engine.INSTRUMENT_NAMES[kind].clone()
     let .Some(t) = s.track_of(kind) else {
         let next: Msg = if s.picking == .Some(.NewTrack) { .Choose(kind) } else { .Ask(.NewTrack) }
-        return .Some((next, "The $name track isn't there. Press Add track, then $name, or press Undo."))
+        return .Some((next, "The $name track isn't there. Press ${ADD_TRACK}, then $name, or press ${UNDO}."))
     }
     if bars_of(task).1 > 0 && task != .PlaceFill {
-        return if s.page != .Arrange { .Some((.Show(.Arrange), "This is done on the timeline. Press Arrange.")) } else { .None }
+        return if s.page != .Arrange { .Some((.Show(.Arrange), "This is done on the timeline. Press ${ARRANGE}.")) } else { .None }
     }
     if task == .Balance || task == .Spread || task == .SendReverb {
-        if s.page != .Mixer { return .Some((.Show(.Mixer), "Press Mixer to see the Strings channel.")) }
-        if !s.follow { return .Some((.Follow(true), "Press Song to hear the arrangement.")) }
-        if !s.playing { return .Some((.TogglePlay, "Press Play to hear the adjustments as you make them.")) }
+        if s.page != .Mixer { return .Some((.Show(.Mixer), "Press ${MIXER} to see the ${STRINGS_NAME} channel.")) }
+        if !s.follow { return .Some((.Follow(true), "Press ${SONG} to hear the arrangement.")) }
+        if !s.playing { return .Some((.TogglePlay, "Press ${PLAY} to hear the adjustments as you make them.")) }
         return .None
     }
     if task == .OpenLane || task == .FadeStart || task == .FadeEnd {
-        if s.page != .Automate { return .Some((.Show(.Automate), "Press Automate to see the lane.")) }
+        if s.page != .Automate { return .Some((.Show(.Automate), "Press ${AUTOMATE} to see the lane.")) }
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Mix controls.")) }
     }
     if s.track != t { return .Some((.Track(t), "Another track is selected. Press $name in the track list.")) }
     if task == .Darken || task == .Swell || task == .Ring {
-        if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Strings card.")) }
-        if !s.playing { return .Some((.TogglePlay, "Press Play to hear the sound change as you shape it.")) }
+        if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the ${STRINGS_NAME} card.")) }
+        if !s.playing { return .Some((.TogglePlay, "Press ${PLAY} to hear the sound change as you shape it.")) }
         return .None
     }
     if task == .PlaceFill {
         if s.pattern[t] != 1 { return .Some((.Pattern(1), "The fill is in pattern 2. Press 2 to choose it.")) }
-        return if s.page != .Arrange { .Some((.Show(.Arrange), "Press Arrange to see the timeline.")) } else { .None }
+        return if s.page != .Arrange { .Some((.Show(.Arrange), "Press ${ARRANGE} to see the timeline.")) } else { .None }
     }
     if task == .FadeStart || task == .FadeEnd {
         let level = engine.param(t, 0, 0)
-        if s.lane() != level { return .Some((.KnobDown(level), "Click Level on the Mix card to return to the strings’ level lane.")) }
+        if s.lane() != level { return .Some((.KnobDown(level), "Click ${LEVEL_NAME} on the Mix card to return to the strings’ level lane.")) }
         if s.lane_left > 0 { return .Some((.NextSpan, "Scroll the lane back to bar one, or cycle the displayed span to Show all.")) }
     }
     if kind == engine.AUDIO {
-        if s.page != .Notes { return .Some((.Show(.Notes), "Press Audio to see the input and waveform.")) }
-        if task == .HearTake && !s.has_take() { return .Some((.LastStep, "There is no take yet. Press Back to record one.")) }
+        if s.page != .Notes { return .Some((.Show(.Notes), "Press ${AUDIO_PAGE} to see the input and waveform.")) }
+        if task == .HearTake && !s.has_take() { return .Some((.LastStep, "There is no take yet. Press ${BACK} to record one.")) }
     }
     if notes_of(task).is_empty() && task != .SoftHats { return .None }
-    if s.page != .Notes { return .Some((.Show(.Notes), "The notes are on another page. Press Notes.")) }
+    if s.page != .Notes { return .Some((.Show(.Notes), "The notes are on another page. Press ${NOTES}.")) }
     let want = pattern_of(task)
     if s.pattern[t] != want {
         return .Some((.Pattern(want), if want == 0 { "This is pattern ${s.pattern[t] + 1}. Press 1, at the top, to go back to the one you started." } else { "Press ${want + 1}, at the top. The start of the fill is there already." }))
     }
-    if task == .Fill && s.follow { return .Some((.Follow(false), "Song is playing the timeline. Press Pattern to hear the fill as you write it.")) }
+    if task == .Fill && s.follow { return .Some((.Follow(false), "${SONG} is playing the timeline. Press ${PATTERN} to hear the fill as you write it.")) }
     if task == .SoftHats && s.pans { return .Some((.TogglePans, "The lane below shows Pan. Press Pan to switch it to Velocity.")) }
     .None
 }
@@ -831,20 +959,22 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
     let .Some(task) = s.task() else { return .None }
     if s.ruler_aim() == .Some((0, 1)) { return .Some("Playback would start at bar ${s.cue + 1}. Click bar number 1 first.") }
     for (kind, from, to) in clears_of(task) {
-        let .Some(t) = s.track_of(kind) else { return .Some("The ${engine.INSTRUMENT_NAMES[kind]} track isn't there. Press Undo to bring it back.") }
+        let .Some(t) = s.track_of(kind) else { return .Some("The ${engine.INSTRUMENT_NAMES[kind]} track isn't there. Press ${UNDO} to bring it back.") }
         if s.pattern[t] != 0 { return .Some("Pattern ${s.pattern[t] + 1} is chosen for ${engine.INSTRUMENT_NAMES[kind]}, so a drag writes it instead of clearing. Choose pattern 1.") }
     }
-    if (task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if s.slicing_warning(task) is .Some(why) { return .Some(why.clone()) }
+    if s.macros_warning(task) is .Some(why) { return .Some(why.clone()) }
+    if (task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
-    if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press Pattern.") }
+    if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press ${PATTERN}.") }
     if task == .SoftHats && s.gesture == .None {
         let (soft, loud) = s.soft_hats()
-        if s.hats().len() < 12 { return .Some("Some hats are missing. Press Back to fill in the Hat row.") }
+        if s.hats().len() < 12 { return .Some("Some hats are missing. Press ${BACK} to fill in the Hat row.") }
         if !loud { return .Some("The kick or clap got quieter too. Press Cmd-Z, then select only the hats.") }
         if soft > 0 { return .Some("Only some of the hats changed. Select the whole row, then drag one bar to move them together.") }
     }
-    if (task == .Listen || task == .HearFill) && s.playing && !s.follow { return .Some("That is the patterns repeating, not the timeline. Press Song.") }
+    if (task == .Listen || task == .HearFill) && s.playing && !s.follow { return .Some("That is the patterns repeating, not the timeline. Press ${SONG}.") }
     if task == .SaveIt && s.dirty && s.status.starts_with("Couldn't") { return .Some("${s.status}. Check that there is room on the disk, and that you may write to that folder.") }
     if s.track_of(instrument_of(task)) is .Some(t) {
         for n in notes_of(task) {
@@ -866,6 +996,12 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
+        .MacroIntro | .MacroFinish => .Some(.NextStep)
+        .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => s.macros_aim(task)
+        .SliceIntro | .SliceFinish => .Some(.NextStep)
+        .CutLoop => .Some(.Slice)
+        .TrySlice => if s.playing { .Some(.TogglePlay) } else { .None }
+        .NewTempo => .Some(.TempoDown)
         .OpenLive => .Some(.Show(.Live))
         .LiveBeat | .LiveReturn => .Some(.Fire { t: engine.MASTER, v: 2 })
         .LiveLead => .Some(.Fire { t: 3, v: 3 })
@@ -992,10 +1128,15 @@ pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
         let .Some(msg) = s.lesson_aim() else { break }
         if msg == .NextStep { return }
         update(mut s, msg, mut cmds)
-        if msg is .KnobDown(_) {
-            update(mut s, .DragTo(-30.0), mut cmds)
+        if msg is .KnobDown(p) {
+            update(mut s, .DragTo(s.lesson_drag(p)), mut cmds)
             update(mut s, .Release, mut cmds)
         }
+    }
+    if s.erase_box() is .Some((row, _, from)) {
+        update(mut s, .RollDown { tick: from + engine.STEP, row, grab: 10, how: .Erase }, mut cmds)
+        update(mut s, .RollMove { tick: from + 3 * engine.STEP, row: row + 1 }, mut cmds)
+        update(mut s, .Release, mut cmds)
     }
     for n in s.notes_left() {
         let row = s.row_of(n)

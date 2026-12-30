@@ -10,6 +10,8 @@ const TAKES: u64 = 128
 const TAKEN: u64 = 1024
 /// A region that isn't playing.
 const NEVER: i64 = -4611686018427387904
+/// When a region that nothing cuts off is cut off.
+const FOREVER: i64 = 4611686018427387904
 /// Regions fading out after a jump or an edit.
 const TAILS: u64 = 64
 /// Besides the strips, what a stem can be: what comes back from the shared Delay and Reverb, or everything
@@ -83,20 +85,47 @@ struct Skip { at: u64, pitch: u64, clock: u64 }
 
 /// A region that was cut off, as it was, fading out.
 @derive(Copy)
-struct Tail { what: Region, begun: i64, rise: i64, fall: i64 }
+struct Tail { what: Region, begun: i64, rise: i64, fall: i64, place: f64, speed: f64 }
+
+/// Turns frames into straight ticks, from the step that is playing on. Straight ticks are those of `Engine.clock`
+/// as they would go by without swing, which clips that follow the tempo run on: swing would speed up and slow
+/// down every other sixteenth of them. They agree with the swung ones at the start of every other sixteenth.
+@derive(Copy)
+struct Line {
+    /// Where the step starts, in frames from the start of this block, and the straight tick there.
+    from: f64 = 0.0
+    tick: f64 = 0.0
+    /// Ticks in a frame, up to `corner` frames in, and after that.
+    first: f64 = 0.0
+    corner: f64 = 0.0
+    then: f64 = 0.0
+}
+
+@budget(max_heap_allocs: 0)
+priv fn Line.at(l: Line, frame: f64) -> f64 {
+    let x = frame - l.from
+    l.tick + if x <= l.corner { x * l.first } else { l.corner * l.first + (x - l.corner) * l.then }
+}
+
+/// Ticks in a frame, there.
+@budget(max_heap_allocs: 0)
+priv fn Line.pace(l: Line, frame: f64) -> f64 { if frame - l.from < l.corner { l.first } else { l.then } }
+
+/// A sound, and where its hits are, once `Lanes.listen` has been there.
+struct Sound { samples: Vec<f32>, hits: Vec<u64>, heard: bool = false }
 
 /// The lanes, one per strip, and the sounds they play. Each sits behind its own lock, which is only ever contended if two
 /// threads ask for the same lane. The `Vec` holds exactly one lane: locking moves the value in and
 /// out, and this keeps that to three words.
 ///
 /// A sound is put in place once and never changes, so its lock is held for no longer than a block
-/// takes, or a move of three words. Only the window puts them there, before anything plays them.
+/// takes, or a move of a few words. Only the window puts them there, before anything plays them.
 ///
 /// Devices come from the window too, through `spares`, and go back to it through `spent`, because
 /// making and freeing them would hold up the engine thread.
 pub struct Lanes {
     priv all: Vec<std.sync.Mutex<Vec<Lane>>>
-    priv sounds: Vec<std.sync.Mutex<Vec<f32>>>
+    priv sounds: Vec<std.sync.Mutex<Sound>>
     priv spares: std.sync.Mutex<Vec<Unit>>
     priv spent: std.sync.Mutex<Vec<Unit>>
 }
@@ -108,11 +137,8 @@ pub fn Lanes.new(p: Project) -> Lanes {
         one.push(Lane.new(s, p))
         all.push_linear(std.sync.Mutex.new(move one))
     }
-    let sounds: Vec<std.sync.Mutex<Vec<f32>>> = Vec.new_linear()
-    for _ in 0..SOUNDS {
-        let none: Vec<f32> = []
-        sounds.push_linear(std.sync.Mutex.new(move none))
-    }
+    let sounds: Vec<std.sync.Mutex<Sound>> = Vec.new_linear()
+    for _ in 0..SOUNDS { sounds.push_linear(std.sync.Mutex.new(Sound { samples: [], hits: [] })) }
     let spares: Vec<Unit> = Vec.with_capacity(SPARES)
     let spent: Vec<Unit> = Vec.with_capacity(SPENT)
     Lanes { all: move all, sounds: move sounds, spares: std.sync.Mutex.new(move spares), spent: std.sync.Mutex.new(move spent) }
@@ -156,7 +182,26 @@ priv fn Lanes.place(x: Lanes, strip: u64, slot: u64, kind: u64) {
 
 /// Hands over sound `i`, as interleaved stereo at 48 kHz. Safe from any thread at any time.
 pub fn Lanes.put(x: Lanes, i: u64, move samples: Vec<f32>) {
-    x.sounds[i].with { mut s => std.mem.swap(mut s, mut samples) }
+    x.sounds[i].with { mut s =>
+        std.mem.swap(mut s.samples, mut samples)
+        s.heard = false
+    }
+}
+
+/// Finds the hits in every sound that a clip of `p` stretches, unless they are known. It has to be done before the
+/// engine gets such a clip, or a tempo that makes one of it. Not for the engine's thread: a minute of sound takes a good part of a second.
+pub fn Lanes.listen(x: Lanes, p: Project) {
+    for r in p.regions {
+        if !p.stretches(r) { continue }
+        let heard = x.sounds[r.sound].with { mut s => s.heard }
+        if heard { continue }
+        // From a copy, because the engine may be playing the sound.
+        let hits = stretch_hits(x.copy_sound(r.sound))
+        x.sounds[r.sound].with { mut s =>
+            std.mem.swap(mut s.hits, mut hits)
+            s.heard = true
+        }
+    }
 }
 
 /// Copies sound `i`, a second at a time, so the engine never waits long for its lock.
@@ -165,8 +210,8 @@ pub fn Lanes.copy_sound(x: Lanes, i: u64) -> Vec<f32> {
     while true {
         let from = out.len()
         let all = x.sounds[i].with { mut s =>
-            out.append_copy(s.slice(from, std.num.min(from + 96000, s.len())))
-            s.len()
+            out.append_copy(s.samples.slice(from, std.num.min(from + 96000, s.samples.len())))
+            s.samples.len()
         }
         if out.len() >= all { break }
     }
@@ -187,11 +232,17 @@ pub fn render_lane(lanes: Lanes, track: u64, frames: u64) {
         l[0].clear(frames)
         for i in 0..l[0].voices.len() {
             let v = l[0].voices[i]
-            lanes.sounds[v.what.sound].with { mut s => v.play(s, mut l[0].out, frames) }
+            if !v.what.follows() { lanes.sounds[v.what.sound].with { mut s => v.play(s.samples, mut l[0].out, frames) } }
+        }
+        l[0].join(frames)
+        for k in 0..l[0].streams.len() {
+            if !l[0].streams[k].used { continue }
+            lanes.sounds[l[0].streams[k].sound].with { mut s => l[0].flow(k, s.samples, s.hits, frames) }
+            l[0].shape(k, frames)
         }
         l[0].voices.clear()
         if l[0].samples() {
-            lanes.sounds[l[0].sample - 1].with { mut s => l[0].render(s, frames) }
+            lanes.sounds[l[0].sample - 1].with { mut s => l[0].render(s.samples, frames) }
         } else {
             l[0].render([], frames)
         }
@@ -284,6 +335,14 @@ pub struct Engine {
     /// Set when it starts, so that a change of tempo leaves what is sounding alone.
     priv begun: Vec<i64>
     priv entered: Vec<i64>
+    /// Per region: the straight tick it started on. Those that follow the tempo go by this instead of `begun`, so
+    /// that they stay on the beat whatever the tempo does. And whether too many others follow for it to be heard.
+    priv origin: Vec<f64>
+    priv shut: Vec<bool>
+    /// The straight tick at the start of this block, where this bar began, and what follows.
+    priv block_tick: f64 = 0.0
+    priv bar_tick: f64 = 0.0
+    priv line: Line = Line {}
     priv tails: Vec<Tail>
     priv voices: Vec<Voice>
     /// Audio is being recorded, past the count-in. Its first frame in this block, or -1.
@@ -349,6 +408,8 @@ pub fn Engine.new(project: Project) -> Engine {
         focus: project.first_track()
         begun: Vec.filled(REGIONS, NEVER)
         entered: Vec.filled(REGIONS, 0)
+        origin: Vec.filled(REGIONS, 0.0)
+        shut: Vec.filled(REGIONS, false)
         tails: Vec.with_capacity(TAILS)
         voices: Vec.with_capacity(EVENTS)
         space: (-1.0, -1.0)
@@ -390,6 +451,7 @@ priv fn Engine.spot_at(e: Engine, when: f64) -> f64 { e.row_at(MASTER, when) }
 @budget(max_heap_allocs: 0)
 priv fn Engine.rewind(mut e: Engine, count_in: u64) {
     e.clock = 0
+    e.line = Line {}
     e.begin = count_in
     e.step_at = 0.0
     e.beats = 0.0
@@ -493,7 +555,7 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             // What was sounding fades out as the new version fades in.
             e.cut_region(r, e.now)
             e.project.apply(c)
-            if part == .At { e.locate(r) }
+            if part == .At { e.locate(r) } else if part == .Tempo || part == .Follow { e.anchor(r) }
             e.entered[r] = e.now
         }
         _ => e.project.apply(c)
@@ -528,8 +590,24 @@ priv fn Engine.plays(e: Engine, r: Region) -> bool {
 priv fn Engine.cut_region(mut e: Engine, i: u64, frame: i64) {
     let r = e.project.regions[i]
     let x = frame - e.begun[i]
-    if e.begun[i] == NEVER || x <= 0 || x >= (r.len + EDGE).to_i64() || e.entered[i] >= frame || !e.plays(r) { return }
-    if e.tails.len() < TAILS { e.tails.push(Tail { what: r, begun: e.begun[i], rise: e.entered[i] - e.begun[i], fall: x }) }
+    if e.begun[i] == NEVER || x <= 0 || e.entered[i] >= frame || !e.plays(r) { return }
+    if !r.follows() {
+        if x < (r.len + EDGE).to_i64() { e.leave(i, x, 0.0, 1.0) }
+        return
+    }
+    if e.shut[i] { return }
+    // It fades from `frame` on, but its stream has to go on from the start of the block.
+    let into = (frame - e.now).to_f64()
+    let (from, pace) = if into > 0.0 { (e.block_tick, (e.line.at(into) - e.block_tick) / into) } else { (e.line.at(0.0), e.line.pace(0.0)) }
+    let speed = own_speed(pace * r.tick_frames())
+    let place = (from - e.origin[i]) * r.tick_frames()
+    if place + into * speed < r.len.to_f64() + edge_at(speed) { e.leave(i, x, place, speed) }
+}
+
+/// Lets region `i` fade out from `fall` frames after it began.
+@budget(max_heap_allocs: 0)
+priv fn Engine.leave(mut e: Engine, i: u64, fall: i64, place: f64, speed: f64) {
+    if e.tails.len() < TAILS { e.tails.push(Tail { what: e.project.regions[i], begun: e.begun[i], rise: e.entered[i] - e.begun[i], fall, place, speed }) }
 }
 
 @budget(max_heap_allocs: 0)
@@ -551,6 +629,46 @@ priv fn Engine.locate(mut e: Engine, i: u64) {
     let swing = e.eff[param(MASTER, 0, 1)]
     let gap = e.project.frame_with(swing, source) - e.project.frame_with(swing, at)
     e.begun[i] = e.bar_frame - std.f64.floor(gap + 0.5).to_i64()
+    e.shut[i] = false
+    e.anchor(i)
+}
+
+/// Works out the straight tick that region `i` would have started on, if it started before this bar.
+@budget(max_heap_allocs: 0)
+priv fn Engine.anchor(mut e: Engine, i: u64) {
+    let r = e.project.regions[i]
+    let source = e.source[r.track]
+    if e.begun[i] == NEVER || source < 0.0 { return }
+    // One that starts in this bar has it from `tick`, unless it was just moved to where it is.
+    let gap = source - e.project.tick_with(0.0, e.project.frame_with(e.eff[param(MASTER, 0, 1)], r.at.to_f64()))
+    if r.at.to_f64() >= source && e.origin[i] >= e.bar_tick && (e.origin[i] - e.bar_tick + gap).abs() < 1.0 { return }
+    // On a whole frame of the sound, so that at its own tempo it plays its exact samples.
+    if r.follows() { gap = std.f64.floor(gap * r.tick_frames() + 0.5) / r.tick_frames() }
+    e.origin[i] = e.bar_tick - gap
+}
+
+/// Lays the straight line through the step that starts `when` frames into this block.
+@budget(max_heap_allocs: 0)
+priv fn Engine.lay_line(mut e: Engine, when: f64) {
+    let tick = e.clock.to_f64()
+    let step = STEP.to_f64()
+    if e.clock / STEP % 2 == 1 {
+        // Ends where the pair does, also if the tempo or the swing has changed since the pair began.
+        let from = e.line.at(when)
+        let pace = (tick + step - from) / e.step_len
+        e.line = Line { from: when, tick: from, first: pace, corner: 0.0, then: pace }
+        return
+    }
+    let a = pace_of(e.project.tempo)
+    let b = a
+    let spot = if e.project.tempo_moves() { e.spot_at(tick) } else { -1.0 }
+    if spot >= 0.0 {
+        let i = std.num.min(spot.to_u64() / STEP, SONG_STEPS - 1)
+        let pair = if e.clock >= e.begin { e.project.pair(0.0, i / 2) } else { (e.project.paces[i], e.project.paces[i]) }
+        a = pair.0
+        b = pair.1
+    }
+    e.line = Line { from: when, tick, first: step / a, corner: a, then: step / b }
 }
 
 @budget(max_heap_allocs: 0)
@@ -932,6 +1050,7 @@ priv fn Engine.start_bar(mut e: Engine, at: u64) {
     e.bar_clock = e.clock
     e.bar = e.next_bar
     e.bar_frame = e.now + at.to_i64()
+    e.bar_tick = e.line.at(at.to_f64())
     let jumped = e.bar_spot < 0.0 || e.bar_spot != e.was_spot + BAR.to_f64()
     // A pad can jump while another row continues through a long region.
     for i in 0..REGIONS {
@@ -1002,6 +1121,8 @@ priv fn Engine.tick(mut e: Engine, at: u64) {
             if r.len > 0 && start >= 0.0 && r.at == start.to_u64() + pos {
                 e.begun[i] = e.now + at.to_i64()
                 e.entered[i] = e.begun[i]
+                e.origin[i] = e.line.at(at.to_f64())
+                e.shut[i] = false
                 // A clip is the nearest thing an audio track has to a note.
                 if e.plays(e.project.regions[i]) { e.strike(e.project.regions[i].track) }
             }
@@ -1096,22 +1217,51 @@ priv fn Engine.control(mut e: Engine, frames: u64) {
     }
 }
 
+/// Rounding mustn't keep a clip off the whole frame that it is on.
+@budget(max_heap_allocs: 0)
+priv fn whole(place: f64) -> f64 {
+    let near = std.f64.round(place)
+    if (place - near).abs() < 0.00001 { near } else { place }
+}
+
 /// Gathers the regions that sound in this block, and the ones fading out.
 @budget(max_heap_allocs: 0)
 priv fn Engine.gather(mut e: Engine, frames: u64) {
+    let passed = e.line.at(frames.to_f64()) - e.block_tick
+    let following: [u64; 32] = [0; 32]
     for i in 0..REGIONS {
         let r = e.project.regions[i]
         if r.len == 0 || e.begun[i] == NEVER || !e.plays(r) { continue }
         let local = e.now - e.begun[i]
-        if local >= (r.len + EDGE).to_i64() || e.voices.len() == EVENTS { continue }
-        e.voices.push(Voice { what: r, local, rise: e.entered[i] - e.begun[i], fall: SOUND_FRAMES.to_i64() * 2 })
+        if e.voices.len() == EVENTS { continue }
+        if !r.follows() {
+            if local < (r.len + EDGE).to_i64() { e.voices.push(Voice { what: r, local, rise: e.entered[i] - e.begun[i], fall: FOREVER }) }
+            continue
+        }
+        let speed = own_speed(passed / frames.to_f64() * r.tick_frames())
+        let place = whole((e.block_tick - e.origin[i]) * r.tick_frames())
+        if place >= r.len.to_f64() + edge_at(speed) { continue }
+        if following[r.track] == FOLLOWING {
+            if !e.shut[i] && local > 0 && e.entered[i] < e.now { e.leave(i, local, place, speed) }
+            e.shut[i] = true
+            continue
+        }
+        following[r.track] += 1
+        if e.shut[i] {
+            e.shut[i] = false
+            e.entered[i] = std.num.max(e.now, e.begun[i])
+        }
+        // Only at the start of a bar does one come in partway through a block and through its sound.
+        let enter = if e.begun[i] >= e.now { 0.0 } else { whole((e.bar_tick - e.origin[i]) * r.tick_frames()) }
+        e.voices.push(Voice { what: r, local, rise: e.entered[i] - e.begun[i], fall: FOREVER, place, enter, speed })
     }
     let kept: u64 = 0
     for i in 0..e.tails.len() {
         let x = e.tails[i]
         let local = e.now - x.begun
-        if e.voices.len() < EVENTS { e.voices.push(Voice { what: x.what, local, rise: x.rise, fall: x.fall }) }
+        if e.voices.len() < EVENTS { e.voices.push(Voice { what: x.what, local, rise: x.rise, fall: x.fall, place: x.place, enter: x.place, speed: x.speed }) }
         if local + frames.to_i64() < x.fall + EDGE.to_i64() {
+            x.place += frames.to_f64() * x.speed
             e.tails[kept] = x
             kept += 1
         }
@@ -1126,6 +1276,7 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
     let passed = e.block_beats
     e.control(frames)
     e.block_beats = frames.to_f64() * e.tempo.to_f64() / (60.0 * SR.to_f64())
+    e.block_tick = e.line.at(0.0)
     if e.playing {
         while true {
             let k = e.clock % STEP
@@ -1133,6 +1284,7 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
             let when = e.step_at + e.step_len * k.to_f64() / STEP.to_f64()
             let at = std.num.max(std.f64.ceil(when), 0.0).to_u64()
             if at >= frames { break }
+            if k == 0 { e.lay_line(when) }
             e.tick(at)
             e.clock += 1
             if k == STEP - 1 { e.step_at += e.step_len }
@@ -1141,6 +1293,7 @@ pub fn Engine.prepare(mut e: Engine, lanes: Lanes, frames: u64) {
     }
     e.move_inners(passed)
     e.gather(frames)
+    e.line.from -= frames.to_f64()
     e.now += frames.to_i64()
     lanes.spent.with { mut done => for s in 0..STRIPS { lanes.all[s].with { mut l => for i in 0..SLOTS - 1 { l[0].rack[i].settle(mut done) } } } }
     // Before any of them renders, so that it doesn't matter which does first.
@@ -1424,7 +1577,7 @@ priv fn only(move got: Option<Vec<audio.Buffer>>) -> Option<audio.Buffer> {
 /// `roll`, with threads to help.
 priv fn roll_with(crew: Crew, project: Project, parts: Vec<u64>, lanes: Lanes, slice: u64, more: (u64, u64) -> bool) -> Option<Vec<audio.Buffer>> needs { std.tasks.Tasks } {
     scope {
-        // `CREW` of them. Blood 0.0.25 still refuses to build `more` below if these are forked in a loop, though `blood check` passes.
+        // `CREW` of them. Blood 0.0.26 still refuses to build `more` below if these are forked in a loop, though `blood check` passes.
         let a = fork { crew.help(lanes) }
         let b = fork { crew.help(lanes) }
         let c = fork { crew.help(lanes) }
@@ -1440,6 +1593,7 @@ priv fn roll_with(crew: Crew, project: Project, parts: Vec<u64>, lanes: Lanes, s
 priv fn lanes_with(project: Project, move sounds: Vec<Vec<f32>>) -> Lanes {
     let lanes = Lanes.new(project)
     for i in 0..sounds.len() { lanes.put(i, std.mem.take(mut sounds[i])) }
+    lanes.listen(project)
     lanes
 }
 

@@ -88,7 +88,7 @@ test "Quick Help keyboard and pointer hits across the workstation" {
         help_input(mut w, mut window, .Key { key: .Char { ch: '2' }, mods: cmd })
         for _ in 0..6u64 { help_input(mut w, mut window, .Key { key: .Down, mods: cmd }) }
         assert window.state.tape()
-        assert check_point(mut w, mut window.state, mid.child("editor").child("tools").child("hear"), "Hear input")
+        assert check_point(mut w, mut window.state, mid.child("editor").child("inputs").child("hear"), "Hear input")
         assert check_point(mut w, mut window.state, root.child("path").child("add"), "Add effect")
         help_input(mut w, mut window, .Key { key: .Char { ch: 't' }, mods: cmd })
         assert check_point(mut w, mut window.state, root.child("pick").child("kinds").child("cancel"), "Close")
@@ -162,7 +162,11 @@ test "Quick Help fits below the rack and gives notices priority even in a lesson
         }
         if i == 3 {
             let duplicate = root.child("middle").child("editor").child("section").child("duplicate")
-            assert check_point(mut w, mut s, duplicate, "Duplicate")
+            assert check_point(mut w, mut s, duplicate, "/   ${DUPLICATE} ")
+            // The lesson that sends players here has to call the button what it says.
+            assert scene_text(w, duplicate) == DUPLICATE
+            let (_, press, _) = words_of(.CopyLoop)
+            assert press.contains("Press ${DUPLICATE},")
         }
         let .Some(rack) = w.rect_of(root.child("rack")) else { assert false; return }
         let .Some(box) = w.rect_of(foot) else { assert false; return }
@@ -520,5 +524,237 @@ test "Quick Help says what each effect is for before it is added" {
             assert seen == engine.EFFECT_NAMES.len() - 1 || (seen == 0 && effects > 1)
         }
         assert packed
+    }
+}
+
+/// How many letters fit beside the panel's buttons, measured in a picture. The tests' own font is wider than the real one.
+priv const HINT_ROOM: u64 = 138
+
+/// Tabs through everything in the window, and returns what is wrong with the help for any of it: no name, a name that
+/// no feature in `FEATURES` has, or words that don't fit on their line. Every control should pass, so there are no
+/// exceptions. It returns text because a test can't print, and a failed `==` shows it.
+priv fn walk(view: str, mut s: State) -> str {
+    s.quick_help = true
+    s.help_target = HelpTarget {}
+    let w = ui.Scene.open<Msg>(4096, WIN_W, window_h(s))
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let wrong = ""
+    let seen: Vec<ui.Id> = []
+    while true {
+        let _ = help_after(mut w, mut s, .Key { key: .Tab })
+        let at = w.focused()
+        if at.is_none() || seen.contains(at) { break }
+        seen.push(at)
+        let title = panel_text(w, "title")
+        let lead = "Quick Help   /   "
+        let name = if title.starts_with(lead) { title[lead.len()..title.len()].clone() } else { "" }
+        // A knob has more after its name, and so does a hint with a lesson.
+        let end = name.find("      ") ?? name.len()
+        name = name[0..end].clone()
+        // As in `lesson_about`: the same button records a keyboard.
+        if name == "Record" && !s.tape() { name = "Record notes" }
+        let what = if name.is_empty() { "no name" } else if feature_of(name) is .None { "$name is not in FEATURES" } else if panel_text(w, "detail").len() > HINT_ROOM { "too long" } else { "" }
+        if !what.is_empty() { wrong = "$wrong$view, ${w.a11y.speak(at)}: $what. ${panel_copy(w)}\n" }
+    }
+    // Something must have taken the focus, or this checked nothing.
+    if seen.len() < 20 { wrong = "$wrong$view: only ${seen.len()} stops\n" }
+    wrong
+}
+
+priv fn walk_fresh(view: str, move s: State) -> str { walk(view, mut s) }
+
+/// The demo song with track `track` selected, on `page`.
+priv fn on_page(page: Page, track: u64) -> State {
+    let s = State.new(engine.Project.demo(), "walk.osso")
+    s.track = track
+    show_notes(mut s)
+    s.page = page
+    s
+}
+
+/// An audio track with a clip, which is chosen.
+priv fn with_clip(page: Page) -> State {
+    let s = on_page(page, 1)
+    for c in s.song.add_track(6, engine.AUDIO) { s.song.apply(c) }
+    s.song.sounds.push("Take.wav")
+    s.waves.push(Wave.of(Vec.filled<f32>(96000, 0.2)))
+    for c in s.song.reshape(0, engine.Region { track: 6, at: 0, len: 48000 }) { s.song.apply(c) }
+    s.track = 6
+    s.clip = .Some(0)
+    s
+}
+
+/// Six effects on the bass: two in a group, and two side by side.
+priv fn with_effects() -> State {
+    let s = on_page(.Arrange, 1)
+    for (slot, kind) in [(2u64, 1u64), (3, 2), (4, 3), (5, 4), (6, 5)] { for c in s.song.install(1, slot, kind) { s.song.apply(c) } }
+    for c in s.song.group_back(1, 3) { s.song.apply(c) }
+    for (slot, v) in [(4u64, 1u64), (5, 2)] { s.song.apply(.Branch { strip: 1, slot, v }) }
+    s
+}
+
+test "Tab finds help on every control of Arrange and the ruler's section" {
+    assert walk_fresh("Arrange", on_page(.Arrange, 1)) == ""
+    let s = on_page(.Arrange, 1)
+    s.cycle_start = 2
+    s.cycle_end = 4
+    assert s.section() is .Some(_)
+    assert walk("A section", mut s) == ""
+    assert walk_fresh("Master", on_page(.Arrange, engine.MASTER)) == ""
+    assert walk_fresh("A bus", on_page(.Arrange, engine.BUS)) == ""
+    assert walk_fresh("An empty song", State.new(engine.Project.empty(), "walk.osso")) == ""
+}
+
+test "Tab finds help on every control of Notes" {
+    assert walk_fresh("Notes", on_page(.Notes, 1)) == ""
+    assert walk_fresh("Drums", on_page(.Notes, 0)) == ""
+    let s = on_page(.Notes, 1)
+    s.pans = true
+    s.song.apply(.Length { at: s.slot(), bars: 2 })
+    assert walk("Pans", mut s) == ""
+}
+
+test "Tab finds help on every control of Automate" {
+    let s = on_page(.Automate, 1)
+    assert walk("Automate", mut s) == ""
+    s.song.apply(.Point { p: s.lane(), at: 0, v: 40000 })
+    assert walk("A lane with a point", mut s) == ""
+    assert walk_fresh("Audio's automation", with_clip(.Automate)) == ""
+}
+
+test "Tab finds help on every control of the Mixer, with more tracks than fit" {
+    let s = on_page(.Mixer, 1)
+    assert walk("Mixer", mut s) == ""
+    for t in 6..engine.TRACKS { for c in s.song.add_track(t, 3) { s.song.apply(c) } }
+    assert s.rows_text() is .Some(_)
+    assert walk("A full Mixer", mut s) == ""
+}
+
+test "Tab finds help on every control of Live" {
+    let s = on_page(.Live, 1)
+    assert walk("Live", mut s) == ""
+    s.capturing = true
+    assert walk("A capture", mut s) == ""
+}
+
+test "Tab finds help on every control of an audio track" {
+    assert walk_fresh("Audio", with_clip(.Notes)) == ""
+    assert walk_fresh("Audio in Arrange", with_clip(.Arrange)) == ""
+    let s = with_clip(.Notes)
+    for c in s.song.reshape(0, s.song.following(s.song.regions[0], 96000)) { s.song.apply(c) }
+    assert walk("A clip that follows", mut s) == ""
+}
+
+test "Tab finds help on every control of a sampler, whole and sliced" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = with_loop()
+        s.page = .Notes
+        assert walk("A sampler", mut s) == ""
+        send_all(mut s, [.Slice])
+        s.notice = ""
+        assert s.sliced() && s.shows_slices()
+        assert walk("Slices", mut s) == ""
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Tab finds help on every control of a rack, its groups, macros and modulators" {
+    let s = with_effects()
+    assert walk("Effects", mut s) == ""
+    s.rack_left = 4
+    assert walk("Later effects", mut s) == ""
+    s.rack_left = 2
+    s.macros = .Some(1)
+    assert walk("Macros", mut s) == ""
+    s.armed = .Some(.Macro(engine.macro(1, 1, 0)))
+    assert walk("Assigning a macro", mut s) == ""
+    s.macros = .None
+    s.armed = .None
+    s.inside = .Some(2)
+    assert walk("Inside an effect", mut s) == ""
+    s.inside = .Some(1)
+    assert walk("Inside a device", mut s) == ""
+    s.armed = .Some(.Inner(engine.inner(1, 1, 0)))
+    assert walk("Assigning a modulator", mut s) == ""
+}
+
+test "Tab finds help on every control while a knob waits for a controller" {
+    let s = on_page(.Arrange, 1)
+    s.teaching = .Some(engine.param(1, 1, 0))
+    assert walk("Learn", mut s) == ""
+}
+
+test "Tab finds help on every control of both pickers" {
+    let s = with_effects()
+    s.picking = .Some(.NewTrack)
+    assert walk("A new track", mut s) == ""
+    // More presets than one page holds, for both.
+    for i in 0..12u64 {
+        for slot in [1u64, 3] { if s.song.preset_of(1, slot) is .Some(what) { s.shelf.push(Shelved { name: "Mine $i", what }) } }
+    }
+    for saved in [false, true] {
+        s.saved = saved
+        for slot in 1..7u64 {
+            s.picking = .Some(.Slot { strip: 1, slot })
+            assert walk("Slot $slot", mut s) == ""
+        }
+    }
+}
+
+test "Tab finds help on every control of a lesson" {
+    let s = on_page(.Arrange, 1)
+    s.lesson = .Some(Lesson { step: 1 })
+    assert walk("A lesson", mut s) == ""
+    s = State.new(beat_song(), "walk.osso")
+    s.lesson = .Some(Lesson { course: .Beats, step: 4 })
+    assert comparison(s) is .Some(_)
+    assert walk("A comparison", mut s) == ""
+    s = with_effects()
+    s.lesson = .Some(Lesson { course: .Macros, step: 5 })
+    s.macros = .Some(1)
+    assert walk("A lesson with macros", mut s) == ""
+}
+
+/// What the panel says with the pointer in the middle of `id`.
+priv fn pointed(mut s: State, id: ui.Id) -> str {
+    s.quick_help = true
+    s.help_target = HelpTarget {}
+    let w = ui.Scene.open<Msg>(4096, WIN_W, window_h(s))
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let .Some(r) = w.rect_of(id) else { return "it isn't there" }
+    help_after(mut w, mut s, .Move { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 })
+}
+
+/// Tab stops at a grid once, whatever is in it, and it can have other help for the pointer. The walks can't find
+/// something new that only takes a mouse, so add it here by hand.
+test "The pointer finds help on bars, notes, clips, points and slices" {
+    provide { device.Sys, std.sys.MemFs } {
+        let ed = ui.key("root").child("middle").child("editor")
+        let s = on_page(.Arrange, 1)
+        assert pointed(mut s, clips_grid()).contains("/   Timeline")
+        assert pointed(mut s, ed.child("ruler")).contains("/   Ruler")
+        s.page = .Notes
+        assert pointed(mut s, roll_grid()).contains("Drag to draw")
+        assert pointed(mut s, ed.child("dynamics").child("velocity")).contains("change note strength")
+        s.pans = true
+        assert pointed(mut s, ed.child("dynamics").child("velocity")).contains("individual notes")
+        s.page = .Automate
+        assert pointed(mut s, lane_grid_id()).contains("Click to add a point")
+        let tape = with_clip(.Notes)
+        assert pointed(mut tape, tape_grid_id()).contains("Drag a clip")
+        assert pointed(mut tape, ed.child("tools").child("gain")).contains("/   Clip gain")
+        for c in tape.song.reshape(0, tape.song.following(tape.song.regions[0], 96000)) { tape.song.apply(c) }
+        for (key, name) in [("follow", FOLLOW_TEMPO), ("own", OWN_TEMPO), ("half", HALF), ("double", DOUBLE)] {
+            assert pointed(mut tape, ed.child("tools").child(key)).contains("/   $name ")
+        }
+        let loop_song = with_loop()
+        send_all(mut loop_song, [.Slice])
+        loop_song.notice = ""
+        assert pointed(mut loop_song, slices_id()).contains("Click a slice")
+        while device.Sys.cmd_pop() != 0 {}
     }
 }

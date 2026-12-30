@@ -1,0 +1,95 @@
+/// What the buttons and pages that lessons mention are called. The button, the start of its hint in Quick Help, the
+/// feature list and the lessons all use these, so that a name changes in one place.
+///
+/// A name that no lesson mentions can stay as text where it is used.
+namespace app
+
+// Pages.
+const ARRANGE: str = "Arrange"
+const NOTES: str = "Notes"
+/// What the Notes page is called on an audio track.
+const AUDIO_PAGE: str = "Audio"
+const AUTOMATE: str = "Automate"
+const LIVE: str = "Live"
+const MIXER: str = "Mixer"
+
+// The top of the window.
+const HOME: str = "Home"
+const PLAY: str = "Play"
+const STOP: str = "Stop"
+const RECORD: str = "Record"
+const SONG: str = "Song"
+const PATTERN: str = "Pattern"
+const UNDO: str = "Undo"
+const REDO: str = "Redo"
+const SAVE: str = "Save"
+
+// Buttons on the pages.
+const ADD_TRACK: str = "Add track"
+const ADD_EFFECT: str = "Add effect"
+const DUPLICATE: str = "Duplicate"
+/// Stops looping a section.
+const CLEAR: str = "Clear"
+const CAPTURE_TO_SONG: str = "Capture to song"
+const IMPORT_WAV: str = "Import WAV"
+const HEAR_INPUT: str = "Hear input"
+/// The tools for the selected audio clip. The last two are for a tempo that was guessed wrong.
+const FOLLOW_TEMPO: str = "Follow tempo"
+const OWN_TEMPO: str = "Own tempo"
+const HALF: str = "Half"
+const DOUBLE: str = "Double"
+const EXPORT_WAV: str = "Export WAV"
+/// Cuts a sampler's loop at its hits.
+const SLICE_LOOP: str = "Slice"
+/// The lane under the notes that shows the whole loop.
+const SLICES: str = "Slices"
+/// Shows the macros of a group.
+const MACROS_NAME: str = "Macros"
+/// One of them, before its number.
+const MACRO: str = "Macro"
+/// Chooses what a macro or a modulator turns, and what the same button says until that is finished.
+const ASSIGN: str = "Assign"
+const DONE: str = "Done"
+/// Before the name of the effect it groups with.
+const GROUP_WITH: str = "Group with"
+/// What stands beside the tempo.
+const BPM: str = "BPM"
+
+// The lesson's own buttons.
+const NEXT: str = "Next"
+const BACK: str = "Back"
+const FINISH: str = "Finish"
+
+/// Beside a lesson in Learn, and the answer when it asks.
+const START_OVER: str = "Start over"
+
+// Devices and knobs have their names in the engine. These are the ones that lessons mention.
+const DRUMS_NAME: str = engine.INSTRUMENT_NAMES[engine.DRUMS]
+const BASS_NAME: str = engine.INSTRUMENT_NAMES[BASS]
+const STRINGS_NAME: str = engine.INSTRUMENT_NAMES[STRINGS]
+const LEAD_NAME: str = engine.INSTRUMENT_NAMES[4]
+const BELLS_NAME: str = engine.INSTRUMENT_NAMES[BELLS]
+const AUDIO_NAME: str = engine.INSTRUMENT_NAMES[engine.AUDIO]
+const SAMPLER_NAME: str = engine.INSTRUMENT_NAMES[engine.SAMPLER]
+const FILTER_NAME: str = engine.EFFECT_NAMES[FILTER]
+const DRIVE_NAME: str = engine.EFFECT_NAMES[DRIVE]
+const CHORUS_NAME: str = engine.EFFECT_NAMES[CHORUS]
+const ECHO_NAME: str = engine.EFFECT_NAMES[ECHO]
+const REVERB_NAME: str = engine.EFFECT_NAMES[5]
+const SQUEEZE_NAME: str = engine.EFFECT_NAMES[SQUEEZE]
+const BELL_EQ_NAME: str = engine.EFFECT_NAMES[BELL_EQ]
+const CUTOFF_NAME: str = engine.knob_name(0, 1, STRINGS, 0)
+const RELEASE_NAME: str = engine.knob_name(0, 1, STRINGS, 3)
+const ATTACK_NAME: str = engine.knob_name(0, 1, STRINGS, 4)
+/// The knobs on a Filter and a Drive.
+const FILTER_CUTOFF_NAME: str = engine.knob_name(0, 2, FILTER, 0)
+const DRIVE_KNOB_NAME: str = engine.knob_name(0, 2, DRIVE, 0)
+const FREQ_NAME: str = engine.knob_name(0, 2, BELL_EQ, 0)
+const GAIN_NAME: str = engine.knob_name(0, 2, BELL_EQ, 1)
+const AMOUNT_NAME: str = engine.knob_name(0, 2, SQUEEZE, 0)
+/// The Squeeze's own Gain, which makes up for what it turns down.
+const MAKEUP_NAME: str = engine.knob_name(0, 2, SQUEEZE, 1)
+const LEVEL_NAME: str = engine.knob_name(0, 0, 0, 0)
+const PAN_NAME: str = engine.knob_name(0, 0, 0, 1)
+const SEND_NAME: str = engine.knob_name(0, 0, 0, 2)
+const SWING_NAME: str = engine.knob_name(engine.MASTER, 0, 0, 1)

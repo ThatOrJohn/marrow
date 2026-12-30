@@ -3,9 +3,9 @@ Package {
     name: "app"
     entry: "app.main"
     deps: [
-        Dep { name: "engine", caps: [.Fs] }
+        Dep { name: "engine" }
         Dep { name: "device", allow_ffi: true }
-        Dep { name: "audio", source: .Blood, caps: [.Fs] }
+        Dep { name: "audio", source: .Blood }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "motion", source: .Blood }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }

@@ -1,0 +1,57 @@
+namespace app
+
+test "every feature says where it is explained, and no hint belongs to two" {
+    let seen: Vec<str> = []
+    for f in FEATURES {
+        assert !f.name.is_empty()
+        if f.topics.is_empty() { assert !f.place.is_empty(); continue }
+        for x in f.topics.split(", ") {
+            assert !x.is_empty() && !seen.contains(x)
+            seen.push(x.clone())
+        }
+    }
+}
+
+test "a feature with a lesson names a step of it, and every lesson teaches one" {
+    let taught: Vec<Course> = []
+    for f in FEATURES {
+        match f.lesson {
+            .Taught { course, step } => {
+                let found = false
+                for i in 0..course.count() { if (Lesson { course, step: i }).current() == step { found = true } }
+                assert found
+                taught.push(course)
+            }
+            .NotNeeded(why) => assert !why.is_empty()
+            .Gap => ()
+        }
+    }
+    for x in COURSES { assert taught.contains(x.course) }
+}
+
+test "every effect and knob belongs to a feature" {
+    for i in 1..engine.EFFECT_NAMES.len() { assert feature_of(engine.EFFECT_NAMES[i]) is .Some(_) }
+    for k in 0..engine.KNOBS {
+        for strip in [0u64, engine.BUS, engine.MASTER] {
+            let name = engine.knob_name(strip, 0, 0, k)
+            assert name.is_empty() || feature_of(name) is .Some(_)
+        }
+        for slot in 1..3u64 {
+            for kind in 1..engine.kinds_for(slot) {
+                let name = engine.knob_name(0, slot, kind, k)
+                assert name.is_empty() || feature_of(name) is .Some(_)
+            }
+        }
+    }
+}
+
+test "Record leads to the recording lesson only on an audio track" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(engine.Project.demo(), "record.osso")
+        s.track = 2
+        assert !s.tape() && lesson_about(s, "Record  ·  Play") is .None
+        for c in s.song.add_track(6, engine.AUDIO) { s.song.apply(c) }
+        s.track = 6
+        assert s.tape() && lesson_about(s, "Record  ·  Play") == .Some(.Recording)
+    }
+}

@@ -249,7 +249,7 @@ priv fn roll(mut v: ui.View<Msg>, s: State) {
         }
         v.spacer("gap", .Fixed(1.0), .Fixed(6.0))
         v.row("dynamics", ui.Box { h: .Fixed(g.lane) }) { mut v =>
-            v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => dot(mut v, s, "which", if s.pans { "Pan" } else if s.shows_slices() { "Slices" } else { "Velocity" }, 58.0, .None, .TogglePans) }
+            v.row("label", ui.Box { w: .Fixed(LABEL_W) }) { mut v => dot(mut v, s, "which", if s.pans { "Pan" } else if s.shows_slices() { SLICES } else { "Velocity" }, 58.0, .None, .TogglePans) }
             if s.shows_slices() {
                 slice_strip(mut v, s, g)
                 return

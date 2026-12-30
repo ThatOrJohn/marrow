@@ -94,9 +94,23 @@ A slide is a `Note` with `slide` set. It makes no sound; it moves a note that th
 
 A `Note` command fills most of its 64 bits: it is marked by `NOTE_BIT` instead of a number, and has three bits to spare. The highest bit of its pattern slot sits apart from the rest, where songs once had half as many patterns.
 
+## Slices
+
+`Project.cuts` holds a sorted list of frames for each track, at most 64, and is empty for an ordinary sampler. Slice `i` runs from cut `i` to the next one, or to the end of the sound. Anything before the first cut isn't played. The cuts belong to the track, not to the sound, so two tracks can chop one loop differently, and presets carry them.
+
+- **Editing.** `Cut { t, at, on }` adds or removes a cut, and undoes itself with `on` turned around. Moving one is both, in one undo step. Choosing another sound clears the cuts in the same step. The edits are in `engine/slices.blood`, and the window's part in `app/slicing.blood`.
+- **Playing.** Key 36 plays slice 0 at its own pitch, key 37 slice 1, and so on up to 99. A note finds its slice when it starts and keeps it, so editing cuts never moves a note that is sounding. **Start** and **End** are shares of each slice. Each slice runs `EDGE` frames into the next and fades out as that one fades in, with gains that add up to one, so slices played back to back don't click or dip. Room for 64 cuts is set aside on every track up front, so rendering doesn't allocate.
+- **Finding hits.** `engine/onsets.blood` takes samples and a sensitivity and returns cuts, without I/O or state. It adds up how much each frequency band has risen over the moments before, which catches a hat over a ringing kick. Each cut goes a little ahead of its hit, so that the fade in doesn't soften the attack. A sound can be up to a minute long.
+- **The pattern.** The loop is taken to be 1, 2, 4 or 8 bars long, whichever is closest at the song's tempo. Notes aren't quantized, so its feel stays. While the pattern is just as **Slice** wrote it, **Fewer**, **More** and **Loop fills** rewrite it. Once a note is changed it is the player's, and they leave it alone. Nothing is stored for this: `Project.loop_pattern` compares the notes with what it would write.
+- **Lines moved by hand.** Adding or removing one renumbers the slices after it, so notes on them move along by a key, in all eight patterns. **Fewer** and **More** find the hits anew, so there notes stay put and lines put in by hand are lost, which Osso says.
+
+A slice isn't stretched. Slower than the original, there are small gaps between slices. Faster, each is cut short by the end of its note. Also left out: effects or knobs for one slice, choosing which slices choke each other, and slicing a clip straight from the timeline.
+
+Tests can't say whether the cuts are musical. After changing how hits are found, slice a few real loops, busy and sparse, and listen.
+
 ## Audio
 
-`Project.regions` holds the clips on audio tracks. Each `Region` plays `len` frames of a sound, starting `from` frames into it, at tick `at`. Editing one never changes the sound. Its slot number never moves, and `len` 0 means the slot is free. A region's place is in ticks and its length in frames, so changing the tempo moves clips but doesn't stretch them.
+`Project.regions` holds the clips on audio tracks. Each `Region` plays `len` frames of a sound, starting `from` frames into it, at tick `at`. Editing one never changes the sound. Its slot number never moves, and `len` 0 means the slot is free. A region's place is in ticks and its length in frames, so changing the tempo moves clips but doesn't stretch them, unless they [follow the tempo](#clips-that-follow-the-tempo).
 
 `Project.sounds` lists file names. Only the window uses them, so they aren't edited through `Cmd`. The samples go to the engine through `Lanes.put`, always as stereo at 48 kHz. A sound number means the same thing on both sides. Sounds that nothing uses are dropped from the list when a song is opened, never while it is open, because undo may need them. Their files are never deleted.
 
@@ -105,11 +119,44 @@ Recording audio takes this path:
 1. `State` opens the input, then sends `Record`. The engine counts in a bar, or waits for the next bar if the song is playing.
 2. On the first frame of the take, `Engine.mark` gives its place in the block. The driver passes that to `Sys.mark` before writing the block, and `device_mac.c` works out when that frame will be heard. `Began` tells the window which bar it was.
 3. The window drains the input every tick. `Sys.in_lead` says how many frames came in before the marked one was heard, so the take lines up with what the player heard, not with when the engine rendered it.
-4. When the engine sends back `Record` off, the window writes the WAV file and adds the region, as one undo step. The count-in stays in the file, before `from`, so trimming the start outwards can bring back an early breath.
+4. When the engine sends back `Record` off, the window writes the WAV file and adds the region, as one undo step. The count-in stays in the file, before `from`, so trimming the start outwards can bring back an early breath. The clip follows the tempo it was played at, unless that changed during the take.
 
 Hearing the input is separate, in `device/hear_mac.c`, and can't change a take. It opens the input a second time, in chunks of 128 frames, and the output callback mixes it in after the engine's queue, which would add 11 ms. The input and output have clocks of their own, often at different rates, so the callback resamples, and plays up to 0.2% fast or slow to hold its small buffer steady. If that runs dry it fades, then keeps more in hand. `mind_input` in `app/sounds.blood` switches it on and off, and starts it again when the input changes. It is silenced on CoreAudio's own thread when the output becomes a loudspeaker, without waiting for the window.
 
+The Audio page's line about the input opens nothing, so it needs no permission. `mind_devices` asks macOS for the names only when `Sys.devices_moved` says that another input or output was chosen. The meter shows what a take or **Hear input** is getting already, and never opens the input by itself.
+
 Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they never open a microphone.
+
+## Clips that follow the tempo
+
+`Region.tempo` is the tempo a sound was made at, in ten-thousandths of a BPM, or 0 if nobody knows. At that precision, ten minutes of audio drift by less than a millisecond. `Region.follow` is separate, so that turning it off and on again doesn't forget the tempo. `from`, `len` and both fades stay in frames of the sound, so a clip that follows keeps its length in bars, and any other its length in seconds.
+
+`Project.valid` refuses a clip that follows without a tempo. Between two commands such a clip can exist, and plays as if it didn't follow.
+
+**Its place** comes from ticks: those since it began, times the frames of sound in a tick at its own tempo. The engine works that out anew for every block, so nothing adds up to a drift, and tempo edits, ramps and Live pads need no cases of their own. On a Live pad the ticks come from the row, and the tempo from the scene.
+
+- Swing must not bend audio. A clip starts on the swung place and runs on straight time from there: `frame_with` and `tick_with` with a swing of 0.
+- Outside the engine, `place_in` and `tick_in` in `engine/regions.blood` turn a tick into a place in the sound and back. Nothing else may assume that a frame of sound is a frame of song.
+- The engine uses its own clock. `Engine.lay_line` turns the frames of a block into ticks without swing, `origin` holds the one each clip started on, and `gather` works out its place from the two.
+
+**Stretching** happens while playing, in `engine/stretch.blood`. Stretched copies would take 230 MB for ten minutes, go stale with every tempo edit, and be wrong on a Live pad, where the scene sets the tempo. The sound is played in overlapping grains of about 20 ms at its own speed, laid closer together or further apart than they were. Each may shift by a few milliseconds to where it best continues the one before, both sides together, so the stereo image stays.
+
+- At its own tempo, a clip plays the exact samples of one that doesn't follow.
+- A grain that would repeat an attack starts exactly on the hit instead, or a slowed drum would sound double. `stretch_hits` finds the hits, but only in sounds of up to a minute.
+- Finding the shift is the expensive part, and falls in one block. Each stream puts off its first grain, and the one after each hit, by zero to seven blocks, so that clips on the same beat don't all do it at once.
+
+**Streams.** A `Stream` in `engine/streams.blood` is one place in one sound, being stretched. It belongs to no clip: `Lane.join` gives every clip at that place the same one, so a cut can't be heard, and an edit fades from the old gain to the new one. Each track has sixteen, made up front: eight for clips that sound, and eight for ones that are fading out. With more clips, the lowest clip numbers win, so the result never depends on timing.
+
+**Hits have to be there before the engine stretches a sound**, or two bounces could differ. They are worked out from the sound and not saved. `Lanes.listen` finds them for the clips that `Project.stretches` names, which leaves out a clip that plays at its own tempo, so that new takes don't hold up the window. A bounce calls it first. In the window, `hand_over` does, and `flush` holds back clip and tempo edits until it has. This runs on the window's thread and takes up to about half a second for each sound.
+
+**Its own tempo** comes from one of these:
+
+- A take gets the song's, and follows it. If the tempo changed during the take, no single number is right, so it stores 0 and doesn't follow. `check_take` looks before every edit to the tempo, and at the end, so a tempo that was changed and put back is noticed too.
+- An imported clip doesn't follow until asked. `Project.following` then takes an untrimmed sound for a loop of 1, 2, 4 or 8 bars, but only if that gives a whole tempo, to 0.02 BPM, or one within 4% of the song's. Anything else gets the song's tempo where the clip starts, which changes nothing yet.
+
+`app.stretch.main` writes a WAV file stretched by a given amount, beside the audio library's vocoder if you like. Tests can't say whether that sounds good, so listen to real loops and takes after changing it. `app.probe.main -- clips` is `full` with a slowed clip on 25 of the tracks instead of their instruments, all starting together. It reached 45% on 2026-12-29, and `full` itself 75%.
+
+Left out: moving single beats inside a clip by hand, takes that follow although the tempo moved while they were recorded, finding the tempo of a whole song, changing pitch without speed, and stretching slices in the Sampler.
 
 ## The rack
 
@@ -256,9 +303,41 @@ When the format changes, raise the version, keep a copy of the old struct in `en
 2. `lesson_aim` gives the `Msg` to send next. A button outlines itself if that is the one it sends, so nothing has to know where buttons are. Notes and bars get outlines from `notes_of` and `bars_of`.
 3. `detour` notices when the player is on the wrong track, page or pattern, and aims at the way back.
 
-The other lessons are in `app/courses.blood`: each `Course` has its steps, starting song, folder and bookmark. A step that leaves its mark on the song belongs in `practice_trace`, so that a lesson can find its place without a bookmark.
+The other lessons are in `app/courses.blood`. `COURSES` there lists every lesson in the order of the Learn screen, with its title, folder, bookmark and what its row says. Its place gives its key: 1 to 9, then 0. To add a lesson, add a `Course`, its entry, and its steps in `Course.count` and `Lesson.current`. `Course.song` gives the song it starts from. The slicing lesson also needs a sound: `supply_loop` in `app/slicing_lesson.blood` renders it when `open_next` finds it missing, and writes it to the song's `audio` folder. A lesson's strip takes the row where the modulators and macros are. The macros lesson needs both, so `State.macros_fit` allows them there on Arrange, and `State.middle_h` makes the timeline lower to fit them. Never change a folder or bookmark name, or players lose their place. A step that leaves its mark on the song belongs in `practice_trace`, so that a lesson can find its place without a bookmark.
 
 To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If the finished step shows in the song, leave it out of the exceptions in `leaves_a_trace`. The first test in `app/lesson_tests.blood` follows every step by pressing what is outlined.
+
+A new lesson follows the slicing and macros ones, which each have a file for how their steps are judged, the way back and the warnings:
+
+- Without a song of its own in `Course.song`, it starts from the practice song. `resume_course` decides which page and track it resumes on.
+- Tests keep a step's words short: under 200 letters for what to do, and under 260 for why. About 50 letters of a goal fit on one line of the Learn screen, and two lines fit. The screen has room for twelve lessons.
+- `follow_step` in `app/lesson.blood` does a step for the tests and pictures. It turns knobs, writes and erases notes and lays bars. `State.lesson_drag` tells it how far to drag a knob, and which way. It doesn't drag the tempo.
+- Add its folder and bookmark to the test that keeps those names.
+
+**Start over**, on the Learn screen, calls `start_over` in `app/courses.blood`. It moves the practice song's folder to the Trash with `Sys.trash`, bookmark and all, then opens the lesson, which finds nothing and starts anew. If that lesson is the song that is open, its edits are saved first, so the copy in the Trash has them. If anything fails, the lesson stays where it was. Tests pass their own stand-in for the Trash, because the real one only takes real files.
+
+### What has help and a lesson
+
+`FEATURES` in `app/features.blood` lists what a player can do, the names that start its hints in Quick Help, and the lesson step that teaches it. **Show me how** follows it. `blood run app.coverage.main` prints it, gaps first.
+
+1. A new feature needs an entry. If it has no lesson yet, say `.Gap`. If it can do without one, say `.NotNeeded` and why.
+2. A new control needs a hint in `app/help.blood` that starts with a name, and that name in an entry. The "Tab finds help" tests in `app/help_tests.blood` press Tab through each view and fail if either is missing. A new view needs a walk there. What only takes a mouse, such as bars, clips and notes, needs a line in the test after them. A hint for a whole area goes through `area`, which leaves out its name on a control that has none of its own.
+3. If a lesson mentions a button, page, device or knob, its name is a constant in `app/names.blood`. Use it for the button, the start of the hint, the topic in `FEATURES` and the lesson's words, so that renaming it changes them all.
+4. When a feature changes, read its hints and its lesson again. Before a release, do this for everything in the release notes. No test can tell that a sentence is no longer true.
+
+A control without help fails the tests. A feature without a lesson is only reported.
+
+- Two controls can share a name, such as Rate on a modulator and on a Chorus, and then they share a feature. Record is the exception: on a track without audio, `lesson_about` looks up "Record notes".
+- The toolkit makes a Tab stop of every area that scrolls or takes a press anywhere, such as the track list and the ruler. They have hints, but VoiceOver says only "group".
+- The tests' font is wider than the real one, so the walks count letters instead of measuring a hint: see `HINT_ROOM`.
+- The buttons of **No sound?** aren't covered. That panel takes the place of Quick Help while it is open.
+
+### Writing tests for the window
+
+- A test can't print. Assert instead, or write a small program with a `main`, like `app/coverage.blood`.
+- After `act` or `send_all`, a test's scene isn't redrawn. `help_input` in `app/help_tests.blood` updates the state and redraws.
+- The `run` helper ticks the window every 12 blocks, so run at least 12.
+- Don't run `app.shot.main` and `tools/make_app.sh` at the same time. One build cancels the other.
 
 ## Adding a device
 

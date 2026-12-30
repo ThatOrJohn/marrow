@@ -5,7 +5,8 @@
 /// knob for a second, and checks that the move comes back too, then swaps the heaviest effects while the
 /// song plays, which mustn't cause dropouts either. Last, it records a made-up input onto an
 /// audio track, and checks that the take is lined up with what was heard. It never opens the microphone.
-/// `blood run --release app.probe.main -- [full [TRACKS]]`, for example `full 16` to load only sixteen tracks.
+/// `blood run --release app.probe.main -- [full|clips [TRACKS]]`, for example `full 16` to load only sixteen tracks.
+/// `clips` is `full` with a clip that follows the tempo, slowed down, on every track that the checks don't play.
 namespace app.probe
 
 /// The knob the probe moves.
@@ -14,6 +15,8 @@ const KNOB: u64 = 232
 const TURNED: u64 = engine.param(2, 0, 0)
 /// The track it records audio on, which is always the last.
 const TAPE: u64 = 31
+/// How many sounds its clips share.
+const SOUNDS: u64 = 8
 
 /// The first `tracks` tracks in use, on every bar, with three effects and eight full lanes each, half of them split, modulators at work inside every device, and a full lane
 /// for the tempo. Two thirds of the tracks go through buses with three effects each, half the Ducks listen to
@@ -45,11 +48,36 @@ priv fn full_song(tracks: u64) -> engine.Project {
     p
 }
 
+/// Twenty seconds of hiss with a hit on every beat at 150 BPM, different for each `seed`.
+priv fn busy_sound(seed: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let x = seed * 7919 + 12345
+    for i in 0..960000u64 {
+        for _ in 0..2u64 {
+            x = (x * 1103515245 + 12345) % 2147483648
+            out.push((x.to_f64() / 2147483648.0 - 0.5).to_f32() * (if i % 19200 < 2000 { 0.8 } else { 0.05 }))
+        }
+    }
+    out
+}
+
+/// Puts a clip that follows on each track from the seventh on, under the same racks. They all start together.
+priv fn lay_clips(mut p: engine.Project, tracks: u64) {
+    for i in 0..SOUNDS { p.sounds.push("busy $i.wav") }
+    let own = (p.tempo.to_f64() * 1.25 * engine.OWN.to_f64()).to_u64()
+    for t in 6..std.num.min(tracks, TAPE) {
+        for c in p.install(t, 1, engine.AUDIO) { p.apply(c) }
+        for c in p.reshape(t, engine.Region { track: t, at: 12 * engine.BAR, sound: t % SOUNDS, len: 960000, tempo: own, follow: 1 }) { p.apply(c) }
+    }
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     let args = std.os.args()
     provide { device.Sys, std.tasks.PoolTasks } {
         let many: u64 = if args.len() > 1 { try { std.json.decode<u64>(args[1])? } catch { _ => engine.TRACKS } } else { engine.TRACKS }
-        let song = if args.len() > 0 && args[0] == "full" { full_song(std.num.clamp(many, 6, engine.TRACKS)) } else { engine.Project.demo() }
+        let song = if args.len() > 0 && (args[0] == "full" || args[0] == "clips") { full_song(std.num.clamp(many, 6, engine.TRACKS)) } else { engine.Project.demo() }
+        let clips = args.len() > 0 && args[0] == "clips"
+        if clips { lay_clips(mut song, std.num.clamp(many, 6, engine.TRACKS)) }
         song.apply(.Param { p: engine.param(engine.MASTER, 0, 0), v: 0.0 })
         for c in song.add_track(TAPE, engine.AUDIO) { song.apply(c) }
         for c in song.learn(21, TURNED) { song.apply(c) }
@@ -65,6 +93,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let fed_at: u64 = 0
         let lead: i64 = 0
         let lanes = engine.Lanes.new(song)
+        if clips { for i in 0..SOUNDS { lanes.put(i, busy_sound(i)) } }
+        lanes.listen(song)
         scope {
             let audio_thread = fork { app.run_engine(song, lanes) }
             // The first launch after a build can take a while to get sound going.

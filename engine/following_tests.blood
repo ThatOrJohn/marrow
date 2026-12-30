@@ -1,0 +1,291 @@
+/// Clips that follow the tempo: their format, and where they are in the song.
+namespace engine
+
+/// One audio track, at a tempo that slows down, holds and jumps, with swing.
+priv fn bendy() -> Project {
+    let p = Project.empty()
+    for c in p.add_track(1, AUDIO) { p.apply(c) }
+    p.sounds = ["a.wav"]
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 0.6 })
+    for (at, x) in [(0u64, 150u64), (3 * BAR, 90), (5 * BAR, 90), (5 * BAR + 1, 170)] { p.apply(.Point { p: TEMPO, at, v: (x - 40) * BPM }) }
+    p
+}
+
+/// Bars of a sound made at 120 BPM, where each is 96000 frames, following the tempo.
+priv fn loop_of(at: u64, bars: u64) -> Region { Region { track: 1, at, len: bars * 96000, tempo: 120 * OWN, follow: 1 } }
+
+/// Whether two ticks are as near as a cut can be placed: to a frame.
+priv fn near(a: f64, b: f64) -> bool { (a - b).abs() < 0.1 }
+
+/// The clips in use, in the order they start.
+priv fn clips(p: Project) -> Vec<Region> {
+    let out: Vec<Region> = []
+    for r in p.regions {
+        if r.len == 0 { continue }
+        let j = out.len()
+        while j > 0 && out[j - 1].at > r.at { j -= 1 }
+        let _ = try out.insert(j, r)
+    }
+    out
+}
+
+test "ticks and places in a sound convert both ways, whether or not it follows" {
+    let bent = bendy()
+    let even = Project.empty()
+    even.apply(.Tempo(97.0))
+    even.apply(.Param { p: param(MASTER, 0, 1), v: 1.0 })
+    for p in [bent, even] {
+        for r in [loop_of(BAR + STEP, 4), Region { track: 1, at: BAR + STEP, len: 4 * 96000 }] {
+            let last = -1.0e9
+            for i in 0..200u64 {
+                let tick = i.to_f64() * 187.0
+                let place = p.place_in(r, tick)
+                assert place > last && (p.tick_in(r, place) - tick).abs() < 0.0001
+                last = place
+            }
+            assert p.place_in(r, r.at.to_f64()) == 0.0
+        }
+    }
+}
+
+test "a clip that follows keeps its length in bars, and any other its length in seconds" {
+    let p = Project.empty()
+    for x in [40.0f32, 97.0, 120.0, 133.33, 240.0] {
+        p.apply(.Tempo(x))
+        assert (p.region_end(loop_of(BAR, 2)) - (3 * BAR).to_f64()).abs() < 0.0001
+        let still = Region { follow: 0, ..loop_of(BAR, 2) }
+        assert (p.region_end(still) - BAR.to_f64() * (1.0 + 2.0 * x.to_f64() / 120.0)).abs() < 0.001
+        // Told to follow, but nobody knows what.
+        assert p.region_end(Region { tempo: 0, ..loop_of(BAR, 2) }) == p.region_end(still)
+    }
+    let q = bendy()
+    for at in [0u64, 2 * BAR, 4 * BAR] { assert (q.region_end(loop_of(at, 3)) - (at + 3 * BAR).to_f64()).abs() < 0.0001 }
+    // A fade is part of the sound, so it takes as many beats too.
+    assert (q.tick_in(loop_of(0, 4), 48000.0) - (BAR / 2).to_f64()).abs() < 0.0001
+}
+
+test "following a sound's own tempo changes nothing, and swing never bends it" {
+    let p = Project.empty()
+    p.apply(.Tempo(97.0))
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 0.8 })
+    let still = Region { track: 1, at: 3 * STEP, len: 400000 }
+    let r = Region { tempo: 97 * OWN, follow: 1, ..still }
+    for i in 0..300u64 { assert (p.place_in(r, i.to_f64() * 77.0) - p.place_in(still, i.to_f64() * 77.0)).abs() < 0.001 }
+    assert (p.region_end(r) - p.region_end(still)).abs() < 0.0001
+    for tick in [BAR, BAR + STEP, BAR + 777] { assert p.cut(still, tick).0.len == p.cut(r, tick).0.len }
+    // At another tempo, an even stretch of time is still an even stretch of the sound.
+    p.apply(.Tempo(140.0))
+    let from = p.frame_at(r.at.to_f64())
+    for i in 1..50u64 { assert (p.place_in(r, p.tick_at(from + i.to_f64() * 5000.0)) - i.to_f64() * 5000.0 * 140.0 / 97.0).abs() < 0.01 }
+}
+
+test "pieces of a clip that follows stay on its beats, also after the tempo changes" {
+    let p = bendy()
+    let whole = Region { fade_in: 500, fade_out: 900, ..loop_of(STEP, 6) }
+    put(mut p, 0, whole)
+    let end = p.region_end(whole)
+    let ats = [BAR, BAR + 5 * STEP, 3 * BAR + 77, 5 * BAR]
+    for i in 0..ats.len() {
+        let (a, b) = p.cut(p.regions[i], ats[i])
+        assert a.follows() && b.follows() && b.tempo == whole.tempo
+        put(mut p, i, a)
+        put(mut p, i + 1, b)
+    }
+    let sum: u64 = 0
+    for r in clips(p) { sum += r.len }
+    assert sum == whole.len && p.regions[0].fade_in == 500 && p.regions[0].fade_out == 0 && p.regions[4].fade_out == 900
+    for i in 0..ats.len() { assert near(p.region_end(p.regions[i]), ats[i].to_f64()) }
+    assert near(p.region_end(p.regions[4]), end)
+    // Cut on the beat, the pieces still meet at any other tempo.
+    let q = bendy()
+    put(mut q, 0, loop_of(0, 6))
+    for i in 0..4u64 {
+        let (a, b) = q.cut(q.regions[i], (i + 1) * BAR + BEAT)
+        put(mut q, i, a)
+        put(mut q, i + 1, b)
+    }
+    for x in q.lanes[TEMPO].clone() { q.apply(.Unpoint { p: TEMPO, at: x.at }) }
+    for x in [60.0f32, 120.0, 211.0] {
+        q.apply(.Tempo(x))
+        for i in 0..4u64 { assert near(q.region_end(q.regions[i]), q.regions[i + 1].at.to_f64()) }
+        assert near(q.region_end(q.regions[4]), (6 * BAR).to_f64())
+    }
+}
+
+test "a cut at the very end, or past it, keeps the fade" {
+    let p = bendy()
+    let r = Region { fade_out: 900, ..loop_of(0, 2) }
+    for tick in [2 * BAR, 3 * BAR] {
+        let (a, b) = p.cut(r, tick)
+        assert a == r && b.len == 0
+    }
+}
+
+test "clearing a stretch leaves what follows on its beats" {
+    let p = bendy()
+    put(mut p, 0, loop_of(0, 6))
+    for c in p.clear_stretch(1, 2 * BAR, 4 * BAR, 0) { p.apply(c) }
+    let got = clips(p)
+    assert got.len() == 2 && p.valid()
+    assert got[0].len == 2 * 96000 && got[0].follows()
+    assert got[1] == Region { from: 4 * 96000, ..loop_of(4 * BAR, 2) }
+}
+
+test "sections move, repeat and go with clips that follow, whatever the tempo does" {
+    let p = bendy()
+    put(mut p, 0, Region { fade_out: 700, ..loop_of(0, 6) })
+    let cases: Vec<(Section, u64, u64, Vec<(u64, u64, u64)>)> = [
+        // Where each piece starts, the bar of the sound it plays from, and how many bars.
+        (.Delete, 1, 3, [(0, 0, 1), (1, 3, 3)])
+        (.Insert, 2, 4, [(0, 0, 2), (4, 2, 4)])
+        (.Duplicate, 2, 4, [(0, 0, 4), (4, 2, 4)])
+        (.Move(0), 4, 6, [(0, 4, 2), (2, 0, 4)])
+    ]
+    for (what, from, to, want) in cases {
+        let .Some(order) = p.section_order(what, from, to) else { assert false; return }
+        let .Some(edits) = p.reorder(order) else { assert false; return }
+        let q = p.clone()
+        for c in edits { q.apply(c) }
+        assert q.valid()
+        let got = clips(q)
+        assert got.len() == want.len()
+        for i in 0..want.len() {
+            let (at, bar, bars) = want[i]
+            assert got[i] == Region { from: bar * 96000, fade_out: if bar + bars == 6 { 700 } else { 0 }, ..loop_of(at * BAR, bars) }
+            assert near(q.region_end(got[i]), ((at + bars) * BAR).to_f64())
+        }
+    }
+}
+
+test "a Live pass writes clips that follow in bars, at whatever tempo the scene had" {
+    let p = bendy()
+    put(mut p, 0, loop_of(0, 6))
+    // The track plays bars 5 and 6 over the tempo of bars 1 and 2.
+    let take: Vec<Cmd> = []
+    for bar in 0..2u64 {
+        take.push(.Source { t: 1, bar, from: bar + 4 })
+        take.push(.Source { t: MASTER, bar, from: bar })
+    }
+    let .Some(edits) = p.performance(take, 0, 2) else { assert false; return }
+    for c in edits { p.apply(c) }
+    let got = clips(p)
+    assert p.valid() && got.len() == 2
+    assert got[0] == Region { from: 4 * 96000, ..loop_of(0, 2) }
+    assert got[1] == Region { from: 2 * 96000, ..loop_of(2 * BAR, 4) }
+}
+
+test "a clip's own tempo is checked, undone, queued and copied with its track" {
+    for i in 0..PARTS.len() { assert PARTS[i].code() == i }
+    assert PARTS[PARTS.len() - 1] == .Len
+    let p = bendy()
+    put(mut p, 0, loop_of(0, 2))
+    assert p.valid()
+    for v in [OWN_SLOWEST, OWN_FASTEST, 0] {
+        let c = Cmd.Region { r: 0, part: .Tempo, v }
+        assert Cmd.decode(c.encode()) == .Some(c)
+        let q = p.clone()
+        let .Some(back) = q.inverse(c) else { assert false; return }
+        q.apply(c)
+        // Following needs a tempo, except in a slot that nothing is in.
+        assert q.regions[0].tempo == v && q.valid() == (v > 0)
+        q.apply(.Region { r: 0, part: .Follow, v: 0 })
+        assert q.valid()
+        q.apply(.Region { r: 0, part: .Follow, v: 1 })
+        q.apply(back)
+        assert q == p
+    }
+    for c in [Cmd.Region { r: 0, part: .Tempo, v: OWN_SLOWEST - 1 }, .Region { r: 0, part: .Tempo, v: OWN_FASTEST + 1 }, .Region { r: 0, part: .Tempo, v: 1 }, .Region { r: 0, part: .Follow, v: 2 }] {
+        let q = p.clone()
+        q.apply(c)
+        assert q == p
+    }
+    p.regions[0].tempo = 1
+    assert !p.valid()
+    p.regions[0].tempo = 0
+    assert !p.valid()
+    p.regions[0].len = 0
+    assert p.valid()
+    p.regions[0] = loop_of(0, 2)
+    let .Some(edits) = p.duplicate(1, 2) else { assert false; return }
+    for c in edits { p.apply(c) }
+    assert p.regions[1] == Region { track: 2, ..p.regions[0] }
+}
+
+test "in a version 16 song nothing follows, and it sounds the same" {
+    let p = bendy()
+    put(mut p, 0, Region { track: 1, at: BEAT, from: 100, len: 150000, fade_in: 300, fade_out: 4000 })
+    let old = p.as_v16()
+    let .Some(now) = Project.from_v16(old) else { assert false; return }
+    assert now == p && bounce_with(now, [hiss(160000)]).samples == bounce_with(p, [hiss(160000)]).samples
+    // Whatever the file says.
+    old.regions[0].tempo = 7
+    old.regions[0].follow = 1
+    assert Project.from_v16(old) == .Some(p.clone())
+    assert Project.from_v16(p) is .None
+    old.lanes.push([])
+    assert Project.from_v16(old) is .None
+}
+
+/// How many frames `bars` bars last at `bpm`.
+priv fn lasting(bars: u64, bpm: f64) -> u64 { std.f64.round(bars.to_f64() * 240.0 * 48000.0 / bpm).to_u64() }
+
+test "a loop's own tempo is guessed from its length, and nothing else is taken for a loop" {
+    let p = Project.empty()
+    // The song's tempo, how long the sound is, and the tempo it should get.
+    let cases: [(f32, u64, f64); 13] = [
+        (120.0, lasting(1, 120.0), 120.0), (120.0, lasting(2, 90.0), 90.0), (120.0, lasting(4, 97.0), 97.0)
+        (120.0, lasting(8, 140.0), 140.0), (100.0, lasting(4, 133.0), 133.0)
+        // Too far from the song to tell from one of half as many bars.
+        (120.0, lasting(4, 174.0), 87.0)
+        // Cut roughly, but close to whole bars.
+        (120.0, lasting(2, 120.0) + 3000, 118.1538)
+        // A phrase that is no number of bars, nor made at a whole tempo.
+        (120.0, 2 * 96000 + 47003, 120.0)
+        // A hit, a whole song and next to nothing.
+        (120.0, 24000, 120.0), (120.0, 96000 * 64, 120.0), (133.0, 1, 133.0)
+        // Three quarters of a bar and twelve bars are nobody's loop.
+        (120.0, 96000 * 5 / 8, 120.0), (120.0, 96000 * 12, 120.0)
+    ]
+    for (song, frames, want) in cases {
+        p.apply(.Tempo(song))
+        let r = p.following(Region { track: 1, at: BAR, len: frames }, frames)
+        assert r.follows() && (r.tempo.to_f64() / 10000.0 - want).abs() < 0.0002
+        for part in PARTS { assert part.fits(r.get(part)) }
+    }
+    p.apply(.Tempo(120.0))
+    // It fills whole bars, whatever tempo it was made at.
+    let whole = p.following(Region { track: 1, at: BAR, len: lasting(4, 97.0) }, lasting(4, 97.0))
+    assert (p.region_end(whole) - (5 * BAR).to_f64()).abs() < 0.01
+    // Trimmed, nobody can tell. And what is known already isn't guessed again.
+    let part = p.following(Region { track: 1, from: 10, len: lasting(4, 97.0) - 10 }, lasting(4, 97.0))
+    assert part.tempo == 120 * OWN
+    assert p.following(Region { tempo: 0, follow: 0, ..whole }, 9) == Region { tempo: 120 * OWN, ..whole }
+    assert p.following(Region { follow: 0, ..whole }, lasting(4, 97.0)) == whole
+    // Along a tempo lane, it is the tempo where the clip starts.
+    let q = bendy()
+    assert q.following(Region { track: 1, at: 6 * BAR, len: 777 }, 9999).tempo == 170 * OWN
+}
+
+test "a stretch of the song has one tempo only if no sixteenth of it has another" {
+    let p = Project.empty()
+    p.apply(.Tempo(133.33))
+    assert p.steady_tempo(0.0, SONG_TICKS.to_f64()) == 1333300
+    let q = bendy()
+    let bar = BAR.to_f64()
+    assert q.steady_tempo(3.0 * bar, 5.0 * bar) == 90 * OWN
+    assert q.steady_tempo(3.0 * bar, 5.0 * bar + 1.0) == 0 && q.steady_tempo(3.0 * bar - 1.0, 4.0 * bar) == 0
+    assert q.steady_tempo(bar, 2.0 * bar) == 0
+    assert q.steady_tempo(5.5 * bar, 1.0e9) == 170 * OWN && q.steady_tempo(1.0e9, 2.0e9) == 170 * OWN
+}
+
+test "a clip only needs hits while it plays at another tempo than its own" {
+    let p = Project.empty()
+    p.apply(.Tempo(97.0))
+    let r = Region { track: 1, len: 9600, tempo: 97 * OWN, follow: 1 }
+    assert !p.stretches(r) && p.stretches(Region { tempo: 96 * OWN, ..r })
+    assert !p.stretches(Region { tempo: 96 * OWN, follow: 0, ..r }) && !p.stretches(Region { tempo: 96 * OWN, len: 0, ..r })
+    p.apply(.Tempo(98.0))
+    assert p.stretches(r)
+    // With a lane, some part of the song may have another tempo.
+    assert bendy().stretches(r)
+}

@@ -4,6 +4,8 @@ namespace app
 /// The size the layout is drawn for: 1156 points of panels inside 14-point margins.
 pub const WIN_W: f32 = 1184.0
 pub const WIN_H: f32 = 812.0
+/// The height of a lesson on the Learn screen. Six to a column fit the smallest window.
+priv const COURSE_H: f32 = 94.0
 const CELL_W: f32 = 52.0
 const LABEL_W: f32 = 74.0
 /// The track list and the timeline share these, so their rows line up.
@@ -332,11 +334,11 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
     v.row("transport", ui.Box { gap: 4.0, align: .Center, h: .Fixed(TRANSPORT_H) }) { mut v =>
         // Leave room for the native window controls and draggable title strip.
         v.spacer("lights", .Fixed(52.0), .Fixed(1.0))
-        tool(mut v, s, "songs", "Home", "house.fill", false, 36.0, .None, .AskSongs)
-        tool(mut v, s, "play", if s.playing { "Stop" } else { "Play" }, if s.playing { "stop.fill" } else { "play.fill" }, false, 42.0, .Some(INKS[1]), .TogglePlay)
+        tool(mut v, s, "songs", HOME, "house.fill", false, 36.0, .None, .AskSongs)
+        tool(mut v, s, "play", if s.playing { STOP } else { PLAY }, if s.playing { "stop.fill" } else { "play.fill" }, false, 42.0, .Some(INKS[1]), .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
         let counting = s.recording && left > 0
-        tool(mut v, s, "record", if counting { "In $left" } else if s.recording { "Stop recording" } else { "Record" }, if counting { "" } else { "record.circle" }, counting, 40.0, if s.recording { .Some(0xFF7088) } else { .None }, .Record)
+        tool(mut v, s, "record", if counting { "In $left" } else if s.recording { "Stop recording" } else { RECORD }, if counting { "" } else { "record.circle" }, counting, 40.0, if s.recording { .Some(0xFF7088) } else { .None }, .Record)
         let bar = if s.capturing && s.printed > s.printed_from { s.printed - 1 } else if s.playing && (s.follow || s.page == .Live) { s.tel[engine.TEL_BAR].to_u64() } else { s.cue }
         let beat = if s.playing { s.tel[engine.TEL_STEP].to_u64() / 4 % 4 } else { 0 }
         let clock = v.style(words(16.0, ui.FACE_TABULAR_MONO, MASTER_INK))
@@ -346,10 +348,10 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         }
         v.row("pace", ui.Box { w: .Hug, h: .Fill, gap: 1.0, align: .Center }) { mut v =>
             tool(mut v, s, "slower", "−", "", true, 19.0, .None, .StepTempo(-1))
-            let dial = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 4.0, border_w: 1.0, border: .Some(ink(LINE)), hover_border: .Some(ink(DIM)) })
+            let dial = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 4.0, border_w: 1.0, border: .Some(ink(if s.aims_at(.TempoDown) { AIM } else { LINE })), hover_border: .Some(ink(DIM)) })
             v.row("tempo", ui.Box { w: .Fixed(66.0), h: .Fill, gap: 3.0, align: .Center, justify: .Center, style: dial }) { mut v =>
                 v.text("bpm", "${(s.bpm() + 0.5).to_u32()}", big)
-                v.text("unit", "BPM", if s.song.tempo_moves() { moves } else { dim })
+                v.text("unit", BPM, if s.song.tempo_moves() { moves } else { dim })
             }
             v.on_drag { ev => match ev.kind {
                 .Start => .Some(.TempoDown)
@@ -363,22 +365,22 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
         let group = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 7.0 })
         v.space()
         v.row("pages", ui.Box { w: .Hug, style: group }) { mut v =>
-            tool(mut v, s, "arrange", "Arrange", "rectangle.3.group.fill", true, 84.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
-            tool(mut v, s, "notes", if s.tape() { "Audio" } else { "Notes" }, if s.tape() { "waveform" } else { "pianokeys" }, true, 68.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
-            tool(mut v, s, "automate", "Automate", "point.3.connected.trianglepath.dotted", true, 90.0, if s.write { .Some(0xFF7088) } else if s.page == .Automate { .Some(MASTER_INK) } else { .None }, .Show(.Automate))
-            tool(mut v, s, "live", "Live", "square.grid.2x2.fill", true, 56.0, if s.page == .Live { .Some(MASTER_INK) } else { .None }, .Show(.Live))
-            tool(mut v, s, "mixer", "Mixer", "slider.vertical.3", true, 66.0, if s.page == .Mixer { .Some(MASTER_INK) } else { .None }, .Show(.Mixer))
+            tool(mut v, s, "arrange", ARRANGE, "rectangle.3.group.fill", true, 84.0, if s.page == .Arrange { .Some(MASTER_INK) } else { .None }, .Show(.Arrange))
+            tool(mut v, s, "notes", if s.tape() { AUDIO_PAGE } else { NOTES }, if s.tape() { "waveform" } else { "pianokeys" }, true, 68.0, if s.page == .Notes { .Some(MASTER_INK) } else { .None }, .Show(.Notes))
+            tool(mut v, s, "automate", AUTOMATE, "point.3.connected.trianglepath.dotted", true, 90.0, if s.write { .Some(0xFF7088) } else if s.page == .Automate { .Some(MASTER_INK) } else { .None }, .Show(.Automate))
+            tool(mut v, s, "live", LIVE, "square.grid.2x2.fill", true, 56.0, if s.page == .Live { .Some(MASTER_INK) } else { .None }, .Show(.Live))
+            tool(mut v, s, "mixer", MIXER, "slider.vertical.3", true, 66.0, if s.page == .Mixer { .Some(MASTER_INK) } else { .None }, .Show(.Mixer))
         }
         v.space()
         v.row("mode", ui.Box { w: .Hug, style: group }) { mut v =>
-            tool(mut v, s, "song", "Song", "", true, 48.0, if s.follow { .Some(MASTER_INK) } else { .None }, .Follow(true))
-            tool(mut v, s, "loop", "Pattern", "", true, 58.0, if !s.follow { .Some(MASTER_INK) } else { .None }, .Follow(false))
+            tool(mut v, s, "song", SONG, "", true, 48.0, if s.follow { .Some(MASTER_INK) } else { .None }, .Follow(true))
+            tool(mut v, s, "loop", PATTERN, "", true, 58.0, if !s.follow { .Some(MASTER_INK) } else { .None }, .Follow(false))
         }
         tool(mut v, s, "click", "Click", "metronome.fill", false, 36.0, if s.metronome { .Some(INKS[1]) } else { .None }, .ToggleMetronome)
         v.space()
-        tool(mut v, s, "undo", "Undo", "arrow.uturn.backward", false, 34.0, .None, .Undo)
-        tool(mut v, s, "redo", "Redo", "arrow.uturn.forward", false, 34.0, .None, .Redo)
-        tool(mut v, s, "save", if s.dirty { "Save *" } else { "Save" }, "", true, 58.0, if s.dirty { .Some(MASTER_INK) } else { .None }, .Save)
+        tool(mut v, s, "undo", UNDO, "arrow.uturn.backward", false, 34.0, .None, .Undo)
+        tool(mut v, s, "redo", REDO, "arrow.uturn.forward", false, 34.0, .None, .Redo)
+        tool(mut v, s, "save", if s.dirty { "${SAVE} *" } else { SAVE }, "", true, 58.0, if s.dirty { .Some(MASTER_INK) } else { .None }, .Save)
     }
 }
 
@@ -388,10 +390,13 @@ fn track_count(p: engine.Project) -> u64 {
     count
 }
 
+/// The space between the rows of the window. The expanded footer needs some of it.
+fn State.root_gap(s: State) -> f32 { if s.quick_help { 4.0 } else { 11.0 } }
+
 /// Leave a row for the master and pattern controls. Automation has one compact reference lane.
 fn State.row_height(s: State) -> f32 {
     let count = std.num.clamp(track_count(s.song), 1, ROWS)
-    std.num.min(64.0, (MIDDLE_H - 24.0 - HEAD_H - 30.0) / count.to_f32())
+    std.num.min(64.0, (s.middle_h() - 24.0 - HEAD_H - 30.0) / count.to_f32())
 }
 
 fn switches(mut v: ui.View<Msg>, s: State, strip: u64) {
@@ -463,7 +468,7 @@ priv fn tracks(mut v: ui.View<Msg>, s: State) {
             v.text("title", s.rows_text() ?? "Tracks ${track_count(s.song)}", dim)
             v.space()
             if s.track < engine.MASTER { dot(mut v, s, "delete", "Delete", 46.0, .None, .RemoveTrack) }
-            if s.free_track() is .Some(_) { dot(mut v, s, "add", "+ Add track", 70.0, if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) } else { v.spacer("full", .Fixed(70.0), .Fixed(1.0)) }
+            if s.free_track() is .Some(_) { dot(mut v, s, "add", "+ ${ADD_TRACK}", 70.0, if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) } else { v.spacer("full", .Fixed(70.0), .Fixed(1.0)) }
         }
         for t in s.rows() { track_line(mut v, s, t) }
         v.space()
@@ -786,7 +791,7 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
         if track_count(s.song) == 0 { v.text("empty", "Add a track, then write a pattern or import audio to start.", dim) }
         v.space()
         v.row("capture", ui.Box { h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
-            chip(mut v, s, "take", if s.capturing { "End capture" } else { "Capture to song" }, 128.0, .Some(if s.capturing { 0xFA777A } else { MASTER_INK }), .Capture)
+            chip(mut v, s, "take", if s.capturing { "End capture" } else { CAPTURE_TO_SONG }, 128.0, .Some(if s.capturing { 0xFA777A } else { MASTER_INK }), .Capture)
             chip(mut v, s, "write", "Write", 54.0, if s.write { .Some(0xFA777A) } else { .None }, .ToggleWrite)
             chip(mut v, s, "span", if s.live_span == 1 { "1 bar / scene" } else { "${s.live_span} bars / scene" }, 110.0, .None, .LiveSpan)
             if s.lesson is .None && !s.capturing { chip(mut v, s, "where", if s.capture_after { "After the song" } else { "From bar 1" }, 108.0, .None, .CaptureWhere) }
@@ -913,13 +918,13 @@ priv fn section_tools(mut v: ui.View<Msg>, s: State, from: u64, to: u64) {
     v.row("section", ui.Box { h: .Fixed(HEAD_H), gap: 6.0 }) { mut v =>
         v.text("label", bars_name(from, to), name)
         v.spacer("s", .Fixed(20.0), .Fixed(1.0))
-        dot(mut v, s, "duplicate", "Duplicate", 84.0, .None, .Command(40))
+        dot(mut v, s, "duplicate", DUPLICATE, 84.0, .None, .Command(40))
         dot(mut v, s, "insert", "Insert empty bars", 124.0, .None, .Command(41))
         let there = s.cue < from || s.cue > to
         dot(mut v, s, "move", if there { "Move to bar ${s.cue + 1}" } else { "Move to cue" }, 106.0, .None, .Command(42))
         dot(mut v, s, "delete", "Delete bars", 90.0, .None, .Command(43))
         v.space()
-        dot(mut v, s, "clear", "Clear", 56.0, .None, .Command(22))
+        dot(mut v, s, "clear", CLEAR, 56.0, .None, .Command(22))
     }
 }
 
@@ -992,10 +997,10 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                 if slot == 1 && !s.samples() { ribbon(mut v, rgb); v.space() }
                 if slot == 1 && s.samples() {
                     let n = s.song.samples[s.track]
-                    let name = if n == 0 { "Import WAV" } else { s.song.sounds[n - 1].clone() }
+                    let name = if n == 0 { IMPORT_WAV } else { s.song.sounds[n - 1].clone() }
                     if name.len() > 20 { name = "${name[0..name.floor_char_boundary(18)]}..." }
                     dot(mut v, s, "sound", name, 130.0, .None, .Import)
-                    if n > 0 { dot(mut v, s, "slice", "Slice", 44.0, if s.sliced() { .Some(rgb) } else { .None }, .Slice) }
+                    if n > 0 { dot(mut v, s, "slice", SLICE_LOOP, 44.0, if s.sliced() { .Some(rgb) } else { .None }, .Slice) }
                 }
                 if slot == 1 { dot(mut v, s, "remove", "Delete track", 84.0, .None, .RemoveTrack) }
                 if slot > 1 && slot <= s.song.last_effect(s.track) {
@@ -1053,12 +1058,12 @@ priv fn path(mut v: ui.View<Msg>, s: State) {
                         if i > slot { step_sign(mut v, s, i, dim) }
                         stop(mut v, s, i, i >= first && i < end)
                     }
-                    // The tutorial takes the place of what this would show.
-                    if s.lesson is .None {
+                    // Most lessons take the place of what this would show.
+                    if s.macros_fit() {
                         let group = s.song.group_of(s.track, slot)
                         let lit: Option<u32> = if s.macros == .Some(group) { .Some(MASTER_INK) } else if s.song.macros_push(s.track, group) { .Some(MACRO_INKS[0]) } else { .None }
                         // A full rack leaves less room.
-                        dot(mut v, s, "macros", if last > 9 { "M" } else { "Macros" }, if last > 9 { 18.0 } else { 46.0 }, lit, .LookAtMacros { group })
+                        dot(mut v, s, "macros", if last > 9 { "M" } else { MACROS_NAME }, if last > 9 { 18.0 } else { 46.0 }, lit, .LookAtMacros { group })
                         v.describe(if s.macros == .Some(group) { ui.SELECTED } else { 0u8 }, "Macros of ${group_name(s.song, s.track, group)}")
                     }
                 }
@@ -1070,7 +1075,7 @@ priv fn path(mut v: ui.View<Msg>, s: State) {
         if last + 1 < engine.SLOTS {
             let next: Pick = .Slot { strip: s.track, slot: last + 1 }
             v.text("more", ">", dim)
-            dot(mut v, s, "add", "Add effect", 66.0, if s.picking == .Some(next) { .Some(MASTER_INK) } else { .None }, .Ask(next))
+            dot(mut v, s, "add", ADD_EFFECT, 66.0, if s.picking == .Some(next) { .Some(MASTER_INK) } else { .None }, .Ask(next))
         }
     }
 }
@@ -1107,7 +1112,7 @@ priv fn shelf(mut v: ui.View<Msg>, s: State, slot: u64, new: bool) {
         if new { return }
         let grouped = s.song.group_of(s.track, slot)
         if slot > 2 && slot <= s.song.last_effect(s.track) && (grouped == 0 || grouped != s.song.group_of(s.track, slot - 1)) {
-            chip(mut v, s, "group", "Group with ${effect_name(s.song, s.track, slot - 1)}", 142.0, .None, .GroupBack { slot })
+            chip(mut v, s, "group", "${GROUP_WITH} ${effect_name(s.song, s.track, slot - 1)}", 142.0, .None, .GroupBack { slot })
         }
         if slot > 1 && grouped > 0 {
             chip(mut v, s, "ungroup", "Ungroup", 70.0, .None, .Ungroup { slot })
@@ -1230,7 +1235,7 @@ priv fn modulator(mut v: ui.View<Msg>, s: State, x: Source, now: f32, shape: u64
         // The kick follower and the draw have no rate: the kick and the notes set it.
         if shape != 5 && shape != engine.PER_NOTE { chip(mut v, s, "rate", engine.RATE_NAMES[rate], 60.0, .None, .Edit(next_rate)) }
         v.space()
-        chip(mut v, s, "arm", if armed { "Done" } else { "Assign" }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
+        chip(mut v, s, "arm", if armed { DONE } else { ASSIGN }, 62.0, if armed { .Some(rgb) } else { .None }, .Arm(x))
     }
 }
 
@@ -1285,6 +1290,25 @@ priv fn ask_to_save(mut v: ui.View<Msg>, s: State) {
                 v.space()
                 chip(mut v, s, "cancel", "Cancel", 80.0, .None, .Cancel)
                 chip(mut v, s, "save", "Save", 80.0, .Some(MASTER_INK), .SaveAndClose)
+            }
+        }
+    }
+}
+
+/// Takes the whole window, like `ask_to_save`. Enter does nothing by itself, because this moves the player's work.
+priv fn ask_to_start_over(mut v: ui.View<Msg>, s: State, course: Course) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.all(20.0) })
+    let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
+    let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("over", ui.Box { w: .Fixed(420.0), gap: 14.0, style: st }) { mut v =>
+            v.text("title", "Start ${course.title()} over?", title)
+            v.text("why", if s.notice.len() > 0 { s.notice.clone() } else { "Your practice song moves to the Trash, and the lesson opens at its first step with a new one. To keep the old one, take it out of the Trash and give it another name." }, if s.notice.len() > 0 { loud_words(mut v, s) } else { dim })
+            v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
+                v.space()
+                chip(mut v, s, "cancel", "Cancel", 80.0, .None, .AskStartOver(.None))
+                chip(mut v, s, "start", START_OVER, 96.0, .Some(MASTER_INK), .StartOver)
             }
         }
     }
@@ -1397,16 +1421,16 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
         }
         v.space()
         v.col("songs", ui.Box { w: .Fixed(502.0), gap: 12.0 }) { mut v =>
-            v.text("title", if s.welcome { "Welcome" } else { "Home" }, v.style(words(32.0, ui.FACE_SEMIBOLD, TEXT)))
+            v.text("title", if s.welcome { "Welcome" } else { HOME }, v.style(words(32.0, ui.FACE_SEMIBOLD, TEXT)))
             if s.notice.len() > 0 { v.text("why", s.notice, loud_words(mut v, s)) }
             way(mut v, "new", "New song", "plus", MASTER_INK, "Start with an empty session.", "⌘ N", .NewSong)
             way(mut v, "starts", "Starter songs", "square.grid.2x2", INKS[5], "Make one of four arrangements your own.", "", .BrowseStarts)
             way(mut v, "open", "Open song", "folder", INKS[2], "Continue a saved project.", "⌘ O", .OpenSong)
-            way(mut v, "learn", "Learn", "book", INKS[1], "Nine lessons from your first beat to a clearer mix.", "", .BrowseLessons)
+            way(mut v, "learn", "Learn", "book", INKS[1], "Lessons from your first beat to a clearer mix.", "", .BrowseLessons)
             way(mut v, "demo", "Demo", "waveform", INKS[3], "Explore a finished song and its instruments.", "", if s.welcome { .Cancel } else { .Go(.Demo("${s.home}/Demo.osso")) })
             if !s.welcome {
                 way(mut v, "stems", "Export stems", "slider.horizontal.3", INKS[4], "Save the parts as WAV files that add up to your mix.", "", .Stems)
-                way(mut v, "export", "Export WAV", "square.and.arrow.up", MASTER_INK, "Render the current song to an audio file.", "⌘ E", .Export)
+                way(mut v, "export", EXPORT_WAV, "square.and.arrow.up", MASTER_INK, "Render the current song to an audio file.", "⌘ E", .Export)
                 v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                     let name = s.song_name()
                     v.text("song", if name.len() > 40 { "${name[0..name.floor_char_boundary(38)]}..." } else { name.clone() }, dim)
@@ -1419,57 +1443,57 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-priv fn course_row(mut v: ui.View<Msg>, s: State, course: Course, label: str) {
-    let (key, number, goal, needs_text, color) = match course {
-        .First => ("first", "01", "Write a beat and melody, arrange the parts and mix your song.", "No instrument needed", MASTER_INK)
-        .Recording => ("recording", "02", "Record a voice or instrument over a four-bar drum beat.", "Microphone and headphones", 0x53DEB8u32)
-        .Automation => ("automation", "03", "Draw a fade so the strings give way to the drums.", "Two tracks ready to play", 0x74B4FFu32)
-        .Mixing => ("mixing", "04", "Balance the strings and drums with level, pan and reverb.", "Headphones or stereo speakers", 0xB09AFFu32)
-        .Beats => ("beats", "05", "Turn a plain beat into a groove with hats, swing and a fill.", "Drums ready to play", 0xFF8A70u32)
-        .Sound => ("sound", "06", "Shape bright strings into a soft, wide pad.", "Two tracks ready to play", 0xF2A6D8u32)
-        .Performance => ("performance", "08", "Launch scenes and capture a live take, then play it back.", "Six-track demo", 0xE597C9u32)
-        .Shaping => ("shaping", "09", "Clear space with EQ, even out the drums and mix two tracks on one fader.", "Four tracks ready to play", 0x7FD0D8u32)
-        .Arranging => ("arranging", "07", "Turn a four-bar loop into a song with a start, a middle and an end.", "Four tracks ready to play", 0x9AD36Au32)
-    }
+priv fn course_row(mut v: ui.View<Msg>, s: State, i: u64, x: Listing) {
     let title = v.style(words(17.0, ui.FACE_SEMIBOLD, TEXT))
     let small = v.style(words(12.5, ui.FACE_REGULAR, DIM))
-    let index = v.style(words(13.0, ui.FACE_SEMIBOLD, color))
-    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(20.0, 5.0) })
-    v.row(key, ui.Box { style: st, gap: 18.0, align: .Center }) { mut v =>
-        v.text("number", number, index)
+    let index = v.style(words(13.0, ui.FACE_SEMIBOLD, x.color))
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(18.0, 6.0) })
+    v.row(x.id, ui.Box { h: .Fixed(COURSE_H), style: st, gap: 16.0, align: .Center }) { mut v =>
+        // As wide as any number, so that the titles line up.
+        v.row("place", ui.Box { w: .Fixed(18.0) }) { mut v => v.text("number", if i < 9 { "0${i + 1}" } else { "${i + 1}" }, index) }
         v.col("description", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-            v.text("title", course.title(), title)
-            v.text("goal", goal, small)
-            v.text("needs", "${course.count()} steps   ·   $needs_text", index)
+            v.text("title", x.title, title)
+            v.text("goal", x.goal, small)
+            v.text("needs", "${x.course.count()} steps   ·   ${x.needs}", index)
         }
-        chip(mut v, s, "open", label, 136.0, .Some(color), .Go(course.destination(s.home)))
+        let label = s.labels.get_cloned(i) ?? "Start"
+        v.col("ways", ui.Box { w: .Fixed(124.0), gap: 6.0 }) { mut v =>
+            chip(mut v, s, "open", label, 124.0, .Some(x.color), .Go(x.course.destination(s.home)))
+            if can_start_over(label) { chip(mut v, s, "over", START_OVER, 124.0, .None, .AskStartOver(.Some(x.course))) }
+        }
     }
 }
 
-priv fn learn_screen(mut v: ui.View<Msg>, s: State) {
+/// The lessons in two columns, down the first and then the second.
+fn learn_screen(mut v: ui.View<Msg>, s: State, courses: [Listing]) {
     let root = v.style(ui.Style { bg: .Some(ink(BG)) })
     let title = v.style(words(30.0, ui.FACE_SEMIBOLD, TEXT))
     let dim = v.style(words(13.0, ui.FACE_REGULAR, DIM))
+    let half = (courses.len() + 1) / 2
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
-        v.col("learn", ui.Box { w: .Fixed(690.0), gap: 6.0 }) { mut v =>
+        v.col("learn", ui.Box { w: .Fixed(1088.0), gap: 12.0 }) { mut v =>
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Learn", title)
                 v.space()
-                chip(mut v, s, "back", "Home  ·  Esc", 108.0, .None, .BackHome)
+                chip(mut v, s, "back", "${HOME}  ·  Esc", 108.0, .None, .BackHome)
             }
             v.text("intro", "Start anywhere. Each lesson has its own practice song. Save before leaving to keep your work.", dim)
-            course_row(mut v, s, .First, s.first_label)
-            course_row(mut v, s, .Recording, s.recording_label)
-            course_row(mut v, s, .Automation, s.automation_label)
-            course_row(mut v, s, .Mixing, s.mixing_label)
-            course_row(mut v, s, .Beats, s.beats_label)
-            course_row(mut v, s, .Sound, s.sound_label)
-            course_row(mut v, s, .Arranging, s.arrange_label)
-            course_row(mut v, s, .Performance, s.performance_label)
-            course_row(mut v, s, .Shaping, s.shaping_label)
-            v.text("keys", "Press 1–9 to open a lesson. Follow the yellow outlines at your own pace.", dim)
+            v.row("lessons", ui.Box { gap: 12.0 }) { mut v =>
+                v.col("first", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    for i in 0..half { course_row(mut v, s, i, courses[i]) }
+                }
+                v.col("second", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    for i in half..courses.len() { course_row(mut v, s, i, courses[i]) }
+                }
+            }
+            v.text("keys", "Press ${lesson_keys(courses.len())} to open a lesson. Follow the yellow outlines at your own pace.", dim)
         }
     }
+}
+
+/// Which keys open the lessons, when there are `n`. The rest are reached with Tab.
+fn lesson_keys(n: u64) -> str {
+    if n < 10 { "1–$n" } else if n == 10 { "1–9 or 0" } else { "1–9 or 0, or Tab and Enter," }
 }
 
 /// The songs to start from. Each opens as a copy, so there is always a fresh one.
@@ -1491,7 +1515,7 @@ priv fn starts_screen(mut v: ui.View<Msg>, s: State) {
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Starter songs", title)
                 v.space()
-                chip(mut v, s, "back", "Home  ·  Esc", 108.0, .None, .BackHome)
+                chip(mut v, s, "back", "${HOME}  ·  Esc", 108.0, .None, .BackHome)
             }
             v.text("intro", if s.notice.len() > 0 { s.notice.clone() } else { "Choose one, name your copy, then change whatever you like: the notes, the sounds or the order." }, if s.notice.len() > 0 { loud_words(mut v, s) } else { dim })
             for i in 0..engine.SONG_STARTS.len() {
@@ -1581,18 +1605,17 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         ask_for_name(mut v, s, name)
         return
     }
+    if s.restart is .Some(course) {
+        v.key(.Escape, NONE, .AskStartOver(.None))
+        ask_to_start_over(mut v, s, course)
+        return
+    }
     if s.songs && s.learning {
         v.key(.Escape, NONE, .BackHome)
-        v.key(.Char { ch: '1' }, NONE, .Go(Course.First.destination(s.home)))
-        v.key(.Char { ch: '2' }, NONE, .Go(Course.Recording.destination(s.home)))
-        v.key(.Char { ch: '3' }, NONE, .Go(Course.Automation.destination(s.home)))
-        v.key(.Char { ch: '4' }, NONE, .Go(Course.Mixing.destination(s.home)))
-        v.key(.Char { ch: '5' }, NONE, .Go(Course.Beats.destination(s.home)))
-        v.key(.Char { ch: '6' }, NONE, .Go(Course.Sound.destination(s.home)))
-        v.key(.Char { ch: '8' }, NONE, .Go(Course.Performance.destination(s.home)))
-        v.key(.Char { ch: '9' }, NONE, .Go(Course.Shaping.destination(s.home)))
-        v.key(.Char { ch: '7' }, NONE, .Go(Course.Arranging.destination(s.home)))
-        learn_screen(mut v, s)
+        for i in 0..COURSES.len() {
+            if lesson_key(i) is .Some(ch) { v.key(.Char { ch }, NONE, .Go(COURSES[i].course.destination(s.home))) }
+        }
+        learn_screen(mut v, s, COURSES)
         return
     }
     if s.songs && s.starting {
@@ -1623,7 +1646,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
     let root = v.style(ui.Style { bg: .Some(ink(BG)), pad: ui.Insets.all(14.0) })
     // Five gaps give the expanded footer 35 extra points without shrinking any editor.
-    v.col("root", ui.Box { h: .Fill, gap: if s.quick_help { 4.0 } else { 11.0 }, style: root }) { mut v =>
+    v.col("root", ui.Box { h: .Fill, gap: s.root_gap(), style: root }) { mut v =>
         let cmd = ui.Mods { cmd: true }
         v.key(.Char { ch: '1' }, cmd, .Show(.Arrange))
         v.key(.Char { ch: '2' }, cmd, .Show(.Notes))
@@ -1739,7 +1762,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         transport(mut v, s)
         if s.page == .Mixer { mixer(mut v, s) } else {
             let extra = if (s.page == .Arrange && s.lesson is .None) || s.roll_grows() { std.num.max(0.0, v.height() - WIN_H) } else { 0.0 }
-            v.row("middle", ui.Box { h: .Fixed(MIDDLE_H + extra), gap: 12.0 }) { mut v =>
+            v.row("middle", ui.Box { h: .Fixed(s.middle_h() + extra), gap: 12.0 }) { mut v =>
                 tracks(mut v, s)
                 if s.page == .Live {
                     live_grid(mut v, s)
@@ -1755,6 +1778,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
         }
         if s.teaching is .Some(p) { teach_row(mut v, s, p) } else if s.lesson is .Some(l) { lesson_strip(mut v, s, l) } else { modulators(mut v, s) }
+        // Under the lesson, not in its place.
+        if s.lesson is .Some(_) && s.macros is .Some(_) && s.macros_fit() { modulators(mut v, s) }
         path(mut v, s)
         rack(mut v, s)
         let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
@@ -1773,9 +1798,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         } else if s.teaching is .Some(_) {
             "${teach_words(s)} Escape cancels."
         } else if s.armed is .Some(.Inner(_)) {
-            "Drag a knob on the same card to set how far this modulator moves it. Fall and Per note follow the track's notes. Click Done when you're finished."
+            "Drag a knob on the same card to set how far this modulator moves it. Fall and Per note follow the track's notes. Click ${DONE} when you're finished."
         } else if s.armed is .Some(_) {
-            (if s.armed is .Some(.Macro(_)) { "Drag a knob that isn't grey: up to add, down to take away. The knob itself stays put until you turn the macro. Then click Done." } else { "Drag any knob to set how far this modulator moves it. Click Done when you're finished." })
+            (if s.armed is .Some(.Macro(_)) { "Drag a knob that isn't grey: up to add, down to take away. The knob itself stays put until you turn the macro. Then click ${DONE}." } else { "Drag any knob to set how far this modulator moves it. Click ${DONE} when you're finished." })
         } else if s.page == .Live {
             "1–8 launch scenes. Pads loop the bars above with their automation. Yellow waits for the next bar. W writes knobs."
         } else if s.page == .Mixer {
@@ -1817,25 +1842,34 @@ priv fn swing(mut v: ui.View<Msg>, s: State) -> f32 {
     engine.clamp(to - v.spring("alert", to, WIGGLE), -1.0, 1.0)
 }
 
-/// A small bone, for that is what Osso means, turned by `turn` radians.
-priv fn bone(mut v: ui.View<Msg>, rgb: u32, turn: f32) {
+/// A bone with the five bars from the app icon. Only warnings rock on arrival.
+priv fn bone(mut v: ui.View<Msg>, warned: bool, swing: f32) {
     v.canvas("bone", ui.Size { w: 24.0, h: 18.0 }) { mut c, _ =>
-        let (dx, dy) = (std.f32.cos(turn - 0.45), std.f32.sin(turn - 0.45))
-        let (a, b) = (ui.canvas.Pt.new(12.0 - dx * 6.0, 9.0 - dy * 6.0), ui.canvas.Pt.new(12.0 + dx * 6.0, 9.0 + dy * 6.0))
-        c.line(a, b, ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) })
-        // Two knobs at each end, either side of the shaft.
-        for (x, y, out) in [(a.x, a.y, -1.0f32), (b.x, b.y, 1.0)] {
-            for side in [-2.3f32, 2.3] {
-                let at = ui.canvas.Pt.new(x + dx * out - dy * side, y + dy * out + dx * side)
-                c.arc(at, 1.35, 0.0, motion.TAU, ui.canvas.StrokeStyle { width: 2.8, ink: ink(rgb) })
+        let center = ui.canvas.Pt.new(12.0, 9.0)
+        let turn = if warned { swing * 0.16 } else { 0.0 }
+        let pulse = swing.abs()
+        let shell = if warned { ink(BG) } else { ui.Color.mix_srgb(ink(NEWS_INK), ink(TEXT), pulse) }
+        let a = ui.canvas.Pt.new(4.0, 9.0).rotate(center, turn)
+        let b = ui.canvas.Pt.new(20.0, 9.0).rotate(center, turn)
+        c.line(a, b, ui.canvas.StrokeStyle { width: 8.0, ink: shell })
+        for x in [4.0f32, 20.0] {
+            for y in [5.8f32, 12.2] {
+                let at = ui.canvas.Pt.new(x, y).rotate(center, turn)
+                c.arc(at, 1.8, 0.0, motion.TAU, ui.canvas.StrokeStyle { width: 3.7, ink: shell })
             }
+        }
+        // Move the peaks from the sides to the center as the spring settles.
+        let wave = ui.canvas.StrokeStyle { width: 1.4, caps: ui.CAP_ROUND, ink: ink(if warned { WARN_INK } else { BG }) }
+        for (x, rest, attack) in [(7.2f32, 0.45f32, 1.6f32), (9.6, 1.5, 2.3), (12.0, 2.3, 0.6), (14.4, 1.1, 2.0), (16.8, 0.35, 1.0)] {
+            let h = rest + (attack - rest) * pulse
+            c.line(ui.canvas.Pt.new(x, 9.0 - h).rotate(center, turn), ui.canvas.Pt.new(x, 9.0 + h).rotate(center, turn), wave)
         }
     }
 }
 
 /// The colors of a notice, ground and words. It flashes as it comes in, and trouble stays filled in.
 priv fn notice_look(s: State, swing: f32) -> (ui.Color, u32) {
-    if s.warned { (ui.Color.mix_srgb(ink(WARN_INK), ink(0xFFFFFF), swing.abs() * 0.8), BG) } else { (ui.Color.mix_srgb(ink(PANEL), ink(NEWS_INK), 0.2 + swing.abs() * 0.6), TEXT) }
+    if s.warned { (ui.Color.mix_srgb(ink(WARN_INK), ink(0xFFFFFF), swing.abs() * 0.28), BG) } else { (ui.Color.mix_srgb(ink(PANEL), ink(NEWS_INK), 0.14 + swing.abs() * 0.14), TEXT) }
 }
 
 /// A notice, in place of the hint.
@@ -1845,9 +1879,8 @@ priv fn notice_bar(mut v: ui.View<Msg>, s: State, swing: f32) {
     // The longest ones have to fit on one line too.
     let size: f32 = if s.notice.len() > 150 { 11.5 } else { 13.0 }
     let text = v.style(words(size, ui.FACE_SEMIBOLD, rgb))
-    // Trouble shakes its bone. Good news only glows.
     v.row("notice", ui.Box { w: .Fill, pad: ui.Insets.xy(8.0, 3.0), gap: 6.0, align: .Center, style: st }) { mut v =>
-        bone(mut v, if s.warned { BG } else { NEWS_INK }, if s.warned { swing * 1.3 } else { 0.0 })
+        bone(mut v, s.warned, swing)
         v.text("hint", s.notice, text)
     }
 }
@@ -1898,7 +1931,7 @@ priv fn footer(mut v: ui.View<Msg>, s: State, hint: str, more: Option<Course>, d
             chip(mut v, s, "input", if input { "Recheck" } else { "Check input" }, 94.0, .None, .CheckInput)
         } else {
             chip(mut v, s, "help", "Hide help  ?", 86.0, .Some(0x53DEB8), .ToggleHelp)
-            if notice { bone(mut v, if s.warned { BG } else { NEWS_INK }, if s.warned { swing * 1.3 } else { 0.0 }) }
+            if notice { bone(mut v, s.warned, swing) }
             v.col("panel", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
                 v.text("title", title, heading)
                 v.text("detail", detail, body)

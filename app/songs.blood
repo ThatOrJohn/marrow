@@ -185,7 +185,11 @@ pub fn open_next(to: Next) -> Result<State, str> needs { std.sys.Fs } {
         s.dirty = true
         s.notice = "Recovered unsaved edits. Save to keep them or close without saving to return to the saved song."
     }
-    s.bring(load_sounds(place.folder, song))
+    let sounds = load_sounds(place.folder, song)
+    let loose: Option<Unwritten> = .None
+    if to is .Practice { course, .. } { if course == .Slicing { loose = supply_loop(place.folder, song, mut sounds) } }
+    s.bring(move sounds)
+    if loose is .Some(x) { s.unwritten.push(Unwritten { name: x.name.clone(), bytes: x.bytes.clone() }) }
     if to is .Learn(_) { resume_course(mut s, .First) }
     if to is .Recording(_) { resume_course(mut s, .Recording) }
     if to is .Practice { course, .. } { resume_course(mut s, course) }

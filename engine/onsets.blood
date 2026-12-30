@@ -57,7 +57,12 @@ priv fn least(sense: f32) -> f32 { 30.0 * audio.fast_exp2(-4.0 * clamp(sense, 0.
 
 /// Where to cut the sound: at each hit, in order, and at its start if anything can be heard before the first hit.
 /// `sense` is from 0, for only the plainest hits, to 1. There are never more than `CUTS`, and the strongest stay.
-pub fn Hits.cuts(h: Hits, sense: f32) -> Vec<u64> {
+pub fn Hits.cuts(h: Hits, sense: f32) -> Vec<u64> { h.places(sense, CUTS) }
+
+/// The same without a limit, for stretching.
+pub fn Hits.all_cuts(h: Hits, sense: f32) -> Vec<u64> { h.places(sense, h.all.len() + 1) }
+
+priv fn Hits.places(h: Hits, sense: f32, most: u64) -> Vec<u64> {
     if h.wakes >= h.frames { return [] }
     let hits: Vec<Hit> = []
     for hit in h.all {
@@ -76,9 +81,9 @@ pub fn Hits.cuts(h: Hits, sense: f32) -> Vec<u64> {
         // What comes before the first hit belongs to the loop too.
         hits.insert(0, start) ?? ()
     }
-    if hits.len() > CUTS {
+    if hits.len() > most {
         hits.sort_by({ a, b => up(b.rise, a.rise) })
-        hits.truncate(CUTS)
+        hits.truncate(most)
     }
     let out: Vec<u64> = []
     for x in hits { out.push(x.at) }
@@ -88,6 +93,9 @@ pub fn Hits.cuts(h: Hits, sense: f32) -> Vec<u64> {
 
 /// `Hits.cuts` of a sound that hasn't been listened to yet.
 pub fn find_hits(sound: [f32], sense: f32) -> Vec<u64> { hear_hits(sound).cuts(sense) }
+
+/// The hits that stretching keeps whole. The result has to depend on the sound alone, or two bounces could differ.
+pub fn stretch_hits(sound: [f32]) -> Vec<u64> { hear_hits(sound).all_cuts(0.5) }
 
 /// How much the bands rise, added up, at each look. Look `i` is centred on frame `i * HOP`.
 priv fn rises_of(sound: [f32], top: f32) -> Vec<f32> {

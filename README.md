@@ -2,7 +2,7 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), inspired by Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation. It isn't connected with any of them. macOS on Apple Silicon.
 
-[Download the app](https://github.com/ThatOrJohn/osso/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Osso from source, install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), then run `blood pkg fetch` once in this folder.
+[Download the app](https://github.com/ThatOrJohn/osso/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Osso from source, install [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26), then run `blood pkg fetch` once in this folder.
 
 ## The app
 
@@ -45,7 +45,7 @@ blood run --release app.main                  # opens song.osso, or the demo if 
 blood run --release app.main -- my.osso     # opens or creates my.osso
 blood run --release app.bounce.main -- my.osso out.wav    # renders a WAV without a window
 blood run --release app.bounce.main -- my.osso out.mid    # writes the notes as a MIDI file
-blood run --release app.probe.main            # silent check for MIDI input, recording, automation and audio dropouts (it never opens the microphone); add "-- full" for 32 busy tracks, or "-- full 16" for sixteen
+blood run --release app.probe.main            # silent check for MIDI input, recording, automation and audio dropouts (it never opens the microphone); add "-- full" for 32 busy tracks, "-- full 16" for sixteen, or "-- clips" for slowed audio clips too
 blood run --release app.mic.main              # opens the microphone for ten seconds and reports how late you hear yourself
 ```
 
@@ -111,7 +111,7 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 
 ## Learn
 
-**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **9** to open a lesson from the keyboard.
+**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **9** to open a lesson from the keyboard, or **0** for the tenth. Later ones open with their button.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
@@ -122,8 +122,12 @@ What you have now is lit. **Plain** is the instrument with its starting settings
 - **Arrangement** takes 10 steps. Copy a four-bar loop until it is sixteen bars long, then take parts away to make an intro, a breakdown and an ending.
 - **Live Performance** takes 13 steps. Launch one pad, switch whole scenes and capture the change from scene 2 to scene 3. Play it back in Song mode and save your take.
 - **EQ, Compression & Buses** takes 13 steps. Cut the crowded part of the strings with Bell EQ, even out the drums with Squeeze, then send the strings and bells to Bus A and move them on one fader.
+- **Slice a Loop** takes 12 steps. Hear a drum loop drift from the beat, slice it into time, repeat one of its claps, change the tempo and put your new beat in the song. Osso makes the loop itself, so you don't need one.
+- **Macros** takes 10 steps. Group a filter and a drive on the bass, then make one knob that opens the filter as the drive backs off.
 
 Each lesson has its own practice song in `Music/Osso`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
+
+To begin a lesson again with a new practice song, press **Start over** below **Resume** or **Review**. Osso asks first, then moves the old song to the Trash. To keep it, take it out of the Trash and give it another name.
 
 ### Compare two sounds
 
@@ -150,7 +154,7 @@ Open the demo and press **Live** (Cmd-5). Press **2** for the opening groove, **
 
 **Add audio.** Import a WAV or record a take on an Audio track. Open Live and look for its waveform. Each column loops the bars shown at the top, including any part of a recording that crosses into those bars. While stopped, click **1 bar / scene** to cycle through 1, 2, 4 and 8 bars. At 2 bars per scene, the third column plays bars 5–6. At 8, the grid covers the first 64 bars. This setting lasts until you change songs. Instrument patterns keep their own lengths.
 
-**Play.** Click a pad to switch just that track. Click a heading or press **1–8** to launch a whole scene. Yellow means queued for the next bar. **Stop** silences one row and **Stop all** clears the grid while the clock keeps running. Space stops playback. Audio keeps its recorded speed even if you change tempo.
+**Play.** Click a pad to switch just that track. Click a heading or press **1–8** to launch a whole scene. Yellow means queued for the next bar. **Stop** silences one row and **Stop all** clears the grid while the clock keeps running. Space stops playback. Audio that [follows the tempo](#audio-that-follows-the-tempo) plays at the scene's tempo. Other audio keeps its original speed.
 
 **Automate.** A pad plays its track's mixer and rack automation from the bars above it. The white line previews the first lane when there's room. Bus, master and tempo lanes follow the scene. Try launching scene 1, then clicking the audio pad in column 3. The audio and its knobs will loop section 3 while the rest stays on section 1. Press **Write** or **W** and turn a knob to record directly into those source bars. Press W again to finish. You can also draw the curve in Automate. To loop only instrument patterns, choose **Pattern** outside Live.
 
@@ -219,7 +223,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 
 **Audio Units.** Mix → Master Audio Unit loads one compatible in-process stereo AUv2 effect at 48 kHz. Choose only trusted plug-ins. Type part of an effect’s name to narrow the menu. Select an effect and click **Add Favorite** to remember it on this Mac. **Favorites only** filters the menu, and **Remove Favorite** clears a favorite. These choices survive Cancel. Click **Configure** to edit the effect. Tab to a slider and use the arrow keys to adjust it. Hold Option for finer changes on continuous sliders. Press **0** to restore the plug-in’s default for that slider. VoiceOver reads the value and unit. Apply sends the changes to playback and export. Cancel discards them. This first version supports up to 48 writable parameters, with no latency compensation, instrument hosting or AUv3 support. The insert applies to playback and WAV export, in the window and from the command line. Press Cmd-S to save the effect, its settings and whether it is bypassed with the song. Choose the same effect again to go on from its current settings. Undo doesn't cover the insert. If a song's effect isn't installed on this Mac, Osso says so, plays the song without it, and keeps its settings in the song until you remove or replace it. The signed app may reject third-party units under macOS library validation.
 
-**Recovery.** Completed edits are snapshotted about every 30 seconds while dirty. Active takes and gestures wait until finished. Reopen the song after a crash to load the snapshot as unsaved work. Save to keep it or close without saving to discard it. Explicit Save still writes the main song. Saving upgrades older songs to format 16, which Osso 0.18.0 and earlier can't open, so keep a copy for older versions.
+**Recovery.** Completed edits are snapshotted about every 30 seconds while dirty. Active takes and gestures wait until finished. Reopen the song after a crash to load the snapshot as unsaved work. Save to keep it or close without saving to discard it. Explicit Save still writes the main song. Saving upgrades older songs to format 17, which Osso 0.19.0 and earlier can't open, so keep a copy for older versions.
 
 ## What works
 
@@ -237,7 +241,7 @@ Bell EQ sweeps from 30 Hz to about 17.6 kHz. Gain is flat at 50, with 15 dB of c
 - Three more modulators inside every instrument and effect, which move only its own knobs and go where it goes. They can also follow the notes: falling from each one, or picking somewhere new for each.
 - Automation for any knob, with a lane along the song. Record it by moving the knob while the song plays, or draw it. Select several points to move, copy or erase them together. Bounces include it.
 - Tempo changes along the song: jumps, or gradual speeding up and slowing down. Notes, clips, echoes, modulators and the metronome all follow.
-- Audio tracks: import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. None of that changes the recording itself.
+- Audio tracks: import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. A clip can also follow the song's tempo at its own pitch. None of that changes the recording itself.
 - A sampler that plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
 - **Slice**, on the sampler's card, cuts a drum loop of up to a minute at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order at the song's tempo. Move, copy or erase its notes to make a new beat. **Fewer** and **More** change how many slices there are, and **Loop fills** how many bars the loop takes. Under the notes is the whole loop with its slices numbered. Click one to hear it. Drag a line to move it, Shift-click to add one, and Control-click a line to remove it. Notes you have moved around keep playing the same sounds. From the keyboard, Tab to the waveform: Left and Right go from slice to slice, Option-Left and Option-Right move the line by 10 ms, or 1 ms with Shift, Enter cuts the slice in half, and Delete joins it to the one before. The button beside it switches to velocity and pan.
 - Any MIDI keyboard plays the selected track, with velocity and sustain pedal, at any pitch. Plug one in whenever you like. On drums, every octave plays the kit, laid out like General MIDI.
@@ -428,9 +432,41 @@ On an audio track, the Notes page becomes the Audio page. Recording and importin
 | Shift-click | Split it |
 | Option-drag | Copy it |
 | Control-click, or Delete | Erase it |
-| Drag the gain, top right | Make the selected clip louder or quieter |
+| Drag **Gain**, or Tab to it and use the arrow keys | Make the selected clip louder or quieter |
+| Press **Follow tempo** | Have the selected clip speed up and slow down with the song, or stop |
 
-**Hear input** plays the microphone through your headphones while an audio track is selected, whether you are recording or not. Beside it is how late you hear yourself, in milliseconds: about 10 feels immediate, 20 starts to feel off, and Bluetooth headphones add far too much to sing with. It is dry, without the track's effects, and doesn't change what is recorded. If your microphone or interface has direct monitoring of its own, use one or the other, or you hear yourself twice. Wear headphones, or the microphone picks up the beat. The app won't play the input through the Mac's own speakers, a screen or AirPlay, because it would howl, but it can't tell when other outputs are speakers. The first time, macOS asks to let Osso use the microphone. If you run Osso from source, it asks for the app you started it from, such as Terminal.
+### Audio that follows the tempo
+
+A recording has a speed of its own. If the song's tempo changes, the recording drifts off the beat. With **Follow tempo** on, the clip gets faster or slower with the song instead, and keeps its pitch, so a voice doesn't turn deeper or squeakier.
+
+- **What you record** follows from the start. The exception is a take during which the tempo changed. Osso tells you when that happens.
+- **What you import** keeps its original speed until you select its clip and press **Follow tempo**.
+
+To hear it, with headphones on:
+
+1. Open the demo. Press **Add track**, then **Audio**. Press **Cmd-2** for the Audio page.
+2. Press **R**. After a bar of count-in, clap on every beat for four bars or so, then press **R** again.
+3. In the track list, press **S** on the drums and on your new track, so that you hear only those two.
+4. Drag **BPM** at the top down to about 100, and play the song from where you recorded. Your claps are slower and still on the beat.
+5. Click your clip to select it, press **Follow tempo** to turn it off, and play again. Now the claps run ahead of the drums. **Cmd-Z** turns it back on.
+
+**If a loop is off the beat.** Osso has to know the tempo that a clip was made at. For an imported loop it guesses that from its length. If the length doesn't look like a loop's, or you have trimmed it, it takes the song's tempo. While the clip follows, you can correct it:
+
+| If the loop | Do this |
+|---|---|
+| Plays at half the speed it should | Press **Half** |
+| Plays twice as fast as it should | Press **Double** |
+| Drifts off the beat | Drag **Own tempo**, or Tab to it and use the arrow keys, with **Option** for tenths. If you know the loop's tempo, set it to that |
+
+Turning **Follow tempo** off and on again keeps the tempo you set.
+
+**How far can it go?** Between about three quarters and one and a half times the original speed, drums and single voices should sound good. Chords and full mixes sound rough sooner. In a recording longer than a minute, slowed drum hits can sound doubled, because Osso looks for hits only in shorter ones. Up to eight clips that follow can sound at once on a track. The first time you change the tempo, the window can pause for a moment while Osso finds the hits.
+
+**The input.** The Audio page names the microphone that macOS has chosen, so you can see that it's the right one before you record. To use another, choose it in **System Settings**, **Sound**. Osso warns you if the microphone or the output is on Bluetooth. A Bluetooth microphone often sounds poor, and Bluetooth headphones play late, which makes it hard to stay on the beat. Wired headphones and a built-in or USB microphone avoid both.
+
+The meter moves while you record or while **Hear input** is on. The rest of the time the microphone is off. To set your level, put on headphones, turn on **Hear input** and play or sing as loudly as you will in the take. If the meter turns red, turn down the gain on the microphone or in **System Settings**. A recording that was too loud stays distorted, whatever you do afterwards.
+
+**Hear input** plays the microphone through your headphones while an audio track is selected, whether you are recording or not. At the right is how late you hear yourself, in milliseconds: about 10 feels immediate, 20 starts to feel off, and Bluetooth headphones add far too much to sing with. It is dry, without the track's effects, and doesn't change what is recorded. If your microphone or interface has direct monitoring of its own, use one or the other, or you hear yourself twice. Wear headphones, or the microphone picks up the beat. The app won't play the input through the Mac's own speakers, a screen or AirPlay, because it would howl, but it can't tell when other outputs are speakers. The first time, macOS asks to let Osso use the microphone. If you run Osso from source, it asks for the app you started it from, such as Terminal.
 
 On the Automate page, press a knob to see its lane. A mark under a knob means it has one.
 
@@ -453,7 +489,7 @@ To set the tempo, drag the **BPM** number at the top up or down, or press **-** 
 - To speed up or slow down gradually, click a point where the change starts and another where it ends.
 - To change at once, click a point at bar 1 first, to hold the tempo the song has now. Then shift-drag a level line over the bars that should differ. The tempo jumps at both ends of it.
 
-Press a track's name to go back to its knobs. Audio clips move with the tempo but don't stretch, so a recording made at one tempo drifts from the beat at another. Live scenes follow the tempo lane. Ordinary Pattern playback keeps the tempo you set by dragging the number.
+Press a track's name to go back to its knobs. Audio clips speed up and slow down with the tempo if they [follow it](#audio-that-follows-the-tempo). Others keep their original speed, and drift from the beat when the tempo changes. Live scenes follow the tempo lane. Ordinary Pattern playback keeps the tempo you set by dragging the number.
 
 A copy takes the place of whatever was in the stretch it lands on. Lanes play in **Song** and on launched Live pads. Moving a knob without recording it overrides its lane until you let go.
 
@@ -469,6 +505,7 @@ blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
 blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big", "wide", "notice" or "midi" for a subset
+blood run app.coverage.main   # lists each feature with its help and lesson, gaps first
 ```
 
 On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts on Linux first. Documentation-only changes skip the macOS job. Local builds with uncommitted edits go under `build/preview/` and cannot pass release verification.
@@ -477,7 +514,8 @@ On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts o
 
 1. In `tools/Info.plist`, increase `CFBundleShortVersionString` (for example, `0.5.0`) and increment `CFBundleVersion` (the build number).
 2. Optionally add `docs/releases/0.5.0.md` with highlights for musicians. Use the new version as the filename. GitHub adds the merged pull requests since the last release automatically.
-3. Open a pull request. The **Checks** run builds a downloadable **osso-zip** artifact for review. Merge when ready to publish.
+3. Read the Quick Help and lessons for each feature that changed. `blood run app.coverage.main` shows where they are.
+4. Open a pull request. The **Checks** run builds a downloadable **osso-zip** artifact for review. Merge when ready to publish.
 
 After checks pass on the push to `main`, the **release** job verifies the ZIP against the merged commit, tags it (for example, `v0.5.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
 

@@ -38,6 +38,10 @@ fn aim_notes(mut c: ui.canvas.Ctx, s: State, g: Sheet) {
     let row_h = g.h / rows.to_f32()
     // The box to drag, which starts in the empty row below the hats.
     if task == .SoftHats && !s.step_done() && !s.hats_picked() { outline(mut c, 0.0, HAT_ROW.to_f32() * row_h, g.w, 2.0 * row_h) }
+    if s.erase_box() is .Some((row, tall, from)) {
+        let x = engine.clamp(roll_x(s, g, from), 0.0, g.w)
+        outline(mut c, x, row_down(s, g, row + tall - 1) * row_h, g.w - x, tall.to_f32() * row_h)
+    }
     for n in s.notes_left() {
         let (a, b) = (engine.clamp(roll_x(s, g, n.start), 0.0, g.w), engine.clamp(roll_x(s, g, n.start + n.len), 0.0, g.w))
         let down = row_down(s, g, s.row_of(n))
@@ -202,6 +206,8 @@ priv fn picture_live(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
 priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
     let now = std.num.min(clock, PICTURE_TICKS - 1)
     match task {
+        .MacroIntro | .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro | .MacroFinish => picture_macro(mut c, now)
+        .SliceIntro | .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .SliceFinish => picture_slices(mut c, now)
         .OpenLive | .LiveBeat | .LiveLead | .LiveBand | .LiveBreak | .LiveReturn | .LiveStart | .LiveChange | .LiveEnd => picture_live(mut c, task, now)
         .BeatIntro | .OpenBeat | .LoopBeat | .Hats | .SoftHats | .Swing | .Fill | .HearFill | .BeatFinish => picture_beat(mut c, now)
         .ShapeIntro | .AddEq | .FindMud | .CutMud => picture_dip(mut c, now)
@@ -227,7 +233,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         what = "The starting point is missing. Click the high yellow circle first, then the low one."
     }
     if task == .StopPractice && !s.playing {
-        what = "Playback is stopped. Press Next to save, or Space to listen again."
+        what = "Playback is stopped. Press ${NEXT} to save, or Space to listen again."
     }
     if task == .CutTake && s.taping {
         what = if s.recording { "Speak or clap along after the count-in. Press Space to stop and keep the take." } else { "Finishing the take…" }
@@ -263,10 +269,10 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         if !s.capturing {
             v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
                 let last = l.step + 1 == l.course.count()
-                let read = task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
-                chip(mut v, s, "next", if last { "Finish" } else if read { "Next" } else { "Skip this step" }, 132.0, .None, .NextStep)
+                let read = task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+                chip(mut v, s, "next", if last { FINISH } else if read { NEXT } else { "Skip this step" }, 132.0, .None, .NextStep)
                 v.row("less", ui.Box { gap: 6.0 }) { mut v =>
-                    if l.step > 0 { chip(mut v, s, "back", "Back", 50.0, .None, .LastStep) }
+                    if l.step > 0 { chip(mut v, s, "back", BACK, 50.0, .None, .LastStep) }
                     if !last { chip(mut v, s, "leave", "Leave", 60.0, .None, .EndLesson) }
                 }
             }
@@ -294,6 +300,37 @@ priv fn picture_filter(mut c: ui.canvas.Ctx, clock: u64) {
         box_in(mut c, x, 74.0 - tall, 8.0, tall, ink(WELL))
         box_in(mut c, x, 74.0 - left, 8.0, left, ink(INKS[2]))
     }
+}
+
+/// A loop's hits dying away, which come apart where they are cut and join up again.
+priv fn picture_slices(mut c: ui.canvas.Ctx, clock: u64) {
+    let now = (clock % 260).to_f32()
+    let far = between(now, 40.0, 90.0) - between(now, 190.0, 240.0)
+    for i in 0..6u64 {
+        let x = 9.0 + 23.0 * i.to_f32() + 3.0 * far * i.to_f32()
+        if far > 0.0 { box_in(mut c, x - 3.0, 10.0, 1.0, 64.0 * far, ink(AIM)) }
+        let tall: f32 = if i % 2 == 0 { 58.0 } else { 34.0 }
+        for k in 0..5u64 {
+            box_in(mut c, x + 4.6 * k.to_f32(), 42.0 - tall / 2.0, 3.4, tall, ink(INKS[i % 3]))
+            tall *= 0.66
+        }
+    }
+}
+
+/// A knob going up and back, which turns one of two others up and the other down.
+priv fn picture_macro(mut c: ui.canvas.Ctx, clock: u64) {
+    let now = (clock % 260).to_f32()
+    let far = between(now, 30.0, 110.0) - between(now, 150.0, 230.0)
+    for (x, y, r, value, rgb) in [(44.0f32, 42.0f32, 26.0f32, far, MASTER_INK), (124.0, 22.0, 15.0, 0.2 + 0.6 * far, INKS[1]), (124.0, 62.0, 15.0, 0.7 - 0.5 * far, INKS[1])] {
+        let mid = ui.canvas.Pt.new(x, y)
+        let a0: f32 = 2.356
+        let sweep: f32 = 4.712
+        let a = a0 + sweep * value
+        c.arc(mid, r, a0, a0 + sweep, ui.canvas.StrokeStyle { width: 4.0, ink: ink(LINE) })
+        if value > 0.004 { c.arc(mid, r, a0, a, ui.canvas.StrokeStyle { width: 4.0, ink: ink(rgb) }) }
+        c.line(mid, ui.canvas.Pt.new(x + r * 0.7 * std.f32.cos(a), y + r * 0.7 * std.f32.sin(a)), ui.canvas.StrokeStyle { width: 2.5, ink: ink(TEXT) })
+    }
+    for y in [24.0f32, 60.0] { c.line(ui.canvas.Pt.new(78.0, 42.0), ui.canvas.Pt.new(100.0, y), ui.canvas.StrokeStyle { width: 1.5, ink: ink(DIM) }) }
 }
 
 /// Low to high frequencies, with a few in the lower half turned down and back up.

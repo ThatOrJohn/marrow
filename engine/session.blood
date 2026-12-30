@@ -10,7 +10,7 @@ pub const LIMIT: u64 = 320
 const SETTINGS: u64 = 321
 
 pub fn Project.init_session(mut p: Project) {
-    p.version = 16
+    p.version = 17
     p.order.clear()
     for t in 0..TRACKS { p.order.push(t) }
     p.settings = Vec.filled(SETTINGS, 0)

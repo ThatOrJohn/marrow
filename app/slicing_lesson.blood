@@ -1,0 +1,136 @@
+/// The slicing lesson's loop and how its steps are judged. The words are in `app/lesson.blood`.
+///
+/// Osso doesn't come with a drum loop. This one is rendered by the engine when the practice song is first opened,
+/// and written to the song's folder like any other sound.
+namespace app
+
+const LOOP_FILE: str = "Drum loop.wav"
+/// The loop's own tempo. The song starts faster, and the lesson never asks for less than this, so the slices always
+/// have enough sound to reach the next one.
+const LOOP_TEMPO: f32 = 90.0
+/// Two bars at that tempo.
+const LOOP_FRAMES: u64 = 256000
+/// One slice for each eighth note.
+const LOOP_SLICES: u64 = 16
+/// The pattern that Slice writes, counted from 0, because the first one plays the loop uncut.
+const BEAT_PATTERN: u64 = 1
+/// The key of the slice with the first clap.
+const CLAP_SLICE: u64 = engine.FIRST_SLICE + 2
+/// The step where the pattern's last beat starts.
+const LAST_BEAT: u64 = 28
+
+/// Two bars of kick, clap and hats at the loop's own tempo, as interleaved stereo.
+fn drum_loop_sound() -> Vec<f32> {
+    let p = engine.Project.empty()
+    p.apply(.Tempo(LOOP_TEMPO))
+    for cmd in p.add_track(0, engine.DRUMS) { p.apply(cmd) }
+    p.apply(.Length { at: 0, bars: 2 })
+    for step in [0u64, 6, 10, 16, 18, 26] { p.apply(.Note { at: 0, n: engine.Note { start: step * engine.STEP, len: 240, pitch: 36, vel: 95 } }) }
+    for step in [4u64, 12, 20, 28] { p.apply(.Note { at: 0, n: engine.Note { start: step * engine.STEP, len: 240, pitch: 39, vel: 120 } }) }
+    for i in 0..LOOP_SLICES { p.apply(.Note { at: 0, n: engine.Note { start: i * 2 * engine.STEP, len: 240, pitch: 42, vel: if i % 2 == 0 { 60 } else { 85 } } }) }
+    for bar in 0..4u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    // The second time through, so that the song's fade in doesn't soften the first kick.
+    engine.bounce(p).samples.slice(LOOP_FRAMES * 2, LOOP_FRAMES * 4)
+}
+
+/// A steady kick, and a sampler that plays the whole loop as one note.
+fn slice_song() -> engine.Project {
+    let p = engine.Project.empty()
+    for cmd in p.add_track(0, engine.DRUMS) { p.apply(cmd) }
+    for i in 0..4u64 { p.apply(.Note { at: 0, n: engine.Note { start: i * engine.BEAT, len: 240, pitch: 36, vel: 90 } }) }
+    for cmd in p.add_track(1, engine.SAMPLER) { p.apply(cmd) }
+    p.sounds = [LOOP_FILE.clone()]
+    for cmd in p.resample(1, 1) { p.apply(cmd) }
+    let at = engine.clip_slot(1, 0)
+    p.apply(.Length { at, bars: 2 })
+    p.apply(.Note { at, n: engine.Note { start: 0, len: 2 * engine.BAR, pitch: 60, vel: 100 } })
+    for t in 0..2u64 { for bar in 0..LOOP_BARS { p.apply(.Clip { t, bar, v: 1 }) } }
+    p
+}
+
+/// Makes the loop if the practice song's folder doesn't have it, and puts it in `sounds`. Returns the file if it
+/// couldn't be written, so that saving tries again.
+fn supply_loop(folder: str, p: engine.Project, mut sounds: Vec<Vec<f32>>) -> Option<Unwritten> needs { std.sys.Fs } {
+    for i in 0..p.sounds.len() {
+        if p.sounds[i] != LOOP_FILE || !sounds[i].is_empty() { continue }
+        // Never over a file that is there, even one that can't be read.
+        if std.sys.Fs.exists("$folder/audio/$LOOP_FILE") ?? true { return .None }
+        let samples = drum_loop_sound()
+        let bytes: Vec<u8> = try { audio.encode_wav_f32(audio.Buffer { sample_rate: 48000, samples: samples.clone() })? } catch { _ => return .None }
+        sounds[i] = move samples
+        if write_sound(folder, LOOP_FILE, bytes) { return .None }
+        return .Some(Unwritten { name: LOOP_FILE.clone(), bytes: move bytes })
+    }
+    .None
+}
+
+/// Whether the lesson's sampler has slices, and the notes that go with them.
+priv fn State.cut_up(s: State) -> bool {
+    let .Some(t) = s.track_of(engine.SAMPLER) else { return false }
+    !s.song.cuts[t].is_empty() && !s.song.notes[engine.clip_slot(t, BEAT_PATTERN)].is_empty()
+}
+
+/// Whether the last beat is free of everything but the claps that the next step puts there, with the rest still playing.
+priv fn State.beat_cleared(s: State) -> bool {
+    let .Some(t) = s.track_of(engine.SAMPLER) else { return false }
+    if !s.cut_up() { return false }
+    let before: u64 = 0
+    for n in s.song.notes[engine.clip_slot(t, BEAT_PATTERN)] {
+        // A slice starts a little ahead of its hit.
+        if n.start + engine.STEP / 2 < LAST_BEAT * engine.STEP { before += 1 } else if n.pitch != CLAP_SLICE { return false }
+    }
+    before >= LOOP_SLICES / 2
+}
+
+fn State.slicing_done(s: State, task: Task) -> bool {
+    let .Some(t) = s.track_of(engine.SAMPLER) else { return false }
+    match task {
+        // Once the loop is cut, there is no whole one to hear.
+        .HearLoop => s.cut_up() || (s.playing && !s.follow)
+        .CutLoop => s.cut_up()
+        .HearSlices => s.cut_up() && s.playing && !s.follow && s.pattern[t] == BEAT_PATTERN
+        .TrySlice => s.track == t && s.tried_on == t && s.slice_on(s.tried) is .Some(_)
+        .ClearBeat => s.beat_cleared()
+        .NewTempo => s.song.tempo <= 106.0
+        _ => false
+    }
+}
+
+fn State.slicing_detour(s: State, task: Task) -> Option<(Msg, str)> {
+    if instrument_of(task) != engine.SAMPLER { return .None }
+    let .Some(t) = s.track_of(engine.SAMPLER) else { return .Some((.Undo, "The ${SAMPLER_NAME} track isn't there. Press ${UNDO} until it comes back.")) }
+    if task != .HearLoop && task != .CutLoop && !s.cut_up() { return .Some((.LastStep, "The loop isn't sliced. Press ${BACK} until the lesson asks you to slice it.")) }
+    if s.track != t { return .Some((.Track(t), "Another track is selected. Press ${SAMPLER_NAME} in the track list.")) }
+    if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the ${SAMPLER_NAME} card.")) }
+    if task == .CutLoop && !s.song.cuts[t].is_empty() { return .Some((.Undo, "The slices went to another pattern. Press ${UNDO}, choose pattern 1 and slice again.")) }
+    let want = pattern_of(task)
+    if s.pattern[t] != want { return .Some((.Pattern(want), "This is pattern ${s.pattern[t] + 1}. Press ${want + 1}, at the top, to choose the one for this step.")) }
+    match task {
+        .HearLoop | .HearSlices | .NewTempo => {
+            if s.follow { return .Some((.Follow(false), "Press ${PATTERN}, at the top, to loop the pattern.")) }
+            if !s.playing { return .Some((.TogglePlay, "Press ${PLAY} to hear it.")) }
+        }
+        .TrySlice | .ClearBeat | .Stutter => {
+            if s.page != .Notes { return .Some((.Show(.Notes), "The notes are on another page. Press ${NOTES}.")) }
+            if task == .TrySlice && !s.shows_slices() { return .Some((.TogglePans, "The strip shows something else. Press the button to its left until it says ${SLICES}.")) }
+        }
+        .PlaceBeat => if s.page != .Arrange { return .Some((.Show(.Arrange), "This is done on the timeline. Press ${ARRANGE}.")) }
+        _ => ()
+    }
+    .None
+}
+
+/// The steps that name slices by number need the ones that Slice found.
+fn State.slicing_warning(s: State, task: Task) -> Option<str> {
+    if task != .ClearBeat && task != .Stutter { return .None }
+    let .Some(t) = s.track_of(engine.SAMPLER) else { return .None }
+    let n = s.song.cuts[t].len()
+    if n == LOOP_SLICES { return .None }
+    .Some("There are $n slices now, so these numbers don't match. Press ${UNDO} until there are $LOOP_SLICES again.")
+}
+
+/// The box around the notes to erase: the rows it spans, and where it starts.
+fn State.erase_box(s: State) -> Option<(u64, u64, u64)> {
+    if s.task() != .Some(.ClearBeat) || s.step_done() { return .None }
+    .Some((engine.FIRST_SLICE + LOOP_SLICES - 2, 2, LAST_BEAT * engine.STEP - engine.STEP / 8))
+}
