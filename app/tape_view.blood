@@ -172,7 +172,7 @@ priv fn tape_tools(mut v: ui.View<Msg>, s: State) {
     v.row("tools", ui.Box { h: .Fixed(28.0), gap: 6.0 }) { mut v =>
         v.row("which", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("title", strip_name(s.song, s.track), title) }
         dot(mut v, s, "span", s.span_name(), 84.0, .None, .NextSpan)
-        dot(mut v, s, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
+        dot(mut v, s, "grid", "$GRID ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
         let takes = s.take_rows().len()
         dot(mut v, s, "takes", TAKES, 50.0, if !s.shown_takes().is_empty() { .Some(strip_ink(s.track)) } else { .None }, .ToggleTakes)
         v.describe(if s.shown_takes().is_empty() { 0u8 } else { ui.SELECTED }, if takes == 0 { "$TAKES, none yet" } else { "$TAKES, $takes ${if takes == 1 { "row" } else { "rows" }}" })
@@ -251,6 +251,7 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
                 if s.playing && spot >= 0.0 && x >= 0.0 && x <= LANE_W {
                     c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
                 }
+                aim_clip(mut c, s, h)
             }
         }
         v.describe(0, clips_speech(s))

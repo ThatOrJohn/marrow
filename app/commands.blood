@@ -14,6 +14,7 @@ fn menu_message(s: State) -> Option<Msg> needs { device.Sys } {
         6 => .Some(.ExportMidi)
         7 => .Some(.TracksAlone)
         8 => .Some(.SaveAs)
+        9 => .Some(.OpenMidi)
         10 => .Some(.Ask(.NewTrack))
         50 => .Some(.Teach(s.menu_knob))
         51 => .Some(.Forget(s.menu_knob))

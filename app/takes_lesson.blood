@@ -1,0 +1,222 @@
+/// The songs of the lessons about recordings, combining takes and following the tempo, and how their steps are judged.
+/// The words are in `app/lesson.blood`.
+///
+/// Neither lesson needs a microphone. The recordings are rendered by the engine, as the slicing lesson's loop is.
+namespace app
+
+const LEAD: u64 = 4
+const PLUCK: u64 = 6
+/// The tempo that the recordings were made at. Four bars of it are a whole number of frames.
+const TAPE_TEMPO: f32 = 100.0
+const TAPE_FRAMES: u64 = 460800
+/// One file for each take. Osso calls what a player records "Take", so these can't be mistaken for that.
+const TUNE_FILES: [str; 3] = ["Tune 1.wav", "Tune 2.wav", "Tune 3.wav"]
+const RIFF_FILE: str = "Riff.wav"
+/// The take that gets each bar right. It goes wrong everywhere else.
+const BEST_TAKES: [u64; 4] = [1, 1, 2, 3]
+/// How slow and how fast the song has to get, in BPM.
+const SLOW_ENOUGH: f32 = 88.0
+const FAST_ENOUGH: f32 = 108.0
+
+/// Four bars of `notes` on an instrument, as interleaved stereo. Each is where it starts and how long it is, in ticks,
+/// and its pitch. `gain` makes a quiet instrument as loud as a good recording of one.
+priv fn four_bars(kind: u64, gain: f32, notes: [(u64, u64, u64)]) -> Vec<f32> {
+    let p = engine.Project.empty()
+    p.apply(.Tempo(TAPE_TEMPO))
+    for cmd in p.add_track(0, kind) { p.apply(cmd) }
+    p.apply(.Length { at: 0, bars: 4 })
+    for (start, len, pitch) in notes { p.apply(.Note { at: 0, n: engine.Note { start, len, pitch, vel: 96 } }) }
+    for bar in 0..8u64 { p.apply(.Clip { t: 0, bar, v: 1 }) }
+    // The second time through, so that the song's fade in doesn't soften the first note.
+    engine.bounce(p).samples.slice(TAPE_FRAMES * 2, TAPE_FRAMES * 4).map { x => x * gain }
+}
+
+/// Take `row` of the tune. In the bars that another take is for, it plays a semitone sharp and drags behind.
+priv fn tune_sound(row: u64) -> Vec<f32> {
+    let tune: [(u64, u64, u64); 10] = [
+        (0, 6, 76), (6, 2, 74), (8, 8, 72), (16, 6, 72), (22, 10, 69)
+        (32, 4, 67), (36, 4, 72), (40, 8, 76), (48, 10, 74), (58, 6, 71),
+    ]
+    let notes: Vec<(u64, u64, u64)> = []
+    for (step, len, pitch) in tune {
+        let off: u64 = if BEST_TAKES[step / 16] == row { 0 } else { 1 }
+        notes.push((step * engine.STEP + off * 100, len * engine.STEP - 120, pitch + off))
+    }
+    four_bars(LEAD, 3.0, notes)
+}
+
+/// A riff in eighths, whose notes make it easy to hear when it leaves the beat.
+priv fn riff_sound() -> Vec<f32> {
+    let roots: [u64; 4] = [57, 53, 48, 55]
+    let steps: [u64; 8] = [0, 12, 7, 12, 0, 12, 7, 12]
+    let notes: Vec<(u64, u64, u64)> = []
+    for bar in 0..4u64 { for i in 0..8u64 { notes.push(((bar * 16 + i * 2) * engine.STEP, 240, roots[bar] + steps[i])) } }
+    four_bars(PLUCK, 1.0, notes)
+}
+
+/// The recording that `course` comes with under this name, if it is one.
+fn practice_sound(course: Course, name: str) -> Option<Vec<f32>> {
+    if course == .Slicing && name == LOOP_FILE { return .Some(drum_loop_sound()) }
+    if course == .Tempo && name == RIFF_FILE { return .Some(riff_sound()) }
+    if course == .Takes { for i in 0..TUNE_FILES.len() { if name == TUNE_FILES[i] { return .Some(tune_sound(i + 1)) } } }
+    .None
+}
+
+/// Makes the recordings that the practice song's folder doesn't have, and puts them in `sounds`. Returns the files
+/// that couldn't be written, so that saving tries again.
+fn supply_sounds(course: Course, folder: str, p: engine.Project, mut sounds: Vec<Vec<f32>>) -> Vec<Unwritten> needs { std.sys.Fs } {
+    let left: Vec<Unwritten> = []
+    for i in 0..p.sounds.len() {
+        let name = p.sounds[i].clone()
+        // Never over a file that is there, even one that can't be read.
+        if !sounds[i].is_empty() || (std.sys.Fs.exists("$folder/audio/$name") ?? true) { continue }
+        let .Some(samples) = practice_sound(course, name) else { continue }
+        let bytes: Vec<u8> = try { audio.encode_wav_f32(audio.Buffer { sample_rate: 48000, samples: samples.clone() })? } catch { _ => continue }
+        sounds[i] = move samples
+        if !write_sound(folder, name, bytes) { left.push(Unwritten { name: name.clone(), bytes: move bytes }) }
+    }
+    left
+}
+
+/// Drums and a bass, and an audio track with three takes of a tune. The newest is heard, as after recording.
+fn takes_song() -> engine.Project {
+    let p = macro_song()
+    p.apply(.Tempo(TAPE_TEMPO))
+    for cmd in p.add_track(2, engine.AUDIO) { p.apply(cmd) }
+    p.sounds = []
+    for name in TUNE_FILES { p.sounds.push(name.clone()) }
+    for i in 0..=TUNE_FILES.len() {
+        let newest = i == TUNE_FILES.len()
+        let sound = if newest { i - 1 } else { i }
+        let r = engine.Region { track: 2, sound, len: TAPE_FRAMES, tempo: engine.own_tempo(TAPE_TEMPO), follow: 1, take: if newest { 0 } else { i + 1 } }
+        for cmd in p.reshape(i, r) { p.apply(cmd) }
+    }
+    p
+}
+
+/// A steady beat, and a riff that was recorded at the same tempo but doesn't follow it.
+fn tempo_song() -> engine.Project {
+    let p = recording_song()
+    p.apply(.Tempo(TAPE_TEMPO))
+    for cmd in p.add_track(1, engine.AUDIO) { p.apply(cmd) }
+    p.sounds = [RIFF_FILE.clone()]
+    let r = engine.Region { track: 1, len: TAPE_FRAMES, tempo: engine.own_tempo(TAPE_TEMPO) }
+    for cmd in p.reshape(0, r) { p.apply(cmd) }
+    p
+}
+
+/// Whether bar `bar`, counted from 0, plays take `row`. A cut can be a step out and still count.
+priv fn State.chosen(s: State, row: u64, bar: u64) -> bool {
+    let .Some(t) = s.track_of(engine.AUDIO) else { return false }
+    let (from, to) = (bar * engine.BAR + engine.STEP, (bar + 1) * engine.BAR - engine.STEP)
+    let there = false
+    for r in s.song.regions { if r.len > 0 && r.track == t && r.take == row && r.at <= from && s.song.region_end(r) >= to.to_f64() { there = true } }
+    there && s.song.hears(t, row, from, to)
+}
+
+fn State.takes_done(s: State, task: Task) -> bool {
+    let start = s.chosen(1, 0) && s.chosen(1, 1)
+    let third = start && s.chosen(2, 2) && !s.chosen(2, 3)
+    match task {
+        .HearNewest => s.playing && s.follow
+        .OpenTakes => s.tape() && !s.shown_takes().is_empty()
+        .HearFirst => start
+        .PickThird => third
+        .PickFourth => third && s.chosen(3, 3)
+        _ => false
+    }
+}
+
+/// The stretch of a take to drag across or click, in bars: its row, and from the first to past the last.
+fn State.take_box(s: State) -> Option<(u64, u64, u64)> {
+    if s.lesson is .None || s.step_done() || s.detour() is .Some(_) { return .None }
+    match s.task() {
+        .Some(.PickThird) => .Some((2, 2, 3))
+        .Some(.PickFourth) => .Some((3, 3, 4))
+        _ => .None
+    }
+}
+
+/// What both lessons need: their track, on the Audio page, with its first four bars in sight.
+priv fn State.tape_detour(s: State) -> Option<(Msg, str)> {
+    let .Some(t) = s.track_of(engine.AUDIO) else { return .Some((.Undo, "The ${AUDIO_NAME} track isn't there. Press ${UNDO} until it comes back.")) }
+    if s.track != t { return .Some((.Track(t), "Another track is selected. Press ${AUDIO_NAME} in the track list.")) }
+    if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the page behind it.")) }
+    if s.page != .Notes { return .Some((.Show(.Notes), "Press ${AUDIO_PAGE} to see the recording.")) }
+    if s.lane_left > 0 || s.span < 4 { return .Some((.NextSpan, "The first four bars aren't all in sight. Press the outlined button until they are.")) }
+    .None
+}
+
+/// Clips sound only from the timeline.
+priv fn State.play_detour(s: State) -> Option<(Msg, str)> {
+    if !s.follow { return .Some((.Follow(true), "Press ${SONG}, at the top, to hear the timeline.")) }
+    if !s.playing { return .Some((.TogglePlay, "Press ${PLAY} to hear it.")) }
+    .None
+}
+
+fn State.takes_detour(s: State, task: Task) -> Option<(Msg, str)> {
+    if instrument_of(task) != engine.AUDIO || task == .HearNewest { return .None }
+    // The button for this is on another page, so it comes before the way back to this one.
+    if s.section() is .Some((from, to)) {
+        let next: Msg = if s.page == .Arrange { .Command(22) } else { .Show(.Arrange) }
+        return .Some((next, "${bars_name(from, to)} would loop. Press ${ARRANGE}, then ${CLEAR} below the tracks."))
+    }
+    if s.tape_detour() is .Some(x) { return .Some(x.clone()) }
+    if task == .OpenTakes { return .None }
+    if s.shown_takes().is_empty() {
+        return .Some(if s.take_rows().is_empty() { (.Undo, "The takes are gone. Press ${UNDO} until they come back.") } else { (.ToggleTakes, "The rows are hidden. Press ${TAKES} to see them.") })
+    }
+    if task != .HearFirst && !s.takes_done(.HearFirst) { return .Some((.LastStep, "Bars 1 and 2 don't play take 1. Press ${BACK} until the lesson asks for it.")) }
+    // Too long a drag is for `takes_warning`, and would only have to be made again.
+    if task == .PickFourth && !s.takes_done(.PickThird) { return .Some((.LastStep, "Bar 3 doesn't play take 2. Press ${BACK} to choose it.")) }
+    s.play_detour()
+}
+
+fn State.takes_warning(s: State, task: Task) -> Option<str> {
+    if task != .PickThird || !(s.gesture is .None) || !s.chosen(2, 2) || !s.chosen(2, 3) { return .None }
+    .Some("That reaches into bar 4, where take 2 goes wrong. Press ${UNDO}, then drag across bar 3 only.")
+}
+
+/// The riff's clip, if it is there.
+fn State.riff(s: State) -> Option<u64> {
+    let .Some(t) = s.track_of(engine.AUDIO) else { return .None }
+    for i in 0..engine.REGIONS { if s.song.regions[i].heard() && s.song.regions[i].track == t { return .Some(i) } }
+    .None
+}
+
+fn State.tempo_done(s: State, task: Task) -> bool {
+    let .Some(r) = s.riff() else { return false }
+    // A drag selects the clip too, but takes it off the beat.
+    if s.song.regions[r].at > 0 && task != .HearTogether { return false }
+    let follows = s.song.regions[r].follows()
+    match task {
+        .HearTogether => s.playing && s.follow
+        // Once the clip follows, there is no drift to hear, and nothing to select it for.
+        .SlowDown => follows || s.song.tempo <= SLOW_ENOUGH
+        .PickClip => follows || s.picked_region() == .Some(r)
+        .TurnFollow => follows
+        .SpeedUp => follows && s.song.tempo >= FAST_ENOUGH
+        _ => false
+    }
+}
+
+fn State.tempo_detour(s: State, task: Task) -> Option<(Msg, str)> {
+    if instrument_of(task) != engine.AUDIO || task == .HearTogether { return .None }
+    let .Some(r) = s.riff() else { return .Some((.Undo, "The recording isn't there. Press ${UNDO} until it comes back.")) }
+    if s.song.regions[r].at > 0 { return .Some((.Undo, "The clip has moved off bar 1. Press ${UNDO} to put it back.")) }
+    if task == .PickClip || task == .TurnFollow {
+        if s.tape_detour() is .Some(x) { return .Some(x.clone()) }
+        if task == .TurnFollow && s.picked_region() != .Some(r) { return .Some((.LastStep, "The clip isn't selected, so its tools are hidden. Click the waveform, or press ${BACK}.")) }
+    }
+    if task == .SpeedUp && !s.song.regions[r].follows() { return .Some((.LastStep, "The clip doesn't follow the tempo. Press ${BACK} to turn that on.")) }
+    s.play_detour()
+}
+
+/// Whether the clip is what to click next.
+fn State.clip_box(s: State) -> bool { s.task() == .Some(.PickClip) && !s.step_done() && s.detour() is .None }
+
+/// How far `follow_step` drags the tempo, in points.
+fn State.tempo_drag(s: State) -> f32 {
+    let to: f32 = match s.task() { .Some(.SpeedUp) => 115.0, .Some(.SlowDown) => 85.0, _ => 100.0 }
+    (to - s.song.tempo) * 3.0
+}

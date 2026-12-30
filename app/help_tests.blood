@@ -718,6 +718,14 @@ test "Tab finds help on every control of a lesson" {
     s.lesson = .Some(Lesson { course: .Macros, step: 5 })
     s.macros = .Some(1)
     assert walk("A lesson with macros", mut s) == ""
+    s = State.new(takes_song(), "walk.osso")
+    for _ in TUNE_FILES { s.waves.push(Wave.of([0.1, 0.1, 0.1, 0.1])) }
+    s.track = 2
+    s.page = .Notes
+    s.span = 4
+    s.lesson = .Some(Lesson { course: .Takes, step: 4 })
+    open_takes(mut s)
+    assert walk("A lesson with takes", mut s) == ""
 }
 
 /// What the panel says with the pointer in the middle of `id`.

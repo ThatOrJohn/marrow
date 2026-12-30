@@ -60,7 +60,7 @@ priv fn Project.swung(p: Project, tick: u64) -> u64 {
 }
 
 /// Every note that track `t` plays along the timeline, in order, and how many slides it has there.
-priv fn Project.heard(p: Project, t: u64) -> (Vec<Heard>, u64) {
+fn Project.heard(p: Project, t: u64) -> (Vec<Heard>, u64) {
     let out: Vec<Heard> = []
     let slides: u64 = 0
     let drums = p.device(t, 1) == DRUMS

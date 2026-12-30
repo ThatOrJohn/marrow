@@ -37,7 +37,7 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 
 ## Next: decide who Osso is for
 
-Combining takes is built, for 0.21.0, and the [guide](GUIDE.md#combining-takes) explains it.
+Combining takes was built for 0.21.0. For 0.22.0, two [lessons](#in-app-help-and-lessons) teach that and following the tempo, and a song can [start from a MIDI file](GUIDE.md#starting-from-a-midi-file).
 
 Next, expand [plugins](#plugins) if people who already make music elsewhere are who we want to reach. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says why that comes next.
 
@@ -71,6 +71,7 @@ These are built and pass their tests, but they still need a full check by ear, b
 **Try the dialogs**
 
 - Choose a song in **Open a song**, and a WAV file in the import dialog.
+- Start a song from a MIDI file made by another program, from the File menu and from Home.
 
 **Watch someone new**
 
@@ -82,6 +83,7 @@ The [release notes](https://github.com/ThatOrJohn/osso/releases) say what came w
 
 What those left out, in case someone needs it:
 
+- **MIDI file import.** It makes a new song, and can't add to the one that is open. Volume, pan and pitch bends in the file are ignored.
 - **Notes.** Notes have pitches of their own, so changing the key or scale doesn't transpose a song. Select all and use the arrow keys instead. The computer's keys record every note at the same length and loudness.
 - **Automation.** The reach of a modulator can't be automated. The tempo's lane can be drawn but not recorded.
 - **Takes.** None for notes from a keyboard. They have no names, colors or ratings, there is one combination at a time, and phrases are chosen on one track at a time.
@@ -106,10 +108,6 @@ One stereo AUv2 effect on the master works now, with generic sliders, and is sav
 - **[Core]** Add instruments, and effects on each track.
 
 **Done when** a song with an Audio Unit instrument and effect plays, saves, reopens and bounces the same, and killing the plugin doesn't stop the music.
-
-### MIDI file import
-
-- Bring the notes, tempo and markers of a MIDI file into a song. Export works already.
 
 ### Live from a controller
 
@@ -143,7 +141,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 
 #### Done so far
 
-**Home → Learn** has eleven independent lessons. Open any lesson with its button, or one of the first ten with its number key. **0** opens the tenth. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has thirteen independent lessons. Open any lesson with its button, or one of the first ten with its number key. **0** opens the tenth. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
@@ -158,6 +156,8 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 | 9 | EQ, Compression & Buses | 13 | Cut the strings with EQ, compress the drums and move two tracks on one bus fader | 0.12.0 |
 | 0 | Slice a Loop | 12 | Slice a drum loop into time, repeat a clap, change the tempo and lay the new beat along the timeline | 0.20.0 |
 | None | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
+| None | Combine Takes | 9 | Build one good tune from three takes that each go wrong somewhere | 0.22.0 |
+| None | Follow the Tempo | 9 | Slow a song down, hear a recording drift, and have it follow the tempo | 0.22.0 |
 
 Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. **Start over** moves that song to the Trash and begins with a new one. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
 

@@ -68,7 +68,7 @@ priv fn tools(mut v: ui.View<Msg>, s: State) {
     v.row("tools", ui.Box { h: .Fixed(TOOLS_H), gap: 6.0 }) { mut v =>
         dot(mut v, s, "length", if bars == 1 { "1 bar long" } else { "$bars bars long" }, 80.0, .None, .NextLength)
         if bars > 1 { dot(mut v, s, "zoom", if s.zoom == 0 || s.zoom >= bars { "Show all" } else if s.zoom == 1 { "Show 1 bar" } else { "Show ${s.zoom} bars" }, 84.0, .None, .NextZoom) }
-        dot(mut v, s, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
+        dot(mut v, s, "grid", "$GRID ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
         dot(mut v, s, "quantize", "Quantize", 70.0, .None, .Quantize)
         if !s.drums() { dot(mut v, s, "slide", "Slide", 46.0, if s.all_slides() { .Some(strip_ink(s.track)) } else { .None }, .ToggleSlide) }
         dot(mut v, s, "auto", "Quantize as I record", 138.0, if s.auto_quantize { .Some(0x4FC3A1) } else { .None }, .ToggleAutoQuantize)

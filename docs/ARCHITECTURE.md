@@ -51,6 +51,15 @@ The audio thread reports the source bar for each row and the master alongside in
 
 `Project.midi_file` in `engine/midi.blood` walks the timeline as the engine does and writes a format 1 file, with 960 ticks to a quarter note like the song itself. Swing is baked into where notes are. A pitch that starts again ends its earlier note first, and notes stop at the end of the song.
 
+`Project.from_midi` in `engine/midi_in.blood` goes the other way, and always makes a new song. The file can come from anywhere, so `Scan` never reads past its end, and a damaged file is refused whole.
+
+1. Each channel of each track in the file becomes a part, with its notes in song time.
+2. `best_cut` cuts a part into pieces of 1, 2, 4 or 8 bars, and equal pieces share a pattern. It picks the size that needs the fewest tracks, then the fewest bars to edit. Notes ring past the end of their pattern, so cutting between bars never shortens one.
+3. `keep_time` writes tempo changes as steps in the tempo's lane, at sixteenths. A tempo that never stands still would need too many points, so it is sloped.
+4. `drum_of` and `kind_of` choose the closest drums and instruments.
+
+`app/songs.blood` saves the song before opening it, and `Next.FromMidi` carries the message about what was left out.
+
 ## Tracks on show
 
 `app/rows.blood` decides which 16 tracks the window shows. The track list, timeline, Live pads and Mixer all draw `State.rows`, and `update` scrolls to a track whenever another one is selected. With more than 64 bars across, `clip_row` paints each track in one piece instead of making a control for every clip.
@@ -329,11 +338,12 @@ The other lessons are in `app/courses.blood`. `COURSES` there lists every lesson
 
 To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If the finished step shows in the song, leave it out of the exceptions in `leaves_a_trace`. The first test in `app/lesson_tests.blood` follows every step by pressing what is outlined.
 
-A new lesson follows the slicing and macros ones, which each have a file for how their steps are judged, the way back and the warnings:
+A new lesson follows the slicing, macros and takes ones, which each have a file for how their steps are judged, the way back and the warnings:
 
 - Without a song of its own in `Course.song`, it starts from the practice song. `resume_course` decides which page and track it resumes on.
-- Tests keep a step's words short: under 200 letters for what to do, and under 260 for why. About 50 letters of a goal fit on one line of the Learn screen, and two lines fit. The screen has room for twelve lessons.
-- `follow_step` in `app/lesson.blood` does a step for the tests and pictures. It turns knobs, writes and erases notes and lays bars. `State.lesson_drag` tells it how far to drag a knob, and which way. It doesn't drag the tempo.
+- Tests keep a step's words short: under 200 letters for what to do, and under 260 for why. About 50 letters of a goal fit on one line of the Learn screen, and two lines fit. The screen has room for fourteen lessons.
+- `follow_step` in `app/lesson.blood` does a step for the tests and pictures. It turns knobs, writes and erases notes and lays bars. `State.lesson_drag` tells it how far to drag a knob, and which way, and `State.tempo_drag` does the same for the tempo. It also chooses from takes and selects clips.
+- A practice song can come with recordings. `practice_sound` in `app/takes_lesson.blood` renders each by its file name, and `supply_sounds` writes the ones that the song's folder doesn't have. It never writes over a file.
 - Add its folder and bookmark to the test that keeps those names.
 
 **Start over**, on the Learn screen, calls `start_over` in `app/courses.blood`. It moves the practice song's folder to the Trash with `Sys.trash`, bookmark and all, then opens the lesson, which finds nothing and starts anew. If that lesson is the song that is open, its edits are saved first, so the copy in the Trash has them. If anything fails, the lesson stays where it was. Tests pass their own stand-in for the Trash, because the real one only takes real files.

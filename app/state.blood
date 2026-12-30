@@ -349,6 +349,8 @@ pub enum Msg {
     BackHome
     NewSong
     OpenSong
+    /// Make a new song from a MIDI file.
+    OpenMidi
     Go(Next)
     /// Ask where to put a WAV file of the song, then make it. Or stop making it.
     Export
@@ -806,7 +808,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .TracksAlone | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .TakeDown { .. } | .HearTake(_) | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .StepGain(_) | .FadeDown { .. } | .StepFade { .. } | .CutClip | .StepTake { .. } | .FollowTempo | .OwnTempoDown | .StepOwnTempo { .. } | .ScaleOwnTempo { .. } | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
+        .TapeDown { .. } | .TakeDown { .. } | .HearTake(_) | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .StepGain(_) | .FadeDown { .. } | .StepFade { .. } | .CutClip | .StepTake { .. } | .FollowTempo | .OwnTempoDown | .StepOwnTempo { .. } | .ScaleOwnTempo { .. } | .Close | .NewSong | .StartFrom(_) | .OpenSong | .OpenMidi | .Go(_) | .Export | .SaveAs => true
         .PutNote | .Stretch(_) | .TrimStart(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
@@ -1684,6 +1686,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .BackHome => { s.learning = false; s.starting = false }
         .NewSong => ask_for_new(mut s)
         .OpenSong => ask_for_song(mut s)
+        .OpenMidi => ask_for_midi_song(mut s)
         .Go(to) => go(mut s, to.clone())
         .Export => ask_for_wav(mut s)
         .StopExport => if s.export is .Some(x) { s.export = .Some(Export { lufs: x.lufs, stems: x.stems, alone: x.alone, path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }

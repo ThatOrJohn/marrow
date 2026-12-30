@@ -1,6 +1,6 @@
 namespace app
 
-priv fn act(mut s: State, msgs: Vec<Msg>) needs { device.Sys, std.sys.Fs } {
+fn act(mut s: State, msgs: Vec<Msg>) needs { device.Sys, std.sys.Fs } {
     for m in msgs {
         let cmds = ui.Cmds.new<Msg>()
         update(mut s, m, mut cmds)

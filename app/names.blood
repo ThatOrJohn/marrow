@@ -34,6 +34,8 @@ const CAPTURE_TO_SONG: str = "Capture to song"
 const IMPORT_WAV: str = "Import WAV"
 const HEAR_INPUT: str = "Hear input"
 const TAKES: str = "Takes"
+/// What the lines snap to, before its size.
+const GRID: str = "Grid"
 /// The tools for the selected audio clip. The last two are for a tempo that was guessed wrong.
 const FOLLOW_TEMPO: str = "Follow tempo"
 const OWN_TEMPO: str = "Own tempo"

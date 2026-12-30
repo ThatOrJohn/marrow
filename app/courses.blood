@@ -2,7 +2,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros, Takes, Tempo }
 
 const LIVE_RETURN_STEP: u64 = 5
 const LIVE_REPLAY_STEP: u64 = 9
@@ -26,6 +26,16 @@ const MACROS_STEP: u64 = 4
 const MACRO_STEPS: [Task; 10] = [
     .MacroIntro, .AddPair, .GroupPair, .LowerCutoff, .OpenMacros, .AssignMacro, .TurnMacro,
     .StopPractice, .SaveIt, .MacroFinish,
+]
+
+/// Where the lesson on takes shows them, and where the one on tempo needs the clip.
+const TAKES_STEP: u64 = 2
+const CLIP_STEP: u64 = 3
+const TAKE_STEPS: [Task; 9] = [
+    .TakeIntro, .HearNewest, .OpenTakes, .HearFirst, .PickThird, .PickFourth, .StopPractice, .SaveIt, .TakeFinish,
+]
+const TEMPO_STEPS: [Task; 9] = [
+    .TempoIntro, .HearTogether, .SlowDown, .PickClip, .TurnFollow, .SpeedUp, .StopPractice, .SaveIt, .TempoFinish,
 ]
 
 const RECORD_STEPS: [Task; 8] = [
@@ -81,7 +91,7 @@ pub struct Listing {
 ///
 /// A new lesson needs a `Course`, an entry here, and its steps in `Course.count` and `Lesson.current`. Without a song of
 /// its own in `Course.song`, it starts from the practice song.
-pub const COURSES: [Listing; 11] = [
+pub const COURSES: [Listing; 13] = [
     Listing {
         course: .First, id: "first", title: "Make your first song", folder: "First song.osso", bookmark: ".first-song-step"
         goal: "Write a beat and melody, arrange them and mix."
@@ -137,6 +147,16 @@ pub const COURSES: [Listing; 11] = [
         goal: "Turn two knobs with one, in opposite directions."
         needs: "Drums and bass ready to play", color: 0xFFB454
     }
+    Listing {
+        course: .Takes, id: "takes", title: "Combine Takes", folder: "Combining takes.osso", bookmark: ".takes-step"
+        goal: "Build one good tune from three takes that each go wrong somewhere."
+        needs: "Three takes ready to choose from", color: 0x53DEB8
+    }
+    Listing {
+        course: .Tempo, id: "tempo", title: "Follow the Tempo", folder: "Following the tempo.osso", bookmark: ".tempo-step"
+        goal: "Change the tempo and keep a recording on the beat."
+        needs: "Beat and recording ready to play", color: 0x74B4FF
+    }
 ]
 
 fn Course.place(c: Course) -> u64 {
@@ -163,6 +183,8 @@ fn Course.count(c: Course) -> u64 {
         .Shaping => SHAPE_STEPS.len()
         .Slicing => SLICE_STEPS.len()
         .Macros => MACRO_STEPS.len()
+        .Takes => TAKE_STEPS.len()
+        .Tempo => TEMPO_STEPS.len()
     }
 }
 
@@ -179,6 +201,8 @@ fn Lesson.current(l: Lesson) -> Task {
         .Shaping => SHAPE_STEPS[l.step]
         .Slicing => SLICE_STEPS[l.step]
         .Macros => MACRO_STEPS[l.step]
+        .Takes => TAKE_STEPS[l.step]
+        .Tempo => TEMPO_STEPS[l.step]
     }
 }
 
@@ -206,7 +230,7 @@ fn practice_song() -> engine.Project {
 }
 
 /// The song that a course starts from.
-fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else if c == .Macros { macro_song() } else { practice_song() } }
+fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else if c == .Macros { macro_song() } else if c == .Takes { takes_song() } else if c == .Tempo { tempo_song() } else { practice_song() } }
 
 /// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
 fn beat_song() -> engine.Project {
@@ -324,6 +348,12 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         // The steps after they are opened need them on show.
         if s.lesson is .Some(l) && l.step > MACROS_STEP { s.macros = s.pair_group() }
     }
+    if (course == .Takes || course == .Tempo) && s.track_of(engine.AUDIO) is .Some(t) && s.lesson is .Some(l) {
+        s.track = t
+        if l.step >= (if course == .Takes { TAKES_STEP } else { CLIP_STEP }) { s.page = .Notes }
+        // The steps after they are opened need them on show.
+        if course == .Takes && l.step > TAKES_STEP { open_takes(mut s) }
+    }
     if course == .Arranging {
         s.page = .Arrange
         s.span = ARRANGED_BARS
@@ -389,6 +419,7 @@ priv fn practice_trace(task: Task) -> bool {
         .AddEq | .FindMud | .CutMud | .AddSqueeze | .EvenOut | .GroupStrings | .GroupBells | .MoveGroup => true
         .CutLoop | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => true
         .AddPair | .GroupPair | .LowerCutoff | .AssignMacro | .TurnMacro => true
+        .HearFirst | .PickThird | .PickFourth | .SlowDown | .TurnFollow | .SpeedUp => true
         .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
     }

@@ -141,6 +141,10 @@ int main(void) {
         assert([copy.title isEqual:@"Save As…"] && [copy.keyEquivalent isEqual:@"S"] && copy.enabled);
         [actions choose:copy];
         assert(daw_menu_next(1) == 8);
+        NSMenuItem *from = [[NSApp.mainMenu itemWithTitle:@"File"].submenu itemWithTag:9];
+        assert([from.title isEqual:@"New Song from MIDI File…"] && from.enabled);
+        [actions choose:from];
+        assert(daw_menu_next(1) == 9);
         assert(daw_menu_next(0) == 0);
         assert(![tracks itemWithTag:18].enabled);
 

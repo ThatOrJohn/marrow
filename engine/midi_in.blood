@@ -1,0 +1,402 @@
+/// A new song from a Standard MIDI File: the other way around from `engine/midi.blood`.
+///
+/// Each channel of each track in the file becomes a track. Its bars are cut into pieces of 1, 2, 4 or 8, equal pieces
+/// share a pattern, and what doesn't fit in eight patterns carries on in another track with the same instrument.
+/// The file can come from anywhere, so nothing in it is trusted: `Scan` never reads past the end.
+namespace engine
+
+/// A song from a MIDI file, and what couldn't come along.
+pub struct FromMidi {
+    pub song: Project
+    pub tracks: u64 = 0
+    pub notes: u64 = 0
+    /// Notes left out: past the last bar a song can have, or in parts that found no free track.
+    pub late: u64 = 0
+    pub crowded: u64 = 0
+    /// It has bars that aren't four beats long.
+    pub other_meter: bool = false
+    /// It has a tempo that a song can't.
+    pub other_tempo: bool = false
+}
+
+/// A place in the file. After reading past `end`, `bad` is set and everything is 0.
+struct Scan { at: u64, end: u64, bad: bool = false }
+
+priv fn Scan.byte(mut r: Scan, data: [u8]) -> u64 {
+    if r.at >= r.end || r.at >= data.len() { r.bad = true; return 0 }
+    r.at += 1
+    data[r.at - 1].to_u64()
+}
+
+priv fn Scan.number(mut r: Scan, data: [u8], size: u64) -> u64 {
+    let n: u64 = 0
+    for _ in 0..size { n = n * 256 + r.byte(data) }
+    n
+}
+
+/// A number of up to four bytes, seven bits in each.
+priv fn Scan.length(mut r: Scan, data: [u8]) -> u64 {
+    let n: u64 = 0
+    for _ in 0..4u64 {
+        let b = r.byte(data)
+        n = n * 128 + b % 128
+        if b < 128 { return n }
+    }
+    r.bad = true
+    0
+}
+
+/// The next `size` bytes, or nothing if there aren't that many.
+priv fn Scan.bytes(mut r: Scan, data: [u8], size: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if r.bad || size > r.end - r.at { r.bad = true; return out }
+    for b in data[r.at..r.at + size] { out.push(b) }
+    r.at += size
+    out
+}
+
+/// What one channel of one track plays. Its notes start at a place in the song, not in a pattern.
+struct Piece { channel: u64, program: Option<u64> = .None, name: str = "", notes: Vec<Note> }
+
+/// What a file says about the song rather than a note: when, and what.
+struct Facts {
+    tempos: Vec<(u64, f32)>
+    marks: Vec<(u64, str)>
+    /// The key as sharps, or flats below 0, and whether it is minor.
+    key: Option<(i64, bool)> = .None
+    other_meter: bool = false
+}
+
+/// Text from a file, on one line and short enough for a label. Old files aren't in UTF-8.
+priv fn plain_text(raw: [u8]) -> str {
+    let all: str = try { std.text.from_utf8_slice(raw)? } catch {
+        _ => {
+            let kept: Vec<u8> = []
+            for b in raw { if b < 128 { kept.push(b) } }
+            try { std.text.from_utf8_slice(kept)? } catch { _ => "" }
+        }
+    }
+    let clean: Vec<u8> = []
+    for b in std.bytes.of_str(all) { clean.push(if b < 32 || b == 127 { 32 } else { b }) }
+    let line: str = try { std.text.from_utf8_slice(clean)? } catch { _ => "" }
+    let line = line.trim()
+    line[0..line.floor_char_boundary(std.num.min(line.len(), 40))].trim().clone()
+}
+
+/// The instrument here that comes closest to a General MIDI sound.
+priv fn kind_of(program: u64) -> u64 {
+    match program / 8 {
+        0 | 3 | 13 => 6
+        1 | 14 | 15 => 5
+        4 => 2
+        2 | 5 | 6 | 11 | 12 => 3
+        _ => 4
+    }
+}
+
+/// The instrument for a part that doesn't say: by its name, which is how Osso's own files come back, or else by how
+/// low it plays.
+priv fn Piece.kind(x: Piece) -> u64 {
+    if x.channel == 9 { return DRUMS }
+    if x.program is .Some(n) { return kind_of(n) }
+    let name = std.text.ascii_lower_str(x.name)
+    for (word, kind) in [("bass", 2u64), ("string", 3), ("pad", 3), ("lead", 4), ("bell", 5), ("keys", 5), ("pluck", 6), ("piano", 6), ("guitar", 6)] {
+        if name.contains(word) { return kind }
+    }
+    let sum: u64 = 0
+    for n in x.notes { sum += n.pitch }
+    if sum < 48 * x.notes.len() { 2 } else { 6 }
+}
+
+/// The drum here that comes closest to a General MIDI one. Only their first octave is laid out alike.
+priv fn drum_of(pitch: u64) -> u64 {
+    match pitch {
+        35 | 36 => 0
+        38 | 39 | 40 => 1
+        42 | 44 | 51 | 53 | 54 | 59 | 69 | 70 | 82 => 2
+        46 | 49 | 52 | 55 | 57 => 3
+        // Toms, blocks and bells, and the rim itself.
+        _ => 4
+    }
+}
+
+/// Ends the note that `open` has at `i`, if there is one.
+priv fn finish(mut pieces: Vec<Piece>, mut open: Vec<Option<(u64, u64)>>, i: u64, now: u64) {
+    if open[i] is .Some((k, j)) {
+        let n = pieces[k].notes[j]
+        pieces[k].notes[j] = Note { len: std.num.min(std.num.max(now, n.start + 1) - n.start, MAX_TICKS), ..n }
+        open[i] = .None
+    }
+}
+
+/// Reads one track. `false` if it is damaged.
+priv fn read_track(data: [u8], mut r: Scan, ppq: u64, mut pieces: Vec<Piece>, mut facts: Facts) -> bool {
+    let first = pieces.len()
+    let name = ""
+    let clock: u64 = 0
+    let now: u64 = 0
+    let running: u64 = 0
+    let programs: Vec<Option<u64>> = Vec.filled(16, .None)
+    // Per channel: its piece, and whether the pedal is down. Per channel and pitch: the note that sounds, and
+    // whether only the pedal still holds it.
+    let mine: Vec<Option<u64>> = Vec.filled(16, .None)
+    let pedal: Vec<bool> = Vec.filled(16, false)
+    let open: Vec<Option<(u64, u64)>> = Vec.filled(2048, .None)
+    let held: Vec<bool> = Vec.filled(2048, false)
+    while r.at < r.end {
+        clock += r.length(data)
+        now = (clock * BEAT + ppq / 2) / ppq
+        let status = r.byte(data)
+        // A byte below 128 belongs to another event of the same kind as the last.
+        let a: u64 = 0
+        if status < 128 { a = status; status = running } else if status < 240 { running = status; a = r.byte(data) }
+        if r.bad || status < 128 { return false }
+        if status == 255 {
+            let kind = r.byte(data)
+            let size = r.length(data)
+            let body = r.bytes(data, size)
+            if r.bad { return false }
+            match kind {
+                3 => if name.is_empty() { name = plain_text(body) }
+                6 => { let x = plain_text(body); if !x.is_empty() { facts.marks.push((now, x)) } }
+                0x2F => break
+                0x51 => if body.len() == 3 {
+                    let pace = body[0].to_u64() * 65536 + body[1].to_u64() * 256 + body[2].to_u64()
+                    if pace > 0 { facts.tempos.push((now, std.f32.floor(6000000000.0 / pace.to_f32() + 0.5) / 100.0)) }
+                }
+                0x58 => if body.len() >= 2 && (body[1] > 6 || body[0].to_u64() * 4 != 4 << body[1].to_u64()) { facts.other_meter = true }
+                0x59 => if body.len() == 2 && facts.key is .None {
+                    let sharps = if body[0] < 128 { body[0].to_i64() } else { body[0].to_i64() - 256 }
+                    if sharps >= -7 && sharps <= 7 { facts.key = .Some((sharps, body[1] == 1)) }
+                }
+                _ => ()
+            }
+            continue
+        }
+        if status >= 240 {
+            // Messages for one maker's synths. Nothing else belongs in a file.
+            if status != 240 && status != 247 { return false }
+            let size = r.length(data)
+            let _ = r.bytes(data, size)
+            if r.bad { return false }
+            continue
+        }
+        let ch = status % 16
+        let what = status / 16
+        // Two kinds of event have one number, and the others two.
+        let b: u64 = if what == 12 || what == 13 { 0 } else { r.byte(data) }
+        if r.bad || a > 127 || b > 127 { return false }
+        if what == 12 { if programs[ch] is .None { programs[ch] = .Some(a) } }
+        if what == 11 && a == 64 {
+            pedal[ch] = b >= 64
+            if !pedal[ch] { for i in ch * 128..ch * 128 + 128 { if held[i] { held[i] = false; finish(mut pieces, mut open, i, now) } } }
+        }
+        if what != 8 && what != 9 { continue }
+        let i = ch * 128 + a
+        if what == 9 && b > 0 {
+            // A pitch that starts again ends the one before, as in the engine.
+            held[i] = false
+            finish(mut pieces, mut open, i, now)
+            if mine[ch] is .None {
+                mine[ch] = .Some(pieces.len())
+                pieces.push(Piece { channel: ch, notes: [] })
+            }
+            let k = mine[ch] ?? 0
+            open[i] = .Some((k, pieces[k].notes.len()))
+            pieces[k].notes.push(Note { start: now, len: 1, pitch: a, vel: b })
+        } else if pedal[ch] && ch != 9 {
+            held[i] = open[i] is .Some(_)
+        } else {
+            finish(mut pieces, mut open, i, now)
+        }
+    }
+    for i in 0..open.len() { finish(mut pieces, mut open, i, now) }
+    for ch in 0..16u64 { if mine[ch] is .Some(k) { pieces[k].program = programs[ch] } }
+    // The name of a track with several parts is usually the song's.
+    if pieces.len() == first + 1 { pieces[first].name = name }
+    !r.bad
+}
+
+/// A part cut into pieces of `size` bars: each different one, and which of them plays when, plus one.
+struct Cutting { size: u64, patterns: Vec<Vec<Note>>, plays: Vec<u64> }
+
+/// `notes` have to be in order, and before the last bar.
+priv fn cut(notes: [Note], size: u64) -> Cutting {
+    let out = Cutting { size, patterns: [], plays: [] }
+    let long = size * BAR
+    let i: u64 = 0
+    while i < notes.len() {
+        let k = notes[i].start / long
+        let piece: Vec<Note> = []
+        while i < notes.len() && notes[i].start / long == k {
+            piece.push(Note { start: notes[i].start % long, ..notes[i] })
+            i += 1
+        }
+        while out.plays.len() < k { out.plays.push(0) }
+        let which: Option<u64> = .None
+        for j in 0..out.patterns.len() { if out.patterns[j] == piece { which = .Some(j); break } }
+        out.plays.push((which ?? out.patterns.len()) + 1)
+        if which is .None { out.patterns.push(move piece) }
+    }
+    out
+}
+
+priv fn Cutting.tracks(c: Cutting) -> u64 { (c.patterns.len() + PATTERNS - 1) / PATTERNS }
+
+/// The cut with the fewest tracks, then the fewest bars to edit, then the longest patterns.
+priv fn best_cut(notes: [Note]) -> Cutting {
+    let best = cut(notes, 1)
+    for size in [2u64, 4, 8] {
+        let c = cut(notes, size)
+        let fits = true
+        for x in c.patterns { if x.len() > NOTES { fits = false } }
+        if !fits { continue }
+        let (a, b) = (c.tracks(), best.tracks())
+        if a < b || (a == b && c.patterns.len() * c.size <= best.patterns.len() * best.size) { best = move c }
+    }
+    best
+}
+
+/// The file's tempo as the song's, or as a lane if it changes. Every sixteenth has one tempo here too: the one that
+/// the file has halfway through it.
+priv fn Project.keep_time(mut p: Project, tempos: [(u64, f32)], end: u64) -> bool {
+    let odd = false
+    let i: u64 = 0
+    let bpm: f32 = 120.0
+    let steps: Vec<f32> = []
+    for step in 0..std.num.max(end / STEP, 1) {
+        while i < tempos.len() && tempos[i].0 <= step * STEP + STEP / 2 {
+            bpm = clamp(tempos[i].1, SLOWEST, FASTEST)
+            if bpm != tempos[i].1 { odd = true }
+            i += 1
+        }
+        steps.push(bpm)
+    }
+    p.tempo = steps[0]
+    let stairs: Vec<Point> = []
+    for k in 1..steps.len() {
+        if steps[k] == steps[k - 1] { continue }
+        if stairs.is_empty() { stairs.push(Point.new(0.0, tempo_value(steps[0]))) }
+        if k > 1 { stairs.push(Point.new((k * STEP - 1).to_f64(), tempo_value(steps[k - 1]))) }
+        stairs.push(Point.new((k * STEP).to_f64(), tempo_value(steps[k])))
+    }
+    // A tempo that never stands still has too many stairs, so slope it.
+    if stairs.len() > POINTS {
+        let slope: Vec<Point> = []
+        for k in 0..steps.len() { slope.push(Point.new((k * STEP + STEP / 2).to_f64(), tempo_value(steps[k]))) }
+        stairs = thinned(slope)
+        while stairs.len() > POINTS { let _ = stairs.try_remove(stairs.len() - 1) }
+    }
+    p.lanes[TEMPO] = move stairs
+    p.retime()
+    odd
+}
+
+/// Makes a song of a MIDI file, or says what is wrong with it.
+pub fn Project.from_midi(data: [u8]) -> Result<FromMidi, str> {
+    let broken = "is damaged, or isn't a MIDI file"
+    let r = Scan { at: 0, end: data.len() }
+    if r.number(data, 4) != 0x4D546864 { return .Err(broken) }
+    let head = r.number(data, 4)
+    let format = r.number(data, 2)
+    let count = r.number(data, 2)
+    let ppq = r.number(data, 2)
+    if r.bad || head < 6 || head > data.len() || ppq == 0 { return .Err(broken) }
+    if format > 1 { return .Err("holds several songs in one file, which Osso can't open") }
+    if ppq >= 32768 { return .Err("counts time in film frames instead of beats, which Osso can't open") }
+    r.at = 8 + head
+    let pieces: Vec<Piece> = []
+    let facts = Facts { tempos: [], marks: [] }
+    let seen: u64 = 0
+    while seen < count {
+        let kind = r.number(data, 4)
+        let size = r.number(data, 4)
+        if r.bad || size > data.len() - r.at { return .Err(broken) }
+        let end = r.at + size
+        // Other kinds of chunk are allowed, and don't count.
+        if kind == 0x4D54726B {
+            let part = Scan { at: r.at, end }
+            if !read_track(data, mut part, ppq, mut pieces, mut facts) { return .Err(broken) }
+            seen += 1
+        }
+        r.at = end
+    }
+
+    let got = FromMidi { song: Project.empty(), other_meter: facts.other_meter }
+    let end: u64 = 0
+    let t: u64 = 0
+    for x in pieces {
+        let kind = x.kind()
+        let sorted: Vec<(u64, u64, u64, u64)> = []
+        for n in x.notes {
+            if n.start >= SONG_TICKS { got.late += 1; continue }
+            // The loudest last, so that it is the one that stays.
+            sorted.push((n.start, if kind == DRUMS { DRUM_PITCH[drum_of(n.pitch)] } else { n.pitch }, n.vel, n.len))
+        }
+        sorted.sort()
+        let notes: Vec<Note> = []
+        for (start, pitch, vel, len) in sorted {
+            let n = Note { start, len, pitch, vel }
+            let last = notes.len()
+            if last > 0 && notes[last - 1].start == start && notes[last - 1].pitch == pitch { notes[last - 1] = n } else { notes.push(n) }
+        }
+        if notes.is_empty() { continue }
+        let c = best_cut(notes)
+        if t + c.tracks() > TRACKS { got.crowded += notes.len(); continue }
+        // As far as the last bar with a note in it, or sounding.
+        let last: u64 = 0
+        for n in notes { last = std.num.max(last, std.num.min(n.start + n.len, SONG_TICKS)) }
+        let bars = (last + BAR - 1) / BAR
+        end = std.num.max(end, bars)
+        for i in 0..c.tracks() {
+            for cmd in got.song.add_track(t + i, kind) { got.song.apply(cmd) }
+            if x.name.is_empty() { continue }
+            let v = got.song.intern(if i == 0 { x.name.clone() } else { "${x.name} ${i + 1}" })
+            got.song.settings[LABEL + t + i] = v
+        }
+        got.notes += notes.len()
+        for i in 0..c.patterns.len() {
+            let at = clip_slot(t + i / PATTERNS, i % PATTERNS)
+            got.song.bars[at] = c.size
+            if c.patterns[i].len() > NOTES {
+                let lost = c.patterns[i].len() - NOTES
+                got.crowded += lost
+                got.notes -= lost
+            }
+            got.song.notes[at] = []
+            for n in c.patterns[i][0..std.num.min(c.patterns[i].len(), NOTES)] { got.song.notes[at].push(n) }
+        }
+        for bar in 0..bars {
+            let k = bar / c.size
+            if k >= c.plays.len() || c.plays[k] == 0 { continue }
+            let which = c.plays[k] - 1
+            got.song.timeline[(t + which / PATTERNS) * BARS + bar] = which % PATTERNS + 1
+        }
+        t += c.tracks()
+    }
+    got.tracks = t
+    if got.notes == 0 { return .Err("has no notes that Osso can use") }
+
+    // Tracks can change the tempo in any order, and the last to say so at one place wins.
+    let order: Vec<(u64, u64)> = []
+    for i in 0..facts.tempos.len() { order.push((facts.tempos[i].0, i)) }
+    order.sort()
+    let tempos: Vec<(u64, f32)> = []
+    for (_, i) in order { tempos.push(facts.tempos[i]) }
+    got.other_tempo = got.song.keep_time(tempos, end * BAR)
+    for (at, name) in facts.marks {
+        let bar = (at + BAR / 2) / BAR
+        if bar >= end || got.song.settings[MARKER + bar] != 0 { continue }
+        let v = got.song.intern(name)
+        got.song.settings[MARKER + bar] = v
+    }
+    if facts.key is .Some((sharps, minor)) {
+        // Each sharp is a fifth up, and a minor key is three semitones below its major.
+        got.song.key = ((sharps * 7 + 84 + (if minor { 9 } else { 0 })) % 12).to_u64()
+        got.song.scale = if minor { 0 } else { 1 }
+    }
+    // Every track comes at the same level, and together they can be loud.
+    got.song.settings[LIMIT] = 1
+    if !got.song.valid() { return .Err(broken) }
+    .Ok(move got)
+}

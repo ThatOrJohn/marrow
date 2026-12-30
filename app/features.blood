@@ -23,8 +23,9 @@ pub struct Feature {
     lesson: Taught
 }
 
-pub const FEATURES: [Feature; 64] = [
+pub const FEATURES: [Feature; 65] = [
     Feature { name: "Start or open a song", topics: HOME, lesson: .NotNeeded("Home says what each choice does.") }
+    Feature { name: "Start a song from a MIDI file", place: "the File menu, and Open song on Home", lesson: .NotNeeded("It is one dialog, and a message says what came along.") }
     Feature { name: "Follow a lesson", topics: "${NEXT}, ${BACK}, Leave, Compare, My mix", lesson: .NotNeeded("Each step says what to do.") }
     Feature { name: "Save a song", topics: SAVE, lesson: .Taught { course: .First, step: .SaveIt } }
     Feature { name: "Save a copy with Save As", place: "the File menu, and the hint on Save", lesson: .NotNeeded("It is one dialog, and the hint on Save explains it.") }
@@ -48,16 +49,16 @@ pub const FEATURES: [Feature; 64] = [
     Feature { name: "Quantize notes", topics: "Quantize, Quantize as I record", lesson: .Gap }
     Feature { name: "Slide between notes", topics: "Slide", lesson: .Gap }
     Feature { name: "Choose a key and scale", topics: "Key and scale", lesson: .Gap }
-    Feature { name: "Change the tempo", topics: "Tempo, Slower, Faster", lesson: .Gap }
+    Feature { name: "Change the tempo", topics: "Tempo, Slower, Faster", lesson: .Taught { course: .Tempo, step: .SlowDown } }
     Feature { name: "Record a keyboard", topics: "Record notes, Click", lesson: .Gap }
     Feature { name: "Lay patterns along the timeline", topics: "${ARRANGE}, Timeline", lesson: .Taught { course: .First, step: .LayDrums } }
     Feature { name: "Loop and duplicate a section", topics: "Ruler, ${DUPLICATE}", lesson: .Taught { course: .Arranging, step: .ChooseLoop } }
     Feature { name: "Insert, move and delete sections", topics: "Insert empty bars, Move to cue, Delete bars, ${CLEAR}", lesson: .Gap }
     Feature { name: "Name and find markers", place: "the Arrange menu", lesson: .Gap }
     Feature { name: "Record audio", topics: "${AUDIO_PAGE}, Input, ${HEAR_INPUT}, ${RECORD}", lesson: .Taught { course: .Recording, step: .CutTake } }
-    Feature { name: "Combine takes", topics: "${TAKES}, Take", lesson: .Gap }
+    Feature { name: "Combine takes", topics: "${TAKES}, Take", lesson: .Taught { course: .Takes, step: .PickThird } }
     Feature { name: "Import a WAV", topics: IMPORT_WAV, lesson: .Gap }
-    Feature { name: "Have a clip follow the tempo", topics: "${FOLLOW_TEMPO}, ${OWN_TEMPO}, ${HALF}, ${DOUBLE}", lesson: .Gap }
+    Feature { name: "Have a clip follow the tempo", topics: "${FOLLOW_TEMPO}, ${OWN_TEMPO}, ${HALF}, ${DOUBLE}", lesson: .Taught { course: .Tempo, step: .TurnFollow } }
     Feature { name: "Edit audio clips", topics: "Clip gain, Fade in, Fade out", lesson: .Gap }
     Feature { name: "Play a WAV in the Sampler", topics: "Start, End", lesson: .Gap }
     Feature { name: "Slice a drum loop", topics: "${SLICE_LOOP}, ${SLICES}, Fewer slices, More slices, Loop fills", lesson: .Taught { course: .Slicing, step: .CutLoop } }
