@@ -300,6 +300,7 @@ priv fn panel(mut v: ui.View<Msg>) -> ui.StyleId {
     v.style(ui.Style { bg: .Some(ink(PANEL)), gradient: faceplate(INKS[2], 0.045), radius: 10.0, pad: ui.Insets.all(12.0) })
 }
 
+/// `MIDDLE` in device/panel_mac.m puts the window's own buttons level with this row.
 const TRANSPORT_H: f32 = 32.0
 
 /// One hit area per control, including its symbol. Keep the same keys for Quick Help and lessons.
@@ -334,8 +335,8 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
     let big = v.style(words(15.0, ui.FACE_TABULAR_MONO, TEXT))
     let moves = v.style(words(10.5, ui.FACE_REGULAR, INKS[1]))
     v.row("transport", ui.Box { gap: 4.0, align: .Center, h: .Fixed(TRANSPORT_H) }) { mut v =>
-        // Leave room for the native window controls and draggable title strip.
-        v.spacer("lights", .Fixed(52.0), .Fixed(1.0))
+        // Leave room for the window's own buttons, which end 69 points in, and a gap after them.
+        v.spacer("lights", .Fixed(62.0), .Fixed(1.0))
         tool(mut v, s, "songs", HOME, "house.fill", false, 36.0, .None, .AskSongs)
         tool(mut v, s, "play", if s.playing { STOP } else { PLAY }, if s.playing { "stop.fill" } else { "play.fill" }, false, 42.0, .Some(INKS[1]), .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
@@ -1491,6 +1492,8 @@ fn learn_screen(mut v: ui.View<Msg>, s: State, courses: [Listing]) {
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
         v.col("learn", ui.Box { w: .Fixed(1088.0), gap: 12.0 }) { mut v =>
             v.row("head", ui.Box { align: .Center }) { mut v =>
+                // Beside the window's own buttons, which end 69 points in, unless the window is wide enough to be clear of them.
+                v.spacer("lights", .Fixed(std.num.max(0.0, 80.0 - (v.width() - 1088.0) / 2.0)), .Fixed(1.0))
                 v.text("title", "Learn", title)
                 v.space()
                 chip(mut v, s, "back", "${HOME}  ·  Esc", 108.0, .None, .BackHome)
