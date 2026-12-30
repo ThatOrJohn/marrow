@@ -439,8 +439,17 @@ pub struct State {
     /// The bar where the take began, and how many frames came in before that.
     pub began: Option<u64> = .None
     pub lead: i64 = 0
-    /// The tempo it is being played at, as `Region.tempo` has it, or 0 once that has changed, and the tick up to
-    /// which that is certain: see `check_take`.
+    /// The section it repeats, in ticks, if there is one.
+    pub around: Option<(u64, u64)> = .None
+    /// The passes before this one, and how many frames of the recording came before this one.
+    pub rounds: Vec<Round> = []
+    pub round_from: u64 = 0
+    /// How many frames were let go of while it waited for its first bar. `lead` doesn't count them.
+    let_go: u64 = 0
+    /// Why Osso ended the recording by itself, or nothing.
+    cut_off: str = ""
+    /// The tempo this pass is being played at, as `Region.tempo` has it, or 0 once that has changed, and the tick up
+    /// to which that is certain: see `check_take`.
     take_tempo: u64 = 0
     checked: f64 = 0.0
     pub captured: Vec<f32> = []
@@ -680,7 +689,7 @@ fn edit(mut s: State, c: engine.Cmd) needs { device.Sys } {
 }
 
 /// Stops the recording. The engine still has to hand over the last notes: see `collect`.
-priv fn stop_recording(mut s: State) needs { device.Sys } {
+fn stop_recording(mut s: State) needs { device.Sys } {
     if !s.recording { return }
     s.recording = false
     send(mut s, .Record { t: s.track, on: false })
@@ -691,7 +700,11 @@ priv fn start_recording(mut s: State) needs { device.Sys } {
         warn(mut s, "Recording needs an audio output to keep time with")
         return
     }
+    // A drag along the ruler that isn't over yet counts as it stands.
+    if s.tape() && s.gesture is .Section { .. } { settle_section(mut s) }
+    let waits = s.playing && s.follow
     if s.tape() && !open_tape(mut s) { return }
+    if s.taping { if s.section() is .Some((from, _)) { s.notice = if waits { "Recording starts when bar ${from + 1} comes round." } else { "" } } }
     if !s.tape() && s.stopped[s.track] { choose_pattern(mut s, s.track, s.pattern[s.track]) }
     s.recording = true
     s.taking = true
@@ -743,6 +756,7 @@ priv fn collect(mut s: State) needs { device.Sys, std.sys.Fs } {
                 s.performance.clear()
             }
             .Began(bar) => begin_take(mut s, bar)
+            .Pass(frames) => if s.taping { next_round(mut s, frames) }
             _ => if s.taking {
                 s.taking = false
                 // The engine ends it by itself when the song runs out of bars.

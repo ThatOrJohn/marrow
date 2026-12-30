@@ -348,6 +348,8 @@ pub struct Engine {
     /// Audio is being recorded, past the count-in. Its first frame in this block, or -1.
     pub taping: bool = false
     pub mark: i64 = -1
+    /// The frame that recording began on, counted as `now` is.
+    priv tape_from: i64 = 0
     /// The track being recorded, or `MASTER` for none.
     pub rec: u64 = 32
     priv quantize: u64 = 0
@@ -487,6 +489,8 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             if !e.playing { e.spot = e.next_spot() }
         }
         .Cycle { start, end } => if start <= end && end <= BARS {
+            // The passes of a recording are all of the same bars.
+            if e.on_tape() && (start != e.cycle_start || end != e.cycle_end) { e.end_take() }
             e.cycle_start = start
             e.cycle_end = end
         }
@@ -526,6 +530,10 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
                     e.follow = tape
                     if tape { e.live_span = 0 }
                     e.rewind(BAR)
+                    if tape && e.cycling() {
+                        e.next_bar = e.cycle_start
+                        e.spot = e.next_spot()
+                    }
                     e.playing = true
                 }
                 e.rec = t
@@ -579,6 +587,10 @@ priv fn Engine.clear_out(mut e: Engine, t: u64) {
 /// Whether what is being recorded is audio rather than notes.
 @budget(max_heap_allocs: 0)
 priv fn Engine.on_tape(e: Engine) -> bool { e.rec < TRACKS && e.project.device(e.rec, 1) == AUDIO }
+
+/// Whether a section repeats while the timeline plays.
+@budget(max_heap_allocs: 0)
+priv fn Engine.cycling(e: Engine) -> bool { e.cycle_end > e.cycle_start }
 
 /// Whether region `r` can be heard. What a recording is about to replace can't.
 @budget(max_heap_allocs: 0)
@@ -1064,18 +1076,23 @@ priv fn Engine.start_bar(mut e: Engine, at: u64) {
     }
     let tape = e.on_tape()
     if tape && e.taping && jumped {
-        // The song ran out, or the cue moved.
-        e.end_take()
-    } else if tape && !e.taping && e.follow {
+        if e.cycling() && e.bar == e.cycle_start && e.was_spot == ((e.cycle_end - 1) * BAR).to_f64() {
+            e.hand_over(.Pass((e.bar_frame - e.tape_from).to_u64()))
+        } else {
+            // The song ran out, or the cue moved.
+            e.end_take()
+        }
+    } else if tape && !e.taping && e.follow && (!e.cycling() || e.bar == e.cycle_start) {
         for i in 0..REGIONS { if e.project.regions[i].track == e.rec { e.cut_region(i, e.bar_frame) } }
         e.taping = true
         e.mark = at.to_i64()
+        e.tape_from = e.bar_frame
         e.hand_over(.Began(e.bar))
     }
     // A recording carries on past what the song has so far.
     let end = if tape { BARS } else { std.num.max(e.project.length(), 1) }
     e.next_bar = if e.bar + 1 >= (if e.follow { end } else { BARS }) { 0 } else { e.bar + 1 }
-    if e.follow && !tape && e.cycle_end > e.cycle_start {
+    if e.follow && e.cycling() {
         e.next_bar = if e.bar + 1 >= e.cycle_end { e.cycle_start } else { e.bar + 1 }
     }
     for t in 0..TRACKS {

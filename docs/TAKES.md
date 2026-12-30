@@ -1,6 +1,6 @@
 # Combining takes
 
-The plan for 0.21.0. Step 1 is done: songs can hold takes, and `Project.pick` chooses a phrase from one. Nothing in the window makes or shows takes yet. Step 2 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for 0.21.0. Steps 1 and 2 are built: songs can hold takes, `Project.pick` chooses a phrase from one, and recording makes them. The window doesn't show them yet. Step 2 still has to be tried with a real microphone. Step 3 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 Combining takes, or *comping*, means recording the same part several times and building one good version from the best phrases of each. The release also makes splitting, fading and copying clips work from the keyboard, which choosing phrases needs, and stops the first change of tempo from holding up the window.
 
@@ -54,10 +54,12 @@ Today a recording ignores the chosen section, replaces what was on the track and
 - **R** ends it. A last pass shorter than one beat isn't made into a take.
 - It ends by itself, and says why, when the track has no free row for another pass, the song has no room for more clips, or the sound is ten minutes long.
 - Changing the section ends it too.
+- A single pass, stopped before the section comes round again, is treated like a recording without a section.
+- While it waits for the section to come round, only the last ten to twenty seconds of input are kept.
 
 **One file for all passes.** The input is written as one sound, and each take is a clip that starts further into it. Nothing has to be opened or closed between passes, so none can lose its first note. A line that runs over the end of the section is still in the file, and trimming the take brings it back.
 
-**Where each pass starts** has to come from the engine. Working it out from the tempo would be wrong if that changed during the recording. The engine sends a new command, `Pass`, at each jump back, with the number of frames since the recording's first one. The device delay is the same as for the first pass, so `Sys.in_lead` is asked only once per recording, as now.
+**Where each pass starts** has to come from the engine. Working it out from the tempo would be wrong if that changed during the recording. The engine sends a new command, `Pass`, at each jump back, with the number of frames since the recording's first one. The device delay is the same as for the first pass, so the input's place is worked out only once per recording, as now. If the input and output are different devices, their clocks can drift apart a little over a long recording, as they already could in one long take.
 
 `check_take` has to work for each pass, because the place in the song now jumps back. Each take gets the tempo of its own pass, or doesn't follow if the tempo changed during it.
 
@@ -98,7 +100,7 @@ So choosing a phrase takes a cut on either side of it, then **Option-Down** unti
 ## Order of work
 
 1. **Done.** The format and the engine's side: `take`, version 18 and its conversion, everything that has to leave takes out, and `Project.pick`. The tests are in `engine/takes_tests.blood`.
-2. **[Core]** Recording: repeating a section, `Pass`, making takes, and keeping what a recording replaces. Try it with a real microphone.
+2. **Built.** Recording: repeating a section, `Pass`, making takes, and keeping what a recording replaces. `Project.record` places the takes, and `next_round` and `finish_tape` in `app/sounds.blood` work out the passes. The tests are in `app/takes_tests.blood` and `engine/takes_tests.blood`. It still has to be tried with a real microphone.
 3. **[Core]** The rows, with a mouse. Then build a vocal from three passes and listen to the joins.
 4. **[Starter]** The keyboard and VoiceOver, with splitting, fades and copying. Patterns: `app/tape_keys.blood`, and **Gain** in `app/tape_view.blood`.
 5. **[Core]** Finding hits on a thread of its own.

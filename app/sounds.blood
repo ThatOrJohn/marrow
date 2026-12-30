@@ -249,16 +249,46 @@ pub fn State.input_text(s: State) -> (str, bool) {
     (name, false)
 }
 
+/// One pass of a recording that is over: which frames of the recording it is, and its tempo as `take_tempo` has it.
+pub struct Round {
+    from: u64
+    to: u64
+    tempo: u64
+}
+
+/// How many frames to keep from before the first bar, while a recording waits for its section to come round.
+const RUN_UP: u64 = 480000
+
+/// Says what stands in the way of `n` passes over the section, or nothing if there is room.
+priv fn State.no_room(s: State, n: u64) -> str {
+    let .Some((from, to)) = s.around else { return "" }
+    match s.song.pass_limit(s.tape_track, from, to, n) {
+        .Some(.Rows) => "This track has no room for another take of these bars. It holds ${engine.TAKE_ROWS}."
+        .Some(.Clips) => "This song can't hold any more clips"
+        .None => ""
+    }
+}
+
 /// Opens the input for a take. False, with a reason on show, if that can't be done.
 fn open_tape(mut s: State) -> bool needs { device.Sys } {
     if !has_room(mut s) { return false }
+    s.tape_track = s.track
+    s.around = if s.section() is .Some((from, to)) { .Some((from * engine.BAR, to * engine.BAR)) } else { .None }
+    let full = s.no_room(1)
+    if !full.is_empty() {
+        warn(mut s, full)
+        return false
+    }
     let e = device.Sys.in_start()
     if e != 0 {
         warn(mut s, input_trouble(e))
         return false
     }
     s.taping = true
-    s.tape_track = s.track
+    s.rounds.clear()
+    s.round_from = 0
+    s.let_go = 0
+    s.cut_off = ""
     s.began = .None
     s.lead = std.i64.MIN
     s.captured.clear()
@@ -280,16 +310,46 @@ fn listen_in(mut s: State) needs { device.Sys } {
         }
         for x in buf[0..n * 2] { s.in_peak = std.num.max(s.in_peak, x.abs()) }
         s.captured.append_copy(buf.slice(0, n * 2))
-        s.live.add(buf[0..n * 2])
+        if s.began is .Some(_) { s.live.add(buf[0..n * 2]) }
     }
-    s.lead = device.Sys.in_lead()
+    let have = s.captured.len() / 2
+    if s.began is .None && have > 2 * RUN_UP {
+        s.let_go += have - RUN_UP
+        s.captured = s.captured.slice((have - RUN_UP) * 2, have * 2)
+    }
+    let lead = device.Sys.in_lead()
+    s.lead = if lead == std.i64.MIN { lead } else { lead - s.let_go.to_i64() }
+    if have >= engine.SOUND_FRAMES { cut_off(mut s, "A recording can be ten minutes long, so this one ended.") }
+}
+
+/// Ends the recording before the player does, and says why once it is in the song.
+priv fn cut_off(mut s: State, why: str) needs { device.Sys } {
+    if !s.recording { return }
+    s.cut_off = why.clone()
+    stop_recording(mut s)
 }
 
 /// The take's first bar has come round.
 fn begin_take(mut s: State, bar: u64) {
     s.began = .Some(bar)
+    s.live = Wave.of(s.captured)
+    // What said that it was waiting.
+    if s.around is .Some(_) && !s.warned { s.notice = "" }
     s.checked = (bar * engine.BAR).to_f64()
     s.take_tempo = engine.own_tempo(s.song.tempo_at(s.checked))
+}
+
+/// The section has come round again, `frames` after the recording's first one. Ends the recording if there is no room
+/// for the pass that starts now.
+fn next_round(mut s: State, frames: u64) needs { device.Sys } {
+    let .Some((from, to)) = s.around else { return }
+    check_take(mut s, to.to_f64())
+    s.rounds.push(Round { from: s.round_from, to: frames, tempo: s.take_tempo })
+    s.round_from = frames
+    s.checked = from.to_f64()
+    s.take_tempo = engine.own_tempo(s.song.tempo_at(s.checked))
+    let full = s.no_room(s.rounds.len() + 1)
+    if !full.is_empty() { cut_off(mut s, full) }
 }
 
 /// Notes whether the tempo changed between the last check and tick `to`. It has to be done before every edit to
@@ -300,16 +360,17 @@ fn check_take(mut s: State, to: f64) {
     s.checked = now
 }
 
-/// The take so far as a region, once it has begun.
+/// This pass so far as a region, once it has begun.
 pub fn State.live_region(s: State) -> Option<engine.Region> {
     let .Some(bar) = s.began else { return .None }
-    if !s.taping || s.lead == std.i64.MIN || s.live.frames.to_i64() <= s.lead { return .None }
-    let from = std.num.max(s.lead, 0).to_u64()
+    if !s.taping || s.lead == std.i64.MIN { return .None }
+    let from = std.num.max(s.lead + s.round_from.to_i64(), 0).to_u64()
+    if s.live.frames <= from { return .None }
     .Some(engine.Region { track: s.tape_track, at: bar * engine.BAR, from, len: s.live.frames - from })
 }
 
-/// The recording is over: makes a sound of it, and puts that on the track in place of what was there.
-/// What came in before the first bar is kept too, ahead of where the region starts.
+/// The recording is over: makes one sound of it, and a take of each pass. See `Project.record` for where they go.
+/// What came in before the first bar is kept too, ahead of where the first one starts.
 fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
     device.Sys.in_stop()
     listen_in(mut s)
@@ -336,8 +397,6 @@ fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
     }
     let one: Vec<f32> = []
     if s.input < 2 { for i in 0..got.len() / 2 { one.push(got[i * 2]) } }
-    let from = s.lead.to_u64()
-    let len = got.len() / 2 - from
     // Float, so that the file holds exactly what was heard.
     let bytes: Vec<u8> = try {
         if s.input < 2 { audio.encode_wav_mono_f32(one, 48000)? } else { audio.encode_wav_f32(audio.Buffer { sample_rate: 48000, samples: got.clone() })? }
@@ -345,20 +404,48 @@ fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
         warn(mut s, "The input sent something that isn't sound")
         return
     } }
+    let got_frames = got.len() / 2
     let slot = add_sound(mut s, "${strip_name(s.song, s.tape_track)} take", move bytes, move got)
     if top >= 0.999 && s.notice.len() == 0 { warn(mut s, "The input was too loud, and clipped. Turn it down and try again.") }
-    let now = engine.Region { track: s.tape_track, at: bar * engine.BAR, sound: slot, from, len }
-    check_take(mut s, s.song.region_end(now))
-    if s.take_tempo > 0 {
-        now.tempo = s.take_tempo
-        now.follow = 1
-    } else {
-        let why = "The tempo changed during this take, so its clip won't follow the song's tempo."
-        warn(mut s, if s.notice.is_empty() { why } else { "${s.notice} $why" })
+    let at = bar * engine.BAR
+    let end = if s.around is .Some((_, to)) { to } else { engine.SONG_TICKS }
+    let have = got_frames - s.lead.to_u64()
+    // How many are complete.
+    let whole: u64 = 0
+    let last = engine.Region { track: s.tape_track, at, sound: slot, from: s.lead.to_u64() + s.round_from, len: if have > s.round_from { have - s.round_from } else { 0 } }
+    // The input stays open a moment longer than the song goes on.
+    if s.around is .Some(_) { last.len = std.num.min(last.len, (s.song.place_in(last, end.to_f64()) + 0.5).to_u64()) }
+    check_take(mut s, s.song.region_end(last))
+    let passes: Vec<engine.Region> = []
+    let unsteady: u64 = 0
+    for x in s.rounds {
+        // A sound that got too long ends before its last passes do.
+        if x.from + engine.EDGE >= have { continue }
+        passes.push(engine.Region { track: s.tape_track, at, sound: slot, from: s.lead.to_u64() + x.from, len: std.num.min(x.to, have) - x.from, tempo: x.tempo, follow: if x.tempo > 0 { 1 } else { 0 } })
+        if x.to <= have { whole = passes.len() }
     }
-    let r = s.song.free_regions(1)[0]
-    let cmds = s.song.clear_stretch(now.track, now.at, std.f64.ceil(s.song.region_end(now)).to_u64(), 1)
-    cmds.append_copy(s.song.reshape(r, now))
-    for c in cmds { if make(mut s, c) is .Some(back) { s.take.push(back) } }
-    s.clip = .Some(r)
+    let beat = (s.song.place_in(last, (at + engine.BEAT).to_f64()) + 0.5).to_u64()
+    if last.len > 0 && (passes.is_empty() || (last.len >= beat && s.no_room(passes.len() + 1).is_empty())) {
+        passes.push(engine.Region { tempo: s.take_tempo, follow: if s.take_tempo > 0 { 1 } else { 0 }, ..last })
+        if s.around is .Some(_) && s.song.region_end(last) > end.to_f64() - 1.0 { whole = passes.len() }
+    }
+    for x in passes { if x.tempo == 0 { unsteady += 1 } }
+    // The newest that is complete is heard, or if none is, the only one there is.
+    let best = if whole > 0 { whole - 1 } else { 0 }
+    let done = s.song.record(passes, best, end)
+    for c in done.cmds { if make(mut s, c) is .Some(back) { s.take.push(back) } }
+    s.clip = .None
+    for i in 0..engine.REGIONS {
+        let r = s.song.regions[i]
+        if r.heard() && r.sound == slot && r.track == s.tape_track && r.at == at { s.clip = .Some(i) }
+    }
+    if passes.len() > 1 && s.notice.is_empty() { s.notice = "Recorded ${passes.len()} takes of ${bars_name(bar, end / engine.BAR).lower()}. You hear the newest complete one." }
+    if !s.cut_off.is_empty() { warn_too(mut s, s.cut_off) }
+    if done.lost { warn_too(mut s, "There wasn't room to keep every take. Cmd-Z brings back what was there before.") }
+    if unsteady > 0 {
+        warn_too(mut s, if passes.len() == 1 { "The tempo changed during this take, so its clip won't follow the song's tempo." } else { "The tempo changed during $unsteady of the takes, so they won't follow the song's tempo." })
+    }
 }
+
+/// Warns after whatever is on show already.
+priv fn warn_too(mut s: State, text: str) { warn(mut s, if s.notice.is_empty() { text.clone() } else { "${s.notice} $text" }) }

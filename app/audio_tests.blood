@@ -135,8 +135,11 @@ test "a second take replaces what it covers, and undo during one takes it back" 
         assert !s.recording && !s.taping && s.song.sounds.len() == 2
         assert s.song.regions[0].len == 96000
         let left: u64 = 0
-        for r in s.song.regions { if r.len > 0 { left += 1 } }
+        for r in s.song.regions { if r.heard() { left += 1 } }
         assert left == 3
+        // Both recordings are there whole, to choose from.
+        let rows = takes_on(s.song, 1)
+        assert rows.len() == 2 && rows[0] == engine.Region { take: 1, ..p.regions[0] } && rows[1].sound == 1 && rows[1].at == engine.BAR
         act(mut s, [.Undo])
         assert s.song.regions == p.regions
         act(mut s, [.Record])
