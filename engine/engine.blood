@@ -1577,7 +1577,7 @@ priv fn only(move got: Option<Vec<audio.Buffer>>) -> Option<audio.Buffer> {
 /// `roll`, with threads to help.
 priv fn roll_with(crew: Crew, project: Project, parts: Vec<u64>, lanes: Lanes, slice: u64, more: (u64, u64) -> bool) -> Option<Vec<audio.Buffer>> needs { std.tasks.Tasks } {
     scope {
-        // `CREW` of them. Blood 0.0.25 still refuses to build `more` below if these are forked in a loop, though `blood check` passes.
+        // `CREW` of them. Blood 0.0.26 still refuses to build `more` below if these are forked in a loop, though `blood check` passes.
         let a = fork { crew.help(lanes) }
         let b = fork { crew.help(lanes) }
         let c = fork { crew.help(lanes) }

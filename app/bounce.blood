@@ -49,8 +49,8 @@ priv fn bounce() -> u8 needs { device.Sys, std.sys.Stdio, std.sys.Env, std.sys.F
         buf = move got.buf
     }
     let out = asked.out
-    try { audio.write_wav(out, buf)? } catch {
-        audio.Error { .. } => {
+    try { std.sys.Fs.write(out, audio.encode_wav_i24(buf)?)? } catch {
+        _ => {
             std.sys.Stdio.eprintln("couldn't write $out")
             return 1
         }

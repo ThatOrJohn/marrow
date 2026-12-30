@@ -2,7 +2,7 @@
 
 A music workstation written in [Blood](https://github.com/anomalyco/blood), inspired by Reason's rack, Logic's mixing and arranging, FL Studio's patterns and Bitwig's modulation. It isn't connected with any of them. macOS on Apple Silicon.
 
-[Download the app](https://github.com/ThatOrJohn/osso/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Osso from source, install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), then run `blood pkg fetch` once in this folder.
+[Download the app](https://github.com/ThatOrJohn/osso/releases/latest) for Apple Silicon Macs. macOS stops it the first time, so see [how to open it](#opening-it-the-first-time). To build it yourself, or to run Osso from source, install [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26), then run `blood pkg fetch` once in this folder.
 
 ## The app
 

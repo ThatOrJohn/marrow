@@ -108,7 +108,7 @@ priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: 
         mut s,
         { s, mut sh =>
             // The tutorial needs more room, and `min` is what makes a window that is already open grow.
-            let size = ui.app.Size.new(WIN_W, window_h(s))
+            let size = ui.Size.new(WIN_W, window_h(s))
             sh.window_with(ui.app.MAIN, "Osso", ui.app.WindowSpec { kind: .Standard { initial_size: size, min: .Some(size) } })
             // The close button and Cmd-Q both ask here, so unsaved work isn't lost.
             sh.on_close(.Close)

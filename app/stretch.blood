@@ -29,8 +29,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         said = ", slowest block $slowest ns, average $usual ns"
     }
     let frames = samples.len() / 2
-    try { audio.write_wav(args[2], audio.Buffer { sample_rate: 48000, samples: move samples })? } catch {
-        audio.Error { .. } => {
+    try { std.sys.Fs.write(args[2], audio.encode_wav_i24(audio.Buffer { sample_rate: 48000, samples: move samples })?)? } catch {
+        _ => {
             std.sys.Stdio.eprintln("couldn't write ${args[2]}")
             return 1
         }
