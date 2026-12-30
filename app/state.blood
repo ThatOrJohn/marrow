@@ -40,6 +40,8 @@ pub enum Gesture {
     Tape { r: u64, hold: Hold, tick: u64, now: engine.Region }
     /// Changing a clip's gain.
     Gain { r: u64, from: u64 }
+    /// Changing the tempo that a clip was made at.
+    OwnTempo { r: u64, from: u64 }
     /// Choosing a section on the ruler, from the bar that was pressed. Until the pointer has been over
     /// another bar it is only a click, which leaves the section alone.
     Section { from: u64, moved: bool }
@@ -221,6 +223,17 @@ pub enum Msg {
     TapeDown { t: u64, tick: u64, y: f32, grab: u64, how: Press }
     TapeMove(u64)
     GainDown
+    /// Change the selected clip's gain by this many tenths of a decibel.
+    StepGain(i64)
+    /// Have the selected clip follow the song's tempo, or stop.
+    FollowTempo
+    OwnTempoDown
+    /// Move the tempo it was made at to the next whole BPM, or the one before, or with `fine` the next tenth.
+    StepOwnTempo { by: i64, fine: bool }
+    /// Double that tempo, or halve it.
+    ScaleOwnTempo { double: bool }
+    /// A click on one of the clip's numbers gives it the arrow keys.
+    FocusClipDial(ui.Id)
     /// Ask for a WAV file for the selected track.
     Import
     /// Cut the selected sampler's sound at its hits, or put it back together.
@@ -750,7 +763,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .TracksAlone | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
+        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .StepGain(_) | .FollowTempo | .OwnTempoDown | .StepOwnTempo { .. } | .ScaleOwnTempo { .. } | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
         .PutNote | .Stretch(_) | .TrimStart(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
@@ -1380,6 +1393,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
                 let v = (from.to_f32() + up * 2.0) / 5.0
                 edit(mut s, .Region { r, part: .Gain, v: (engine.clamp(v, 0.0, engine.GAIN_TOP.to_f32() / 5.0) + 0.5).to_u64() * 5 })
             }
+            .OwnTempo { r, from } => edit(mut s, .Region { r, part: .Tempo, v: dragged_tempo(from, up) })
             _ => ()
         }
         .TapeDown { t, tick, y, grab, how } => {
@@ -1392,6 +1406,18 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .GainDown => if s.picked_region() is .Some(r) {
             open_step(mut s)
             s.gesture = .Gain { r, from: s.song.regions[r].gain }
+        }
+        .StepGain(by) => if s.gesture is .None { step_gain(mut s, by) }
+        .FollowTempo => follow_tempo(mut s)
+        .OwnTempoDown => if s.following_clip() is .Some(r) {
+            open_step(mut s)
+            s.gesture = .OwnTempo { r, from: s.song.regions[r].tempo }
+        }
+        .StepOwnTempo { by, fine } => if s.gesture is .None { step_own_tempo(mut s, by, fine) }
+        .ScaleOwnTempo { double } => scale_own_tempo(mut s, double)
+        .FocusClipDial(id) => if s.gesture is .None {
+            cmds.focus(id)
+            s.notice = "Drag the number up or down, or use the arrow keys. Option-arrow makes smaller changes."
         }
         .Import => ask_for_sound(mut s)
         .Slice => slice(mut s)

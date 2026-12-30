@@ -103,3 +103,45 @@ test "trimming with the keys stops where the recording does, and leaves somethin
         while device.Sys.cmd_pop() != 0 {}
     }
 }
+
+test "the selected clip's tools work from the keyboard, and say what they are set to" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_clips()
+        s.clip = .Some(0)
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let tools = ui.key("root").child("middle").child("editor").child("tools")
+        let was = s.song.regions[0]
+        let opt = ui.Mods { opt: true }
+        // Nothing to correct until it follows. The focus, the key, what the control says then, and gain, tempo and follow.
+        assert w.rect_of(tools.child("own")) is .None && !s.clip_text().contains("follows")
+        let steps: Vec<(str, ui.KeyIn, ui.Mods, str, (u64, u64, u64))> = [
+            ("gain", .Up, NONE, "Clip gain, +1.0 dB", (610, 0, 0))
+            ("gain", .Left, opt, "Clip gain, +0.9 dB", (609, 0, 0))
+            ("follow", .Enter, NONE, "Follow tempo on, own tempo 120 BPM", (609, 1200000, 1))
+            ("own", .Down, NONE, "Own tempo, 119 BPM", (609, 1190000, 1))
+            ("own", .Right, opt, "Own tempo, 119.1 BPM", (609, 1191000, 1))
+            ("half", .Enter, NONE, "", (609, 595500, 1))
+            ("double", .Enter, NONE, "", (609, 1191000, 1))
+            ("follow", .Enter, NONE, "Follow tempo off", (609, 1191000, 0))
+        ]
+        for (at, key, mods, says, (gain, tempo, follow)) in steps {
+            let id = tools.child(at)
+            w.input_with(mut s, .Focus { id }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            w.input_with(mut s, .Key { key, mods }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert w.a11y.speak(id).contains(says)
+            assert s.song.regions[0] == engine.Region { gain, tempo, follow, ..was } && !s.playing
+            assert s.clip_text().contains(", follows the tempo") == (follow == 1)
+        }
+        // One press is one step back, and Space on a number still plays.
+        for _ in 0..steps.len() { send_all(mut s, [.Undo]) }
+        assert s.song.regions[0] == was && !s.can_undo()
+        w.input_with(mut s, .Focus { id: tools.child("gain") }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, .Key { key: .Space }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.playing && s.song.regions[0] == was
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

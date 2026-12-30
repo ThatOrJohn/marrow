@@ -315,7 +315,11 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("fit") { return "Loop fills  ·  Change how many bars the loop takes. Press it if the loop sounds twice as fast or slow as it should." }
     if h == inputs.child("import") { return "${IMPORT_WAV}  ·  Press I to bring a recording into the selected track." }
     if h == inputs.child("input") { return "Input  ·  Choose which channels to record. The microphone is named on the right. Change it in System Settings, Sound." }
-    if h == tools.child("gain") { return "Clip gain  ·  Drag vertically to balance the selected clip against other takes on this track." }
+    if h == tools.child("gain") { return "Clip gain  ·  Drag up or down, or use arrows, to balance this clip against the others. Option-arrow for fine control." }
+    if h == tools.child("follow") { return "${FOLLOW_TEMPO}  ·  Have this clip speed up and slow down with the song, at its own pitch. Turn it off to keep its original speed." }
+    if h == tools.child("own") { return "${OWN_TEMPO}  ·  The tempo this clip was made at. If it drifts off the beat, drag this or use arrows until it fits." }
+    if h == tools.child("half") { return "${HALF}  ·  Halve the clip’s own tempo. Press it if the loop plays at half the speed it should." }
+    if h == tools.child("double") { return "${DOUBLE}  ·  Double the clip’s own tempo. Press it if the loop plays twice as fast as it should." }
     if h == inputs.child("hear") { return "${HEAR_INPUT}  ·  Hear yourself through headphones, and see your level on the meter before you record. Red is too loud." }
     let dynamics = ed.child("dynamics")
     if h == dynamics.child("label").child("which") { return if s.sliced() { "Velocity and pan  ·  Switch between the sliced loop, each note’s strength and its left or right position." } else { "Velocity and pan  ·  Switch between editing each note’s strength and its left or right position." } }

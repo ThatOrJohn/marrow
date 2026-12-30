@@ -136,10 +136,37 @@ fn tape_row(mut v: ui.View<Msg>, s: State, t: u64, left: u64, span: u64) {
     }
 }
 
+/// A number of the selected clip, to drag or to change with the arrow keys. `steps` are for up, down, and both with Option.
+priv fn clip_dial(mut v: ui.View<Msg>, key: str, label: str, value: str, speech: str, w: f32, move down: Msg, steps: [Msg; 4]) {
+    let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
+    let number = v.style(words(12.0, ui.FACE_TABULAR_MONO, TEXT))
+    let id = v.scope_id().child(key)
+    v.row(key, ui.Box { w: .Fixed(w), gap: 6.0 }) { mut v =>
+        v.text("label", label, dim)
+        v.decorative()
+        v.text("value", value, number)
+        v.decorative()
+    }
+    v.on_click(.FocusClipDial(id))
+    v.describe(0, speech)
+    v.on_key(.Space, NONE, .TogglePlay)
+    v.on_key(.Escape, NONE, .LeaveKnob)
+    for fine in [false, true] {
+        let mods = ui.Mods { opt: fine }
+        let at: u64 = if fine { 2 } else { 0 }
+        for key in [ui.KeyIn.Up, .Right] { v.on_key(key, mods, steps[at].clone()) }
+        for key in [ui.KeyIn.Down, .Left] { v.on_key(key, mods, steps[at + 1].clone()) }
+    }
+    v.on_drag { ev => match ev.kind {
+        .Start => .Some(down)
+        .Move => .Some(.DragTo(ev.start_y - ev.y))
+        _ => .Some(.Release)
+    } }
+}
+
 priv fn tape_tools(mut v: ui.View<Msg>, s: State) {
     let title = v.style(words(13.0, ui.FACE_SEMIBOLD, strip_ink(s.track)))
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
-    let number = v.style(words(12.0, ui.FACE_TABULAR_MONO, TEXT))
     let grid: u64 = 0
     while GRIDS[grid] != s.grid { grid += 1 }
     v.row("tools", ui.Box { h: .Fixed(28.0), gap: 6.0 }) { mut v =>
@@ -150,17 +177,19 @@ priv fn tape_tools(mut v: ui.View<Msg>, s: State) {
         if s.picked_region() is .Some(i) {
             let r = s.song.regions[i]
             let name = s.song.sounds[r.sound].clone()
-            if name.len() > 34 { name = "${name[0..name.floor_char_boundary(32)]}..." }
+            // The tools for its tempo need some of the room.
+            let most: u64 = if r.follows() { 20 } else { 34 }
+            if name.len() > most { name = "${name[0..name.floor_char_boundary(most - 2)]}..." }
             v.text("name", name, dim)
-            v.row("gain", ui.Box { w: .Fixed(118.0), gap: 6.0 }) { mut v =>
-                v.text("label", "Gain", dim)
-                v.text("value", decibels(r.gain), number)
+            clip_dial(mut v, "gain", "Gain", decibels(r.gain), "Clip gain, ${decibels(r.gain)}", 104.0, .GainDown, [.StepGain(10), .StepGain(-10), .StepGain(1), .StepGain(-1)])
+            dot(mut v, s, "follow", FOLLOW_TEMPO, 78.0, if r.follows() { .Some(strip_ink(s.track)) } else { .None }, .FollowTempo)
+            v.describe(if r.follows() { ui.SELECTED } else { 0u8 }, if r.follows() { "$FOLLOW_TEMPO on, own tempo ${bpm_text(r.tempo)} BPM" } else { "$FOLLOW_TEMPO off" })
+            if r.follows() {
+                let steps: [Msg; 4] = [.StepOwnTempo { by: 1, fine: false }, .StepOwnTempo { by: -1, fine: false }, .StepOwnTempo { by: 1, fine: true }, .StepOwnTempo { by: -1, fine: true }]
+                clip_dial(mut v, "own", OWN_TEMPO, bpm_text(r.tempo), "$OWN_TEMPO, ${bpm_text(r.tempo)} BPM", 118.0, .OwnTempoDown, steps)
+                dot(mut v, s, "half", HALF, 40.0, .None, .ScaleOwnTempo { double: false })
+                dot(mut v, s, "double", DOUBLE, 48.0, .None, .ScaleOwnTempo { double: true })
             }
-            v.on_drag { ev => match ev.kind {
-                .Start => .Some(.GainDown)
-                .Move => .Some(.DragTo(ev.start_y - ev.y))
-                _ => .Some(.Release)
-            } }
         }
     }
 }

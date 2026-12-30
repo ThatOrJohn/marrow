@@ -63,7 +63,7 @@ priv fn with_audio(move s: app.State) -> app.State {
     s.song.sounds.push("Vocal take.wav")
     s.waves.push(app.Wave.of(voice))
     let a = engine.Region { track: 6, at: engine.BAR, len: 48000 * 5, fade_in: 48000 }
-    let b = engine.Region { track: 6, at: 4 * engine.BAR, from: 48000 * 6, len: 48000 * 6, fade_out: 60000, gain: 635 }
+    let b = engine.Region { track: 6, at: 4 * engine.BAR, from: 48000 * 6, len: 48000 * 6, fade_out: 60000, gain: 635, tempo: engine.own_tempo(s.song.tempo), follow: 1 }
     for c in s.song.reshape(0, a) { s.song.apply(c) }
     for c in s.song.reshape(1, b) { s.song.apply(c) }
     s.clip = .Some(1)

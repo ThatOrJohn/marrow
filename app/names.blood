@@ -33,6 +33,11 @@ const CLEAR: str = "Clear"
 const CAPTURE_TO_SONG: str = "Capture to song"
 const IMPORT_WAV: str = "Import WAV"
 const HEAR_INPUT: str = "Hear input"
+/// The tools for the selected audio clip. The last two are for a tempo that was guessed wrong.
+const FOLLOW_TEMPO: str = "Follow tempo"
+const OWN_TEMPO: str = "Own tempo"
+const HALF: str = "Half"
+const DOUBLE: str = "Double"
 const EXPORT_WAV: str = "Export WAV"
 /// Cuts a sampler's loop at its hits.
 const SLICE_LOOP: str = "Slice"

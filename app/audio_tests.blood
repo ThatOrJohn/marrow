@@ -534,3 +534,79 @@ test "the Audio page names the input, warns of Bluetooth, and shows a level only
         while device.Sys.cmd_pop() != 0 {}
     }
 }
+
+/// `beat()` at `tempo`, with a sound of `frames` on the audio track from bar 3, chosen.
+priv fn with_sound(tempo: f32, frames: u64) -> State needs { device.Sys, std.sys.Fs } {
+    let p = beat()
+    p.sounds = ["loop.wav"]
+    p.apply(.Tempo(tempo))
+    for c in p.reshape(0, engine.Region { track: 1, at: 2 * engine.BAR, len: frames }) { p.apply(c) }
+    let s = State.new(p, "song.osso")
+    s.bring([Vec.filled(frames * 2, 0.1)])
+    s.track = 1
+    s.page = .Notes
+    s.clip = .Some(0)
+    s
+}
+
+test "Follow tempo makes a loop fill whole bars, and each tool is one undo step" {
+    provide { device.Sys, std.sys.MemFs } {
+        // Two bars made at 120 BPM, in a song at 100.
+        let s = with_sound(100.0, 192000)
+        let was = s.song.regions[0]
+        act(mut s, [.FollowTempo])
+        let on = s.song.regions[0]
+        assert on == engine.Region { tempo: 120 * engine.OWN, follow: 1, ..was }
+        assert (s.song.region_end(on) - (4 * engine.BAR).to_f64()).abs() < 0.01
+        act(mut s, [.Undo])
+        assert s.song.regions[0] == was
+        act(mut s, [.Redo, .ScaleOwnTempo { double: true }])
+        assert s.song.regions[0].tempo == 240 * engine.OWN && s.spoken.contains("240 BPM")
+        assert (s.song.region_end(s.song.regions[0]) - (6 * engine.BAR).to_f64()).abs() < 0.01
+        // 960 BPM is more than a song can hold.
+        act(mut s, [.ScaleOwnTempo { double: true }, .ScaleOwnTempo { double: true }])
+        assert s.song.regions[0].tempo == 480 * engine.OWN && s.warned
+        act(mut s, [.Undo, .Undo])
+        assert s.song.regions[0] == on
+        act(mut s, [.ScaleOwnTempo { double: false }, .ScaleOwnTempo { double: false }, .ScaleOwnTempo { double: false }])
+        assert s.song.regions[0].tempo == 30 * engine.OWN && s.warned && s.song.valid()
+        act(mut s, [.Undo, .Undo])
+        assert s.song.regions[0] == on
+        // A whole drag is one step, however far it went.
+        act(mut s, [.OwnTempoDown, .DragTo(1.0)])
+        assert s.song.regions[0] == on
+        act(mut s, [.DragTo(9.0), .DragTo(30.0), .Release])
+        assert s.song.regions[0].tempo == 130 * engine.OWN && s.gesture is .None
+        act(mut s, [.OwnTempoDown, .DragTo(9000.0), .Release])
+        assert s.song.regions[0].tempo == engine.OWN_FASTEST
+        act(mut s, [.OwnTempoDown, .DragTo(-9000.0), .Release])
+        assert s.song.regions[0].tempo == engine.OWN_SLOWEST
+        act(mut s, [.Undo, .Undo, .Undo])
+        assert s.song.regions[0] == on
+        // Off and on again, it still knows its tempo, even one that was set by hand.
+        act(mut s, [.StepOwnTempo { by: 1, fine: false }, .FollowTempo])
+        assert s.song.regions[0] == engine.Region { tempo: 121 * engine.OWN, ..was }
+        // While it is off, there is nothing to correct.
+        act(mut s, [.StepOwnTempo { by: 1, fine: false }, .ScaleOwnTempo { double: true }, .OwnTempoDown, .DragTo(30.0), .Release])
+        assert s.song.regions[0].tempo == 121 * engine.OWN
+        act(mut s, [.FollowTempo])
+        assert s.song.regions[0] == engine.Region { tempo: 121 * engine.OWN, ..on }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a clip's own tempo steps to whole numbers, or tenths, and reads plainly" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (own, text) in [(1200000u64, "120"), (1174532, "117.45"), (1175000, "117.5"), (1170500, "117.05"), (1199999, "120")] { assert bpm_text(own) == text }
+        let s = with_sound(100.0, 192000)
+        act(mut s, [.FollowTempo])
+        // From, by, fine, to.
+        for (from, by, fine, to) in [(1174532u64, 1i64, false, 1180000u64), (1174532, -1, false, 1170000), (1174532, 1, true, 1175000), (1174532, -1, true, 1174000), (1200000, 1, false, 1210000), (4800000, 1, false, 4800000), (200000, -1, true, 200000)] {
+            s.song.apply(.Region { r: 0, part: .Tempo, v: from })
+            act(mut s, [.StepOwnTempo { by, fine }])
+            assert s.song.regions[0].tempo == to
+        }
+        assert s.spoken == "As slow as it can be"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

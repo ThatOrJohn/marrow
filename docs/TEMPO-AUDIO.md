@@ -1,6 +1,6 @@
 # Audio that follows the tempo
 
-The plan for the main feature of 0.20.0. Steps 1 to 4 are done: the stretcher, which sounded good enough to go on, the song format, the engine, which plays clips that follow, and where a clip's tempo comes from. New takes follow the tempo. Nothing in the window makes any other clip follow yet, or stops one. Step 5 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for the main feature of 0.20.0. Steps 1 to 5 are done: the stretcher, which sounded good enough to go on, the song format, the engine, which plays clips that follow, where a clip's tempo comes from, and the tools for a clip. New takes follow the tempo, and **Follow tempo** makes any other clip do so. Step 6 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 ## What the player does
 
@@ -55,7 +55,7 @@ Between about three quarters and one and a half times the original speed this sh
 
 ## In the window
 
-What has to do with the input is in a row of its own, `tape_inputs`, so the row above it, `tape_tools`, has room for the selected clip: its name, **Gain**, **Follow tempo**, **Own tempo**, **Half** and **Double**. Each is one undo step and works from the keyboard, and the clip's spoken text says whether it follows. The names go in `app/names.blood`, with hints in `app/help.blood` and an entry in `FEATURES`.
+What has to do with the input is in a row of its own, `tape_inputs`, so the row above it, `tape_tools`, has room for the selected clip: its name, **Gain**, **Follow tempo**, **Own tempo**, **Half** and **Double**. The last three show only while the clip follows, because until then there is nothing to correct. Each is one undo step and works from the keyboard: **Tab** reaches them, **Enter** presses a button, and the arrow keys change a number. **Own tempo** goes to whole numbers, or to tenths with **Option**. The clip's spoken text says when it follows. The names go in `app/names.blood`, with hints in `app/help.blood` and an entry in `FEATURES`.
 
 ## Order of work
 
@@ -63,8 +63,8 @@ What has to do with the input is in a row of its own, `tape_inputs`, so the row 
 2. **Done.** The format: both fields, version 17 and its conversion, and the two helpers with everything that has to use them. The tests are in `engine/following_tests.blood`.
 3. **Done.** Clips that follow, in the engine: Song, Live, seeking, cutting, tails and exports, with hits ready in time. The tests are in `engine/flowing_tests.blood`.
 4. **Done.** Recording a take's tempo, and guessing a loop's. **Follow tempo** only has to `reshape` the clip into what `Project.following` returns. The tests are in `engine/following_tests.blood` and `app/audio_tests.blood`.
-5. **[Starter]** The tools for the selected clip, the keyboard and VoiceOver. Pattern: **Gain** in `app/tape_view.blood`, and `app/tape_keys.blood`.
-6. **[Starter]** Quick Help, the README, which now says that clips don't stretch, and the release notes. Say if a lesson is left for later.
+5. **Done.** The tools for the selected clip, the keyboard and VoiceOver, with their hints and their entry in `FEATURES`, which the tests ask for. They are in `app/tape_view.blood` and `app/tape_keys.blood`, and the tests in `app/audio_tests.blood` and `app/tape_keys_tests.blood`.
+6. **[Starter]** The README, which now says that clips don't stretch, and the release notes. Say if a lesson is left for later.
 
 ## Tests
 
