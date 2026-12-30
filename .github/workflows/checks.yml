@@ -1,4 +1,4 @@
-# The checks in the README. The probe is left out: it needs real audio hardware.
+# The checks in docs/CONTRIBUTING.md. The probe is left out: it needs real audio hardware.
 name: Checks
 
 on:

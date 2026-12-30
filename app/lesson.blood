@@ -671,7 +671,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         .Finish => (
             "You've made a song",
             "Press ${FINISH} to have the whole window to yourself. Try this next: press ${DRUMS_NAME}, then ${NOTES}, then pattern 2, write a busier beat, and lay it over the last bars.",
-            "${FINISH} also brings back the four modulators, which move knobs for you. To send your song to someone, press ${HOME}, the house at the top left, then ${EXPORT_WAV}. README.md explains the rest."
+            "${FINISH} also brings back the four modulators, which move knobs for you. To send your song to someone, press ${HOME}, the house at the top left, then ${EXPORT_WAV}. The guide on Osso's GitHub page explains the rest."
         )
     }
 }
