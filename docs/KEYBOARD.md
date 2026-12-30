@@ -1,6 +1,6 @@
 # Keyboard and VoiceOver
 
-Most of Osso can be played and edited without a mouse. Splitting, fading and copying audio clips still need one. The [guide](GUIDE.md) explains what each feature is for.
+Most of Osso can be played and edited without a mouse. Choosing a section on the ruler still needs one. The [guide](GUIDE.md) explains what each feature is for.
 
 ## Shortcuts
 
@@ -43,9 +43,15 @@ Try it: build a drum part by pressing **Enter**, then **Right**, four times. On 
 
 ## Audio clips
 
-Select an audio track and press **Cmd-2** for the Audio page. **Down** selects the first clip on show, then the next one, and **Up** goes back. **Left** and **Right** move the selected clip by one grid line. **Option-Left** and **Option-Right** move its end, and **Shift-Left** and **Shift-Right** its start, to the next grid line. Trimming hides part of the recording and never deletes it, so you can bring it back the same way. **Delete** takes the clip away, and **Escape** deselects it. Press **Grid** for smaller or bigger steps. **Cmd-Z** undoes one press at a time. VoiceOver reads the clip's name and where it starts and ends, then only what changed.
+Select an audio track and press **Cmd-2** for the Audio page. **Down** selects the first clip on show, then the next one, and **Up** goes back. **Left** and **Right** move the selected clip by one grid line. **Option-Left** and **Option-Right** move its end, and **Shift-Left** and **Shift-Right** its start, to the next grid line. Trimming hides part of the recording and never deletes it, so you can bring it back the same way. **Delete** takes the clip away, and **Escape** deselects it. **Cmd-C** copies it and **Cmd-V** pastes the copy after it, a whole number of beats on. Press **Grid** for smaller or bigger steps. **Cmd-Z** undoes one press at a time. VoiceOver reads the clip's name and where it starts and ends, then only what changed.
 
 Try it: import any WAV file with **I**. Press **Shift-Right** once, then play from the start of the clip. The recording begins one grid line later, and the rest of it is still in time.
+
+**To split a clip**, select it and press **Enter**. A line appears where the song is, or in the middle of the clip. **Left** and **Right** move it by a grid line, **Enter** cuts there, and **Escape** puts it away. The part after the cut is then selected.
+
+**To fade it**, Tab to **Fade in** or **Fade out**. The arrows change the fade by 0.05 seconds, or 0.01 with **Option**. **Gain** beside the clip's name works the same way. **Escape** goes back to the clips.
+
+**To hear another take**, press **Option-Up** or **Option-Down**. It takes the place of the selected clip, from one end to the other, so cut on both sides of a phrase first. VoiceOver says which take you hear, such as "Take 3 of 5", and where it starts and ends. The guide has [the steps](GUIDE.md#combining-takes).
 
 ## Automate
 

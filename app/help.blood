@@ -151,7 +151,7 @@ fn quick_hint(s: State, root: ui.Id, hover: ui.Id) -> str {
     let bar = root.child("transport")
     let pages = bar.child("pages")
     if hover == bar.child("play") { return "${PLAY} / ${STOP}  ·  Space starts or stops playback. In Arrange, click a bar number to choose where to start." }
-    if hover == bar.child("record") { return if s.tape() { "${RECORD}  ·  R records audio on the selected track. Check the input before starting." } else { "${RECORD}  ·  Press R and play notes on your keyboard. Turn on Click to keep time." } }
+    if hover == bar.child("record") { return if s.tape() { "${RECORD}  ·  R records audio on the selected track. Choose a section on the ruler first, and each time round is a take." } else { "${RECORD}  ·  Press R and play notes on your keyboard. Turn on Click to keep time." } }
     if hover == bar.child("click") { return "Click  ·  Press C to hear the beat as you play. Try matching each kick to a click." }
     if hover == bar.child("pace").child("tempo") { return "Tempo  ·  Beats per minute. Drag the number up to speed up or down to slow down." }
     if hover == bar.child("pace").child("slower") { return "Slower  ·  Take one beat per minute off the tempo. Drag the number for bigger changes." }
@@ -334,7 +334,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == lane_grid_id() && h == s.help_target.focus { return "Automation  ·  Arrows move along the curve or set a height. Enter adds or erases a point. Option-arrows jump between points." }
     if s.page == .Automate { return area(s, h, false, "Automation  ·  Click to add a point. Shift-drag a line, Cmd-drag to select or Control-drag to erase.") }
     if s.page == .Arrange || s.track >= engine.MASTER { return area(s, h, false, "${ARRANGE}  ·  Drag to place a pattern or drag over it again to clear it. Shift-click an audio clip to split it.") }
-    if h == tape_grid_id() && h == s.help_target.focus { return "${AUDIO_PAGE}  ·  Up and Down choose a clip. Left and Right move it, Option trims its end and Shift its start. Delete removes it." }
+    if h == tape_grid_id() && h == s.help_target.focus { return "${AUDIO_PAGE}  ·  Arrows choose and move clips. Option trims the end, Shift the start. Enter cuts, Cmd-C copies. Option-Up and Option-Down try other takes." }
     if s.tape() { return area(s, h, false, "${AUDIO_PAGE}  ·  Drag a clip to move it, its edges to trim it or its top corners to fade it. Option-drag copies.") }
     area(s, h, h == roll_grid(), "${NOTES}  ·  Drag to draw, Shift-drag to select, Control-drag to erase. Or move with arrows and press Enter to write or erase.")
 }

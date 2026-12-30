@@ -11,7 +11,7 @@ Many sections have steps to try on the demo, which is on the Home screen. For sh
 - [Notes](#notes): [Slides](#slides), [Velocity and pan](#velocity-and-pan), [Playing and recording a MIDI keyboard](#playing-and-recording-a-midi-keyboard)
 - [Arranging](#arranging): [Sections](#sections)
 - [Automation](#automation): [Tempo changes](#tempo-changes)
-- [Audio tracks](#audio-tracks): [Recording from a microphone](#recording-from-a-microphone), [Audio that follows the tempo](#audio-that-follows-the-tempo)
+- [Audio tracks](#audio-tracks): [Recording from a microphone](#recording-from-a-microphone), [Combining takes](#combining-takes), [Audio that follows the tempo](#audio-that-follows-the-tempo)
 - [The Sampler](#the-sampler): [Slicing a drum loop](#slicing-a-drum-loop)
 - [The rack](#the-rack): [Splitting into branches](#splitting-into-branches), [Groups](#groups), [Macros](#macros), [Modulators](#modulators), [Duck](#duck), [Presets](#presets), [Knobs on a MIDI controller](#knobs-on-a-midi-controller)
 - [Mixing](#mixing): [Buses](#buses), [Bell EQ and Phaser](#bell-eq-and-phaser), [Limiter](#limiter), [Audio Units](#audio-units)
@@ -224,9 +224,9 @@ On an audio track, the Notes page becomes the Audio page. Recording and importin
 | Drag its left or right end | Trim it |
 | Shift-Left, Shift-Right | Trim its start by a grid line |
 | Option-Left, Option-Right | Trim its end by a grid line |
-| Drag a square at its top | Fade it in or out |
-| Shift-click | Split it |
-| Option-drag | Copy it |
+| Drag a square at its top, or **Fade in** or **Fade out** | Fade it in or out. You can also Tab to those two and use the arrow keys |
+| Shift-click, or press Enter | Split it. **Enter** shows a line to cut at, **Left** and **Right** move it, and **Enter** again cuts there |
+| Option-drag, or Cmd-C and Cmd-V | Copy it. Pasting puts the copy after the original, a whole number of beats on |
 | Control-click, or Delete | Erase it |
 | Drag **Gain**, or Tab to it and use the arrow keys | Make the selected clip louder or quieter |
 | Press **Follow tempo** | Have the selected clip speed up and slow down with the song, or stop |
@@ -238,6 +238,48 @@ The Audio page names the microphone that macOS has chosen, so you can see that i
 The meter moves while you record or while **Hear input** is on. The rest of the time the microphone is off. To set your level, put on headphones, turn on **Hear input** and play or sing as loudly as you will in the take. If the meter turns red, turn down the gain on the microphone or in **System Settings**. A recording that was too loud stays distorted, whatever you do afterwards.
 
 **Hear input** plays the microphone through your headphones while an audio track is selected, whether you are recording or not. At the right is how late you hear yourself, in milliseconds: about 10 feels immediate, 20 starts to feel off, and Bluetooth headphones add far too much to sing with. It is dry, without the track's effects, and doesn't change what is recorded. If your microphone or interface has direct monitoring of its own, use one or the other, or you hear yourself twice. Wear headphones, or the microphone picks up the beat. The app won't play the input through the Mac's own speakers, a screen or AirPlay, because it would howl, but it can't tell when other outputs are speakers. The first time, macOS asks to let Osso use the microphone. If you run Osso from source, it asks for the app you started it from, such as Terminal.
+
+### Combining takes
+
+Few people sing a whole verse perfectly in one go. Record it a few times instead, then put the best phrases together. Musicians call this *comping*.
+
+The Audio page then shows two kinds of thing:
+
+- **Clips** are the big waveforms at the top. They are what you hear.
+- **Takes** are the small, numbered rows under them. Each is one pass, kept as you recorded it. You don't hear a row itself, only the phrases you choose from it, and those parts of it are bright.
+
+Choosing a phrase puts a copy of it among the clips. The take stays whole, so you can always choose again.
+
+To try it on the demo, with headphones on:
+
+1. Press **Add track**, then **Audio**. Press **Cmd-2** for the Audio page.
+2. Drag across the bar numbers from 5 to 8. That section is what you will record.
+3. Press **R**. After a bar of count-in, sing, hum or clap until the section has gone round three times. Do something a little different each time, so you can tell the takes apart.
+4. Press **R** again to stop. The takes appear in rows, and you hear the newest complete one.
+5. Press **Space** to play the section round and round. Drag across part of row 1. That part lights up, and you now hear take 1 there.
+6. Choose phrases from the other rows until you like the whole. **Cmd-Z** takes back one choice at a time.
+
+| Do this | To |
+|---|---|
+| Drag across a take | Hear it there. The ends snap to the grid, so press **Grid** for finer steps |
+| Click a take | Hear it for one phrase, from the cut before to the cut after |
+| Press a row's number | Hear all of that take in the section, or in the bars on show if there is no section |
+| Control-click a take | Delete it. Phrases you chose from it stay |
+| Press **Takes** | Hide the rows, or show them again |
+
+**If you can hear a join,** move it to a breath or a gap between words. A held note rarely matches from one take to the next. Set **Grid** finer and drag across the phrase again, a little longer or shorter.
+
+**From the keyboard.** Plain arrows work on clips, and **Option-Up** and **Option-Down** on takes. To swap one phrase:
+
+1. Press **Down** to select the clip, then **Enter** to show a line. Move it to the start of the phrase with **Left** and **Right**, and press **Enter** to cut.
+2. The part after the cut is now selected. Press **Enter** again, move the line to the end of the phrase, and cut there too.
+3. Press **Up** to select the phrase between the cuts. Now **Option-Up** and **Option-Down** try the takes above and below in its place.
+
+Choosing the section in the first place still needs a mouse.
+
+**Recording without a section** makes one long recording, from the green mark until you stop. If it covers a clip, the old clip isn't lost: both become takes, and you hear the new one. The same goes for a single pass over a section.
+
+**When does it stop by itself?** After ten minutes, when a track has 16 takes of the same bars, or when the song can't hold more clips. Osso says which. Changing the section ends the recording too. A last pass shorter than a beat is dropped.
 
 ### Audio that follows the tempo
 
@@ -264,7 +306,7 @@ To hear it, with headphones on:
 
 Turning **Follow tempo** off and on again keeps the tempo you set.
 
-**How far can it go?** Between about three quarters and one and a half times the original speed, drums and single voices should sound good. Chords and full mixes sound rough sooner. In a recording longer than a minute, slowed drum hits can sound doubled, because Osso looks for hits only in shorter ones. Up to eight clips that follow can sound at once on a track. The first time you change the tempo, the window can pause for a moment while Osso finds the hits.
+**How far can it go?** Between about three quarters and one and a half times the original speed, drums and single voices should sound good. Chords and full mixes sound rough sooner. In a recording longer than a minute, slowed drum hits can sound doubled, because Osso looks for hits only in shorter ones. Up to eight clips that follow can sound at once on a track. Osso finds the hits in the background. If you change the tempo before it is done, it says that it is preparing the audio, and you hear the change a moment later.
 
 ## The Sampler
 
@@ -481,4 +523,4 @@ Every edit to a song can be undone and redone. Songs from earlier versions still
 
 **File → Save As** is for trying something without risking the song you have. It copies the song and its sounds under a new name, and you carry on in the copy. The first song stays as you last saved it, without the changes you made since. It never replaces a song that is already there.
 
-Completed edits are snapshotted about every 30 seconds while dirty. Active takes and gestures wait until finished. Reopen the song after a crash to load the snapshot as unsaved work. Save to keep it or close without saving to discard it. Explicit Save still writes the main song. Saving upgrades older songs to format 17, which Osso 0.19.0 and earlier can't open, so keep a copy for older versions.
+Completed edits are snapshotted about every 30 seconds while dirty. Active takes and gestures wait until finished. Reopen the song after a crash to load the snapshot as unsaved work. Save to keep it or close without saving to discard it. Explicit Save still writes the main song. Saving upgrades older songs to format 18, which Osso 0.20.0 and earlier can't open, so keep a copy for older versions.

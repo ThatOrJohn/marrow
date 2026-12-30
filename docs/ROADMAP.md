@@ -29,23 +29,21 @@ To begin a starter task, read the item below, the [architecture notes](ARCHITECT
 | Inspired by | Works now | Biggest gap |
 |---|---|---|
 | Reason | One instrument and twelve effects per track, in a chain that can split into four branches. Groups have macros, knobs that turn several others | Splits inside splits |
-| Logic | 256-bar timeline, mute, solo, sends, buses with racks, sidechain, limiter, master strip, metronome, MIDI keyboards, automation, audio tracks | Comping takes, more than two buses |
+| Logic | 256-bar timeline, mute, solo, sends, buses with racks, sidechain, limiter, master strip, metronome, MIDI keyboards, automation, audio tracks with takes to combine | More than two buses, plugins on tracks |
 | FL Studio | Eight patterns per track of up to eight bars, piano roll, keyboard recording, sampler that slices drum loops | Slices with effects of their own |
 | Bitwig | Four song-wide modulators that can move any knob, three inside each device, and a Live grid that launches patterns, audio and scenes. MIDI controllers can learn to move any knob | Modulation per voice |
 
 Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automation lane, 4/4 only, a minimum window size, and macOS on Apple Silicon only.
 
-## Next: combine takes
+## Next: finish 0.21.0, then choose
 
-This is 0.21.0. The [plan](TAKES.md) has the design and the order of work, and the [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says why it comes first.
+Combining takes is built, and the [guide](GUIDE.md#combining-takes) explains it. Left to do:
 
-- **[Core]** Take comping: record several passes over the same bars, then choose the best phrases from each.
-- **[Starter]** Split, fade and copy audio clips from the keyboard.
-- **[Core]** Find the hits in recordings on a thread of its own, so that the first change of tempo doesn't hold up the window.
+- **[Starter]** Choose a section without a mouse. The ruler has no keys, and **Set Loop Start at Cue** and **Loop Through Cue** use a cue that only the mouse or a marker can move. Perhaps those two could use the cursor in Arrange while it shows.
 
-**Done when** you can build a vocal from three passes, undo the choice of a phrase, and get back every original take.
+**Done when** you can record and combine three takes from the keyboard alone.
 
-After that, expand [plugins](#plugins) if people who already make music elsewhere are who we want to reach.
+After that, expand [plugins](#plugins) if people who already make music elsewhere are who we want to reach. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says why that comes next.
 
 ## To check by hand
 
@@ -53,7 +51,7 @@ These are built and pass their tests, but they still need a full check by ear, b
 
 **Listen**
 
-- Each section of the [guide](GUIDE.md) with steps to try: [audio that follows the tempo](GUIDE.md#audio-that-follows-the-tempo), with real loops and takes, [macros](GUIDE.md#macros), Space Lead's included, [branches](GUIDE.md#splitting-into-branches), [modulators](GUIDE.md#modulators), [presets](GUIDE.md#presets) and [Duck](GUIDE.md#duck).
+- Each section of the [guide](GUIDE.md) with steps to try: [combining takes](GUIDE.md#combining-takes), with held notes across a join, [audio that follows the tempo](GUIDE.md#audio-that-follows-the-tempo), with real loops and takes, [macros](GUIDE.md#macros), Space Lead's included, [branches](GUIDE.md#splitting-into-branches), [modulators](GUIDE.md#modulators), [presets](GUIDE.md#presets) and [Duck](GUIDE.md#duck).
 - The 24 starter sounds, with the [listening checklist](listening-checklist.md). Adjust the ones that don't earn their place.
 - Slides on every instrument, above all Pluck, where a slide speeds the string up or slows it down, so it also dies away sooner or later.
 - Swapping effects while a song plays, a filter sweep recorded by hand, and a song that speeds up and slows down.
@@ -70,7 +68,7 @@ These are built and pass their tests, but they still need a full check by ear, b
 
 **Try with VoiceOver**
 
-- Audio clips, clips that follow the tempo, macros, MIDI Learn, and the cursors in Arrange and Automate.
+- Audio clips and their takes, clips that follow the tempo, macros, MIDI Learn, and the cursors in Arrange and Automate.
 - The rack and mixer again, now that announcements are shorter. The workflow was last tried on 2026-12-28.
 - Ask someone who uses VoiceOver every day to try the whole workflow.
 
@@ -84,12 +82,13 @@ These are built and pass their tests, but they still need a full check by ear, b
 
 ## Done so far
 
-The [release notes](https://github.com/ThatOrJohn/osso/releases) say what came when, and the [architecture notes](ARCHITECTURE.md) how it works. In short: an app to download, live playing and recording from MIDI keyboards, a piano roll, automation, audio tracks, a sampler that slices loops, a rack with branches, groups, macros and presets, MIDI Learn, buses, a limiter, stems, MIDI file export, a Live grid, eleven lessons, and audio that follows the tempo.
+The [release notes](https://github.com/ThatOrJohn/osso/releases) say what came when, and the [architecture notes](ARCHITECTURE.md) how it works. In short: an app to download, live playing and recording from MIDI keyboards, a piano roll, automation, audio tracks, a sampler that slices loops, a rack with branches, groups, macros and presets, MIDI Learn, buses, a limiter, stems, MIDI file export, a Live grid, eleven lessons, audio that follows the tempo, and combining takes.
 
 What those left out, in case someone needs it:
 
 - **Notes.** Notes have pitches of their own, so changing the key or scale doesn't transpose a song. Select all and use the arrow keys instead. The computer's keys record every note at the same length and loudness.
 - **Automation.** The reach of a modulator can't be automated. The tempo's lane can be drawn but not recorded.
+- **Takes.** None for notes from a keyboard. They have no names, colors or ratings, there is one combination at a time, and phrases are chosen on one track at a time.
 - **Audio.** Only WAV files can be imported. A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
 - **Rack.** A branch can't be split again. Modulators act on a whole track, not on each voice. Groups can't be named.
 - **Macros and controllers.** No macros on a whole track, names for macros, knobs that send steps instead of positions, 14-bit controllers, lights or motors on a controller, or mappings shared between songs.
@@ -141,7 +140,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 - **Teach each feature.** Update [in-app help and lessons](#in-app-help-and-lessons) as controls change. Explain what each action is for in the checks we ask players to try, too.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
 - **Window basics.** Notes fills a bigger window, with more pitches and wider bars: see `Sheet` in `app/roll_view.blood`. **[Core]** Do the same for Automate, Live and audio clips, and support smaller windows.
-- **No mouse needed.** New editing should work from the keyboard and with VoiceOver. Pattern: the note cursor in `app/roll.blood`. Splitting, fading and copying audio clips still take a mouse. The UI library shows knobs and faders to VoiceOver as buttons, because it has no sliders with increment and decrement actions. The sliders of the master Audio Unit do have them.
+- **No mouse needed.** New editing should work from the keyboard and with VoiceOver. Pattern: the note cursor in `app/roll.blood`. Choosing a section on the ruler still takes a mouse. The UI library shows knobs and faders to VoiceOver as buttons, because it has no sliders with increment and decrement actions. The sliders of the master Audio Unit do have them.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Core]**, always.
 
 ### In-app help and lessons

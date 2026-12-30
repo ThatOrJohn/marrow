@@ -31,7 +31,7 @@ The [guide](docs/GUIDE.md) covers everything else, with steps to try.
 - **Write.** Up to 32 tracks of [patterns](docs/GUIDE.md#tracks-and-patterns), with a [piano roll](docs/GUIDE.md#notes), slides, and recording from a MIDI keyboard.
 - **Sounds.** Drums, five pitched instruments, a [sampler](docs/GUIDE.md#the-sampler) that slices drum loops, and 24 starter sounds.
 - **Shape.** Up to twelve effects in a [rack](docs/GUIDE.md#the-rack) that can split into branches, with modulators, macros, presets and MIDI Learn.
-- **Record.** [Audio tracks](docs/GUIDE.md#audio-tracks) for microphones and WAV files, which can follow the song's tempo at their own pitch.
+- **Record.** [Audio tracks](docs/GUIDE.md#audio-tracks) for microphones and WAV files. [Combine the best phrases](docs/GUIDE.md#combining-takes) of several takes, and have recordings follow the song's tempo at their own pitch.
 - **Arrange.** A 256-bar timeline with [section edits](docs/GUIDE.md#sections), and [automation](docs/GUIDE.md#automation) for any knob and the tempo.
 - **Perform.** A [Live grid](docs/GUIDE.md#playing-a-set-in-live) that launches patterns, audio and scenes, and captures them to the timeline.
 - **Finish.** A [mixer](docs/GUIDE.md#mixing) with two buses and a limiter, and [export](docs/GUIDE.md#sending-a-song-to-someone) to WAV, stems or MIDI.
