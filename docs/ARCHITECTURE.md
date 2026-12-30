@@ -110,7 +110,7 @@ Tests can't say whether the cuts are musical. After changing how hits are found,
 
 ## Audio
 
-`Project.regions` holds the clips on audio tracks. Each `Region` plays `len` frames of a sound, starting `from` frames into it, at tick `at`. Editing one never changes the sound. Its slot number never moves, and `len` 0 means the slot is free. A region's place is in ticks and its length in frames, so changing the tempo moves clips but doesn't stretch them, unless they follow the tempo: see the [plan](TEMPO-AUDIO.md) while that is being built.
+`Project.regions` holds the clips on audio tracks. Each `Region` plays `len` frames of a sound, starting `from` frames into it, at tick `at`. Editing one never changes the sound. Its slot number never moves, and `len` 0 means the slot is free. A region's place is in ticks and its length in frames, so changing the tempo moves clips but doesn't stretch them, unless they [follow the tempo](#clips-that-follow-the-tempo).
 
 `Project.sounds` lists file names. Only the window uses them, so they aren't edited through `Cmd`. The samples go to the engine through `Lanes.put`, always as stereo at 48 kHz. A sound number means the same thing on both sides. Sounds that nothing uses are dropped from the list when a song is opened, never while it is open, because undo may need them. Their files are never deleted.
 
@@ -126,6 +126,37 @@ Hearing the input is separate, in `device/hear_mac.c`, and can't change a take. 
 The Audio page's line about the input opens nothing, so it needs no permission. `mind_devices` asks macOS for the names only when `Sys.devices_moved` says that another input or output was chosen. The meter shows what a take or **Hear input** is getting already, and never opens the input by itself.
 
 Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they never open a microphone.
+
+## Clips that follow the tempo
+
+`Region.tempo` is the tempo a sound was made at, in ten-thousandths of a BPM, or 0 if nobody knows. At that precision, ten minutes of audio drift by less than a millisecond. `Region.follow` is separate, so that turning it off and on again doesn't forget the tempo. `from`, `len` and both fades stay in frames of the sound, so a clip that follows keeps its length in bars, and any other its length in seconds.
+
+`Project.valid` refuses a clip that follows without a tempo. Between two commands such a clip can exist, and plays as if it didn't follow.
+
+**Its place** comes from ticks: those since it began, times the frames of sound in a tick at its own tempo. The engine works that out anew for every block, so nothing adds up to a drift, and tempo edits, ramps and Live pads need no cases of their own. On a Live pad the ticks come from the row, and the tempo from the scene.
+
+- Swing must not bend audio. A clip starts on the swung place and runs on straight time from there: `frame_with` and `tick_with` with a swing of 0.
+- Outside the engine, `place_in` and `tick_in` in `engine/regions.blood` turn a tick into a place in the sound and back. Nothing else may assume that a frame of sound is a frame of song.
+- The engine uses its own clock. `Engine.lay_line` turns the frames of a block into ticks without swing, `origin` holds the one each clip started on, and `gather` works out its place from the two.
+
+**Stretching** happens while playing, in `engine/stretch.blood`. Stretched copies would take 230 MB for ten minutes, go stale with every tempo edit, and be wrong on a Live pad, where the scene sets the tempo. The sound is played in overlapping grains of about 20 ms at its own speed, laid closer together or further apart than they were. Each may shift by a few milliseconds to where it best continues the one before, both sides together, so the stereo image stays.
+
+- At its own tempo, a clip plays the exact samples of one that doesn't follow.
+- A grain that would repeat an attack starts exactly on the hit instead, or a slowed drum would sound double. `stretch_hits` finds the hits, but only in sounds of up to a minute.
+- Finding the shift is the expensive part, and falls in one block. Each stream puts off its first grain, and the one after each hit, by zero to seven blocks, so that clips on the same beat don't all do it at once.
+
+**Streams.** A `Stream` in `engine/streams.blood` is one place in one sound, being stretched. It belongs to no clip: `Lane.join` gives every clip at that place the same one, so a cut can't be heard, and an edit fades from the old gain to the new one. Each track has sixteen, made up front: eight for clips that sound, and eight for ones that are fading out. With more clips, the lowest clip numbers win, so the result never depends on timing.
+
+**Hits have to be there before the engine stretches a sound**, or two bounces could differ. They are worked out from the sound and not saved. `Lanes.listen` finds them for the clips that `Project.stretches` names, which leaves out a clip that plays at its own tempo, so that new takes don't hold up the window. A bounce calls it first. In the window, `hand_over` does, and `flush` holds back clip and tempo edits until it has. This runs on the window's thread and takes up to about half a second for each sound.
+
+**Its own tempo** comes from one of these:
+
+- A take gets the song's, and follows it. If the tempo changed during the take, no single number is right, so it stores 0 and doesn't follow. `check_take` looks before every edit to the tempo, and at the end, so a tempo that was changed and put back is noticed too.
+- An imported clip doesn't follow until asked. `Project.following` then takes an untrimmed sound for a loop of 1, 2, 4 or 8 bars, but only if that gives a whole tempo, to 0.02 BPM, or one within 4% of the song's. Anything else gets the song's tempo where the clip starts, which changes nothing yet.
+
+`app.stretch.main` writes a WAV file stretched by a given amount, beside the audio library's vocoder if you like. Tests can't say whether that sounds good, so listen to real loops and takes after changing it. `app.probe.main -- clips` is `full` with a slowed clip on 25 of the tracks instead of their instruments, all starting together. It reached 45% on 2026-12-29, and `full` itself 75%.
+
+Left out: moving single beats inside a clip by hand, takes that follow although the tempo moved while they were recorded, finding the tempo of a whole song, changing pitch without speed, and stretching slices in the Sampler.
 
 ## The rack
 

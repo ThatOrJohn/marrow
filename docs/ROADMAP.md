@@ -62,9 +62,11 @@ Left out: macros on a whole track, naming macros, knobs that send steps instead 
 - Lessons on slicing a loop and on macros, with room for more in Learn. Built on 2026-12-29, followed by hand and listened to.
 - **Start over** in Learn puts a lesson's practice song in the Trash and begins again with a new one. Built on 2026-12-29, and tried by hand.
 - The Audio page names the input that macOS has chosen, warns of Bluetooth, and shows the input's level while it is open. Built on 2026-12-29, and tried by hand with a real microphone.
-- **[Core]** Audio clips that follow the song's tempo and keep their pitch. The [plan](TEMPO-AUDIO.md) has the design and the order of work. The song format changes. Being built: the stretcher, the format, the engine, storing a take's own tempo and the controls for a clip are done, and the README and release notes are next. Combining takes comes after it.
+- **[Core]** Audio clips that follow the song's tempo and keep their pitch. The [architecture notes](ARCHITECTURE.md#clips-that-follow-the-tempo) have the design. The song format changes. Built on 2026-12-29. Tested by timing clicks through tempo changes and a ramp, by measuring the pitch of a steady tone, and by comparing bounces of a reopened song. Still to do: follow the steps in the README, listen to real loops and takes at other tempos, and try the controls with VoiceOver. The first change of tempo can hold up the window while it finds the hits in the recordings. Combining takes comes next.
 
 **Done when** a loop and a recorded take both stay on the beat through a tempo change and a tempo ramp, at their own pitch, in Song and on Live pads, and the song reopens and bounces the same.
+
+Left for later: a lesson on audio that follows the tempo. `app.coverage.main` lists it as a gap.
 
 ### First: an app to download
 
@@ -127,7 +129,7 @@ Built on 2026-12-25. A test records a made-up input over a beat through the wind
 
 - **Hear input** plays the input through headphones, without the track's effects. Built on 2026-12-25 and tested with made-up devices at five rates and with drifting clocks. Still to do: run `app.mic.main`, and sing with it.
 - A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
-- Changing the tempo moves clips but doesn't stretch them.
+- Changing the tempo moves clips. Since 0.20.0 it also stretches the ones that follow it.
 - Only WAV files can be imported.
 
 ### Loose ends from milestones 1 to 4
