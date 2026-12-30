@@ -67,22 +67,22 @@ fn aim_bars(mut c: ui.canvas.Ctx, s: State) {
 }
 
 /// Outlines the stretch of a take to choose. The rows on show are `rows`, from the top.
-fn aim_takes(mut c: ui.canvas.Ctx, s: State, rows: [u64]) {
+fn aim_takes(mut c: ui.canvas.Ctx, s: State, w: f32, rows: [u64]) {
     let .Some((row, from, to)) = s.take_box() else { return }
     for i in 0..rows.len() {
         if rows[i] != row { continue }
-        let x = lane_x(s, (from * engine.BAR).to_f32())
-        outline(mut c, x, i.to_f32() * TAKE_H, lane_x(s, (to * engine.BAR).to_f32()) - x, TAKE_H - 1.0)
+        let x = lane_x(s, w, (from * engine.BAR).to_f32())
+        outline(mut c, x, i.to_f32() * TAKE_H, lane_x(s, w, (to * engine.BAR).to_f32()) - x, TAKE_H - 1.0)
     }
 }
 
-/// Outlines the clip to select, in a page `h` high.
-fn aim_clip(mut c: ui.canvas.Ctx, s: State, h: f32) {
+/// Outlines the clip to select, in a page `w` wide and `h` high.
+fn aim_clip(mut c: ui.canvas.Ctx, s: State, w: f32, h: f32) {
     if !s.clip_box() { return }
     let .Some(i) = s.riff() else { return }
     let r = s.song.regions[i]
-    let x = lane_x(s, r.at.to_f32())
-    outline(mut c, x, 0.0, std.num.min(lane_x(s, s.song.region_end(r).to_f32()), LANE_W) - x, h)
+    let x = lane_x(s, w, r.at.to_f32())
+    outline(mut c, x, 0.0, std.num.min(lane_x(s, w, s.song.region_end(r).to_f32()), w) - x, h)
 }
 
 /// How far `now` is from `from` to `to`, `0..1`.
@@ -238,6 +238,7 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
         .OpenNotes | .Kick | .Loop | .ClapAndHat | .AddDrums => picture_beat(mut c, now)
         .AddBass | .BassLine | .AddBells | .Melody => picture_drag(mut c, now)
         .AutoIntro | .OpenLane | .FadeStart | .FadeEnd | .AutoFinish => picture_fade(mut c, now)
+        .CurveIntro | .OpenCurve | .DrawRise | .PickRise | .CopyRise | .CurveFinish => picture_builds(mut c, now)
         .AddEcho => picture_echo(mut c, now)
         .Balance | .SendReverb | .OpenMixer | .InputCheck | .CutTake | .HearTake | .Level => picture_level(mut c, now)
         .Spread | .Pan | .AddChorus => picture_pan(mut c, now)
@@ -290,7 +291,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         if !s.capturing {
             v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
                 let last = l.step + 1 == l.course.count()
-                let read = task == .TakeIntro || task == .TempoIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+                let read = task == .TakeIntro || task == .TempoIntro || task == .CurveIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
                 chip(mut v, s, "next", if last { FINISH } else if read { NEXT } else { "Skip this step" }, 132.0, .None, .NextStep)
                 v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                     if l.step > 0 { chip(mut v, s, "back", BACK, 50.0, .None, .LastStep) }
@@ -339,6 +340,17 @@ priv fn picture_fade(mut c: ui.canvas.Ctx, clock: u64) {
     let t = between((clock % 180).to_f32(), 0.0, 150.0)
     let x = 18.0 + 132.0 * t
     box_in(mut c, x, 14.0 + 56.0 * t, 2.0, 62.0 - 56.0 * t, ink(TEXT))
+}
+
+/// A line that rises, and then a copy of it further on.
+priv fn picture_builds(mut c: ui.canvas.Ctx, clock: u64) {
+    let far = between((clock % 240).to_f32(), 70.0, 140.0) * 74.0
+    for (x, shade) in [(8.0f32, LESSON_GREEN), (8.0 + far, AIM)] {
+        let (low, high) = (ui.canvas.Pt.new(x, 70.0), ui.canvas.Pt.new(x + 62.0, 14.0))
+        c.line(low, high, ui.canvas.StrokeStyle { width: 2.0, ink: ink(shade) })
+        for point in [low, high] { c.arc(point, 4.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 3.0, ink: ink(shade) }) }
+        if far == 0.0 { return }
+    }
 }
 
 /// Low to high frequencies, with the high ones held back as the filter closes and opens.

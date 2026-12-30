@@ -2,7 +2,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros, Takes, Tempo }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros, Takes, Tempo, Curves }
 
 const LIVE_RETURN_STEP: u64 = 5
 const LIVE_REPLAY_STEP: u64 = 9
@@ -36,6 +36,10 @@ const TAKE_STEPS: [Task; 9] = [
 ]
 const TEMPO_STEPS: [Task; 9] = [
     .TempoIntro, .HearTogether, .SlowDown, .PickClip, .TurnFollow, .SpeedUp, .StopPractice, .SaveIt, .TempoFinish,
+]
+
+const CURVE_STEPS: [Task; 9] = [
+    .CurveIntro, .OpenCurve, .DrawRise, .PickRise, .CopyRise, .PlayPractice, .StopPractice, .SaveIt, .CurveFinish,
 ]
 
 const RECORD_STEPS: [Task; 8] = [
@@ -91,7 +95,7 @@ pub struct Listing {
 ///
 /// A new lesson needs a `Course`, an entry here, and its steps in `Course.count` and `Lesson.current`. Without a song of
 /// its own in `Course.song`, it starts from the practice song.
-pub const COURSES: [Listing; 13] = [
+pub const COURSES: [Listing; 14] = [
     Listing {
         course: .First, id: "first", title: "Make your first song", folder: "First song.osso", bookmark: ".first-song-step"
         goal: "Write a beat and melody, arrange them and mix."
@@ -157,6 +161,11 @@ pub const COURSES: [Listing; 13] = [
         goal: "Change the tempo and keep a recording on the beat."
         needs: "Beat and recording ready to play", color: 0x74B4FF
     }
+    Listing {
+        course: .Curves, id: "curves", title: "Shape a Build", folder: "Shaping a build.osso", bookmark: ".curves-step"
+        goal: "Open a filter with one line, then copy it along the song."
+        needs: "Two tracks ready to play", color: 0xF2A6D8
+    }
 ]
 
 fn Course.place(c: Course) -> u64 {
@@ -185,6 +194,7 @@ fn Course.count(c: Course) -> u64 {
         .Macros => MACRO_STEPS.len()
         .Takes => TAKE_STEPS.len()
         .Tempo => TEMPO_STEPS.len()
+        .Curves => CURVE_STEPS.len()
     }
 }
 
@@ -203,6 +213,7 @@ fn Lesson.current(l: Lesson) -> Task {
         .Macros => MACRO_STEPS[l.step]
         .Takes => TAKE_STEPS[l.step]
         .Tempo => TEMPO_STEPS[l.step]
+        .Curves => CURVE_STEPS[l.step]
     }
 }
 
@@ -354,6 +365,13 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         // The steps after they are opened need them on show.
         if course == .Takes && l.step > TAKES_STEP { open_takes(mut s) }
     }
+    if course == .Curves && s.track_of(STRINGS) is .Some(t) && s.lesson is .Some(l) {
+        s.track = t
+        if l.step >= CURVE_STEP {
+            s.page = .Automate
+            s.knob = engine.param(t, 1, 0)
+        }
+    }
     if course == .Arranging {
         s.page = .Arrange
         s.span = ARRANGED_BARS
@@ -420,6 +438,7 @@ priv fn practice_trace(task: Task) -> bool {
         .CutLoop | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => true
         .AddPair | .GroupPair | .LowerCutoff | .AssignMacro | .TurnMacro => true
         .HearFirst | .PickThird | .PickFourth | .SlowDown | .TurnFollow | .SpeedUp => true
+        .DrawRise | .CopyRise => true
         .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
     }

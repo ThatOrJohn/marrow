@@ -1,0 +1,116 @@
+namespace app
+
+/// How much of the high end is in interleaved stereo between two frames: how far it moves from one to the next.
+priv fn edge(x: [f32], from: u64, to: u64) -> f64 {
+    let sum: f64 = 0.0
+    for i in from..to {
+        let d = (x[i * 2 + 2] - x[i * 2]).to_f64()
+        sum += d * d
+    }
+    sum
+}
+
+test "the lesson on several points draws a rise, selects it and copies it, and undo reopens its steps" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Curves)
+        let knob = engine.param(1, 1, 0)
+        assert s.task() == .Some(.CurveIntro) && s.song.valid() && s.song.length() == 4 && !s.dirty && s.track == 1
+        act(mut s, [.NextStep, .Track(0)])
+        assert s.task() == .Some(.OpenCurve) && s.aims_at(.Show(.Automate))
+        act(mut s, [.Show(.Automate)])
+        assert s.aims_at(.Track(1))
+        act(mut s, [.Track(1)])
+        assert s.aims_at(.KnobDown(knob)) && !s.step_done()
+        act(mut s, [.KnobDown(knob), .Release])
+        assert s.step_done() && !s.dirty
+        act(mut s, [.NextStep])
+        // A click, and a line that falls, aren't it.
+        act(mut s, [.LaneDown { at: engine.BEAT, v: 0.15, grab: 10, how: .Plain }, .Release])
+        assert !s.step_done() && s.lesson_warning() is .Some(_)
+        act(mut s, [.Undo, .LaneDown { at: engine.BEAT, v: 0.8, grab: 10, how: .Extend }, .LaneMove { at: engine.BAR + 3 * engine.BEAT, v: 0.1, grab: 10 }, .Release])
+        assert !s.step_done() && s.lesson_warning() is .Some(_)
+        act(mut s, [.Undo])
+        assert s.lesson_warning() is .None
+        // Starting right at the edge is as good.
+        act(mut s, [.LaneDown { at: 0, v: 0.2, grab: 10, how: .Extend }, .LaneMove { at: engine.BAR + 3 * engine.BEAT, v: 0.75, grab: 10 }, .Release])
+        assert s.step_done() && s.song.lanes[knob].len() == 2
+        act(mut s, [.Undo])
+        assert !s.step_done()
+        act(mut s, [.Redo, .Save, .NextStep])
+        assert s.task() == .Some(.PickRise) && !s.step_done()
+        // One point alone isn't enough.
+        act(mut s, [.LaneDown { at: 0, v: 0.2, grab: 10, how: .Plain }, .Release])
+        assert !s.step_done()
+        act(mut s, [.SelectAll])
+        assert s.step_done()
+        act(mut s, [.NextStep])
+        assert s.task() == .Some(.CopyRise) && s.detour() is .None
+        // Only a bar on, which lands on the first line.
+        act(mut s, [.LaneDown { at: 0, v: 0.2, grab: 10, how: .Copy }, .LaneMove { at: engine.BAR, v: 0.2, grab: 10 }, .Release])
+        assert !s.step_done() && s.lesson_warning() is .Some(_)
+        act(mut s, [.Undo])
+        // The selection went with the copy.
+        assert s.aims_at(.LastStep)
+        act(mut s, [.SelectAll, .LaneDown { at: 0, v: 0.2, grab: 10, how: .Copy }, .LaneMove { at: 2 * engine.BAR, v: 0.2, grab: 10 }, .Release])
+        // The fifth holds the end of the first line until the copy begins.
+        let points = s.song.lanes[knob]
+        assert s.step_done() && points.len() == 5 && points[2].at + 1 == points[3].at && points[2].v == points[1].v
+        act(mut s, [.Save, .NextStep])
+        assert lesson_label(.Curves, "home") == "Resume  ·  6 / 9"
+
+        // Another day.
+        let b = reopened(.Curves)
+        assert b.task() == .Some(.PlayPractice) && b.song == s.song && b.page == .Automate && b.lane() == knob
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "pressing what is outlined finishes the lesson on several points, and the strings open up twice" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Curves)
+        let plain = engine.bounce(s.song)
+        for i in 0..Course.Curves.count() {
+            let .Some(l) = s.lesson else { assert false; return }
+            assert l.step == i
+            follow_step(mut s)
+            assert s.step_done() || s.aims_at(.NextStep)
+            act(mut s, [.NextStep])
+        }
+        assert s.lesson is .None && !s.dirty && s.song.lanes[engine.param(1, 1, 0)].len() == 5
+        // What the player hears.
+        let p = s.song.clone()
+        p.apply(.Mute { t: 0, on: true })
+        let x = engine.bounce(p).samples
+        let bar = p.frame_at(engine.BAR.to_f64()).to_u64()
+        assert plain.samples.len() == x.len()
+        for start in [0u64, 2] {
+            let dark = edge(x, start * bar + bar / 4, start * bar + bar / 2)
+            let bright = edge(x, start * bar + bar * 3 / 2, start * bar + bar * 7 / 4)
+            assert bright > dark * 1.5
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "what the lesson on several points outlines stays inside the lane" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Curves)
+        for step in 0..CURVE_STEP { s.lesson = .Some(Lesson { course: .Curves, step }); follow_step(mut s) }
+        s.lesson = .Some(Lesson { course: .Curves, step: CURVE_STEP })
+        let w = ui.Scene.open<Msg>(4096, WIN_W, window_h(s))
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        for how in [Press.Extend, .Select, .Copy] {
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            let .Some(l) = w.rect_of(lane_grid_id()) else { assert false; return }
+            let .Some((from, to, held)) = s.curve_drag() else { assert false; return }
+            let (a, b) = ((l.x + lane_x(s, l.w, from.0.to_f32()), l.y + lane_y(l.h, from.1)), (l.x + lane_x(s, l.w, to.0.to_f32()), l.y + lane_y(l.h, to.1)))
+            for spot in [a, b] { assert spot.0 >= l.x && spot.0 <= l.x + l.w && spot.1 >= l.y && spot.1 <= l.y + l.h }
+            assert held == how
+            follow_step(mut s)
+            assert s.step_done()
+            act(mut s, [.NextStep])
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

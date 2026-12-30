@@ -21,6 +21,12 @@ pub enum Task {
     TurnFollow
     SpeedUp
     TempoFinish
+    CurveIntro
+    OpenCurve
+    DrawRise
+    PickRise
+    CopyRise
+    CurveFinish
     MacroIntro
     AddPair
     GroupPair
@@ -235,6 +241,36 @@ pub fn words_of(task: Task) -> (str, str, str) {
             "It stays on the beat",
             "Press ${FINISH}. What you record follows from the start. For a file that you import, select its clip and press ${FOLLOW_TEMPO}.",
             "Osso guesses an imported loop’s tempo from its length. If it plays at half or twice the right speed, press ${HALF} or ${DOUBLE}. If it drifts, set ${OWN_TEMPO}."
+        )
+        .CurveIntro => (
+            "Build up, twice",
+            "Press ${NEXT} to brighten the strings with one line, then copy it along the song.",
+            "A sound that slowly opens up tells the listener that something is coming. You’ll draw that once and use it again."
+        )
+        .OpenCurve => (
+            "Find the lane to draw in",
+            "Open ${AUTOMATE}, select ${STRINGS_NAME} and click ${CUTOFF_NAME} on its card.",
+            "Every knob has a lane of its own. ${CUTOFF_NAME} decides how much of the sound’s high end gets through: low is dark, high is bright."
+        )
+        .DrawRise => (
+            "Draw a line",
+            "Hold Shift and drag from the low circle to the high one.",
+            "With Shift held you get one straight line with a point at each end. Without it, the lane follows your hand."
+        )
+        .PickRise => (
+            "Select both points",
+            "Hold Cmd and drag a box around the line, as outlined.",
+            "Selected points turn white. Drag one and they all move, or press the arrow keys to move them a little at a time."
+        )
+        .CopyRise => (
+            "Copy it two bars on",
+            "Hold Option and drag the low point to the circle in bar 3.",
+            "Both points go along, so the copy has the same shape. The strings stay bright until it begins, then drop and build again."
+        )
+        .CurveFinish => (
+            "One build, used twice",
+            "Press ${FINISH}. Try dragging the last high point up to the top, so that the second build goes further.",
+            "Cmd-C and Cmd-V copy points too, even to another knob’s lane. Control-drag erases them."
         )
         .MacroIntro => (
             "Turn two knobs with one",
@@ -773,6 +809,7 @@ fn instrument_of(task: Task) -> u64 {
         .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => engine.SAMPLER
         .OpenLane | .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => STRINGS
         .Darken | .Swell | .Ring | .AddChorus => STRINGS
+        .OpenCurve | .DrawRise | .PickRise | .CopyRise => STRINGS
         .AddEq | .FindMud | .CutMud | .GroupStrings => STRINGS
         .AddSqueeze | .EvenOut => engine.DRUMS
         .GroupBells => BELLS
@@ -894,7 +931,8 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
-        .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish => false
+        .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish | .CurveIntro | .CurveFinish => false
+        .OpenCurve | .DrawRise | .PickRise | .CopyRise => s.curves_done(task)
         .HearNewest | .OpenTakes | .HearFirst | .PickThird | .PickFourth => s.takes_done(task)
         .HearTogether | .SlowDown | .PickClip | .TurnFollow | .SpeedUp => s.tempo_done(task)
         .MacroIntro | .MacroFinish => false
@@ -977,6 +1015,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     if s.lesson is .Some(l) && l.course == .Macros { return s.macros_detour(task) }
     if s.lesson is .Some(l) && l.course == .Takes { return s.takes_detour(task) }
     if s.lesson is .Some(l) && l.course == .Tempo { return s.tempo_detour(task) }
+    if s.lesson is .Some(l) && l.course == .Curves { return s.curves_detour(task) }
     if task == .Swing {
         if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see ${SWING_NAME}.")) }
         if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
@@ -1056,6 +1095,7 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
     if s.slicing_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.macros_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.takes_warning(task) is .Some(why) { return .Some(why.clone()) }
+    if s.curves_warning(task) is .Some(why) { return .Some(why.clone()) }
     if (task == .HearNewest || task == .HearTogether || task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
@@ -1088,7 +1128,7 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
-        .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish => .Some(.NextStep)
+        .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish | .CurveIntro | .CurveFinish => .Some(.NextStep)
         .HearNewest | .HearTogether => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }
         .OpenTakes => .Some(.ToggleTakes)
         .HearFirst => .Some(.HearTake(1))
@@ -1239,6 +1279,11 @@ pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
         let last = if s.task() == .Some(.PickFourth) { from * engine.BAR + engine.BEAT } else { to * engine.BAR }
         update(mut s, .TakeDown { row, tick: if last < to * engine.BAR { last } else { from * engine.BAR }, how: .Plain }, mut cmds)
         update(mut s, .TakeMove { tick: last, grab: 10 }, mut cmds)
+        update(mut s, .Release, mut cmds)
+    }
+    if s.curve_drag() is .Some((from, to, how)) {
+        update(mut s, .LaneDown { at: from.0, v: from.1, grab: 10, how }, mut cmds)
+        update(mut s, .LaneMove { at: to.0, v: to.1, grab: 10 }, mut cmds)
         update(mut s, .Release, mut cmds)
     }
     if s.clip_box() {

@@ -1,0 +1,100 @@
+/// How the steps of the lesson on several automation points are judged. The words are in `app/lesson.blood`. It starts
+/// from the practice song: a beat, and strings whose Cutoff nothing else moves.
+namespace app
+
+/// Where the lesson needs the lane.
+const CURVE_STEP: u64 = 2
+/// Where the line starts and ends, in ticks and turns of the knob. It starts a beat in, which leaves room to begin a box
+/// to the left of it, and ends a beat short of bar 3, so that a copy two bars on doesn't land on its end.
+const RISE_FROM: (u64, f32) = (engine.BEAT, 0.15)
+const RISE_TO: (u64, f32) = (engine.BAR + 3 * engine.BEAT, 0.8)
+/// How far on the copy goes.
+const RISE_ON: u64 = 2 * engine.BAR
+
+/// The strings' Cutoff.
+priv fn State.curve_knob(s: State) -> Option<u64> {
+    let .Some(t) = s.track_of(STRINGS) else { return .None }
+    .Some(engine.param(t, 1, 0))
+}
+
+/// The low point and the high one of a rise over the two bars from `from`, if both are there.
+priv fn State.rise(s: State, from: u64) -> Option<(engine.Point, engine.Point)> {
+    let .Some(p) = s.curve_knob() else { return .None }
+    let low: Option<engine.Point> = .None
+    for x in s.song.lanes[p] {
+        if x.at >= from && x.at < from + engine.BAR && x.value() <= 0.4 && low is .None { low = .Some(x) }
+        if low is .Some(a) && x.at >= from + engine.BAR + engine.BEAT && x.at < from + 2 * engine.BAR && x.value() >= 0.6 { return .Some((a, x)) }
+    }
+    .None
+}
+
+priv fn State.rise_picked(s: State) -> bool {
+    let .Some((a, b)) = s.rise(0) else { return false }
+    let held = s.picked_points()
+    held.contains(a) && held.contains(b)
+}
+
+fn State.curves_done(s: State, task: Task) -> bool {
+    let both = s.rise(0) is .Some(_) && s.rise(RISE_ON) is .Some(_)
+    match task {
+        .OpenCurve => s.page == .Automate && s.curve_knob() == .Some(s.lane())
+        .DrawRise => s.rise(0) is .Some(_)
+        // Once the copy is there, nothing needs to be selected.
+        .PickRise => both || (s.gesture is .None && s.rise_picked())
+        .CopyRise => both
+        _ => false
+    }
+}
+
+fn State.curves_detour(s: State, task: Task) -> Option<(Msg, str)> {
+    if instrument_of(task) != STRINGS { return .None }
+    let .Some(t) = s.track_of(STRINGS) else { return .Some((.Undo, "The ${STRINGS_NAME} track isn't there. Press ${UNDO} until it comes back.")) }
+    if s.page != .Automate { return .Some((.Show(.Automate), "Press ${AUTOMATE} to see the lane.")) }
+    if s.track != t { return .Some((.Track(t), "Another track is selected. Press ${STRINGS_NAME} in the track list.")) }
+    if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the ${STRINGS_NAME} card.")) }
+    let knob = engine.param(t, 1, 0)
+    if s.lane() != knob { return .Some((.KnobDown(knob), "Click ${CUTOFF_NAME} on the ${STRINGS_NAME} card to see its lane.")) }
+    if s.lane_left > 0 || s.span < 4 { return .Some((.NextSpan, "The first four bars aren't all in sight. Press the outlined button until they are.")) }
+    if task == .PickRise && s.rise(0) is .None { return .Some((.LastStep, "The line isn't there. Press ${BACK} to draw it.")) }
+    if task == .CopyRise && !s.rise_picked() && s.gesture is .None { return .Some((.LastStep, "The two points aren't selected. Press ${BACK} to select them.")) }
+    .None
+}
+
+/// A line or a copy that isn't where it can do its work.
+fn State.curves_warning(s: State, task: Task) -> Option<str> {
+    if s.step_done() || !(s.gesture is .None) { return .None }
+    let .Some(p) = s.curve_knob() else { return .None }
+    if task == .DrawRise && !s.song.lanes[p].is_empty() { return .Some("The line has to rise from the low circle to the high one. Press ${UNDO}, then hold Shift before you press.") }
+    if task == .CopyRise && s.song.lanes[p].len() > 2 { return .Some("The copy isn't in bars 3 and 4. Press ${UNDO}, then drag the low point to the circle.") }
+    .None
+}
+
+/// Shows where to press and where to let go, on a lane `w` wide and `h` high.
+fn aim_curve(mut c: ui.canvas.Ctx, s: State, w: f32, h: f32) {
+    let .Some(task) = s.task() else { return }
+    if s.step_done() || s.detour() is .Some(_) { return }
+    let ring = ui.canvas.StrokeStyle { width: 3.0, ink: ink(AIM) }
+    if task == .DrawRise {
+        for (at, v) in [RISE_FROM, RISE_TO] { c.arc(ui.canvas.Pt.new(lane_x(s, w, at.to_f32()), lane_y(h, v)), 10.0, 0.0, 6.283, ring) }
+    }
+    let .Some((a, b)) = s.rise(0) else { return }
+    let (x, y) = (lane_x(s, w, a.at.to_f32()), lane_y(h, b.value()))
+    if task == .PickRise {
+        let left = std.num.max(x - 24.0, 0.0)
+        outline(mut c, left, y - 24.0, lane_x(s, w, b.at.to_f32()) + 24.0 - left, lane_y(h, a.value()) - y + 48.0)
+    }
+    if task == .CopyRise {
+        for at in [a.at, a.at + RISE_ON] { c.arc(ui.canvas.Pt.new(lane_x(s, w, at.to_f32()), lane_y(h, a.value())), 10.0, 0.0, 6.283, ring) }
+    }
+}
+
+/// The drag that does a step: where it starts and ends, and what is held down. For `follow_step`.
+fn State.curve_drag(s: State) -> Option<((u64, f32), (u64, f32), Press)> {
+    let .Some(task) = s.task() else { return .None }
+    if s.step_done() || s.detour() is .Some(_) { return .None }
+    if task == .DrawRise { return .Some((RISE_FROM, RISE_TO, .Extend)) }
+    let .Some((a, b)) = s.rise(0) else { return .None }
+    if task == .PickRise { return .Some(((a.at - engine.STEP, 1.0), (b.at + engine.STEP, 0.0), .Select)) }
+    if task == .CopyRise { return .Some(((a.at, a.value()), (a.at + RISE_ON, a.value()), .Copy)) }
+    .None
+}

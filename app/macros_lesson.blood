@@ -158,6 +158,8 @@ fn State.lesson_drag(s: State, p: u64) -> f32 {
     match s.task() {
         .Some(.AssignMacro) => if s.effect_at(BASS, FILTER) is .Some((t, slot)) && p == engine.param(t, slot, 0) { 96.0 } else { -48.0 }
         .Some(.TurnMacro) => 160.0
+        // A press alone shows a knob's lane.
+        .Some(.OpenCurve) => 0.0
         _ => -30.0
     }
 }

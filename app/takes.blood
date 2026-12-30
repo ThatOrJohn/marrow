@@ -2,8 +2,11 @@
 /// `engine/takes.blood` works out the edits.
 namespace app
 
-/// How many rows of takes fit under the clips.
+/// How many rows of takes fit under the clips in the smallest window.
 const TAKES_SHOWN: u64 = 6
+
+/// How many fit now. Rows get half of what a bigger window adds, and the clips get the rest.
+fn State.takes_fit(s: State) -> u64 { TAKES_SHOWN + (s.spare() / 2.0 / TAKE_H).to_u64() }
 
 /// The rows with a take anywhere on the selected track, from the top.
 pub fn State.take_rows(s: State) -> Vec<u64> {
@@ -19,9 +22,9 @@ pub fn State.take_rows(s: State) -> Vec<u64> {
 pub fn State.shown_takes(s: State) -> Vec<u64> {
     if !s.takes { return [] }
     let all = s.take_rows()
-    if all.len() <= TAKES_SHOWN { return all }
-    let top = std.num.min(s.take_top, all.len() - TAKES_SHOWN)
-    all.slice(top, top + TAKES_SHOWN)
+    if all.len() <= s.takes_fit() { return all }
+    let top = std.num.min(s.take_top, all.len() - s.takes_fit())
+    all.slice(top, top + s.takes_fit())
 }
 
 /// Shows the takes, with the newest rows in sight.
@@ -41,7 +44,7 @@ fn toggle_takes(mut s: State) {
 
 fn scroll_takes(mut s: State, by: f32) {
     let n = s.take_rows().len()
-    let most = if n > TAKES_SHOWN { n - TAKES_SHOWN } else { 0 }
+    let most = if n > s.takes_fit() { n - s.takes_fit() } else { 0 }
     let x = s.takes_scrolled + by
     let rows = x.to_i64()
     s.takes_scrolled = x - rows.to_f32()
@@ -173,11 +176,11 @@ fn step_take(mut s: State, below: bool) needs { device.Sys } {
 /// Scrolls the takes so that `row` is on show.
 priv fn show_take(mut s: State, row: u64) {
     let all = s.take_rows()
-    if all.len() <= TAKES_SHOWN { return }
+    if all.len() <= s.takes_fit() { return }
     let k: u64 = 0
     while k + 1 < all.len() && all[k] != row { k += 1 }
-    let top = std.num.min(s.take_top, all.len() - TAKES_SHOWN)
-    s.take_top = if k < top { k } else if k >= top + TAKES_SHOWN { k + 1 - TAKES_SHOWN } else { top }
+    let top = std.num.min(s.take_top, all.len() - s.takes_fit())
+    s.take_top = if k < top { k } else if k >= top + s.takes_fit() { k + 1 - s.takes_fit() } else { top }
 }
 
 /// Lets the take in `row` be heard between two ticks, as one undo step, and selects the clip that makes.

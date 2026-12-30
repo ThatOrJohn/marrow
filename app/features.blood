@@ -23,7 +23,7 @@ pub struct Feature {
     lesson: Taught
 }
 
-pub const FEATURES: [Feature; 65] = [
+pub const FEATURES: [Feature; 66] = [
     Feature { name: "Start or open a song", topics: HOME, lesson: .NotNeeded("Home says what each choice does.") }
     Feature { name: "Start a song from a MIDI file", place: "the File menu, and Open song on Home", lesson: .NotNeeded("It is one dialog, and a message says what came along.") }
     Feature { name: "Follow a lesson", topics: "${NEXT}, ${BACK}, Leave, Compare, My mix", lesson: .NotNeeded("Each step says what to do.") }
@@ -63,6 +63,7 @@ pub const FEATURES: [Feature; 65] = [
     Feature { name: "Play a WAV in the Sampler", topics: "Start, End", lesson: .Gap }
     Feature { name: "Slice a drum loop", topics: "${SLICE_LOOP}, ${SLICES}, Fewer slices, More slices, Loop fills", lesson: .Taught { course: .Slicing, step: .CutLoop } }
     Feature { name: "Draw automation", topics: "${AUTOMATE}, Automation", lesson: .Taught { course: .Automation, step: .FadeStart } }
+    Feature { name: "Draw lines, and select and copy points", place: "the line below the rack, on ${AUTOMATE}", lesson: .Taught { course: .Curves, step: .CopyRise } }
     Feature { name: "Record knob moves and clear lanes", topics: "Write, Clear lane", lesson: .Gap }
     Feature { name: "Move knobs with modulators", topics: "${ASSIGN}, Shape, Rate, Mod, Song's", lesson: .Gap }
     Feature { name: "Turn several knobs with a macro", topics: "${MACROS_NAME}, ${MACRO}", lesson: .Taught { course: .Macros, step: .AssignMacro } }
