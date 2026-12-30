@@ -38,7 +38,7 @@ priv fn roll_tape(mut s: State, mut e: engine.Engine, lanes: engine.Lanes, block
         device.Sys.tel_set(engine.TEL_SPOT.to_u32(), e.spot.to_f32())
         if i % 12 == 11 {
             act(mut s, [.Tick])
-            hand_over(mut s, lanes)
+            find_all(mut s, lanes)
         }
     }
 }
@@ -407,8 +407,9 @@ test "a clip isn't told to follow the tempo before the engine has its sound's hi
         assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(louder)
         s.song.apply(ask)
         send(mut s, ask)
-        assert engine.Cmd.decode(device.Sys.cmd_pop()) is .None
         hand_over(mut s, lanes)
+        assert engine.Cmd.decode(device.Sys.cmd_pop()) is .None
+        find_all(mut s, lanes)
         assert engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(ask)
         // From then on it goes straight through.
         send(mut s, louder)
@@ -451,13 +452,14 @@ test "a take follows the tempo it was played at, unless that changed under it" {
         steady.song.apply(.Tempo(133.0))
         let r = take_of(mut steady, [], 3000, 600)
         assert r.tempo == 133 * engine.OWN && r.follow == 1 && steady.notice.is_empty()
-        // At its own tempo nobody has to look for its hits. At another, they come before the tempo does.
-        assert !steady.song.stretches(r) && !steady.listened[r.sound]
+        // Its hits were found before anything needed them. A window that doesn't have them yet waits with the tempo.
+        assert !steady.song.stretches(r) && steady.listened[r.sound]
+        steady.listened[r.sound] = false
         let lanes = engine.Lanes.new(steady.song)
         while device.Sys.cmd_pop() != 0 {}
         act(mut steady, [.StepTempo(-10)])
         assert engine.Cmd.decode(device.Sys.cmd_pop()) is .None
-        hand_over(mut steady, lanes)
+        find_all(mut steady, lanes)
         assert steady.listened[r.sound] && engine.Cmd.decode(device.Sys.cmd_pop()) == .Some(.Tempo(123.0))
         lanes.close()
 

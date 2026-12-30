@@ -90,7 +90,7 @@ What those left out, in case someone needs it:
 
 - **Notes.** Notes have pitches of their own, so changing the key or scale doesn't transpose a song. Select all and use the arrow keys instead. The computer's keys record every note at the same length and loudness.
 - **Automation.** The reach of a modulator can't be automated. The tempo's lane can be drawn but not recorded.
-- **Audio.** Only WAV files can be imported. A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips. The first change of tempo can hold up the window while it finds the hits in recordings.
+- **Audio.** Only WAV files can be imported. A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
 - **Rack.** A branch can't be split again. Modulators act on a whole track, not on each voice. Groups can't be named.
 - **Macros and controllers.** No macros on a whole track, names for macros, knobs that send steps instead of positions, 14-bit controllers, lights or motors on a controller, or mappings shared between songs.
 - **Mixing.** A bus can't go into another bus. A Duck hears a track about 1.3 ms late, so that tracks can still render side by side. The limiter works on samples, not the true peaks between them.

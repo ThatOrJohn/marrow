@@ -429,6 +429,10 @@ pub struct State {
     pub arrivals: Vec<Arrival> = []
     /// Per sound: whether the engine has its hits, which it needs to stretch it.
     listened: Vec<bool> = []
+    /// The other thread is finding hits: see `mind_hits`.
+    scouting: bool = false
+    /// How many ticks the engine has been waiting for them.
+    waited: u64 = 0
     pub unwritten: Vec<Unwritten> = []
     /// The hits in the last sound that was sliced, and which sound that is.
     heard: Option<engine.Hits> = .None
@@ -641,12 +645,13 @@ priv fn State.tempo_held(s: State) -> bool { s.song.tempo_moves() && (s.follow |
 pub fn State.can_undo(s: State) -> bool { !s.undo.is_empty() }
 pub fn State.can_redo(s: State) -> bool { !s.redo.is_empty() }
 
-/// Sends what is waiting, in order, as far as the next device that `hand_over` has yet to make.
+/// Sends what is waiting, in order, as far as the next device that `hand_over` has yet to make, or the next edit that
+/// needs hits which `mind_hits` has yet to get.
 fn flush(mut s: State) needs { device.Sys } {
     let sent: u64 = 0
     for c in s.outbox {
         if c is .Device { .. } && !s.supplied { break }
-        if (c is .Region { .. } || sets_tempo(c)) && s.unheard() { break }
+        if needs_hits(c) && s.unheard() { break }
         if device.Sys.cmd_push(c.encode()) == 0 { break }
         s.supplied = false
         sent += 1
@@ -659,10 +664,10 @@ fn flush(mut s: State) needs { device.Sys } {
 }
 
 /// Whether an edit can change the song's tempo.
-priv fn sets_tempo(c: engine.Cmd) -> bool {
+fn sets_tempo(c: engine.Cmd) -> bool {
     match c {
         .Tempo(_) => true
-        .Point { p, .. } => p == engine.TEMPO
+        .Point { p, .. } | .Unpoint { p, .. } => p == engine.TEMPO
         _ => false
     }
 }
@@ -674,13 +679,9 @@ priv fn change_song(mut s: State, c: engine.Cmd) {
     s.song.apply(c)
 }
 
-/// Whether a clip that is stretched plays a sound whose hits the engine doesn't have yet. `hand_over` sees to it.
-priv fn State.unheard(s: State) -> bool {
-    for r in s.song.regions { if s.song.stretches(r) && (r.sound >= s.listened.len() || !s.listened[r.sound]) { return true } }
-    false
-}
-
 fn send(mut s: State, c: engine.Cmd) needs { device.Sys } {
+    // Stopping can't wait for edits, which may be held back for a while.
+    if c == .Play(false) && s.only_edits_wait() && device.Sys.cmd_push(c.encode()) != 0 { return }
     s.outbox.push(c)
     flush(mut s)
 }
@@ -1686,6 +1687,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .Tick => {
             mind_finder(mut s)
             flush(mut s)
+            mind_wait(mut s)
             listen_in(mut s)
             collect(mut s)
             if s.key_hold == 1 { end_key_hold(mut s) } else if s.key_hold > 1 { s.key_hold -= 1 }

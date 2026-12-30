@@ -111,7 +111,7 @@ priv fn Line.at(l: Line, frame: f64) -> f64 {
 @budget(max_heap_allocs: 0)
 priv fn Line.pace(l: Line, frame: f64) -> f64 { if frame - l.from < l.corner { l.first } else { l.then } }
 
-/// A sound, and where its hits are, once `Lanes.listen` has been there.
+/// A sound, and where its hits are, once `Lanes.hear` has been there.
 struct Sound { samples: Vec<f32>, hits: Vec<u64>, heard: bool = false }
 
 /// The lanes, one per strip, and the sounds they play. Each sits behind its own lock, which is only ever contended if two
@@ -192,15 +192,19 @@ pub fn Lanes.put(x: Lanes, i: u64, move samples: Vec<f32>) {
 /// engine gets such a clip, or a tempo that makes one of it. Not for the engine's thread: a minute of sound takes a good part of a second.
 pub fn Lanes.listen(x: Lanes, p: Project) {
     for r in p.regions {
-        if !p.stretches(r) { continue }
-        let heard = x.sounds[r.sound].with { mut s => s.heard }
-        if heard { continue }
-        // From a copy, because the engine may be playing the sound.
-        let hits = stretch_hits(x.copy_sound(r.sound))
-        x.sounds[r.sound].with { mut s =>
-            std.mem.swap(mut s.hits, mut hits)
-            s.heard = true
-        }
+        if p.stretches(r) { x.hear(r.sound) }
+    }
+}
+
+/// Finds the hits in sound `i`, unless they are known. Safe from any thread but the engine's.
+pub fn Lanes.hear(x: Lanes, i: u64) {
+    let heard = x.sounds[i].with { mut s => s.heard }
+    if heard { return }
+    // From a copy, because the engine may be playing the sound.
+    let hits = stretch_hits(x.copy_sound(i))
+    x.sounds[i].with { mut s =>
+        std.mem.swap(mut s.hits, mut hits)
+        s.heard = true
     }
 }
 

@@ -1,0 +1,181 @@
+namespace app
+
+/// `hand_over`, and what the other thread would do, until it has nothing left to find.
+fn find_all(mut s: State, lanes: engine.Lanes) needs { device.Sys } {
+    hand_over(mut s, lanes)
+    let x = Scout.new()
+    // One that a test left unanswered is gone with its `Scout`.
+    s.scouting = false
+    mind_hits(mut s, x)
+    while x.asks.try_recv() is .Ok(i) {
+        x.look(lanes, i)
+        mind_hits(mut s, x)
+    }
+    x.close()
+}
+
+/// Three clips on an audio track, each of a sound of its own with a hit every quarter second, all made at 120 BPM.
+/// The first doesn't follow the tempo, the last is a take that isn't heard.
+priv fn sounds_to_find() -> engine.Project {
+    let p = engine.Project.empty()
+    for c in p.add_track(0, engine.AUDIO) { p.apply(c) }
+    for i in 0..3u64 {
+        p.sounds.push("$i.wav")
+        for c in p.reshape(i, engine.Region { track: 0, at: i * engine.BAR, sound: i, len: 48000, tempo: 120 * engine.OWN, follow: if i > 0 { 1 } else { 0 }, take: if i == 2 { 1 } else { 0 } }) { p.apply(c) }
+    }
+    p
+}
+
+priv fn knocks() -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..48000u64 { for _ in 0..2u64 { out.push(if i % 12000 < 400 { std.f32.sin(i.to_f32() * 0.3) * 0.8 } else { 0.0 }) } }
+    out
+}
+
+priv fn opened(p: engine.Project) -> State {
+    let s = State.new(p.clone(), "song.osso")
+    s.bring([knocks(), knocks(), knocks()])
+    s
+}
+
+priv fn sent() -> Vec<engine.Cmd> needs { device.Sys } {
+    let out: Vec<engine.Cmd> = []
+    while engine.Cmd.decode(device.Sys.cmd_pop()) is .Some(c) { out.push(c) }
+    out
+}
+
+test "hits are found one sound at a time, first what is stretched, then what could be" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = sounds_to_find()
+        // The heard clip comes last, so its place isn't why it goes first.
+        for c in p.reshape(1, engine.Region { sound: 2, take: 1, ..p.regions[1] }) { p.apply(c) }
+        for c in p.reshape(2, engine.Region { sound: 1, take: 0, ..p.regions[2] }) { p.apply(c) }
+        p.apply(.Tempo(90.0))
+        let s = opened(p)
+        let lanes = engine.Lanes.new(s.song)
+        let x = Scout.new()
+        hand_over(mut s, lanes)
+        mind_hits(mut s, x)
+        mind_hits(mut s, x)
+        assert x.asks.try_recv() is .Ok(1)
+        assert x.asks.try_recv() is .Err(_)
+        x.look(lanes, 1)
+        mind_hits(mut s, x)
+        assert !s.unheard() && x.asks.try_recv() is .Ok(2)
+        x.look(lanes, 2)
+        mind_hits(mut s, x)
+        // Nothing that follows plays the first one.
+        assert x.asks.try_recv() is .Err(_) && s.listened == [false, true, true]
+        x.close()
+        lanes.close()
+    }
+}
+
+test "while hits are missing, edits that need them wait in order, and the window says so" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = opened(sounds_to_find())
+        let lanes = engine.Lanes.new(s.song)
+        let x = Scout.new()
+        hand_over(mut s, lanes)
+        mind_hits(mut s, x)
+        act(mut s, [.TogglePlay])
+        // Nothing is stretched yet, so it plays right away.
+        assert sent().contains(.Play(true))
+        act(mut s, [.Edit(.Tempo(100.0)), .Edit(.Mute { t: 0, on: true })])
+        assert s.song.tempo == 100.0 && sent().is_empty()
+        for _ in 0..30u64 {
+            act(mut s, [.Tick])
+            hand_over(mut s, lanes)
+            mind_hits(mut s, x)
+        }
+        assert s.notice.starts_with("Preparing the audio") && !s.warned && sent().is_empty()
+        while x.asks.try_recv() is .Ok(i) { x.look(lanes, i) }
+        mind_hits(mut s, x)
+        assert sent() == [.Tempo(100.0), .Mute { t: 0, on: true }] && s.outbox.is_empty()
+        act(mut s, [.Tick])
+        assert s.notice.is_empty()
+        x.close()
+        lanes.close()
+    }
+}
+
+test "stopping doesn't wait for hits, and neither does an edit that was taken back" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = opened(sounds_to_find())
+        act(mut s, [.TogglePlay])
+        let _ = sent()
+        act(mut s, [.Edit(.Tempo(100.0)), .TogglePlay])
+        assert !s.playing && sent() == [.Play(false)]
+        // Starting again does, and then stopping has to come after it.
+        act(mut s, [.TogglePlay, .TogglePlay])
+        assert !s.playing && sent().is_empty()
+        act(mut s, [.Undo])
+        let rest = sent()
+        assert s.outbox.is_empty() && s.song.tempo == 120.0
+        let last: Option<engine.Cmd> = .None
+        for c in rest { if c is .Play(_) { last = .Some(c) } }
+        assert last == .Some(.Play(false))
+    }
+}
+
+test "a song that opens with stretched clips doesn't play before their hits are there" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = sounds_to_find()
+        p.apply(.Tempo(90.0))
+        let s = opened(p)
+        let lanes = engine.Lanes.new(s.song)
+        hand_over(mut s, lanes)
+        act(mut s, [.Edit(.Mute { t: 0, on: true }), .TogglePlay])
+        let before = sent()
+        assert before.contains(.Mute { t: 0, on: true }) && !before.contains(.Play(true))
+        find_all(mut s, lanes)
+        assert sent().contains(.Play(true))
+        lanes.close()
+    }
+}
+
+test "a pass that starts before the engine has the new tempo isn't given it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = opened(sounds_to_find())
+        s.taping = true
+        begin_take(mut s, 1)
+        assert s.take_tempo == 120 * engine.OWN
+        s.song.apply(.Tempo(100.0))
+        send(mut s, .Tempo(100.0))
+        begin_take(mut s, 1)
+        assert !s.outbox.is_empty() && s.take_tempo == 0
+        // Taking a point out of the tempo's lane changes it as well.
+        assert sets_tempo(.Unpoint { p: engine.TEMPO, at: 0 }) && !sets_tempo(.Unpoint { p: 0, at: 0 })
+    }
+}
+
+test "a thread of its own finds the same hits, and ends when the song is left" {
+    provide { device.Sys, std.sys.MemFs, std.tasks.PoolTasks } {
+        let p = sounds_to_find()
+        p.apply(.Tempo(90.0))
+        let s = opened(p)
+        let lanes = engine.Lanes.new(s.song)
+        let x = Scout.new()
+        hand_over(mut s, lanes)
+        scope {
+            let one = fork { run_scout(x, lanes) }
+            for _ in 0..2000u64 {
+                mind_hits(mut s, x)
+                if s.next_unheard() is .None { break }
+                std.tasks.sleep(std.time.millis(5)) ?? ()
+            }
+            x.finish()
+            std.tasks.Task.join_ok(move one)
+        }
+        assert s.listened == [false, true, true]
+        // What the engine plays now is what a bounce, which finds the hits itself, has at the same place.
+        let e = engine.Engine.new(s.song)
+        e.apply(lanes, .Play(true))
+        let out: Vec<f32> = Vec.filled(engine.BLOCK * 2 * 2000, 0.0)
+        e.render(lanes, mut out)
+        let want = engine.bounce_with(s.song, [knocks(), knocks(), knocks()])
+        for i in 0..out.len() { assert out[i] == want.samples[i] }
+        x.close()
+        lanes.close()
+    }
+}

@@ -17,6 +17,7 @@ window <──recorded notes and knob moves── engine thread
 window ──sounds, new devices──> engine thread
 window <──old devices── engine thread
 window <──orders, outcomes──> export thread <──tracks──> three helper threads
+window <──sounds to look at, done──> scout thread
 audio input ──ring──> window
 audio input ──ring──> CoreAudio callback
 ```
@@ -25,6 +26,7 @@ audio input ──ring──> CoreAudio callback
 - **Engine thread:** applies commands between blocks of 64 frames, decides which notes start when, shares out the tracks, and mixes.
 - **Helpers:** render tracks. While a block renders, tracks share nothing, so the result is the same samples whichever thread renders what.
 - **Export thread:** renders WAV files, with an engine and helpers of its own. See "Exporting".
+- **Scout thread:** finds the hits in recordings. See "Clips that follow the tempo".
 - **CoreMIDI:** calls us on its own thread, which only queues notes, the pedal and all-notes-off, and keeps the latest position of every other controller. The engine thread reads them itself, so the window can't delay a note. Changes to what is plugged in are only reported while the main thread runs its run loop, so `midi_start` belongs there.
 - **CoreAudio callback:** copies finished audio, and mixes in the input when the player asked to hear it. It is C only.
 
@@ -147,7 +149,9 @@ Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they
 
 **Streams.** A `Stream` in `engine/streams.blood` is one place in one sound, being stretched. It belongs to no clip: `Lane.join` gives every clip at that place the same one, so a cut can't be heard, and an edit fades from the old gain to the new one. Each track has sixteen, made up front: eight for clips that sound, and eight for ones that are fading out. With more clips, the lowest clip numbers win, so the result never depends on timing.
 
-**Hits have to be there before the engine stretches a sound**, or two bounces could differ. They are worked out from the sound and not saved. `Lanes.listen` finds them for the clips that `Project.stretches` names, which leaves out a clip that plays at its own tempo, so that new takes don't hold up the window. A bounce calls it first. In the window, `hand_over` does, and `flush` holds back clip and tempo edits until it has. This runs on the window's thread and takes up to about half a second for each sound.
+**Hits have to be there before the engine stretches a sound**, or two bounces could differ. They are worked out from the sound and not saved. `Lanes.listen` finds them for the clips that `Project.stretches` names, which leaves out a clip that plays at its own tempo. A bounce calls it first.
+
+In the window, a thread of its own does it, in `app/scout.blood`, because a minute of sound takes about half a second. `mind_hits` runs after `hand_over` and gives it one sound at a time: first those that are stretched now, then those of every other clip or take that follows the tempo, so the hits are nearly always there before the tempo changes. Until they are, `flush` holds back clip and tempo edits, and everything after those, because their order matters. It also holds back starting to play, since a song can open with stretched clips. Stopping goes ahead of waiting edits. After a third of a second, a notice says that the audio is being prepared.
 
 **Its own tempo** comes from one of these:
 

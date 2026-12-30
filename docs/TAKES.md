@@ -1,6 +1,6 @@
 # Combining takes
 
-The plan for 0.21.0. Steps 1 to 4 are built: songs can hold takes, `Project.pick` chooses a phrase from one, and recording makes them. The Audio page shows them in rows, to choose from with a mouse or the keyboard. Recording and the mouse have been tried with a real microphone, and the joins sounded acceptable, so there is no longer fade for now. Step 5 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for 0.21.0. Steps 1 to 5 are built: songs can hold takes, `Project.pick` chooses a phrase from one, and recording makes them. The Audio page shows them in rows, to choose from with a mouse or the keyboard. Recording and the mouse have been tried with a real microphone, and the joins sounded acceptable, so there is no longer fade for now. A thread of its own finds the hits in recordings. Step 6 is next. When it is done, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 Combining takes, or *comping*, means recording the same part several times and building one good version from the best phrases of each. The release also makes splitting, fading and copying clips work from the keyboard, which choosing phrases needs, and stops the first change of tempo from holding up the window.
 
@@ -103,10 +103,8 @@ So choosing a phrase takes a cut on either side of it, then **Option-Down** unti
 2. **Done.** Recording: repeating a section, `Pass`, making takes, and keeping what a recording replaces. `Project.record` places the takes, and `next_round` and `finish_tape` in `app/sounds.blood` work out the passes. The tests are in `app/takes_tests.blood` and `engine/takes_tests.blood`.
 3. **Done.** The rows, with a mouse, in `app/takes.blood` and `app/takes_view.blood`. Choosing a take that is already heard there does nothing, so a phrase keeps its own gain. The tests are in `app/takes_tests.blood`.
 4. **Done.** The keyboard and VoiceOver, with splitting, fades and copying, in `app/tape_keys.blood` and `step_take` in `app/takes.blood`. **Fade in** and **Fade out** are beside the input, because the row with **Gain** is full. The tests are in `app/tape_keys_tests.blood` and `app/takes_tests.blood`.
-5. **[Core]** Finding hits on a thread of its own.
+5. **Done.** Finding hits on a thread of its own, in `app/scout.blood`. Playing waits for them too, if a song opens with stretched clips. The tests are in `app/scout_tests.blood`, and `app.probe.main` finds hits while it plays.
 6. **[Starter]** Quick Help, the guide and keyboard pages, which say that splitting needs a mouse, the comparison with commercial DAWs, and the release notes. Say if a lesson is left for later.
-
-If the release gets too long, fades and copying from step 4, and all of step 5, can wait for the next one. Cutting and **Option-Up** and **Option-Down** can't, because comping has to work without a mouse.
 
 ## Tests
 
