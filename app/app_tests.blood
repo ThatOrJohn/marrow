@@ -941,7 +941,7 @@ test "the lane cursor jumps between points, picks them up and stays in the song"
     }
 }
 
-test "the README's fade of the demo works from the keyboard" {
+test "the keyboard guide's fade of the demo works from the keyboard" {
     provide { device.Sys, std.sys.MemFs } {
         let s = State.new(engine.Project.demo(), "demo.osso")
         send_all(mut s, [.Track(engine.MASTER), .Show(.Automate)])
