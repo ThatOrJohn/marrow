@@ -37,7 +37,11 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 
 ## Next: combine takes
 
-- **[Core]** Take comping: record several passes over the same bars, then choose the best phrases from each. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says why this comes first. It has no design yet.
+This is 0.21.0. The [plan](TAKES.md) has the design and the order of work, and the [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says why it comes first.
+
+- **[Core]** Take comping: record several passes over the same bars, then choose the best phrases from each.
+- **[Starter]** Split, fade and copy audio clips from the keyboard.
+- **[Core]** Find the hits in recordings on a thread of its own, so that the first change of tempo doesn't hold up the window.
 
 **Done when** you can build a vocal from three passes, undo the choice of a phrase, and get back every original take.
 
