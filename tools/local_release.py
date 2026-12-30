@@ -39,7 +39,7 @@ def main():
         for command in (["python3", "tools/test_release.py"], ["blood", "pkg", "fetch"],
                         ["blood", "check"], ["blood", "test", "engine", "--release"],
                         ["blood", "test", "device", "app", "--release"],
-                        ["blood", "run", "app.shot.main", "--", shots],
+                        ["tools/shots.sh", shots],
                         ["blood", "run", "--release", "app.probe.main", "--", "full"],
                         ["clang", "-fobjc-arc", "tools/test_native.m", "-framework", "AudioToolbox",
                          "-framework", "AppKit", "-o", f"{shots}/test_native"],
@@ -48,7 +48,7 @@ def main():
     if check_head() != sha:
         raise ValueError("main moved during checks")
     path = Path(f"build/Osso-{version}.zip")
-    print(path, release.verify(path, release.info(), sha))
+    print(path, release.verify(path, release.info(), release.tree(sha)))
     if args.publish:
         release.publish_checked(version, sha, "ThatOrJohn/osso")
 

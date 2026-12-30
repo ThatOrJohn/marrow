@@ -1,6 +1,6 @@
 /// Draws the window offscreen and saves pictures of it, for checking the design without a screen:
 /// `blood run app.shot.main -- OUT_DIR`. Each picture takes a while, so add `app` or `lesson` to draw only
-/// the app or only the tutorial, and run both at once.
+/// the app or only the tutorial (`lesson-1` and `lesson-2` are its halves). `tools/shots.sh` draws them all at once.
 namespace app.shot
 
 priv fn shoot(path: str, move s: app.State) -> bool needs { ui.WindowHost } {
@@ -219,6 +219,12 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
         s.notice = ""
         if !shoot("$dir/lesson_eq_$stop.png", move s) { ok = false }
     }
+    ok
+}
+
+/// The rest of the tutorial pictures. They are apart so that both halves can be drawn at once.
+priv fn shoot_more_lessons(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sys.Fs } {
+    let ok = true
     for stop in [1u64, 2, 4, 5, 6, 7, 8] {
         let .Ok(s) = app.open_next(app.Course.Slicing.destination("home")) else { return false }
         s.tel[engine.TEL_LOAD] = 0.12
@@ -385,8 +391,8 @@ priv fn shoot_big(dir: str) -> bool needs { ui.WindowHost } {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice" || part == "midi" || part == "takes") {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|help|section|starters|big|wide|notice|midi]")
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "lesson-1" || part == "lesson-2" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice" || part == "midi" || part == "takes") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|lesson-1|lesson-2|help|section|starters|big|wide|notice|midi]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
@@ -466,12 +472,18 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         }
         let taught = part == "app"
         // The songs in them are only pretend.
-        if !taught { provide { device.Sys, std.sys.MemFs } { taught = shoot_lesson(args[0]) } }
+        if !taught {
+            provide { device.Sys, std.sys.MemFs } {
+                let first = part == "lesson-2" || shoot_lesson(args[0])
+                let second = part == "lesson-1" || shoot_more_lessons(args[0])
+                taught = first && second
+            }
+        }
         if !taught {
             std.sys.Stdio.eprintln("couldn't capture the tutorial")
             return 1
         }
-        if part == "lesson" { return 0 }
+        if part != "app" && part != "all" { return 0 }
         let home = mid_song(1, .Arrange)
         home.songs = true
         home.welcome = true

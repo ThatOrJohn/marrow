@@ -43,6 +43,7 @@ blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
 blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big", "wide", "notice", "midi" or "takes" for a subset
+tools/shots.sh DIR             # draws the app and the tutorials at once, as GitHub does
 blood run app.coverage.main   # lists each feature with its help and lesson, gaps first
 ```
 
@@ -55,10 +56,12 @@ On a new clone, run `blood pkg fetch` first. GitHub checks the release scripts o
 3. Read the Quick Help and lessons for each feature that changed. `blood run app.coverage.main` shows where they are.
 4. Open a pull request. The **Checks** run builds a downloadable **osso-zip** artifact for review. Merge when ready to publish.
 
-After checks pass on the push to `main`, the **release** job verifies the ZIP against the merged commit, tags it (for example, `v0.5.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
+If `main` then has exactly the files that passed in the pull request, the push doesn't need another Mac: the **release** job takes the ZIP from the pull request's run. Otherwise, or if the pull request came from a fork, the checks run again first. The **release** job verifies that the ZIP was built from the merged files, tags it (for example, `v0.5.0`), and publishes it as the latest GitHub release with opening instructions and a SHA-256 checksum. The app is signed locally on the runner and isn't notarized. A direct push to `main` with a version bump also publishes. Changing only the build number does nothing.
 
 If a run fails, inspect the **Checks** log and any existing tag or draft before retrying the original run. The job skips versions already covered by the latest release and refuses to reuse an existing tag.
 
 ### When macOS runners are backed up
+
+GitHub drops a job that has waited 15 minutes for a Mac. The **Retry without a Mac** workflow then asks again, up to six attempts in all. It never retries checks that started and failed. To stop it, cancel the **Checks** run.
 
 On a clean Apple Silicon Mac checkout of the exact version-bump commit on GitHub main, run `python3 tools/local_release.py` to run the checks and verify the ZIP locally. Use `python3 tools/local_release.py --publish` to run that same process and publish with the signed-in GitHub CLI. This also runs the silent full audio probe. Both paths require the version and build to have increased from the first parent. The local command rechecks the remote head after building and uses the same tag and ZIP checks as Actions. If Actions publishes first, the local command skips the existing release. No persistent self-hosted runner is required.
