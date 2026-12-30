@@ -17,15 +17,20 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
       native: ${{ steps.paths.outputs.native }}
       version: ${{ steps.bump.outputs.version }}
+      run: ${{ steps.reuse.outputs.run }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/test_release.py
+      - run: python3 tools/test_retry.py
       - name: Check for a version bump
         id: bump
         env:
@@ -40,11 +45,18 @@ jobs:
             echo "native=yes" >> "$GITHUB_OUTPUT"
           fi
 
+      # A merge usually has the very files its pull request passed with, so it needs no second Mac.
+      - name: Look for a pull request that passed with these files
+        id: reuse
+        if: github.event_name == 'push' && steps.paths.outputs.native == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: python3 tools/release.py reuse
+
   checks:
     needs: plan
-    if: needs.plan.outputs.native == 'yes'
-    outputs:
-      version: ${{ needs.plan.outputs.version }}
+    if: needs.plan.outputs.native == 'yes' && needs.plan.outputs.run == ''
     # Apple Silicon.
     runs-on: macos-15
     timeout-minutes: 45
@@ -87,9 +99,7 @@ jobs:
         run: tools/make_app.sh
 
       - name: Draw the window
-        run: |
-          mkdir -p "$RUNNER_TEMP/shots"
-          blood run app.shot.main -- "$RUNNER_TEMP/shots"
+        run: tools/shots.sh "$RUNNER_TEMP/shots"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -105,12 +115,31 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      # Last, so that it only exists when everything above passed. The plan job looks for it by name.
+      - name: Note which files passed
+        id: files
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "$tree" > "$RUNNER_TEMP/checked.txt"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checked-${{ steps.files.outputs.tree }}
+          path: ${{ runner.temp }}/checked.txt
+          if-no-files-found: error
+          overwrite: true
+
   release:
-    needs: checks
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.checks.outputs.version != ''
+    needs: [plan, checks]
+    # The checks job is skipped when a pull request's run already passed with these files.
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.plan.result == 'success' && needs.plan.outputs.version != ''
+      && (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.plan.outputs.run != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: write
     concurrency:
       group: publish-osso
@@ -123,8 +152,10 @@ jobs:
         with:
           name: osso-zip
           path: build
+          run-id: ${{ needs.plan.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Publish the checked ZIP and release notes
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.checks.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: python3 tools/release.py publish

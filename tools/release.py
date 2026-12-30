@@ -1,4 +1,4 @@
-"""Detect Osso version bumps and publish the exact ZIP from the checks job."""
+"""Detect Osso version bumps and publish the exact ZIP that passed the checks."""
 import hashlib
 import json
 import os
@@ -40,12 +40,48 @@ def check():
             print(f"version={version}", file=output)
 
 
-def verify(path, expected, sha):
+def tree(commit="HEAD"):
+    """The hash of a commit's files. A merge has the same one as its pull request if nothing else changed."""
+    return subprocess.check_output(["git", "rev-parse", f"{commit}^{{tree}}"], text=True).strip()
+
+
+def checked_run(repo, files, version):
+    """A pull request's run that passed on exactly these files and still has its ZIP, or None."""
+    def api(path):
+        return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/actions/{path}"]))
+
+    for marker in api(f"artifacts?name=checked-{files}&per_page=100")["artifacts"]:
+        if marker["expired"]:
+            continue
+        run = api(f"runs/{marker['workflow_run']['id']}")
+        # A fork can upload any marker it likes, so only this repository's own branches count.
+        if ((run["head_repository"] or {}).get("full_name") != repo or run["event"] != "pull_request"
+                or run["path"] != ".github/workflows/checks.yml" or run["conclusion"] != "success"):
+            continue
+        kept = api(f"runs/{run['id']}/artifacts?per_page=100")["artifacts"]
+        if not version or any(a["name"] == "osso-zip" and not a["expired"] for a in kept):
+            return run["id"]
+    return None
+
+
+def reuse():
+    try:
+        run = checked_run(os.environ["GITHUB_REPOSITORY"], tree(), os.environ["VERSION"])
+    except (subprocess.CalledProcessError, KeyError, ValueError) as error:
+        print(f"Couldn't look for an earlier run, so the checks will run again: {error!r}")
+        return
+    print(f"These files passed in run {run}" if run else "These files haven't been checked yet")
+    if run:
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print(f"run={run}", file=output)
+
+
+def verify(path, expected, files):
     with zipfile.ZipFile(path) as archive:
         bundled = plistlib.loads(archive.read("Osso.app/Contents/Info.plist"))
         source = archive.read("Osso.app/Contents/Resources/Licenses/Source.txt")
-        if bundled != expected or not source.rstrip().endswith(b" at " + sha.encode()):
-            raise ValueError("The ZIP does not match the checked version and commit")
+        if bundled != expected or not source.rstrip().endswith(b" at tree " + files.encode()):
+            raise ValueError("The ZIP does not match the checked version and files")
         if archive.testzip() is not None:
             raise ValueError("Corrupt release ZIP")
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -91,7 +127,7 @@ def publish_checked(version, sha, repo):
     if any(ref["ref"] == f"refs/tags/{tag}" for ref in refs):
         raise ValueError(f"{tag} already exists. Inspect it before retrying.")
     path = Path(f"build/Osso-{version}.zip")
-    digest = verify(path, expected, sha)
+    digest = verify(path, expected, tree(sha))
     subprocess.run([
         "gh", "release", "create", tag, str(path), "--repo", repo, "--target", sha,
         "--title", f"Osso {version}", "--latest", "--generate-notes",
@@ -100,4 +136,4 @@ def publish_checked(version, sha, repo):
 
 
 if __name__ == "__main__":
-    {"check": check, "publish": publish}[sys.argv[1]]()
+    {"check": check, "reuse": reuse, "publish": publish}[sys.argv[1]]()

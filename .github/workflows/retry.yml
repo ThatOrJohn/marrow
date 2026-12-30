@@ -1,0 +1,27 @@
+# GitHub drops a Mac job that waits 15 minutes for a runner. This asks again, from Linux.
+name: Retry without a Mac
+
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    # One job follows a run through all its attempts, so later attempts don't start another.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      # This event always checks out the default branch, never a pull request's code.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tools/retry.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
