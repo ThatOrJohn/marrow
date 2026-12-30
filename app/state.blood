@@ -411,6 +411,15 @@ pub struct State {
     /// That is happening now, and how many milliseconds late it is, or less than 0 if that isn't known.
     pub hearing: bool = false
     pub delay: f32 = -1.0
+    /// The input that macOS has chosen, or nothing if there is none, and which of the devices are on Bluetooth: 1 for
+    /// the input, 2 for the output, 3 for both.
+    pub in_name: str = ""
+    pub bluetooth: u32 = 0
+    /// How loud the input is while it is open, falling slowly, and for how many more ticks to say that it was too loud.
+    pub in_level: f32 = 0.0
+    pub in_hot: u64 = 0
+    /// The loudest that `listen_in` heard since the last tick.
+    in_peak: f32 = 0.0
     /// Audio is coming in for `tape_track`: from pressing Record until the engine says it is over.
     pub taping: bool = false
     pub tape_track: u64 = 0
@@ -1588,6 +1597,8 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             if s.key_hold == 1 { end_key_hold(mut s) } else if s.key_hold > 1 { s.key_hold -= 1 }
             let loud = listen(mut s)
             mind_input(mut s)
+            mind_devices(mut s)
+            mind_level(mut s)
             let teaching = mind_lesson(mut s, true)
             s.quiet_ticks = if teaching || s.export is .Some(_) || s.hearing || s.playing || s.taking || s.sweeping || !s.steered.is_empty() || s.teaching is .Some(_) || s.key_hold > 0 || loud || !s.outbox.is_empty() { 0 } else { s.quiet_ticks + 1 }
             if s.quiet_ticks < 30 {
@@ -1604,6 +1615,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .EndLesson => s.lesson = .None
         .Look => {
             mind_finder(mut s)
+            mind_devices(mut s)
             let loud = listen(mut s)
             // A controller can start to move while nothing plays.
             collect(mut s)

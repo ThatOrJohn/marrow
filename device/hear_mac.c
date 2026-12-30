@@ -31,6 +31,8 @@ static _Atomic uint32_t hear_gen;
 static _Atomic uint32_t hear_which;
 static _Atomic uint32_t hear_gaps;
 static _Atomic float hear_ms = -1;
+// The loudest it has been since the window last asked.
+static _Atomic float hear_peak;
 // The output is something the microphone would pick up again, and howl.
 static _Atomic int speakers;
 // The input was unplugged, changed its rate, or is no longer the one chosen in System Settings.
@@ -48,6 +50,13 @@ int64_t daw_input_facts(AudioDeviceID dev, uint32_t *channels, double *hz);     
 // The input's thread. `ns` is when the first of these frames went in.
 static void hear_take(const float *x, uint32_t n, uint32_t channels, double hz, int64_t ns) {
   uint64_t w = atomic_load_explicit(&hear_w, memory_order_relaxed);
+  uint32_t which = atomic_load_explicit(&hear_which, memory_order_relaxed);
+  float top = atomic_load_explicit(&hear_peak, memory_order_relaxed);
+  for (uint32_t i = 0; i < n; i++) {
+    if (which != 1) top = fmaxf(top, fabsf(x[i * channels]));
+    if (which != 0) top = fmaxf(top, fabsf(x[i * channels + (channels > 1)]));
+  }
+  atomic_store_explicit(&hear_peak, top, memory_order_relaxed);
   // Nobody is reading, or not fast enough: what is there already will do.
   if (w + n - atomic_load_explicit(&hear_r, memory_order_acquire) > HEAR_FRAMES) return;
   for (uint32_t i = 0; i < n; i++) {
@@ -281,6 +290,9 @@ void daw_hear_pick(uint32_t which) { atomic_store_explicit(&hear_which, which, m
 // Milliseconds from the microphone to the ear, including what both devices say they add. Negative if
 // nothing is heard.
 float daw_hear_delay(void) { return atomic_load_explicit(&hear_ms, memory_order_relaxed); }
+
+// UI thread. The loudest the chosen channels have been since the last time, where 1 is as loud as a file can hold.
+float daw_hear_peak(void) { return atomic_exchange_explicit(&hear_peak, 0, memory_order_relaxed); }
 
 // How often it ran dry since the program began.
 uint32_t daw_hear_gaps(void) { return atomic_load_explicit(&hear_gaps, memory_order_relaxed); }

@@ -474,3 +474,63 @@ test "a take follows the tempo it was played at, unless that changed under it" {
         }
     }
 }
+
+test "the Audio page names the input, warns of Bluetooth, and shows a level only while the input is open" {
+    provide { device.Sys, std.sys.MemFs } {
+        device.Sys.reset()
+        device.Sys.in_pretend()
+        device.Sys.hear_pretend(0)
+        let s = State.new(beat(), "song.osso")
+        s.track = 1
+        for (name, blue, warns) in [("Yeti X", 0u32, false), ("AirPods Max", 3, true), ("Yeti X", 2, true), ("", 0, true)] {
+            device.Sys.devices_pretend(std.bytes.of_str(name), blue)
+            // While nothing plays, the window only looks now and then.
+            act(mut s, [.Look])
+            let (text, alarm) = s.input_text()
+            assert s.in_name == name && alarm == warns && text.starts_with(if name.is_empty() { "No input" } else { name })
+            assert text.contains("Bluetooth") == (blue > 0) && !s.dirty && !s.taping && !s.hearing
+        }
+        device.Sys.devices_pretend(std.bytes.of_str("A microphone with a name that goes on for ever and ever"), 1)
+        act(mut s, [.Tick])
+        assert s.input_text().0.len() < 80
+
+        // Closed, whatever is out there doesn't show.
+        let loud: Vec<f32> = Vec.filled(256, 0.0)
+        for i in 0..128u64 { loud[i * 2 + 1] = 0.5 }
+        device.Sys.hear_feed(loud, 48000.0, 0)
+        act(mut s, [.Tick])
+        assert s.in_level == 0.0
+        // Only the channel that would be recorded counts.
+        act(mut s, [.ToggleHear])
+        device.Sys.hear_pick(0)
+        device.Sys.hear_feed(loud, 48000.0, 0)
+        act(mut s, [.Tick])
+        assert s.hearing && s.in_level == 0.0
+        act(mut s, [.NextInput])
+        device.Sys.hear_feed(loud, 48000.0, 0)
+        act(mut s, [.Tick])
+        assert s.in_level == 0.5 && s.in_hot == 0
+        // It falls slowly, and too loud stays on show for a while.
+        act(mut s, [.Tick])
+        assert s.in_level > 0.3 && s.in_level < 0.5
+        for i in 0..128u64 { loud[i * 2 + 1] = -1.2 }
+        device.Sys.hear_feed(loud, 48000.0, 0)
+        act(mut s, [.Tick, .Tick])
+        assert s.in_hot > 0 && s.input_text().0.starts_with("Too loud")
+        for _ in 0..HOT { act(mut s, [.Tick]) }
+        assert s.in_hot == 0
+        act(mut s, [.ToggleHear, .Tick])
+        assert s.in_level == 0.0
+
+        // While recording it shows the take itself, with Hear input off.
+        act(mut s, [.Record])
+        for i in 0..128u64 { loud[i * 2 + 1] = 0.25 }
+        device.Sys.in_feed(loud, 0)
+        act(mut s, [.Tick])
+        assert s.taping && s.in_level == 0.25
+        act(mut s, [.Record])
+        device.Sys.hear_pick(0)
+        device.Sys.devices_pretend(std.bytes.of_str("Test input"), 0)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

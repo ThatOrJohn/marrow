@@ -286,6 +286,7 @@ const WRITE_HELP: str = "Write  ·  Press W to record knob movements during play
 
 priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     let tools = ed.child("tools")
+    let inputs = ed.child("inputs")
     let patterns = ed.child("patterns")
     if h == patterns.child("all") { return "Same pattern  ·  Choose the same pattern number on every track. Each track keeps its own notes." }
     let own = false
@@ -312,10 +313,10 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("fewer") { return "Fewer slices  ·  Cut only at the plainer hits. Good when one drum has been cut in two." }
     if h == tools.child("more") { return "More slices  ·  Cut at quieter hits too. Good when a slice holds two drums." }
     if h == tools.child("fit") { return "Loop fills  ·  Change how many bars the loop takes. Press it if the loop sounds twice as fast or slow as it should." }
-    if h == tools.child("import") { return "${IMPORT_WAV}  ·  Press I to bring a recording into the selected track." }
-    if h == tools.child("input") { return "Input  ·  Choose which microphone channels to record. Check the meter before pressing R." }
+    if h == inputs.child("import") { return "${IMPORT_WAV}  ·  Press I to bring a recording into the selected track." }
+    if h == inputs.child("input") { return "Input  ·  Choose which channels to record. The microphone is named on the right. Change it in System Settings, Sound." }
     if h == tools.child("gain") { return "Clip gain  ·  Drag vertically to balance the selected clip against other takes on this track." }
-    if h == tools.child("hear") { return "${HEAR_INPUT}  ·  Listen while recording. Use headphones to keep the microphone from picking up the speakers." }
+    if h == inputs.child("hear") { return "${HEAR_INPUT}  ·  Hear yourself through headphones, and see your level on the meter before you record. Red is too loud." }
     let dynamics = ed.child("dynamics")
     if h == dynamics.child("label").child("which") { return if s.sliced() { "Velocity and pan  ·  Switch between the sliced loop, each note’s strength and its left or right position." } else { "Velocity and pan  ·  Switch between editing each note’s strength and its left or right position." } }
     if within(s, h, dynamics, mut v) { return area(s, h, h == slices_id() || h == dynamics.child("velocity"), if s.shows_slices() { "${SLICES}  ·  The whole loop, cut at the lines. Click a slice to hear it. Drag a line to move it. Shift-click adds one, Control-click removes it." } else if s.pans { "Pan  ·  Drag to place individual notes across the stereo field." } else { "Velocity  ·  Drag to change note strength. Accent the first beat to give the pattern a pulse." }) }

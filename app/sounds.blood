@@ -213,6 +213,42 @@ fn mind_input(mut s: State) needs { device.Sys } {
     s.delay = if s.hearing { device.Sys.hear_delay() } else { -1.0 }
 }
 
+/// Keeps up with which input and output macOS has chosen. That opens neither.
+fn mind_devices(mut s: State) needs { device.Sys } {
+    if device.Sys.devices_moved() == 0 { return }
+    s.in_name = path_from({ mut buf => device.Sys.in_name(mut buf) }) ?? ""
+    s.bluetooth = device.Sys.bluetooth()
+}
+
+/// How many ticks the meter stays red: a second and a half.
+const HOT: u64 = 90
+
+/// Keeps the input's meter up to date. There is something to show only while the input is open anyway.
+fn mind_level(mut s: State) needs { device.Sys } {
+    // Always asked for, so that nothing old is left for the next time.
+    let heard = device.Sys.hear_peak()
+    let now = if s.taping { s.in_peak } else { heard }
+    s.in_peak = 0.0
+    if !s.taping && !s.hearing {
+        s.in_level = 0.0
+        s.in_hot = 0
+        return
+    }
+    s.in_level = std.num.max(now, s.in_level * 0.88)
+    s.in_hot = if now >= 0.999 { HOT } else if s.in_hot > 0 { s.in_hot - 1 } else { 0 }
+}
+
+/// What stands beside the meter, and whether it is a warning.
+pub fn State.input_text(s: State) -> (str, bool) {
+    if s.in_hot > 0 { return ("Too loud. Turn the input down.", true) }
+    if s.in_name.is_empty() { return ("No input found", true) }
+    let name = s.in_name.clone()
+    if name.len() > 30 { name = "${name[0..name.floor_char_boundary(28)]}..." }
+    if s.bluetooth & 1 == 1 { return ("$name: Bluetooth can sound poor and lag", true) }
+    if s.bluetooth & 2 == 2 { return ("$name. Your Bluetooth output plays late.", true) }
+    (name, false)
+}
+
 /// Opens the input for a take. False, with a reason on show, if that can't be done.
 fn open_tape(mut s: State) -> bool needs { device.Sys } {
     if !has_room(mut s) { return false }
@@ -242,6 +278,7 @@ fn listen_in(mut s: State) needs { device.Sys } {
             if s.input == 0 { buf[i * 2 + 1] = buf[i * 2] }
             if s.input == 1 { buf[i * 2] = buf[i * 2 + 1] }
         }
+        for x in buf[0..n * 2] { s.in_peak = std.num.max(s.in_peak, x.abs()) }
         s.captured.append_copy(buf.slice(0, n * 2))
         s.live.add(buf[0..n * 2])
     }

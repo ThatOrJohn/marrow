@@ -123,6 +123,8 @@ Recording audio takes this path:
 
 Hearing the input is separate, in `device/hear_mac.c`, and can't change a take. It opens the input a second time, in chunks of 128 frames, and the output callback mixes it in after the engine's queue, which would add 11 ms. The input and output have clocks of their own, often at different rates, so the callback resamples, and plays up to 0.2% fast or slow to hold its small buffer steady. If that runs dry it fades, then keeps more in hand. `mind_input` in `app/sounds.blood` switches it on and off, and starts it again when the input changes. It is silenced on CoreAudio's own thread when the output becomes a loudspeaker, without waiting for the window.
 
+The Audio page's line about the input opens nothing, so it needs no permission. `mind_devices` asks macOS for the names only when `Sys.devices_moved` says that another input or output was chosen. The meter shows what a take or **Hear input** is getting already, and never opens the input by itself.
+
 Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they never open a microphone.
 
 ## The rack

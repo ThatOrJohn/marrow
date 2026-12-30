@@ -579,6 +579,76 @@ int64_t daw_input_facts(AudioDeviceID dev, uint32_t *channels, double *hz) {
   return (int64_t)(frames * 1e9 / own.mSampleRate);
 }
 
+// Which input is chosen, and what the output is, for the window to show. This opens nothing, so it needs no
+// permission. Asking macOS can take a while just after a device came or went, so that is only done after a change.
+static _Atomic int devices_moved = 1;
+static char pretend_name[256] = "Test input";
+static uint32_t pretend_bluetooth;
+
+static OSStatus devices_changed(AudioObjectID id, UInt32 n, const AudioObjectPropertyAddress *at, void *ctx) {
+  (void)id; (void)n; (void)at; (void)ctx;
+  atomic_store(&devices_moved, 1);
+  return noErr;
+}
+
+static AudioDeviceID default_device(AudioObjectPropertySelector which) {
+  return device_frames(kAudioObjectSystemObject, which, kAudioObjectPropertyScopeGlobal);
+}
+
+// UI thread. 1 if another input or output was chosen since the last time, and the first time.
+int32_t daw_devices_moved(void) {
+  static int watching;
+  if (!in_pretend && !watching) {
+    watching = 1;
+    AudioObjectPropertyAddress at = {kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal,
+                                     kAudioObjectPropertyElementMain};
+    AudioObjectAddPropertyListener(kAudioObjectSystemObject, &at, devices_changed, NULL);
+    at.mSelector = kAudioHardwarePropertyDefaultOutputDevice;
+    AudioObjectAddPropertyListener(kAudioObjectSystemObject, &at, devices_changed, NULL);
+  }
+  return atomic_exchange(&devices_moved, 0);
+}
+
+// UI thread. The name of the default input, as UTF-8. Returns its length, or 0 if there is no input.
+uint64_t daw_in_name(uint8_t *out, size_t room) {
+  if (in_pretend) {
+    size_t n = strlen(pretend_name);
+    if (n > room) return 0;
+    memcpy(out, pretend_name, n);
+    return n;
+  }
+  AudioDeviceID dev = default_device(kAudioHardwarePropertyDefaultInputDevice);
+  AudioObjectPropertyAddress at = {kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+  CFStringRef name = NULL;
+  UInt32 size = sizeof name;
+  if (!dev || AudioObjectGetPropertyData(dev, &at, 0, NULL, &size, &name) || !name) return 0;
+  CFIndex n = 0;
+  CFStringGetBytes(name, CFRangeMake(0, CFStringGetLength(name)), kCFStringEncodingUTF8, '?', false, out, (CFIndex)room, &n);
+  CFRelease(name);
+  return (uint64_t)n;
+}
+
+static uint32_t is_bluetooth(AudioDeviceID dev) {
+  uint32_t by = device_frames(dev, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal);
+  return by == kAudioDeviceTransportTypeBluetooth || by == kAudioDeviceTransportTypeBluetoothLE;
+}
+
+// UI thread. Which defaults are on Bluetooth: 1 = the input, 2 = the output, 3 = both.
+uint32_t daw_bluetooth(void) {
+  if (in_pretend) return pretend_bluetooth;
+  return is_bluetooth(default_device(kAudioHardwarePropertyDefaultInputDevice)) |
+         is_bluetooth(default_device(kAudioHardwarePropertyDefaultOutputDevice)) << 1;
+}
+
+// For tests, after daw_in_pretend: another input was chosen.
+void daw_devices_pretend(const uint8_t *name, size_t n, uint32_t bluetooth) {
+  if (n >= sizeof pretend_name) n = sizeof pretend_name - 1;
+  memcpy(pretend_name, name, n);
+  pretend_name[n] = 0;
+  pretend_bluetooth = bluetooth;
+  atomic_store(&devices_moved, 1);
+}
+
 int32_t daw_mic_status(void); // panel_mac.m
 
 // UI thread, on demand. Do not open a stream or interrupt a take.

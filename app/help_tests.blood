@@ -88,7 +88,7 @@ test "Quick Help keyboard and pointer hits across the workstation" {
         help_input(mut w, mut window, .Key { key: .Char { ch: '2' }, mods: cmd })
         for _ in 0..6u64 { help_input(mut w, mut window, .Key { key: .Down, mods: cmd }) }
         assert window.state.tape()
-        assert check_point(mut w, mut window.state, mid.child("editor").child("tools").child("hear"), "Hear input")
+        assert check_point(mut w, mut window.state, mid.child("editor").child("inputs").child("hear"), "Hear input")
         assert check_point(mut w, mut window.state, root.child("path").child("add"), "Add effect")
         help_input(mut w, mut window, .Key { key: .Char { ch: 't' }, mods: cmd })
         assert check_point(mut w, mut window.state, root.child("pick").child("kinds").child("cancel"), "Close")

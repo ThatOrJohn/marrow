@@ -55,7 +55,7 @@ Between about three quarters and one and a half times the original speed this sh
 
 ## In the window
 
-The row of tools above the clips is full. The selected clip gets a second row, with its name, **Gain**, **Follow tempo**, **Own tempo**, **Half** and **Double**, and the clips get that much less height. Each is one undo step and works from the keyboard, and the clip's spoken text says whether it follows. The names go in `app/names.blood`, with hints in `app/help.blood` and an entry in `FEATURES`.
+What has to do with the input is in a row of its own, `tape_inputs`, so the row above it, `tape_tools`, has room for the selected clip: its name, **Gain**, **Follow tempo**, **Own tempo**, **Half** and **Double**. Each is one undo step and works from the keyboard, and the clip's spoken text says whether it follows. The names go in `app/names.blood`, with hints in `app/help.blood` and an entry in `FEATURES`.
 
 ## Order of work
 
@@ -63,7 +63,7 @@ The row of tools above the clips is full. The selected clip gets a second row, w
 2. **Done.** The format: both fields, version 17 and its conversion, and the two helpers with everything that has to use them. The tests are in `engine/following_tests.blood`.
 3. **Done.** Clips that follow, in the engine: Song, Live, seeking, cutting, tails and exports, with hits ready in time. The tests are in `engine/flowing_tests.blood`.
 4. **Done.** Recording a take's tempo, and guessing a loop's. **Follow tempo** only has to `reshape` the clip into what `Project.following` returns. The tests are in `engine/following_tests.blood` and `app/audio_tests.blood`.
-5. **[Starter]** The second row of tools, the keyboard and VoiceOver. Pattern: **Gain** in `app/tape_view.blood`, and `app/tape_keys.blood`.
+5. **[Starter]** The tools for the selected clip, the keyboard and VoiceOver. Pattern: **Gain** in `app/tape_view.blood`, and `app/tape_keys.blood`.
 6. **[Starter]** Quick Help, the README, which now says that clips don't stretch, and the release notes. Say if a lesson is left for later.
 
 ## Tests
