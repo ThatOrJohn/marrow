@@ -11,6 +11,8 @@ pub const REGIONS: u64 = 512
 /// The most sounds a song carries, and the longest one: ten minutes.
 pub const SOUNDS: u64 = 256
 pub const SOUND_FRAMES: u64 = 28800000
+/// The most rows of takes a track has.
+pub const TAKE_ROWS: u64 = 16
 /// How many frames a cut takes to fade, so that it doesn't click.
 pub const EDGE: u64 = 64
 /// A region's gain is in tenths of a decibel, from 60 dB down to 24 dB up.
@@ -39,18 +41,20 @@ pub struct Region {
     pub tempo: u64 = 0
     /// 1 to follow the song's tempo. It counts for nothing until there is a tempo too: see `Region.follows`.
     pub follow: u64 = 0
+    /// 0 for a clip that is heard, or the row of a take that waits to be chosen, from 1. See `engine/takes.blood`.
+    pub take: u64 = 0
 }
 
 /// One field of a region. Each has its own edit, because a whole region doesn't fit in a command.
 @derive(Copy, Eq, Show)
-pub enum Part { Track, At, Sound, From, Len, Gain, FadeIn, FadeOut, Tempo, Follow }
+pub enum Part { Track, At, Sound, From, Len, Gain, FadeIn, FadeOut, Tempo, Follow, Take }
 
 /// `Len` comes last, so a region being written doesn't play until it is complete. `Part.code` is the place in here.
-pub const PARTS: [Part; 10] = [.Track, .At, .Sound, .From, .Gain, .FadeIn, .FadeOut, .Tempo, .Follow, .Len]
+pub const PARTS: [Part; 11] = [.Track, .At, .Sound, .From, .Gain, .FadeIn, .FadeOut, .Tempo, .Follow, .Take, .Len]
 
 @budget(max_heap_allocs: 0)
 fn Part.code(x: Part) -> u64 {
-    match x { .Track => 0, .At => 1, .Sound => 2, .From => 3, .Gain => 4, .FadeIn => 5, .FadeOut => 6, .Tempo => 7, .Follow => 8, .Len => 9 }
+    match x { .Track => 0, .At => 1, .Sound => 2, .From => 3, .Gain => 4, .FadeIn => 5, .FadeOut => 6, .Tempo => 7, .Follow => 8, .Take => 9, .Len => 10 }
 }
 
 @budget(max_heap_allocs: 0)
@@ -66,6 +70,7 @@ pub fn Region.get(r: Region, part: Part) -> u64 {
         .FadeOut => r.fade_out
         .Tempo => r.tempo
         .Follow => r.follow
+        .Take => r.take
     }
 }
 
@@ -79,6 +84,7 @@ fn Part.top(x: Part) -> u64 {
         .Gain => GAIN_TOP
         .Tempo => OWN_FASTEST
         .Follow => 1
+        .Take => TAKE_ROWS
         _ => SOUND_FRAMES
     }
 }
@@ -100,6 +106,7 @@ fn Region.set(mut r: Region, part: Part, v: u64) {
         .FadeOut => r.fade_out = v
         .Tempo => r.tempo = v
         .Follow => r.follow = v
+        .Take => r.take = v
     }
 }
 
@@ -108,13 +115,17 @@ fn Region.sound_enough(r: Region) -> bool {
     r.len == 0 || r.follow == 0 || r.tempo > 0
 }
 
+/// Whether `r` is a clip that can be heard, and not a take or an unused number.
+@budget(max_heap_allocs: 0)
+pub fn Region.heard(r: Region) -> bool { r.len > 0 && r.take == 0 }
+
 /// Whether `r` stretches with the song. One that was told to, but whose tempo nobody knows yet, plays as it is.
 @budget(max_heap_allocs: 0)
 pub fn Region.follows(r: Region) -> bool { r.follow != 0 && r.tempo != 0 }
 
 /// Whether `r` plays at another tempo than its own somewhere in the song. At its own it plays the sound's exact
 /// samples, so only a clip that this is true of needs its sound's hits.
-pub fn Project.stretches(p: Project, r: Region) -> bool { r.len > 0 && r.follows() && (p.tempo_moves() || own_tempo(p.tempo) != r.tempo) }
+pub fn Project.stretches(p: Project, r: Region) -> bool { r.heard() && r.follows() && (p.tempo_moves() || own_tempo(p.tempo) != r.tempo) }
 
 /// `bpm` as `Region.tempo` has it.
 pub fn own_tempo(bpm: f32) -> u64 { (bpm.to_f64() * OWN.to_f64() + 0.5).to_u64() }
@@ -209,15 +220,15 @@ pub fn Project.cut(p: Project, r: Region, tick: u64) -> (Region, Region) {
     (a, b)
 }
 
-/// The edits that empty `track` between two ticks, trimming and splitting what reaches in. The first
-/// `skip` unused regions are left for the caller.
+/// The edits that empty `track` between two ticks, trimming and splitting what reaches in. Takes stay as they
+/// are. The first `skip` unused regions are left for the caller.
 pub fn Project.clear_stretch(p: Project, track: u64, from: u64, to: u64, skip: u64) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
     let free = p.free_regions(REGIONS)
     let next = skip
     for i in 0..REGIONS {
         let r = p.regions[i]
-        if r.len == 0 || r.track != track { continue }
+        if !r.heard() || r.track != track { continue }
         let end = p.region_end(r)
         if r.at >= to || end <= from.to_f64() { continue }
         let keeps_end = end > to.to_f64()

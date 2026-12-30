@@ -733,7 +733,7 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
                     let empty = if tape { true } else { s.song.notes[at].is_empty() }
                     if tape {
                         for r in s.song.regions {
-                            if r.track == t && r.len > 0 && r.at < start + span && s.song.region_end(r) > start.to_f64() { empty = false; break }
+                            if r.track == t && r.heard() && r.at < start + span && s.song.region_end(r) > start.to_f64() { empty = false; break }
                         }
                     }
                     let heard = active && now == n + 1
@@ -1700,6 +1700,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     v.key(key, ui.Mods { opt: true }, .Stretch(by))
                     v.key(key, ui.Mods { shift: true }, .TrimStart(by))
                 }
+                v.key(.Up, ui.Mods { opt: true }, .StepTake { below: false })
+                v.key(.Down, ui.Mods { opt: true }, .StepTake { below: true })
+                v.key(.Char { ch: 'c' }, cmd, .Copy)
+                v.key(.Char { ch: 'v' }, cmd, .Paste)
             }
             v.key(.Backspace, NONE, .EraseSelected)
             v.key(.Delete, NONE, .EraseSelected)
@@ -1809,6 +1813,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             "Draw, or click to add a point. Shift-drag draws a line, Cmd-drag selects, option-drag copies, Control-drag erases. W records knobs. Arrows show a cursor."
         } else if s.tape() && s.page == .Arrange {
             "Drag a clip to move it by bars, shift-click splits it, option-drag copies, Control-click erases. The Audio page has trims and fades. R records."
+        } else if s.tape() && !s.shown_takes().is_empty() {
+            "Drag across a take to hear it there, or click to hear it from cut to cut. A row's number plays all of it. Control-click deletes a take. Cmd-Z goes back."
         } else if s.tape() {
             "Drag a clip to move it, its ends to trim it, its top corners to fade it. Shift-click splits, option-drag copies, Control-click erases. R records, I imports."
         } else if s.page == .Arrange {

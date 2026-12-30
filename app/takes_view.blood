@@ -1,0 +1,95 @@
+/// Draws the rows of takes under an audio track's clips.
+namespace app
+
+const TAKE_H: f32 = 28.0
+const TAKE_GAP: f32 = 6.0
+/// How wide the numbers are that lie over the left end of the rows.
+const TAKE_NUMBER: f32 = 24.0
+
+/// How much of the page the rows take from the clips.
+fn State.takes_h(s: State) -> f32 {
+    let n = s.shown_takes().len()
+    if n == 0 { 0.0 } else { n.to_f32() * TAKE_H + TAKE_GAP }
+}
+
+fn takes_id() -> ui.Id { ui.key("root").child("middle").child("editor").child("takes") }
+
+/// Every take in `row`: dim, and bright where it is heard.
+priv fn paint_takes(s: State, row: u64, top: f32, mut out: Vec<ui.engine.TriInst>) {
+    let rgb = strip_ink(s.track)
+    let (left, span) = ((s.lane_left * engine.BAR).to_f32(), (s.span * engine.BAR).to_f32())
+    for x in s.song.regions {
+        if x.len == 0 || x.take != row || x.track != s.track { continue }
+        paint_region(LANE_W, s.song, x, s.waves[x.sound], left, span, top, TAKE_H - 2.0, 0x6B7180, false, false, mut out)
+        for (a, b) in s.song.heard_parts(x) {
+            let piece = s.song.cut(x, b).0
+            if a > x.at { piece = s.song.cut(piece, a).1 }
+            paint_region(LANE_W, s.song, piece, s.waves[x.sound], left, span, top, TAKE_H - 2.0, rgb, true, false, mut out)
+        }
+    }
+}
+
+fn takes_panel(mut v: ui.View<Msg>, s: State) {
+    let rows = s.shown_takes()
+    if rows.is_empty() { return }
+    let h = rows.len().to_f32() * TAKE_H
+    let grab = (LANE_GRAB * (s.span * engine.BAR).to_f32() / LANE_W).to_u64()
+    let more = s.take_rows().len() > rows.len()
+    v.spacer("above", .Fixed(1.0), .Fixed(TAKE_GAP))
+    v.stack("takes", ui.Box { w: .Fixed(LANE_W), h: .Fixed(h) }) { mut v =>
+        v.stack("rows", ui.Box { w: .Fixed(LANE_W), h: .Fixed(h) }) { mut v =>
+            let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(2048)
+            lane_lines(s, h, mut shapes)
+            for i in 0..rows.len() {
+                let top = i.to_f32() * TAKE_H
+                paint_takes(s, rows[i], top + 1.0, mut shapes)
+                if s.held_phrase() is .Some((row, a, b)) {
+                    if row == rows[i] {
+                        let x = lane_x(s, a.to_f32())
+                        let w = lane_x(s, b.to_f32()) - x
+                        slab_in(mut shapes, LANE_W, x, top, w, TAKE_H, ui.Color.from_rgb(TEXT, 0.09))
+                        slab_in(mut shapes, LANE_W, x, top, 2.0, TAKE_H, ink(TEXT))
+                        slab_in(mut shapes, LANE_W, x + w - 2.0, top, 2.0, TAKE_H, ink(TEXT))
+                    }
+                }
+                slab_in(mut shapes, LANE_W, 0.0, top + TAKE_H - 1.0, LANE_W, 1.0, ink(LINE))
+            }
+            v.tris(shapes)
+            v.canvas("head", ui.Size { w: LANE_W, h }) { mut c, _ =>
+                let spot = s.control_spot(engine.param(s.track, 0, 0))
+                let x = lane_x(s, spot)
+                if s.playing && spot >= 0.0 && x >= 0.0 && x <= LANE_W {
+                    c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
+                }
+            }
+        }
+        v.describe(0, "Takes. ${if rows.len() == 1 { "1 row" } else { "${rows.len()} rows" }} on show")
+        v.on_input { move e =>
+            let tick = lane_tick(s, e.x / e.rect.w)
+            let i = std.num.min((std.num.max(e.y, 0.0) / TAKE_H).to_u64(), rows.len() - 1)
+            match e.kind {
+                .Down { button, .. } => if button == .Left || button == .Right { .Send(.TakeDown { row: rows[i], tick, how: how(e.mods, button) }) } else { .Pass }
+                // The drag keeps to the row it started in.
+                .Move => if s.gesture is .Phrase { .. } { .Send(.TakeMove { tick, grab }) } else { .Pass }
+                .Up { .. } | .Cancel => .Send(.Release)
+                .Wheel { dx, dy, .. } => .Send(if more && dy.abs() >= dx.abs() { .ScrollTakes(dy / TAKE_H) } else { .ScrollLane((if dx.abs() > dy.abs() { dx } else { dy }) / LANE_W) })
+                _ => .Pass
+            }
+        }
+        v.col("numbers", ui.Box { w: .Fixed(TAKE_NUMBER) }) { mut v =>
+            for row in rows {
+                v.row("row$row", ui.Box { w: .Fixed(TAKE_NUMBER), h: .Fixed(TAKE_H) }) { mut v =>
+                    dot(mut v, s, "all", "$row", TAKE_NUMBER - 4.0, .None, .HearTake(row))
+                    v.describe(0, "Hear all of take $row")
+                }
+            }
+        }
+    }
+    if more {
+        let all = s.take_rows()
+        let first: u64 = 0
+        while all[first] != rows[0] { first += 1 }
+        v.spacer("below", .Fixed(1.0), .Fixed(4.0))
+        v.text("more", "Rows ${first + 1} to ${first + rows.len()} of ${all.len()}. Scroll over them to see the rest.", v.style(words(12.0, ui.FACE_MEDIUM, DIM)))
+    }
+}

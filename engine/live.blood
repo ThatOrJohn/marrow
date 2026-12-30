@@ -47,7 +47,7 @@ priv fn copied_lane(lane: [Point], base: f32, order: [u64], bars: u64) -> Vec<Po
     out
 }
 
-/// Reuse the slots vacated by this pass, leaving other regions in place.
+/// Reuse the slots vacated by this pass, leaving other regions in place. Takes aren't performed, so they stay too.
 priv fn print_audio(p: Project, clock: Project, order: [u64], changed: [bool], bars: u64, mut edits: Vec<Cmd>) -> bool {
     let free: Vec<u64> = []
     let pieces: Vec<Region> = []
@@ -55,6 +55,7 @@ priv fn print_audio(p: Project, clock: Project, order: [u64], changed: [bool], b
     for i in 0..REGIONS {
         let r = p.regions[i]
         if r.len == 0 { free.push(i); continue }
+        if r.take > 0 { continue }
         if !changed[r.track] || r.at >= end || p.device(r.track, 1) != AUDIO { continue }
         if end < SONG_TICKS && p.region_end(r) > end.to_f64() {
             let tail = p.cut(r, end).1
@@ -67,7 +68,7 @@ priv fn print_audio(p: Project, clock: Project, order: [u64], changed: [bool], b
         for (dest, from, len) in runs(order[t * BARS..(t + 1) * BARS], bars) {
             if from == SONG_TICKS { continue }
             for r in p.regions {
-                if r.track != t || r.len == 0 || r.at >= from + len || p.region_end(r) <= from.to_f64() { continue }
+                if r.track != t || !r.heard() || r.at >= from + len || p.region_end(r) <= from.to_f64() { continue }
                 let piece = if r.at < from { p.cut(r, from).1 } else { r }
                 // Enter at the original frame offset. The scene tempo decides how
                 // many frames fit before this row's next jump.

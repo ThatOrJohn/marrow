@@ -99,7 +99,7 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
 }
 
 /// Runs the window until it closes or `s.leaving`. Returns the exit status.
-priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: engine.Lanes, exporter: Exporter) -> u8 needs { ui.WindowHost, device.Sys, std.sys.Fs } {
+priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: engine.Lanes, exporter: Exporter, scout: Scout) -> u8 needs { ui.WindowHost, device.Sys, std.sys.Fs } {
     let opened = r.is_open(ui.app.MAIN)
     let announced = ""
     let said: u64 = 0
@@ -124,6 +124,7 @@ priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: 
             }
             update(mut s, m, mut c)
             hand_over(mut s, lanes)
+            mind_hits(mut s, scout)
             mind_export(mut s, exporter)
             mind_notice(mut s, false)
         },
@@ -133,15 +134,16 @@ priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: 
         sync_focus(mut r, mut s)
         if said != s.said {
             said = s.said
-            // The grid says it by itself while it has the focus. A notice says more, and comes next.
-            if !speaks(s.focused) && s.spoken.len() > 0 && s.notice.is_empty() { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.a11y_announce(s.spoken, true) } }
+            // The grid says it by itself while it has the focus. A notice that says more comes next.
+            if !speaks(s.focused) && s.spoken.len() > 0 && (s.notice.is_empty() || s.notice == s.spoken) { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.a11y_announce(s.spoken, true) } }
         }
         if announced != s.notice || selected != s.track {
             let changed = selected != s.track
             selected = s.track
             announced = s.notice.clone()
             let text = if announced.len() > 0 { announced.clone() } else if changed && !s.steering { "Selected ${strip_name(s.song, selected)}" } else { "" }
-            if text.len() > 0 && !s.songs {
+            // What `tell` shows has been said already.
+            if text.len() > 0 && text != s.spoken && !s.songs {
                 let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.a11y_announce(text, true) }
             }
         }
@@ -192,21 +194,27 @@ pub fn run_songs(move first: Next, welcome: bool) -> u8 needs { std.sys.Host, de
         let lanes = engine.Lanes.new(song)
         hand_over(mut state, lanes)
         let exporter = Exporter.new()
+        let scout = Scout.new()
         let code = scope {
             let audio_thread = fork { run_engine(song, lanes) }
             let export_thread = fork { run_exporter(exporter, lanes) }
+            let scout_thread = fork { run_scout(scout, lanes) }
+            mind_hits(mut state, scout)
             if device.Sys.midi_start() != 0 { state.status = "MIDI input isn't available" }
-            let code = run_window(mut r, mut state, lanes, exporter)
+            let code = run_window(mut r, mut state, lanes, exporter, scout)
             device.Sys.in_stop()
             device.Sys.hear_stop()
             device.Sys.stop()
             exporter.finish()
+            scout.finish()
             std.tasks.Task.join_ok(move audio_thread)
             std.tasks.Task.join_ok(move export_thread)
+            std.tasks.Task.join_ok(move scout_thread)
             code
         }
         let _ = path_from({ mut buf => device.Sys.au_action(35, mut buf) })
         exporter.close()
+        scout.close()
         lanes.close()
         if !state.leaving { return code }
         let .Some(to) = state.next else { return code }

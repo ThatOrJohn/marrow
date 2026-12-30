@@ -17,6 +17,7 @@ window <──recorded notes and knob moves── engine thread
 window ──sounds, new devices──> engine thread
 window <──old devices── engine thread
 window <──orders, outcomes──> export thread <──tracks──> three helper threads
+window <──sounds to look at, done──> scout thread
 audio input ──ring──> window
 audio input ──ring──> CoreAudio callback
 ```
@@ -25,6 +26,7 @@ audio input ──ring──> CoreAudio callback
 - **Engine thread:** applies commands between blocks of 64 frames, decides which notes start when, shares out the tracks, and mixes.
 - **Helpers:** render tracks. While a block renders, tracks share nothing, so the result is the same samples whichever thread renders what.
 - **Export thread:** renders WAV files, with an engine and helpers of its own. See "Exporting".
+- **Scout thread:** finds the hits in recordings. See "Clips that follow the tempo".
 - **CoreMIDI:** calls us on its own thread, which only queues notes, the pedal and all-notes-off, and keeps the latest position of every other controller. The engine thread reads them itself, so the window can't delay a note. Changes to what is plugged in are only reported while the main thread runs its run loop, so `midi_start` belongs there.
 - **CoreAudio callback:** copies finished audio, and mixes in the input when the player asked to hear it. It is C only.
 
@@ -116,16 +118,34 @@ Tests can't say whether the cuts are musical. After changing how hits are found,
 
 Recording audio takes this path:
 
-1. `State` opens the input, then sends `Record`. The engine counts in a bar, or waits for the next bar if the song is playing.
+1. `State` opens the input, then sends `Record`. The engine counts in a bar, or waits for the next bar if the song is playing. With a section chosen, it starts at the section's first bar instead.
 2. On the first frame of the take, `Engine.mark` gives its place in the block. The driver passes that to `Sys.mark` before writing the block, and `device_mac.c` works out when that frame will be heard. `Began` tells the window which bar it was.
 3. The window drains the input every tick. `Sys.in_lead` says how many frames came in before the marked one was heard, so the take lines up with what the player heard, not with when the engine rendered it.
-4. When the engine sends back `Record` off, the window writes the WAV file and adds the region, as one undo step. The count-in stays in the file, before `from`, so trimming the start outwards can bring back an early breath. The clip follows the tempo it was played at, unless that changed during the take.
+4. When the engine sends back `Record` off, the window writes the WAV file and adds the region, or [several takes](#takes), as one undo step. The count-in stays in the file, before `from`, so trimming the start outwards can bring back an early breath. The clip follows the tempo it was played at, unless that changed during the take.
 
 Hearing the input is separate, in `device/hear_mac.c`, and can't change a take. It opens the input a second time, in chunks of 128 frames, and the output callback mixes it in after the engine's queue, which would add 11 ms. The input and output have clocks of their own, often at different rates, so the callback resamples, and plays up to 0.2% fast or slow to hold its small buffer steady. If that runs dry it fades, then keeps more in hand. `mind_input` in `app/sounds.blood` switches it on and off, and starts it again when the input changes. It is silenced on CoreAudio's own thread when the output becomes a loudspeaker, without waiting for the window.
 
 The Audio page's line about the input opens nothing, so it needs no permission. `mind_devices` asks macOS for the names only when `Sys.devices_moved` says that another input or output was chosen. The meter shows what a take or **Hear input** is getting already, and never opens the input by itself.
 
 Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they never open a microphone.
+
+## Takes
+
+A take is a `Region` that can't be heard. `Region.take` is 0 for a clip, or the row that the take waits in, from 1 to `TAKE_ROWS`. Rows belong to a track. One can hold takes of different parts of the song, but they never overlap.
+
+Choosing a phrase copies that stretch of the take into a clip, in place of what was heard there. The copy plays the same file, and the take isn't touched, so undo, saving, moving sections and copying tracks need no cases of their own. **Anything that means "what is heard" must skip takes**, which `Region.heard` tells: playback, modulators, Duck, the song's length, `clear_stretch`, Live capture, and choosing clips in the window.
+
+Nothing stores which take a phrase came from. `Project.take_of` and `heard_parts` compare them instead: they match if both have the same place in the same sound at the same tick. A phrase moved by hand no longer matches, which is true.
+
+**Choosing.** `Project.pick` in `engine/takes.blood` returns the edits, or `.None` if the song has no room for the clips. It changes only what the take covers, so a short pass can't leave a hole. A neighbor that is the same take, carrying on with the same gain, becomes one clip with it, or choosing back and forth would use up clips. `try_take`, for the keyboard, keeps the cuts instead. Otherwise the phrase would grow, and the next key would change more than was meant.
+
+**Joins** have only the fade of 64 frames, about 1.3 ms, that every cut has. If held notes turn out to jump, let both clips overlap by some 10 ms and fade across.
+
+**Recording several passes** makes one file, and each take starts further into it. Nothing opens or closes between passes, so none can lose its first note. The engine sends `Pass` at each jump back, with the frames since the recording's first one. Working that out from the tempo would be wrong if it changed on the way. `next_round` and `finish_tape` in `app/sounds.blood` turn those into takes, each with the tempo of its own pass, and `Project.record` places them. `Project.pass_limit` says before each pass whether there is room for it. The device delay is worked out once per recording. If the input and output are different devices, their clocks can drift apart a little in a long one.
+
+What a recording covers is kept as a take too, unless a take already has the same audio there. Over empty bars, a single pass is an ordinary clip.
+
+The window's side is in `app/takes.blood` and `app/takes_view.blood`, and the keys for clips in `app/tape_keys.blood`. Tests can't say whether a join sounds natural. After changing how they are made, record three passes, combine them and listen.
 
 ## Clips that follow the tempo
 
@@ -147,7 +167,9 @@ Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they
 
 **Streams.** A `Stream` in `engine/streams.blood` is one place in one sound, being stretched. It belongs to no clip: `Lane.join` gives every clip at that place the same one, so a cut can't be heard, and an edit fades from the old gain to the new one. Each track has sixteen, made up front: eight for clips that sound, and eight for ones that are fading out. With more clips, the lowest clip numbers win, so the result never depends on timing.
 
-**Hits have to be there before the engine stretches a sound**, or two bounces could differ. They are worked out from the sound and not saved. `Lanes.listen` finds them for the clips that `Project.stretches` names, which leaves out a clip that plays at its own tempo, so that new takes don't hold up the window. A bounce calls it first. In the window, `hand_over` does, and `flush` holds back clip and tempo edits until it has. This runs on the window's thread and takes up to about half a second for each sound.
+**Hits have to be there before the engine stretches a sound**, or two bounces could differ. They are worked out from the sound and not saved. `Lanes.listen` finds them for the clips that `Project.stretches` names, which leaves out a clip that plays at its own tempo. A bounce calls it first.
+
+In the window, a thread of its own does it, in `app/scout.blood`, because a minute of sound takes about half a second. `mind_hits` runs after `hand_over` and gives it one sound at a time: first those that are stretched now, then those of every other clip or take that follows the tempo, so the hits are nearly always there before the tempo changes. Until they are, `flush` holds back clip and tempo edits, and everything after those, because their order matters. It also holds back starting to play, since a song can open with stretched clips. Stopping goes ahead of waiting edits. After a third of a second, a notice says that the audio is being prepared.
 
 **Its own tempo** comes from one of these:
 

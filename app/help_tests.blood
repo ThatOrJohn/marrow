@@ -645,6 +645,9 @@ test "Tab finds help on every control of an audio track" {
     let s = with_clip(.Notes)
     for c in s.song.reshape(0, s.song.following(s.song.regions[0], 96000)) { s.song.apply(c) }
     assert walk("A clip that follows", mut s) == ""
+    for row in 1..=8u64 { for c in s.song.reshape(row, engine.Region { track: 6, at: 0, len: 48000, take: row }) { s.song.apply(c) } }
+    s.takes = true
+    assert walk("Takes", mut s) == ""
 }
 
 test "Tab finds help on every control of a sampler, whole and sliced" {
@@ -747,10 +750,15 @@ test "The pointer finds help on bars, notes, clips, points and slices" {
         let tape = with_clip(.Notes)
         assert pointed(mut tape, tape_grid_id()).contains("Drag a clip")
         assert pointed(mut tape, ed.child("tools").child("gain")).contains("/   Clip gain")
+        assert pointed(mut tape, ed.child("inputs").child("fade_in")).contains("/   Fade in")
+        assert pointed(mut tape, ed.child("inputs").child("fade_out")).contains("/   Fade out")
         for c in tape.song.reshape(0, tape.song.following(tape.song.regions[0], 96000)) { tape.song.apply(c) }
         for (key, name) in [("follow", FOLLOW_TEMPO), ("own", OWN_TEMPO), ("half", HALF), ("double", DOUBLE)] {
             assert pointed(mut tape, ed.child("tools").child(key)).contains("/   $name ")
         }
+        for c in tape.song.reshape(1, engine.Region { track: 6, at: 0, len: 48000, take: 1 }) { tape.song.apply(c) }
+        tape.takes = true
+        assert pointed(mut tape, takes_id()).contains("Drag across a phrase")
         let loop_song = with_loop()
         send_all(mut loop_song, [.Slice])
         loop_song.notice = ""

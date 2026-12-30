@@ -56,6 +56,8 @@ test "the arrow keys choose, move and trim audio clips, and say so" {
             let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
             assert s.spoken == says
             assert s.clip == clip && s.song.regions[0] == left
+            // A key that changes nothing says so on screen too.
+            assert s.notice == (if says.starts_with("No ") { says } else { "" })
             assert w.focused() == tape_grid_id() && w.a11y.speak(tape_grid_id()).contains(says)
             // One that is off the side scrolls into view.
             let at = s.song.regions[clip ?? 0].at / engine.BAR
@@ -142,6 +144,131 @@ test "the selected clip's tools work from the keyboard, and say what they are se
         w.input_with(mut s, .Focus { id: tools.child("gain") }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         w.input_with(mut s, .Key { key: .Space }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
         assert s.playing && s.song.regions[0] == was
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the line to cut at starts where the song is, stays inside the clip, and Escape puts only it away" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_clips()
+        let was = s.song.clone()
+        s.clip = .Some(0)
+        // Playing, a little after the second beat of bar 5.
+        s.playing = true
+        s.tel[engine.TEL_SPOT] = (4 * engine.BAR + engine.BEAT + 50).to_f32()
+        send_all(mut s, [.CutClip])
+        assert s.cut_line() == .Some(4 * engine.BAR + engine.BEAT)
+        send_all(mut s, [.Nudge { dt: -1, dr: 0 }])
+        assert s.spoken == "The start of the clip" && s.cut_line() == .Some(4 * engine.BAR + engine.BEAT)
+        send_all(mut s, [.Nudge { dt: 1, dr: 0 }, .Nudge { dt: 1, dr: 0 }, .Nudge { dt: 1, dr: 0 }])
+        assert s.spoken == "The end of the clip" && s.notice == s.spoken && s.cut_line() == .Some(4 * engine.BAR + 3 * engine.BEAT)
+        send_all(mut s, [.Escape])
+        assert s.cut_line() is .None && s.picked_region() == .Some(0) && s.song.regions == was.regions
+        // Another clip, or another page, leaves the line behind.
+        send_all(mut s, [.CutClip, .Nudge { dt: 0, dr: -1 }])
+        assert s.cut_line() is .None && s.picked_region() == .Some(2)
+        s.clip = .Some(0)
+        send_all(mut s, [.CutClip, .Show(.Arrange), .Show(.Notes)])
+        assert s.cut_line() is .None
+        // Without room for another clip nothing changes, and it says why.
+        send_all(mut s, [.CutClip])
+        for r in 3..engine.REGIONS { s.song.apply(.Region { r, part: .Len, v: 100 }) }
+        let full = s.song.clone()
+        send_all(mut s, [.CutClip])
+        assert s.song.regions == full.regions
+        assert s.notice == "This song can't hold any more clips"
+        assert s.warned
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a copied clip is pasted after itself on the beat, again after that, and in the same place on another track" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_clips()
+        for c in s.song.add_track(2, engine.AUDIO) { s.song.apply(c) }
+        s.song.apply(.Region { r: 1, part: .Len, v: 60000 })
+        s.song.apply(.Region { r: 1, part: .FadeOut, v: 4800 })
+        s.clip = .Some(1)
+        let was = s.song.regions[1]
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let cmd = ui.Mods { cmd: true }
+        let keys: Vec<u32> = ['c', 'v', 'v']
+        for ch in keys {
+            w.input_with(mut s, .Key { key: .Char { ch }, mods: cmd }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        }
+        // Two and a half beats long, so each copy is three beats on.
+        assert s.song.regions[3] == engine.Region { at: was.at + 3 * engine.BEAT, ..was }
+        assert s.song.regions[4] == engine.Region { at: was.at + 6 * engine.BEAT, ..was }
+        assert s.picked_region() == .Some(4) && s.spoken == "Pasted at bar 3, beat 3"
+        send_all(mut s, [.Track(2), .Paste])
+        assert s.song.regions[5] == engine.Region { track: 2, at: was.at + 6 * engine.BEAT, ..was }
+        send_all(mut s, [.Undo, .Undo, .Undo])
+        assert s.song.free_regions(1) == [3] && !s.can_undo()
+        // Past the last bar there is no room.
+        s.track = 1
+        s.song.apply(.Region { r: 0, part: .At, v: (engine.BARS - 1) * engine.BAR })
+        s.clip = .Some(0)
+        send_all(mut s, [.Copy, .Paste])
+        assert s.warned && s.song.free_regions(1) == [3]
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "fades change from the keyboard and by dragging, up to each other, and one press is one step back" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_clips()
+        s.clip = .Some(0)
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let inputs = ui.key("root").child("middle").child("editor").child("inputs")
+        let opt = ui.Mods { opt: true }
+        let steps: Vec<(str, ui.KeyIn, ui.Mods, str, (u64, u64))> = [
+            ("fade_in", .Up, NONE, "Fade in, 0.05 seconds", (2400, 0))
+            ("fade_in", .Right, opt, "Fade in, 0.06 seconds", (2880, 0))
+            // From between two steps, to the nearest one that way.
+            ("fade_in", .Down, NONE, "Fade in, 0.05 seconds", (2400, 0))
+            ("fade_out", .Up, NONE, "Fade out, 0.05 seconds", (2400, 2400))
+            ("fade_out", .Left, opt, "Fade out, 0.04 seconds", (2400, 1920))
+        ]
+        for (at, key, mods, says, fades) in steps {
+            let id = inputs.child(at)
+            w.input_with(mut s, .Focus { id }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            w.input_with(mut s, .Key { key, mods }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert w.a11y.speak(id).contains(says)
+            assert (s.song.regions[0].fade_in, s.song.regions[0].fade_out) == fades
+        }
+        for _ in 0..steps.len() { send_all(mut s, [.Undo]) }
+        assert s.song.regions[0].fade_in == 0 && s.song.regions[0].fade_out == 0 && !s.can_undo()
+        send_all(mut s, [.StepFade { out: false, by: -1, fine: false }])
+        assert s.spoken == "No fade" && s.notice == s.spoken && !s.can_undo()
+        // A drag as far as it goes stops where the other fade starts, and undoes as one step.
+        s.song.apply(.Region { r: 0, part: .FadeIn, v: 48000 })
+        send_all(mut s, [.FadeDown { out: true }, .DragTo(20.0), .DragTo(500.0), .Release])
+        assert s.song.regions[0].fade_out == 48000 && s.song.valid() && s.gesture is .None
+        send_all(mut s, [.StepFade { out: true, by: 1, fine: false }])
+        assert s.spoken == "As long as it can be"
+        send_all(mut s, [.Undo])
+        assert s.song.regions[0].fade_out == 0
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "with one clip, already selected, Up and Down say on screen why nothing changes" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_clips()
+        for r in 1..3u64 { s.song.apply(.Region { r, part: .Len, v: 0 }) }
+        s.clip = .Some(0)
+        for dr in [-1i64, 1] {
+            send_all(mut s, [.Nudge { dt: 0, dr }])
+            assert s.picked_region() == .Some(0) && s.notice.contains("only clip") && !s.warned
+        }
         while device.Sys.cmd_pop() != 0 {}
     }
 }

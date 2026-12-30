@@ -111,7 +111,7 @@ priv fn Line.at(l: Line, frame: f64) -> f64 {
 @budget(max_heap_allocs: 0)
 priv fn Line.pace(l: Line, frame: f64) -> f64 { if frame - l.from < l.corner { l.first } else { l.then } }
 
-/// A sound, and where its hits are, once `Lanes.listen` has been there.
+/// A sound, and where its hits are, once `Lanes.hear` has been there.
 struct Sound { samples: Vec<f32>, hits: Vec<u64>, heard: bool = false }
 
 /// The lanes, one per strip, and the sounds they play. Each sits behind its own lock, which is only ever contended if two
@@ -192,15 +192,19 @@ pub fn Lanes.put(x: Lanes, i: u64, move samples: Vec<f32>) {
 /// engine gets such a clip, or a tempo that makes one of it. Not for the engine's thread: a minute of sound takes a good part of a second.
 pub fn Lanes.listen(x: Lanes, p: Project) {
     for r in p.regions {
-        if !p.stretches(r) { continue }
-        let heard = x.sounds[r.sound].with { mut s => s.heard }
-        if heard { continue }
-        // From a copy, because the engine may be playing the sound.
-        let hits = stretch_hits(x.copy_sound(r.sound))
-        x.sounds[r.sound].with { mut s =>
-            std.mem.swap(mut s.hits, mut hits)
-            s.heard = true
-        }
+        if p.stretches(r) { x.hear(r.sound) }
+    }
+}
+
+/// Finds the hits in sound `i`, unless they are known. Safe from any thread but the engine's.
+pub fn Lanes.hear(x: Lanes, i: u64) {
+    let heard = x.sounds[i].with { mut s => s.heard }
+    if heard { return }
+    // From a copy, because the engine may be playing the sound.
+    let hits = stretch_hits(x.copy_sound(i))
+    x.sounds[i].with { mut s =>
+        std.mem.swap(mut s.hits, mut hits)
+        s.heard = true
     }
 }
 
@@ -348,6 +352,8 @@ pub struct Engine {
     /// Audio is being recorded, past the count-in. Its first frame in this block, or -1.
     pub taping: bool = false
     pub mark: i64 = -1
+    /// The frame that recording began on, counted as `now` is.
+    priv tape_from: i64 = 0
     /// The track being recorded, or `MASTER` for none.
     pub rec: u64 = 32
     priv quantize: u64 = 0
@@ -487,6 +493,8 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             if !e.playing { e.spot = e.next_spot() }
         }
         .Cycle { start, end } => if start <= end && end <= BARS {
+            // The passes of a recording are all of the same bars.
+            if e.on_tape() && (start != e.cycle_start || end != e.cycle_end) { e.end_take() }
             e.cycle_start = start
             e.cycle_end = end
         }
@@ -526,6 +534,10 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
                     e.follow = tape
                     if tape { e.live_span = 0 }
                     e.rewind(BAR)
+                    if tape && e.cycling() {
+                        e.next_bar = e.cycle_start
+                        e.spot = e.next_spot()
+                    }
                     e.playing = true
                 }
                 e.rec = t
@@ -555,7 +567,8 @@ pub fn Engine.apply(mut e: Engine, lanes: Lanes, c: Cmd) {
             // What was sounding fades out as the new version fades in.
             e.cut_region(r, e.now)
             e.project.apply(c)
-            if part == .At { e.locate(r) } else if part == .Tempo || part == .Follow { e.anchor(r) }
+            // An unused number has no place, so one that comes back into use needs it worked out.
+            if part == .At || (part == .Len && e.begun[r] == NEVER) { e.locate(r) } else if part == .Tempo || part == .Follow { e.anchor(r) }
             e.entered[r] = e.now
         }
         _ => e.project.apply(c)
@@ -579,10 +592,14 @@ priv fn Engine.clear_out(mut e: Engine, t: u64) {
 @budget(max_heap_allocs: 0)
 priv fn Engine.on_tape(e: Engine) -> bool { e.rec < TRACKS && e.project.device(e.rec, 1) == AUDIO }
 
+/// Whether a section repeats while the timeline plays.
+@budget(max_heap_allocs: 0)
+priv fn Engine.cycling(e: Engine) -> bool { e.cycle_end > e.cycle_start }
+
 /// Whether region `r` can be heard. What a recording is about to replace can't.
 @budget(max_heap_allocs: 0)
 priv fn Engine.plays(e: Engine, r: Region) -> bool {
-    r.len > 0 && e.project.device(r.track, 1) == AUDIO && !(e.taping && r.track == e.rec)
+    r.heard() && e.project.device(r.track, 1) == AUDIO && !(e.taping && r.track == e.rec)
 }
 
 /// Fades out region `i` from `frame` if it is sounding.
@@ -1063,18 +1080,23 @@ priv fn Engine.start_bar(mut e: Engine, at: u64) {
     }
     let tape = e.on_tape()
     if tape && e.taping && jumped {
-        // The song ran out, or the cue moved.
-        e.end_take()
-    } else if tape && !e.taping && e.follow {
+        if e.cycling() && e.bar == e.cycle_start && e.was_spot == ((e.cycle_end - 1) * BAR).to_f64() {
+            e.hand_over(.Pass((e.bar_frame - e.tape_from).to_u64()))
+        } else {
+            // The song ran out, or the cue moved.
+            e.end_take()
+        }
+    } else if tape && !e.taping && e.follow && (!e.cycling() || e.bar == e.cycle_start) {
         for i in 0..REGIONS { if e.project.regions[i].track == e.rec { e.cut_region(i, e.bar_frame) } }
         e.taping = true
         e.mark = at.to_i64()
+        e.tape_from = e.bar_frame
         e.hand_over(.Began(e.bar))
     }
     // A recording carries on past what the song has so far.
     let end = if tape { BARS } else { std.num.max(e.project.length(), 1) }
     e.next_bar = if e.bar + 1 >= (if e.follow { end } else { BARS }) { 0 } else { e.bar + 1 }
-    if e.follow && !tape && e.cycle_end > e.cycle_start {
+    if e.follow && e.cycling() {
         e.next_bar = if e.bar + 1 >= e.cycle_end { e.cycle_start } else { e.bar + 1 }
     }
     for t in 0..TRACKS {

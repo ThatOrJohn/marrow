@@ -1,0 +1,322 @@
+/// Takes: that nothing hears them until they are chosen, and that choosing never harms one.
+namespace engine
+
+/// Bars at 120 BPM.
+const PASS_BAR: u64 = 96000
+
+/// One audio track and three sounds to use.
+priv fn studio() -> Project {
+    let p = Project.empty()
+    for c in p.add_track(1, AUDIO) { p.apply(c) }
+    p.sounds = ["a.wav", "b.wav", "c.wav"]
+    p
+}
+
+/// Three takes of bars 2 to 5, each with its own sound and a count-in before it. The last is heard.
+priv fn three(follow: u64) -> Project {
+    let p = studio()
+    for i in 0..3u64 { put(mut p, i, pass_of(i, follow)) }
+    put(mut p, 3, Region { take: 0, ..pass_of(2, follow) })
+    p
+}
+
+priv fn pass_of(i: u64, follow: u64) -> Region {
+    Region { track: 1, at: BAR, sound: i, from: 1000 * (i + 1), len: 4 * PASS_BAR, tempo: 120 * OWN, follow, take: i + 1 }
+}
+
+/// Sounds that differ everywhere.
+priv fn passes() -> Vec<Vec<f32>> {
+    let all = hiss(3 * (4 * PASS_BAR + 4000))
+    let each = (4 * PASS_BAR + 4000) * 2
+    [all.slice(0, each), all.slice(each, 2 * each), all.slice(2 * each, 3 * each)]
+}
+
+/// What is heard, in order.
+priv fn on_top(p: Project) -> Vec<Region> {
+    let out: Vec<Region> = []
+    for r in p.regions {
+        if !r.heard() { continue }
+        let j = out.len()
+        while j > 0 && out[j - 1].at > r.at { j -= 1 }
+        let _ = try out.insert(j, r)
+    }
+    out
+}
+
+/// Makes the edits. Returns what takes them back.
+priv fn make_all(mut p: Project, edits: Vec<Cmd>) -> Vec<Cmd> {
+    let back: Vec<Cmd> = []
+    for c in edits {
+        if p.inverse(c) is .Some(b) { back.push(b) }
+        p.apply(c)
+    }
+    back.reverse()
+    back
+}
+
+priv fn choose(mut p: Project, row: u64, from: u64, to: u64) -> Vec<Cmd> {
+    let .Some(edits) = p.pick(1, row, from, to) else { assert false; return [] }
+    make_all(mut p, edits)
+}
+
+test "takes can't be heard, and a song is no longer for them" {
+    let p = studio()
+    put(mut p, 0, Region { track: 1, at: BEAT, from: 100, len: PASS_BAR, tempo: 100 * OWN, follow: 1 })
+    let q = p.clone()
+    for i in 0..3u64 { put(mut q, i + 5, Region { at: i * BAR, ..pass_of(i, 1) }) }
+    assert q.valid() && p.length() == q.length()
+    assert bounce_with(p, passes()).samples == bounce_with(q, passes()).samples
+    for i in 0..3u64 { assert !q.stretches(q.regions[i + 5]) }
+    // Emptying the track leaves them.
+    for c in q.clear_stretch(1, 0, SONG_TICKS, 0) { q.apply(c) }
+    assert on_top(q).is_empty()
+    for i in 0..3u64 { assert q.regions[i + 5] == Region { at: i * BAR, ..pass_of(i, 1) } }
+}
+
+test "a phrase is heard from the take that was chosen, on the same beats" {
+    for follow in [0u64, 1] {
+        let p = three(follow)
+        let was = p.clone()
+        let back = choose(mut p, 1, 2 * BAR, 3 * BAR)
+        let got = on_top(p)
+        assert p.valid() && got.len() == 3
+        assert got[0] == Region { take: 0, len: PASS_BAR, ..pass_of(2, follow) }
+        assert got[1] == Region { take: 0, at: 2 * BAR, from: 1000 + PASS_BAR, len: PASS_BAR, ..pass_of(0, follow) }
+        assert got[2] == Region { take: 0, at: 3 * BAR, from: 3000 + 2 * PASS_BAR, len: 2 * PASS_BAR, ..pass_of(2, follow) }
+        for c in back { p.apply(c) }
+        assert p == was
+    }
+}
+
+test "the same phrase chosen back makes one clip again" {
+    // Tempos and places where nothing falls on a whole frame.
+    for tempo in [120.0f32, 97.3, 133.7] {
+        for follow in [0u64, 1] {
+            let p = three(follow)
+            p.apply(.Tempo(tempo))
+            let was = on_top(p)
+            for (a, b) in [(BAR + 777, 2 * BAR + 1234), (BAR, 2 * BAR + 1), (3 * BAR + 11, 9 * BAR)] {
+                choose(mut p, 1, a, b)
+                choose(mut p, 2, a + 100, b - 1)
+                choose(mut p, 3, a, b)
+                assert on_top(p) == was
+            }
+        }
+    }
+}
+
+test "after any choices, every take is as it was, nothing overlaps, and undoing them gives the song back" {
+    let p = three(1)
+    for (at, x) in [(0u64, 150u64), (3 * BAR, 90), (4 * BAR, 170)] { p.apply(.Point { p: TEMPO, at, v: (x - 40) * BPM }) }
+    p.apply(.Param { p: param(MASTER, 0, 1), v: 0.7 })
+    let was = p.clone()
+    let undo: Vec<Vec<Cmd>> = []
+    let x: u64 = 7
+    for _ in 0..150 {
+        x = (x * 1103515245 + 12345) % 2147483648
+        let a = x / 64 % (5 * BAR)
+        x = (x * 1103515245 + 12345) % 2147483648
+        undo.push(choose(mut p, x / 4096 % 3 + 1, a, a + x / 64 % (2 * BAR)))
+        for i in 0..3u64 { assert p.regions[i] == was.regions[i] }
+        let got = on_top(p)
+        assert p.valid() && got[0].at == BAR
+        for i in 1..got.len() { assert (p.region_end(got[i - 1]) - got[i].at.to_f64()).abs() < 1.0 }
+        // Each is still where its take is.
+        for r in got { assert (p.place_in(was.regions[r.sound], r.at.to_f64()) - (r.from - was.regions[r.sound].from).to_f64()).abs() < 3.0 }
+    }
+    while !undo.is_empty() { for c in (try undo.pop()).ok() ?? [] { p.apply(c) } }
+    assert p == was
+}
+
+test "choosing what is already heard changes no samples" {
+    let p = three(0)
+    let q = p.clone()
+    choose(mut q, 3, BAR + 777, 3 * BAR + 5)
+    assert on_top(q) == on_top(p)
+    assert bounce_with(p, passes()).samples == bounce_with(q, passes()).samples
+}
+
+test "a take that stops early leaves the rest alone" {
+    let p = three(1)
+    put(mut p, 0, Region { len: PASS_BAR, fade_out: 500, ..pass_of(0, 1) })
+    choose(mut p, 1, 0, SONG_TICKS)
+    let got = on_top(p)
+    assert got.len() == 2
+    assert got[0] == Region { take: 0, ..p.regions[0] }
+    assert got[1] == Region { take: 0, at: 2 * BAR, from: 3000 + PASS_BAR, len: 3 * PASS_BAR, ..pass_of(2, 1) }
+    // Nothing there, no such row, and nothing to choose.
+    for (row, a, b) in [(1u64, 3 * BAR, 4 * BAR), (9, 0, SONG_TICKS), (0, 0, SONG_TICKS), (2, 2 * BAR, 2 * BAR)] {
+        assert (p.pick(1, row, a, b) ?? [.Play(true)]).is_empty()
+    }
+}
+
+test "a choice that needs more clips than there are is refused whole" {
+    let p = three(1)
+    for i in 4..REGIONS - 1 { put(mut p, i, Region { track: 1, at: 20 * BAR, len: 480 }) }
+    // One is left, and a phrase in the middle takes two.
+    assert p.pick(1, 1, 2 * BAR, 3 * BAR) is .None
+    assert p.pick(1, 1, BAR, 2 * BAR) is .Some(_)
+    // All of it takes none.
+    put(mut p, REGIONS - 1, Region { track: 1, at: 20 * BAR, len: 480 })
+    choose(mut p, 1, BAR, 5 * BAR)
+    assert p.regions[3] == Region { take: 0, ..pass_of(0, 1) }
+}
+
+test "takes move with their section and are copied with their track, and a Live pass leaves them" {
+    let p = three(1)
+    let .Some(order) = p.section_order(.Insert, 0, 2) else { assert false; return }
+    let .Some(edits) = p.reorder(order) else { assert false; return }
+    let q = p.clone()
+    for c in edits { q.apply(c) }
+    for i in 0..4u64 { assert q.regions[i] == Region { at: 3 * BAR, ..p.regions[i] } }
+    let .Some(copy) = p.duplicate(1, 2) else { assert false; return }
+    let twin = p.clone()
+    for c in copy { twin.apply(c) }
+    for i in 0..4u64 { assert twin.regions[i + 4] == Region { track: 2, ..p.regions[i] } }
+    let pass: Vec<Cmd> = []
+    for t in [1u64, MASTER] { pass.push(.Source { t, bar: 0, from: 2 }) }
+    let .Some(written) = p.performance(pass, 0, 1) else { assert false; return }
+    let live = p.clone()
+    for c in written { live.apply(c) }
+    for i in 0..3u64 { assert live.regions[i] == p.regions[i] }
+    assert on_top(live)[0] == Region { take: 0, at: 0, from: 3000 + PASS_BAR, len: PASS_BAR, ..pass_of(2, 1) }
+}
+
+/// Plays on for so many blocks. Returns how loud it got.
+priv fn run(mut e: Engine, lanes: Lanes, blocks: u64) -> f32 {
+    let out: Vec<f32> = Vec.filled(blocks * BLOCK * 2, 0.0)
+    e.render(lanes, mut out)
+    let top: f32 = 0.0
+    for x in out { top = std.num.max(top, x.abs()) }
+    top
+}
+
+/// Never allocates, as on the engine's thread.
+@budget(max_heap_allocs: 0)
+priv fn apply_quietly(mut e: Engine, lanes: Lanes, edits: [Cmd]) { for c in edits { e.apply(lanes, c) } }
+
+test "a phrase chosen while the song plays is heard at once, and so is one that comes back" {
+    let p = three(0)
+    // Keeps the song from ending when the other clip is gone.
+    put(mut p, 4, Region { track: 1, at: 20 * BAR, len: PASS_BAR })
+    let e = Engine.new(p)
+    let lanes = lanes_with(p, passes())
+    defer lanes.close()
+    e.apply(lanes, .Play(true))
+    let _ = run(mut e, lanes, 2 * PASS_BAR / BLOCK)
+    // Take the clip away, and let its number go unused for more than a bar.
+    e.apply(lanes, .Region { r: 3, part: .Len, v: 0 })
+    let _ = run(mut e, lanes, PASS_BAR * 5 / 4 / BLOCK)
+    assert run(mut e, lanes, 20) < 0.0001
+    e.apply(lanes, .Region { r: 3, part: .Len, v: 4 * PASS_BAR })
+    assert run(mut e, lanes, 20) > 0.01
+    // Nothing about choosing one may allocate there.
+    let .Some(edits) = p.pick(1, 1, 2 * BAR, 5 * BAR) else { assert false; return }
+    apply_quietly(mut e, lanes, edits)
+    assert run(mut e, lanes, 20) > 0.01
+}
+
+test "a version 17 song opens with every clip heard, and sounds the same" {
+    let p = studio()
+    put(mut p, 0, Region { track: 1, at: BEAT, from: 100, len: 150000, fade_in: 300, fade_out: 4000, tempo: 100 * OWN, follow: 1 })
+    let old = p.as_v17()
+    let .Some(now) = Project.from_v17(old) else { assert false; return }
+    assert now == p
+    // Whatever the file says.
+    old.regions[0].take = 4
+    assert Project.from_v17(old) == .Some(p.clone())
+    assert Project.from_v17(p) is .None
+    old.lanes.push([])
+    assert Project.from_v17(old) is .None
+    // Rows have an end.
+    p.regions[0].take = TAKE_ROWS + 1
+    assert !p.valid()
+}
+
+/// What a recording leaves in the song.
+priv fn laid_down(p: Project, passes: Vec<Region>, best: u64, to: u64) -> (Project, Recorded) {
+    let q = p.clone()
+    let x = q.record(passes, best, to)
+    let back = make_all(mut q, x.cmds)
+    let r = q.clone()
+    for c in back { r.apply(c) }
+    assert r == p
+    (q, move x)
+}
+
+priv fn rows_of(p: Project) -> Vec<Region> {
+    let out: Vec<Region> = []
+    for row in 1..=TAKE_ROWS { for r in p.regions { if r.len > 0 && r.take == row { out.push(r) } } }
+    out
+}
+
+test "a recording keeps what it replaces, once, and over nothing it is only a clip" {
+    let p = studio()
+    let fresh = Region { track: 1, at: BAR, sound: 0, len: 2 * PASS_BAR }
+    let (a, x) = laid_down(p, [fresh], 0, SONG_TICKS)
+    assert x.takes == 0 && !x.lost && on_top(a) == [fresh] && rows_of(a).is_empty()
+    // Over the middle of it: the first one stays whole in a row, and both ends are still heard.
+    let over = Region { track: 1, at: 2 * BAR, sound: 1, len: PASS_BAR / 2 }
+    let (b, x) = laid_down(a, [over], 0, SONG_TICKS)
+    assert x.takes == 1 && !x.lost
+    assert rows_of(b) == [Region { take: 1, ..fresh }, Region { take: 2, ..over }]
+    let top = on_top(b)
+    assert top.len() == 3 && top[1] == over && top[0].len == PASS_BAR && top[2].from == PASS_BAR + PASS_BAR / 2
+    // Everything heard is in a row by now, so a third one adds only itself.
+    let third = Region { track: 1, at: BAR, sound: 2, len: 2 * PASS_BAR }
+    let (c, x) = laid_down(b, [third], 0, SONG_TICKS)
+    assert x.takes == 1 && rows_of(c).len() == 3 && on_top(c) == [third]
+    assert rows_of(c)[2] == Region { take: 3, ..third }
+}
+
+test "without a free row or clip a recording is still heard, and says that something went" {
+    let p = studio()
+    let old = Region { track: 1, at: BAR, sound: 0, len: PASS_BAR }
+    let now = Region { track: 1, at: BAR, sound: 1, len: PASS_BAR }
+    put(mut p, 0, old)
+    for row in 1..=TAKE_ROWS { put(mut p, row, Region { take: row, sound: 2, from: row * 100, ..old }) }
+    assert p.pass_limit(1, BAR, 2 * BAR, 1) == .Some(.Rows)
+    // Another part of the song has its own room.
+    assert p.pass_limit(1, 3 * BAR, 4 * BAR, TAKE_ROWS) is .None && p.pass_limit(1, 3 * BAR, 4 * BAR, TAKE_ROWS + 1) == .Some(.Rows)
+    let (q, x) = laid_down(p, [now], 0, SONG_TICKS)
+    assert x.lost && x.takes == 0 && on_top(q) == [now]
+    let full = studio()
+    put(mut full, 0, old)
+    for i in 1..REGIONS - 1 { put(mut full, i, Region { track: 2, len: 200 }) }
+    assert full.pass_limit(1, BAR, 2 * BAR, 1) == .Some(.Clips)
+    let (q, x) = laid_down(full, [now], 0, SONG_TICKS)
+    assert x.lost && q.regions[REGIONS - 1] == now
+    // A pass whose tempo changed can be longer than its section, and mustn't empty what comes after.
+    let next = studio()
+    put(mut next, 0, Region { track: 1, at: 2 * BAR, sound: 0, len: PASS_BAR })
+    let long = Region { track: 1, at: BAR, sound: 1, len: PASS_BAR + 9000 }
+    let (q, _) = laid_down(next, [long, long], 1, 2 * BAR)
+    assert on_top(q).len() == 2 && on_top(q)[1] == next.regions[0] && on_top(q)[0].len == PASS_BAR
+}
+
+test "a recording goes round its section, and says on which frame each time" {
+    let p = studio()
+    let e = Engine.new(p)
+    let lanes = Lanes.new(p)
+    defer lanes.close()
+    // The cue is elsewhere. Counts in, then bars 4 and 5.
+    e.apply(lanes, .Cycle { start: 3, end: 5 })
+    e.apply(lanes, .Record { t: 1, on: true })
+    let _ = frames_of(mut e, lanes, 5 * PASS_BAR + 6400)
+    assert e.taken == [.Began(3), .Pass(2 * PASS_BAR), .Pass(4 * PASS_BAR)] && e.taping && e.bar == 3
+    // The same section again changes nothing. Another ends it, and the song goes on.
+    e.apply(lanes, .Cycle { start: 3, end: 5 })
+    assert e.taping
+    e.apply(lanes, .Cycle { start: 3, end: 6 })
+    assert !e.taping && e.playing && e.taken[3] == .Record { t: 1, on: false }
+    e.taken.clear()
+    // While it plays, it waits for the first bar. One bar can be a section too.
+    e.apply(lanes, .Cycle { start: 4, end: 5 })
+    e.apply(lanes, .Record { t: 1, on: true })
+    let _ = frames_of(mut e, lanes, 3 * PASS_BAR)
+    assert e.taken == [.Began(4), .Pass(PASS_BAR), .Pass(2 * PASS_BAR)]
+    // A jump inside it ends it.
+    e.apply(lanes, .Seek(20))
+    let _ = frames_of(mut e, lanes, PASS_BAR)
+    assert e.taken[3] == .Record { t: 1, on: false } && e.rec == MASTER
+}

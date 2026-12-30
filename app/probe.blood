@@ -5,6 +5,7 @@
 /// knob for a second, and checks that the move comes back too, then swaps the heaviest effects while the
 /// song plays, which mustn't cause dropouts either. Last, it records a made-up input onto an
 /// audio track, and checks that the take is lined up with what was heard. It never opens the microphone.
+/// All the while, another thread finds the hits in one sound after another, as it does after a recording.
 /// `blood run --release app.probe.main -- [full|clips [TRACKS]]`, for example `full 16` to load only sixteen tracks.
 /// `clips` is `full` with a clip that follows the tempo, slowed down, on every track that the checks don't play.
 namespace app.probe
@@ -71,6 +72,19 @@ priv fn lay_clips(mut p: engine.Project, tracks: u64) {
     }
 }
 
+/// Finds hits until `over`, also copying the sounds that are playing. Returns how many sounds it did.
+priv fn search(lanes: engine.Lanes, over: std.sync.Atomic<bool>) -> u64 {
+    let done: u64 = 0
+    while !over.load(.Acquire) {
+        // A slot that no clip uses.
+        lanes.put(SOUNDS, busy_sound(SOUNDS))
+        lanes.hear(SOUNDS)
+        let _ = lanes.copy_sound(done % SOUNDS)
+        done += 1
+    }
+    done
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     let args = std.os.args()
     provide { device.Sys, std.tasks.PoolTasks } {
@@ -95,6 +109,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let lanes = engine.Lanes.new(song)
         if clips { for i in 0..SOUNDS { lanes.put(i, busy_sound(i)) } }
         lanes.listen(song)
+        let over: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+        let searched: u64 = 0
         scope {
             let audio_thread = fork { app.run_engine(song, lanes) }
             // The first launch after a build can take a while to get sound going.
@@ -102,6 +118,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
                 if device.Sys.tel_get(engine.TEL_LOAD.to_u32()) != 0.0 { break }
                 std.tasks.sleep(std.time.millis(50)) ?? ()
             }
+            let scout_thread = fork { search(lanes, over) }
             for i in 0..190u64 {
                 std.tasks.sleep(std.time.millis(50)) ?? ()
                 // The first quarter second covers the device starting up.
@@ -166,10 +183,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
                 peak_load = std.num.max(peak_load, device.Sys.tel_get(engine.TEL_LOAD.to_u32()))
                 if device.Sys.tel_get(engine.TEL_STEP.to_u32()) > 0.0 { moved = true }
             }
+            over.store(true, .Release)
+            searched = std.tasks.Task.join_ok(move scout_thread)
             device.Sys.stop()
             std.tasks.Task.join_ok(move audio_thread)
         }
         lanes.close()
+        let _ = std.sync.Atomic.into_inner(move over)
         let take: Vec<engine.Note> = []
         let ended = false
         let points: Vec<engine.Point> = []
@@ -200,7 +220,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         let timing = if lead == std.i64.MIN { "no timing mark" } else { "${off / 48} ms after a bar" }
         let lined_up = taped && off > 0 && off < 4800
         let late = device.Sys.underruns() - early
-        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), controller followed: ${turned == 1.0}, audio take lined up: $lined_up ($timing), effects swapped: $swaps, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
-        if swaps == 64 && quiet && heard && moved && kept && moves && turned == 1.0 && lined_up && late == 0 { 0 } else { 1 }
+        std.sys.Stdio.write_out("MIDI key heard: ${quiet && heard}, transport ran: $moved, take kept: $kept (heard ${lag / 48} ms behind), knob move kept: $moves ($n points), controller followed: ${turned == 1.0}, audio take lined up: $lined_up ($timing), effects swapped: $swaps, sounds searched for hits: $searched, highest load: ${app.percent(peak_load)}%, dropouts: $late (and $early while starting)\n")?
+        if swaps == 64 && searched > 0 && quiet && heard && moved && kept && moves && turned == 1.0 && lined_up && late == 0 { 0 } else { 1 }
     }
 }

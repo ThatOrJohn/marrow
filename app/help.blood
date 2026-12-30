@@ -103,7 +103,7 @@ fn track_issue(s: State, t: u64) -> Option<SoundIssue> {
     if !selected || s.launching || s.recording { return .None }
     if s.song.device(t, 1) == engine.AUDIO {
         for r in s.song.regions {
-            if r.len == 0 || r.track != t { continue }
+            if !r.heard() || r.track != t { continue }
             if s.follow { return .None }
             return .Some(SoundIssue { detail: "Audio clips play in Song. Switch from Pattern to hear this track.", label: "Song", action: .Follow(true) })
         }
@@ -151,7 +151,7 @@ fn quick_hint(s: State, root: ui.Id, hover: ui.Id) -> str {
     let bar = root.child("transport")
     let pages = bar.child("pages")
     if hover == bar.child("play") { return "${PLAY} / ${STOP}  ·  Space starts or stops playback. In Arrange, click a bar number to choose where to start." }
-    if hover == bar.child("record") { return if s.tape() { "${RECORD}  ·  R records audio on the selected track. Check the input before starting." } else { "${RECORD}  ·  Press R and play notes on your keyboard. Turn on Click to keep time." } }
+    if hover == bar.child("record") { return if s.tape() { "${RECORD}  ·  R records audio on the selected track. Choose a section on the ruler first, and each time round is a take." } else { "${RECORD}  ·  Press R and play notes on your keyboard. Turn on Click to keep time." } }
     if hover == bar.child("click") { return "Click  ·  Press C to hear the beat as you play. Try matching each kick to a click." }
     if hover == bar.child("pace").child("tempo") { return "Tempo  ·  Beats per minute. Drag the number up to speed up or down to slow down." }
     if hover == bar.child("pace").child("slower") { return "Slower  ·  Take one beat per minute off the tempo. Drag the number for bigger changes." }
@@ -294,7 +294,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if within(s, h, patterns, mut v) { return area(s, h, own, "Pattern  ·  Press 1–8 to choose which part to edit. Switch to Pattern playback to loop it.") }
     for kind in 1..engine.kinds_for(1) { if h == ed.child("start").child("kinds").child("first$kind") { own = true } }
     if within(s, h, ed.child("start"), mut v) { return area(s, h, own, "First track  ·  Start a track with this sound. Choose Audio for recordings or Sampler to play a WAV at different pitches.") }
-    if within(s, h, ed.child("ruler"), mut v) { return area(s, h, h == ed.child("ruler") || h == ed.child("ruler").child("cue"), "Ruler  ·  Click a bar to start there. Drag across bars to loop, duplicate, move or delete a section.") }
+    if within(s, h, ed.child("ruler"), mut v) { return area(s, h, h == ed.child("ruler") || h == ed.child("ruler").child("cue"), "Ruler  ·  Click a bar to start there. Drag across bars to choose a section, or use the Arrange menu to choose one by keyboard.") }
     if h == clips_grid() { return "Timeline  ·  Arrows choose a bar. Enter places the selected pattern, or clears it. Delete clears the bar. 1–8 change the pattern." }
     let section = ed.child("section")
     if h == section.child("duplicate") { return "${DUPLICATE}  ·  Repeat these bars on every track and move the rest along. Change one copy to keep the song developing." }
@@ -320,6 +320,13 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("own") { return "${OWN_TEMPO}  ·  The tempo this clip was made at. If it drifts off the beat, drag this or use arrows until it fits." }
     if h == tools.child("half") { return "${HALF}  ·  Halve the clip’s own tempo. Press it if the loop plays at half the speed it should." }
     if h == tools.child("double") { return "${DOUBLE}  ·  Double the clip’s own tempo. Press it if the loop plays twice as fast as it should." }
+    if h == tools.child("takes") { return "${TAKES}  ·  Show every take of this track under its clips. To record some, choose a section on the ruler and press R." }
+    if within(s, h, takes_id(), mut v) {
+        for row in 1..=engine.TAKE_ROWS { if h == takes_id().child("numbers").child("row$row").child("all") { return "Take  ·  Hear all of this take, in place of everything chosen in these bars. Cmd-Z brings that back." } }
+        return area(s, h, h == takes_id().child("rows"), "Take  ·  Drag across a phrase to hear it from this take, or click for the phrase between two cuts. Bright parts are heard.")
+    }
+    if h == inputs.child("fade_in") { return "Fade in  ·  How long the clip takes to reach full volume. Drag up or down, or use arrows. Option-arrow for fine control." }
+    if h == inputs.child("fade_out") { return "Fade out  ·  How long the clip takes to fall silent at its end. Drag up or down, or use arrows. Option-arrow for fine control." }
     if h == inputs.child("hear") { return "${HEAR_INPUT}  ·  Hear yourself through headphones, and see your level on the meter before you record. Red is too loud." }
     let dynamics = ed.child("dynamics")
     if h == dynamics.child("label").child("which") { return if s.sliced() { "Velocity and pan  ·  Switch between the sliced loop, each note’s strength and its left or right position." } else { "Velocity and pan  ·  Switch between editing each note’s strength and its left or right position." } }
@@ -327,7 +334,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == lane_grid_id() && h == s.help_target.focus { return "Automation  ·  Arrows move along the curve or set a height. Enter adds or erases a point. Option-arrows jump between points." }
     if s.page == .Automate { return area(s, h, false, "Automation  ·  Click to add a point. Shift-drag a line, Cmd-drag to select or Control-drag to erase.") }
     if s.page == .Arrange || s.track >= engine.MASTER { return area(s, h, false, "${ARRANGE}  ·  Drag to place a pattern or drag over it again to clear it. Shift-click an audio clip to split it.") }
-    if h == tape_grid_id() && h == s.help_target.focus { return "${AUDIO_PAGE}  ·  Up and Down choose a clip. Left and Right move it, Option trims its end and Shift its start. Delete removes it." }
+    if h == tape_grid_id() && h == s.help_target.focus { return "${AUDIO_PAGE}  ·  Arrows choose and move clips. Option trims the end, Shift the start. Enter cuts, Cmd-C copies. Option-Up and Option-Down try other takes." }
     if s.tape() { return area(s, h, false, "${AUDIO_PAGE}  ·  Drag a clip to move it, its edges to trim it or its top corners to fade it. Option-drag copies.") }
     area(s, h, h == roll_grid(), "${NOTES}  ·  Drag to draw, Shift-drag to select, Control-drag to erase. Or move with arrows and press Enter to write or erase.")
 }

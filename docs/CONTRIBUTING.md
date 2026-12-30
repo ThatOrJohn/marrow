@@ -42,7 +42,7 @@ open build/Osso.app
 blood check
 blood test engine --release   # optimized, because these render a lot of audio
 blood test device app --release
-blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big", "wide", "notice" or "midi" for a subset
+blood run app.shot.main -- DIR   # saves pictures of the window; add "app", "lesson", "help", "section", "starters", "big", "wide", "notice", "midi" or "takes" for a subset
 blood run app.coverage.main   # lists each feature with its help and lesson, gaps first
 ```
 

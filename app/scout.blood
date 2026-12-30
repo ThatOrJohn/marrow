@@ -1,0 +1,97 @@
+/// Finding the hits in recordings without holding up the window.
+///
+/// The engine needs them before it stretches a sound, and a minute of sound takes a good part of a second. So
+/// a thread of its own finds them, one sound at a time, before they are needed if it can. Until they are there, `flush`
+/// holds back the edits that need them, and everything after those.
+namespace app
+
+/// How many ticks the engine can lag behind before the window says why: a third of a second.
+const PATIENCE: u64 = 20
+const PREPARING: str = "Preparing the audio. You will hear your changes in a moment."
+
+/// What the window and the thread that finds hits share: the sounds to look at, and the ones that are done.
+pub struct Scout {
+    asks: std.sync.Channel<u64>
+    found: std.sync.Channel<u64>
+}
+
+pub fn Scout.new() -> Scout { Scout { asks: std.sync.Channel.new(0), found: std.sync.Channel.new(0) } }
+
+/// Lets `run_scout` end, once it is done with the sound it is at.
+pub fn Scout.finish(x: Scout) { std.sync.Channel.close(x.asks) }
+
+pub fn Scout.close(move x: Scout) {
+    let Scout { asks, found } = move x
+    std.sync.Channel.release(move asks)
+    std.sync.Channel.release(move found)
+}
+
+/// Finds hits until `Scout.finish`.
+pub fn run_scout(x: Scout, lanes: engine.Lanes) {
+    while true {
+        let i = try { x.asks.recv()? } catch { _ => return }
+        x.look(lanes, i)
+    }
+}
+
+fn Scout.look(x: Scout, lanes: engine.Lanes, i: u64) {
+    lanes.hear(i)
+    let _ = x.found.try_send(i)
+}
+
+/// Takes in what the other thread has found, and gives it the next sound. It never has more than one, so that a
+/// sound that is needed now waits for no more than that. Runs after `hand_over`, because the sounds have to be in `Lanes`.
+pub fn mind_hits(mut s: State, x: Scout) needs { device.Sys } {
+    while s.listened.len() < s.song.sounds.len() { s.listened.push(false) }
+    while x.found.try_recv() is .Ok(i) {
+        s.listened[i] = true
+        s.scouting = false
+    }
+    if !s.outbox.is_empty() { flush(mut s) }
+    if s.scouting { return }
+    if s.next_unheard() is .Some(i) { s.scouting = x.asks.try_send(i) is .Ok(_) }
+}
+
+/// The sound to look at next: one that is stretched now, or else one that would be if the tempo changed.
+fn State.next_unheard(s: State) -> Option<u64> {
+    let later: Option<u64> = .None
+    for r in s.song.regions {
+        // Takes too, because any of them can be chosen.
+        if !r.follows() || r.len == 0 || r.sound >= s.listened.len() || s.listened[r.sound] { continue }
+        if s.song.stretches(r) { return .Some(r.sound) }
+        if later is .None { later = .Some(r.sound) }
+    }
+    later
+}
+
+/// Whether a clip that is stretched plays a sound whose hits the engine doesn't have yet.
+fn State.unheard(s: State) -> bool {
+    for r in s.song.regions { if s.song.stretches(r) && (r.sound >= s.listened.len() || !s.listened[r.sound]) { return true } }
+    false
+}
+
+/// Whether the engine can't have `c` while hits are missing: what can make it stretch a sound, and what makes it play,
+/// because a song that was just opened can have such clips already.
+fn needs_hits(c: engine.Cmd) -> bool {
+    match c {
+        .Region { .. } | .Play(true) | .Record { on: true, .. } => true
+        _ => sets_tempo(c)
+    }
+}
+
+/// Whether nothing but edits to the song is waiting, so that it makes no difference if the song stops before them.
+fn State.only_edits_wait(s: State) -> bool {
+    for c in s.outbox { if !(c is .Region { .. } || c is .Param { .. } || c is .Note { .. } || c is .Clip { .. } || sets_tempo(c)) { return false } }
+    true
+}
+
+/// Counts how long the engine has been waiting for hits, and says so if anyone could notice.
+fn mind_wait(mut s: State) {
+    if !s.outbox.is_empty() && needs_hits(s.outbox[0]) && s.unheard() {
+        s.waited += 1
+        if s.waited >= PATIENCE && s.notice.is_empty() { s.notice = PREPARING }
+        return
+    }
+    if s.waited > 0 && s.notice == PREPARING { s.notice = "" }
+    s.waited = 0
+}

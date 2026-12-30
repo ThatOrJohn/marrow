@@ -103,10 +103,17 @@ fn command(mut s: State, n: u64) needs { device.Sys } {
             edit_all(mut s, [.Setting { i, v }])
             s.notice = if v == 0 { "Output to Master" } else if v == 1 { "Output to Bus A" } else { "Output to Bus B" }
         }
-        20 => { s.cycle_start = s.cue; s.cycle_end = 0; send(mut s, .Cycle { start: 0, end: 0 }); s.notice = "Choose the last bar on the ruler, then Loop Through Cue." }
+        20 => {
+            s.cycle_start = s.aimed_bar()
+            s.cycle_end = 0
+            send(mut s, .Cycle { start: 0, end: 0 })
+            tell(mut s, "The loop starts at bar ${s.cycle_start + 1}. Go to its last bar with the arrow keys or on the ruler, then choose Loop Through Cue.")
+        }
         21 => {
-            if s.cue < s.cycle_start { warn(mut s, "Choose an end bar at or after the start."); return }
-            choose_section(mut s, s.cycle_start, s.cue + 1)
+            let last = s.aimed_bar()
+            if last < s.cycle_start { warn(mut s, "Choose an end bar at or after the start."); return }
+            choose_section(mut s, s.cycle_start, last + 1)
+            tell(mut s, "${bars_name(s.cycle_start, s.cycle_end)} will loop. Esc clears the choice.")
         }
         22 => clear_section(mut s)
         40 => edit_section(mut s, .Duplicate)
@@ -117,6 +124,7 @@ fn command(mut s: State, n: u64) needs { device.Sys } {
             let bar = (s.cue + (if n == 24 { engine.BARS - step } else { step })) % engine.BARS
             if s.song.settings[engine.MARKER + bar] != 0 {
                 s.cue = bar
+                s.bar_at = bar
                 s.origin = std.num.min(bar, engine.BARS - s.arrange_bars())
                 s.notice = s.song.label(engine.MARKER + bar)
                 send(mut s, .Seek(bar))

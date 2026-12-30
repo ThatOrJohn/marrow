@@ -1,16 +1,17 @@
 /// Editing audio clips from the keyboard: Up and Down choose one, and Left and Right move it. With Option
-/// they trim its end, as they stretch a note, and with Shift its start.
+/// they trim its end, as they stretch a note, and with Shift its start. Enter shows a line to cut at. Option-Up and
+/// Option-Down are in `app/takes.blood`.
 namespace app
 
 /// The clips of the selected track, close up.
 fn tape_grid_id() -> ui.Id { ui.key("root").child("middle").child("editor").child("tape") }
 
 /// The clips on the selected track, in the order they start.
-priv fn State.clips_in_order(s: State) -> Vec<u64> {
+fn State.clips_in_order(s: State) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..engine.REGIONS {
         let r = s.song.regions[i]
-        if r.len == 0 || r.track != s.track { continue }
+        if !r.heard() || r.track != s.track { continue }
         let j = out.len()
         while j > 0 && s.song.regions[out[j - 1]].at > r.at { j -= 1 }
         let _ = try out.insert(j, i)
@@ -19,7 +20,7 @@ priv fn State.clips_in_order(s: State) -> Vec<u64> {
 }
 
 /// The tick that clip `i` ends on.
-priv fn State.clip_end(s: State, i: u64) -> u64 { (s.song.region_end(s.song.regions[i]) + 0.5).to_u64() }
+fn State.clip_end(s: State, i: u64) -> u64 { (s.song.region_end(s.song.regions[i]) + 0.5).to_u64() }
 
 /// The selected clip in words.
 fn State.clip_text(s: State) -> str {
@@ -31,7 +32,8 @@ fn State.clip_text(s: State) -> str {
     let k: u64 = 0
     while all[k] != i { k += 1 }
     let r = s.song.regions[i]
-    "Clip ${k + 1} of $n, ${s.song.sounds[r.sound]}, ${bar_beat(r.at)}, to ${bar_beat(s.clip_end(i))}${if r.follows() { ", follows the tempo" } else { "" }}"
+    let take = s.take_name(r)
+    "Clip ${k + 1} of $n, ${if take.is_empty() { "" } else { "$take, " }}${s.song.sounds[r.sound]}, ${bar_beat(r.at)}, to ${bar_beat(s.clip_end(i))}${if r.follows() { ", follows the tempo" } else { "" }}"
 }
 
 /// Scrolls the clips so that `tick` is on show.
@@ -42,13 +44,14 @@ priv fn show_clip_at(mut s: State, tick: u64) {
 
 /// Selects the next clip, or the one before. The first press takes the first one that is on show.
 fn step_clip(mut s: State, ahead: bool) {
+    s.cutting = .None
     let all = s.clips_in_order()
-    if all.is_empty() { say(mut s, "No clips on this track"); return }
+    if all.is_empty() { tell(mut s, "No clips on this track"); return }
     let to = all.len() - 1
     if s.picked_region() is .Some(i) {
         let k: u64 = 0
         while all[k] != i { k += 1 }
-        if k == (if ahead { to } else { 0 }) { say(mut s, if ahead { "No more clips" } else { "No earlier clips" }); return }
+        if k == (if ahead { to } else { 0 }) { tell(mut s, if all.len() == 1 { if s.rows_for(s.song.regions[i]).is_empty() { "This is the only clip on the track, and it is selected" } else { "This is the only clip. To hear its other takes, press Option-Up or Option-Down." } } else if ahead { "No more clips" } else { "No earlier clips" }); return }
         to = if ahead { k + 1 } else { k - 1 }
     } else {
         for k in 0..all.len() {
@@ -62,10 +65,11 @@ fn step_clip(mut s: State, ahead: bool) {
 
 /// Moves the selected clip by grid lines.
 fn tape_nudge(mut s: State, dt: i64) needs { device.Sys } {
+    if s.cut_line() is .Some(_) { move_cut(mut s, dt); return }
     let .Some(i) = s.picked_region() else { step_clip(mut s, dt > 0); return }
     let to = s.song.regions[i].at.to_i64() + dt * s.lane_step().to_i64()
-    if to < 0 { say(mut s, "No room before it"); return }
-    if to >= engine.SONG_TICKS.to_i64() { say(mut s, "The end of the timeline"); return }
+    if to < 0 { tell(mut s, "No room before it"); return }
+    if to >= engine.SONG_TICKS.to_i64() { tell(mut s, "The end of the timeline"); return }
     edit_all(mut s, [.Region { r: i, part: .At, v: to.to_u64() }])
     show_clip_at(mut s, to.to_u64())
     say(mut s, bar_beat(to.to_u64()))
@@ -84,7 +88,7 @@ fn trim_clip(mut s: State, start: bool, by: i64) needs { device.Sys } {
     let now = s.trimmed(r, start, to)
     if now == r {
         // Longer than it can be, or shorter.
-        say(mut s, if start && r.at == 0 && by < 0 { "The start of the song" } else if (by < 0) == start { "The recording has no more" } else { "As short as it can be" })
+        tell(mut s, if start && r.at == 0 && by < 0 { "The start of the song" } else if (by < 0) == start { "The recording has no more" } else { "As short as it can be" })
         return
     }
     edit_all(mut s, s.song.reshape(i, now))
@@ -92,6 +96,76 @@ fn trim_clip(mut s: State, start: bool, by: i64) needs { device.Sys } {
     let end = s.clip_end(i)
     show_clip_at(mut s, if start { now.at } else { std.num.max(end, 1) - 1 })
     say(mut s, if start { "Starts at ${bar_beat(now.at)}" } else { "Ends at ${bar_beat(end)}" })
+}
+
+/// The tick of the line that Enter showed, while it is inside the selected clip.
+pub fn State.cut_line(s: State) -> Option<u64> {
+    let .Some((r, at)) = s.cutting else { return .None }
+    if s.page == .Notes && s.picked_region() == .Some(r) && s.cuts_inside(r, at) { .Some(at) } else { .None }
+}
+
+priv fn State.cuts_inside(s: State, i: u64, at: u64) -> bool { at > s.song.regions[i].at && at < s.clip_end(i) }
+
+/// Shows a line to cut the selected clip at, or cuts there if it is on show. The line starts where the song is, or in
+/// the middle of the clip if that is somewhere else.
+fn cut_clip(mut s: State) needs { device.Sys } {
+    let .Some(i) = s.picked_region() else { step_clip(mut s, true); return }
+    if s.cut_line() is .Some(at) {
+        s.cutting = .None
+        let free = !s.song.free_regions(1).is_empty()
+        split(mut s, i, at)
+        if s.clip != .Some(i) { say(mut s, "Cut. ${s.clip_text()}") } else if free { tell(mut s, "Too close to the end of the clip") }
+        return
+    }
+    let spot = s.tel[engine.TEL_SPOT]
+    let at = if s.playing && s.follow && spot >= 0.0 { spot.to_u64() } else { s.cue * engine.BAR }
+    if !s.cuts_inside(i, at) { at = (s.song.regions[i].at + s.clip_end(i)) / 2 }
+    let step = s.lane_step()
+    let line = (at + step / 2) / step * step
+    if s.cuts_inside(i, line) { at = line }
+    if !s.cuts_inside(i, at) { tell(mut s, "Too short to cut"); return }
+    s.cutting = .Some((i, at))
+    show_clip_at(mut s, at)
+    say(mut s, "Cut at ${bar_beat(at)}")
+    s.notice = "Left and Right move the line. Enter cuts there, and Escape puts it away."
+}
+
+/// Moves that line to the next line of the grid, or the one before.
+priv fn move_cut(mut s: State, by: i64) {
+    let (.Some(i), .Some(at)) = (s.picked_region(), s.cut_line()) else { return }
+    let step = s.lane_step()
+    let to = ((if by > 0 { at / step } else { (at + step - 1) / step }).to_i64() + by) * step.to_i64()
+    if to < 0 || !s.cuts_inside(i, to.to_u64()) { tell(mut s, if by < 0 { "The start of the clip" } else { "The end of the clip" }); return }
+    s.cutting = .Some((i, to.to_u64()))
+    show_clip_at(mut s, to.to_u64())
+    say(mut s, bar_beat(to.to_u64()))
+}
+
+fn copy_clip(mut s: State) {
+    let .Some(i) = s.picked_region() else { return }
+    s.copied_clip = .Some(s.song.regions[i])
+    tell(mut s, "Clip copied")
+}
+
+/// Pastes at the same place on another track, or on the same one after the copied clip, a whole number of beats on.
+fn paste_clip(mut s: State) needs { device.Sys } {
+    let .Some(x) = s.copied_clip else { return }
+    let at = x.at
+    if x.track == s.track {
+        let from = x.at / engine.BEAT * engine.BEAT
+        let end = (s.song.region_end(x) + 0.5).to_u64()
+        at += (end - from + engine.BEAT - 1) / engine.BEAT * engine.BEAT
+    }
+    if at >= engine.SONG_TICKS { warn(mut s, "No room to paste before the end of the timeline"); return }
+    let free = s.song.free_regions(1)
+    if free.is_empty() { warn(mut s, "This song can't hold any more clips"); return }
+    let now = engine.Region { track: s.track, at, ..x }
+    edit_all(mut s, s.song.reshape(free[0], now))
+    s.clip = .Some(free[0])
+    // So that pasting again carries on from here.
+    s.copied_clip = .Some(now)
+    show_clip_at(mut s, at)
+    say(mut s, "Pasted at ${bar_beat(at)}")
 }
 
 /// The selected clip, if it follows the tempo.
@@ -124,13 +198,45 @@ fn dragged_tempo(from: u64, up: f32) -> u64 {
 }
 
 /// Says why a number didn't move.
-priv fn say_limit(mut s: State, up: bool, most: str, least: str) { say(mut s, if up { most } else { least }) }
+priv fn say_limit(mut s: State, up: bool, most: str, least: str) { tell(mut s, if up { most } else { least }) }
 
 fn step_gain(mut s: State, by: i64) needs { device.Sys } {
     let .Some(r) = s.picked_region() else { return }
     let was = s.song.regions[r].gain
     let v = std.num.clamp(was.to_i64() + by, 0, engine.GAIN_TOP.to_i64()).to_u64()
     if v == was { say_limit(mut s, by > 0, "As loud as it can be", "As quiet as it can be") } else { edit_all(mut s, [.Region { r, part: .Gain, v }]) }
+}
+
+/// A hundredth of a second, in frames, and what an arrow key changes a fade by.
+const FADE_TICK: u64 = 480
+const FADE_STEP: u64 = FADE_TICK * 5
+
+/// A fade in seconds: "0.25".
+fn seconds(frames: u64) -> str {
+    let n = (frames + FADE_TICK / 2) / FADE_TICK
+    "${n / 100}.${n % 100 / 10}${n % 10}"
+}
+
+/// The longest that a fade of clip `r` can be, which is up to the other one.
+fn fade_room(r: engine.Region, out: bool) -> u64 { r.len - std.num.min(if out { r.fade_in } else { r.fade_out }, r.len) }
+
+/// How long a drag `up` points from `from` makes a fade: a hundredth of a second for every point.
+fn dragged_fade(r: engine.Region, out: bool, from: u64, up: f32) -> u64 {
+    let by = up.to_i64()
+    if by == 0 { return from }
+    let tick = FADE_TICK.to_i64()
+    std.num.clamp((from.to_i64() + tick / 2) / tick * tick + by * tick, 0, fade_room(r, out).to_i64()).to_u64()
+}
+
+fn step_fade(mut s: State, out: bool, by: i64, fine: bool) needs { device.Sys } {
+    let .Some(i) = s.picked_region() else { return }
+    let r = s.song.regions[i]
+    let was = if out { r.fade_out } else { r.fade_in }
+    let unit = if fine { FADE_TICK } else { FADE_STEP }
+    // From between two, the first step goes to the nearest one that way.
+    let line = (if by > 0 { was / unit } else { (was + unit - 1) / unit }).to_i64() + by
+    let v = std.num.clamp(line * unit.to_i64(), 0, fade_room(r, out).to_i64()).to_u64()
+    if v == was { say_limit(mut s, by > 0, "As long as it can be", "No fade") } else { edit_all(mut s, [.Region { r: i, part: if out { .FadeOut } else { .FadeIn }, v }]) }
 }
 
 fn step_own_tempo(mut s: State, by: i64, fine: bool) needs { device.Sys } {

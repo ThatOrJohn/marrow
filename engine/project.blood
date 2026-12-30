@@ -85,7 +85,7 @@ priv fn Note.sound(n: Note) -> bool {
 
 @derive(Eq, Show, std.Json)
 pub struct Project {
-    pub version: u64 = 17
+    pub version: u64 = 18
     @std.Json(omit_empty: true)
     pub order: Vec<u64> = []
     @std.Json(omit_empty: true)
@@ -233,7 +233,8 @@ pub enum Cmd {
     Focus(u64)
     /// Record the keyboard into the pattern track `t` is looping, or stop. Counts in for a bar
     /// unless the patterns are already looping. An audio track records along the timeline instead,
-    /// from the next bar if that is playing, or from the cue after a count-in.
+    /// from the next bar if that is playing, or from the cue after a count-in. With a `Cycle` it starts
+    /// where that does, and goes round it until it is stopped or the `Cycle` changes.
     Record { t: u64, on: bool }
     /// Move recorded notes to the nearest multiple of this many ticks, or leave them with `0`.
     Quantize(u64)
@@ -251,6 +252,8 @@ pub enum Cmd {
     Listen(u64)
     /// From the engine only: an audio recording starts here, at this bar.
     Began(u64)
+    /// From the engine only: the recording went back to the start of its section, this many frames after it began.
+    Pass(u64)
 }
 
 @budget(max_heap_allocs: 0)
@@ -313,6 +316,7 @@ pub fn Cmd.encode(c: Cmd) -> u64 {
         .Sample { t, v } => pack(28, t, 0, v.to_u32())
         .Cut { t, at, on } => pack(43, t, if on { 1 } else { 0 }, at.to_u32())
         .Began(bar) => pack(29, 0, 0, bar.to_u32())
+        .Pass(frames) => pack(48, 0, 0, frames.to_u32())
         .Branch { strip, slot, v } => pack(30, strip, slot, v.to_u32())
         .InnerDepth { n, k, v } => pack(31, k, n, v.to_bits())
         .InnerShape { n, v } => pack(32, 0, n, v.to_u32())
@@ -365,6 +369,7 @@ pub fn Cmd.decode(w: u64) -> Option<Cmd> {
         27 => if b < PARTS.len() { .Some(.Region { r: a, part: PARTS[b], v: hi }) } else { .None }
         28 => .Some(.Sample { t: b, v: hi })
         29 => .Some(.Began(hi))
+        48 => .Some(.Pass(hi))
         43 => .Some(.Cut { t: b, at: hi, on: a != 0 })
         30 => .Some(.Branch { strip: b, slot: a, v: hi })
         31 => .Some(.InnerDepth { n: a, k: b, v: f })
@@ -501,7 +506,7 @@ pub fn Project.length(p: Project) -> u64 {
         if p.timeline[i] > 0 && p.used(i / BARS) { end = std.num.max(end, i % BARS + 1) }
     }
     for r in p.regions {
-        if r.len == 0 || p.device(r.track, 1) != AUDIO { continue }
+        if !r.heard() || p.device(r.track, 1) != AUDIO { continue }
         // Less than a tick over the line isn't worth another bar.
         let bars = std.f64.ceil((p.region_end(r) - 1.0) / BAR.to_f64()).to_u64()
         end = std.num.max(end, std.num.min(std.num.max(bars, 1), BARS))
@@ -511,7 +516,7 @@ pub fn Project.length(p: Project) -> u64 {
 
 /// True when every table has the size and range the engine indexes with. A loaded file must pass.
 pub fn Project.valid(p: Project) -> bool {
-    if p.version != 17 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
+    if p.version != 18 || !p.session_valid() || p.key >= 12 || p.scale >= SCALE_NAMES.len() { return false }
     if !(p.tempo >= SLOWEST && p.tempo <= FASTEST) { return false }
     if p.params.len() != PARAMS || p.depth.len() != MODS * PARAMS { return false }
     if p.lanes.len() != LANES { return false }

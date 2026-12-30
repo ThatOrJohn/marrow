@@ -10,6 +10,10 @@ pub fn State.bar_cursor(s: State) -> Option<(u64, u64)> {
     .Some((s.track, s.bar_at))
 }
 
+/// The bar that the menu's loop commands mean: the cursor's while it shows, so that they work without a mouse, or else
+/// the green mark's.
+fn State.aimed_bar(s: State) -> u64 { if s.bar_cursor() is .Some((_, bar)) { bar } else { s.cue } }
+
 /// The cursor's place in words, and what is there.
 pub fn State.bar_text(s: State) -> str {
     let .Some((t, bar)) = s.bar_cursor() else { return "Press an arrow key to show the cursor" }
@@ -20,7 +24,7 @@ priv fn State.bar_holds(s: State, t: u64, bar: u64) -> str {
     if s.song.device(t, 1) == engine.AUDIO {
         let (from, to) = (bar * engine.BAR, (bar + 1) * engine.BAR)
         for r in s.song.regions {
-            if r.track == t && r.len > 0 && r.at < to && s.song.region_end(r) > from.to_f64() { return "audio" }
+            if r.track == t && r.heard() && r.at < to && s.song.region_end(r) > from.to_f64() { return "audio" }
         }
         return "empty"
     }
