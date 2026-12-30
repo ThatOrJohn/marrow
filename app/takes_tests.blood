@@ -218,3 +218,163 @@ test "a recording ends by itself after ten minutes" {
         assert !s.recording && s.taping && s.cut_off.contains("ten minutes")
     }
 }
+
+/// Three takes of bars 2 to 5 on track 1, each with its own sound. The last is heard.
+priv fn three_takes() -> State needs { device.Sys, std.sys.Fs } {
+    let p = beat()
+    p.sounds = ["a.wav", "b.wav", "c.wav"]
+    for i in 0..4u64 {
+        let n = std.num.min(i, 2)
+        let r = engine.Region { track: 1, at: engine.BAR, sound: n, from: 1000, len: 4 * 96000, tempo: 120 * engine.OWN, follow: 1, take: if i < 3 { i + 1 } else { 0 } }
+        for c in p.reshape(i, r) { p.apply(c) }
+    }
+    let s = State.new(p, "song.osso")
+    s.track = 1
+    s.page = .Notes
+    s.grid = engine.BEAT
+    s.span = 16
+    s.bring([Vec.filled(400000 * 2, 0.1), Vec.filled(400000 * 2, 0.2), Vec.filled(400000 * 2, 0.3)])
+    s
+}
+
+/// What is heard on track 1: which sound, and from and to which beat, in order.
+priv fn comp(s: State) -> Vec<(u64, u64, u64)> {
+    let out: Vec<(u64, u64, u64)> = []
+    for r in heard_on(s.song, 1) {
+        let j = out.len()
+        while j > 0 && out[j - 1].1 > r.at / engine.BEAT { j -= 1 }
+        let _ = try out.insert(j, (r.sound, r.at / engine.BEAT, (s.song.region_end(r) / engine.BEAT.to_f64() + 0.5).to_u64()))
+    }
+    out
+}
+
+/// A drag across a row, with the grid's lines a little missed.
+priv fn sweep_take(row: u64, from: u64, to: u64) -> Vec<Msg> {
+    [.TakeDown { row, tick: from * engine.BEAT + 70, how: .Plain }, .TakeMove { tick: to * engine.BEAT - 60, grab: 120 }, .Release]
+}
+
+test "dragging across takes, clicking one and pressing its number choose what is heard, and undo goes back" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_takes()
+        let was = s.song.clone()
+        act(mut s, [.ToggleTakes])
+        assert s.shown_takes() == [1, 2, 3] && s.song.heard_parts(was.regions[2]) == [(engine.BAR, 5 * engine.BAR)]
+        act(mut s, sweep_take(1, 8, 12))
+        assert comp(s) == [(2, 4, 8), (0, 8, 12), (2, 12, 20)]
+        let .Some(i) = s.picked_region() else { assert false; return }
+        assert s.song.regions[i].sound == 0 && s.song.heard_parts(was.regions[0]) == [(8 * engine.BEAT, 12 * engine.BEAT)]
+        // Backwards, and past the end of the take.
+        act(mut s, sweep_take(2, 30, 16))
+        assert comp(s) == [(2, 4, 8), (0, 8, 12), (2, 12, 16), (1, 16, 20)]
+        // A click goes from cut to cut.
+        act(mut s, [.TakeDown { row: 2, tick: 10 * engine.BEAT, how: .Plain }, .TakeMove { tick: 10 * engine.BEAT + 50, grab: 120 }, .Release])
+        assert comp(s) == [(2, 4, 8), (1, 8, 12), (2, 12, 16), (1, 16, 20)]
+        // A drag shorter than the grid takes the beat it is in.
+        act(mut s, [.TakeDown { row: 1, tick: 5 * engine.BEAT + 100, how: .Plain }, .TakeMove { tick: 5 * engine.BEAT + 300, grab: 120 }, .Release])
+        assert comp(s) == [(2, 4, 5), (0, 5, 6), (2, 6, 8), (1, 8, 12), (2, 12, 16), (1, 16, 20)]
+        // Another row's number, and the same again, which changes nothing.
+        act(mut s, [.HearTake(1)])
+        assert comp(s) == [(0, 4, 20)]
+        let whole = s.song.clone()
+        act(mut s, [.HearTake(1)])
+        assert s.song.regions == whole.regions && s.notice.contains("already hear")
+        for i in 0..3u64 { assert s.song.regions[i] == was.regions[i] }
+        for _ in 0..5u64 { act(mut s, [.Undo]) }
+        assert s.song.regions == was.regions && !s.can_undo()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a phrase's own gain survives choosing it again, a gap can be filled, and empty bars change nothing" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_takes()
+        s.takes = true
+        act(mut s, sweep_take(1, 8, 12))
+        act(mut s, [.StepGain(30)])
+        act(mut s, sweep_take(1, 9, 11))
+        let .Some(i) = s.picked_region() else { assert false; return }
+        assert s.song.regions[i].gain == engine.UNITY + 30 && s.notice.contains("already hear")
+        // Take the phrase away, and click in the gap.
+        act(mut s, [.EraseSelected, .TakeDown { row: 2, tick: 10 * engine.BEAT, how: .Plain }, .Release])
+        assert comp(s) == [(2, 4, 8), (1, 8, 12), (2, 12, 20)]
+        let was = s.song.clone()
+        act(mut s, [.TakeDown { row: 2, tick: 40 * engine.BEAT, how: .Plain }, .Release])
+        act(mut s, sweep_take(2, 40, 44))
+        assert s.song.regions == was.regions && s.notice.contains("nothing there")
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "deleting a take leaves the phrases chosen from it, and a row's number leaves other parts of the song" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_takes()
+        s.takes = true
+        act(mut s, sweep_take(1, 8, 12))
+        let was = s.song.clone()
+        let before = comp(s)
+        act(mut s, [.TakeDown { row: 1, tick: 5 * engine.BEAT, how: .Erase }, .Release])
+        assert s.shown_takes() == [2, 3] && comp(s) == before
+        act(mut s, [.Undo])
+        assert s.song.regions == was.regions
+        // Take 1 of bars 31 and 32 is off the side, and what is heard there isn't.
+        for (r, take) in [(20u64, 1u64), (21, 2), (22, 0)] {
+            for c in s.song.reshape(r, engine.Region { track: 1, at: 30 * engine.BAR, sound: std.num.min(take, 1), from: 5000 * take, len: 96000, take }) { s.song.apply(c) }
+        }
+        let far = s.song.regions[22]
+        act(mut s, [.HearTake(1)])
+        assert s.song.regions[22] == far && comp(s)[0] == (0, 4, 20)
+        // With everything on show, a section keeps it to those bars.
+        s.span = 64
+        choose_section(mut s, 1, 5)
+        act(mut s, [.HearTake(2)])
+        assert s.song.regions[22] == far && comp(s)[0] == (1, 4, 20)
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the takes open after a recording, scroll past six, and fit under the clips" {
+    provide { device.Sys, std.sys.MemFs } {
+        let r = round_state("song.osso")
+        let e = engine.Engine.new(r.song)
+        let lanes = engine.Lanes.new(r.song)
+        let heard: Vec<f32> = []
+        act(mut r, [.ToggleTakes])
+        assert !r.takes && r.notice.contains("No takes")
+        act(mut r, [.Record])
+        roll_tape(mut r, mut e, lanes, 1500 + 3000 + 900, mut heard)
+        act(mut r, [.Record])
+        roll_tape(mut r, mut e, lanes, 24, mut heard)
+        assert r.shown_takes() == [1, 2]
+        lanes.close()
+
+        let s = three_takes()
+        for row in 4..=9u64 { for c in s.song.reshape(row + 10, engine.Region { take: row, ..s.song.regions[0] }) { s.song.apply(c) } }
+        act(mut s, [.ToggleTakes])
+        assert s.shown_takes() == [4, 5, 6, 7, 8, 9]
+        act(mut s, [.ScrollTakes(-1.5)])
+        assert s.shown_takes()[0] == 3
+        act(mut s, [.ScrollTakes(-9.0)])
+        assert s.shown_takes() == [1, 2, 3, 4, 5, 6]
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let .Some(t) = w.rect_of(takes_id()) else { assert false; return }
+        let .Some(clips) = w.rect_of(tape_grid_id()) else { assert false; return }
+        assert t.w == 896.0 && t.h == 168.0 && clips.y + clips.h <= t.y && clips.h > 150.0
+        assert t.y + t.h <= 14.0 + 28.0 + 12.0 + 484.0 - 12.0
+        // With the pointer: 56 points to a bar. Across bar 3 in the second row.
+        let y = t.y + 28.0 * 1.5
+        for x in [ui.Input.Down { x: t.x + 114.0, y }, .Move { x: t.x + 166.0, y: y + 60.0 }, .Up { x: t.x + 166.0, y }] {
+            w.input_with(mut s, x, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        }
+        assert comp(s) == [(2, 4, 8), (1, 8, 12), (2, 12, 20)]
+        // The number, which lies over the row.
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        for x in [ui.Input.Down { x: t.x + 10.0, y: t.y + 14.0 }, .Up { x: t.x + 10.0, y: t.y + 14.0 }] {
+            w.input_with(mut s, x, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        }
+        assert comp(s) == [(0, 4, 20)] && s.gesture is .None
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

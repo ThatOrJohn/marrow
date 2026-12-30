@@ -173,12 +173,15 @@ priv fn tape_tools(mut v: ui.View<Msg>, s: State) {
         v.row("which", ui.Box { w: .Fixed(110.0) }) { mut v => v.text("title", strip_name(s.song, s.track), title) }
         dot(mut v, s, "span", s.span_name(), 84.0, .None, .NextSpan)
         dot(mut v, s, "grid", "Grid ${GRID_NAMES[grid]}", 80.0, .None, .NextGrid)
+        let takes = s.take_rows().len()
+        dot(mut v, s, "takes", TAKES, 50.0, if !s.shown_takes().is_empty() { .Some(strip_ink(s.track)) } else { .None }, .ToggleTakes)
+        v.describe(if s.shown_takes().is_empty() { 0u8 } else { ui.SELECTED }, if takes == 0 { "$TAKES, none yet" } else { "$TAKES, $takes ${if takes == 1 { "row" } else { "rows" }}" })
         v.space()
         if s.picked_region() is .Some(i) {
             let r = s.song.regions[i]
             let name = s.song.sounds[r.sound].clone()
             // The tools for its tempo need some of the room.
-            let most: u64 = if r.follows() { 20 } else { 34 }
+            let most: u64 = if r.follows() { 14 } else { 28 }
             if name.len() > most { name = "${name[0..name.floor_char_boundary(most - 2)]}..." }
             v.text("name", name, dim)
             clip_dial(mut v, "gain", "Gain", decibels(r.gain), "Clip gain, ${decibels(r.gain)}", 104.0, .GainDown, [.StepGain(10), .StepGain(-10), .StepGain(1), .StepGain(-1)])
@@ -215,22 +218,23 @@ priv fn tape_inputs(mut v: ui.View<Msg>, s: State) {
 
 fn tape_editor(mut v: ui.View<Msg>, s: State) {
     let st = panel(mut v)
+    let h = TAPE_H - s.takes_h()
     let grab = (LANE_GRAB * (s.span * engine.BAR).to_f32() / LANE_W).to_u64()
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
     v.col("editor", ui.Box { w: .Fixed(LABEL_W + CELL_W * 16.0 + 24.0), h: .Fill, style: st }) { mut v =>
         tape_tools(mut v, s)
         tape_inputs(mut v, s)
         ruler(mut v, s, s.lane_left, s.span)
-        v.stack("tape", ui.Box { w: .Fixed(LANE_W), h: .Fixed(TAPE_H) }) { mut v =>
+        v.stack("tape", ui.Box { w: .Fixed(LANE_W), h: .Fixed(h) }) { mut v =>
             let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(2048)
-            lane_lines(s, TAPE_H, mut shapes)
-            paint_track(LANE_W, s, s.track, s.lane_left * engine.BAR, s.span * engine.BAR, TAPE_H, true, mut shapes)
+            lane_lines(s, h, mut shapes)
+            paint_track(LANE_W, s, s.track, s.lane_left * engine.BAR, s.span * engine.BAR, h, true, mut shapes)
             v.tris(shapes)
-            v.canvas("head", ui.Size { w: LANE_W, h: TAPE_H }) { mut c, _ =>
+            v.canvas("head", ui.Size { w: LANE_W, h }) { mut c, _ =>
                 let spot = s.control_spot(engine.param(s.track, 0, 0))
                 let x = lane_x(s, spot)
                 if s.playing && spot >= 0.0 && x >= 0.0 && x <= LANE_W {
-                    c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, TAPE_H), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
+                    c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
                 }
             }
         }
@@ -245,6 +249,7 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
                 _ => .Pass
             }
         }
+        takes_panel(mut v, s)
         v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
         if s.preview_regions(s.track).is_empty() && !s.taping { v.text("none", "Nothing here yet. Press I to import a WAV file at the green mark, or R to record there.", dim) }
     }

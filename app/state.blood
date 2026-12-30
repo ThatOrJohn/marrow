@@ -38,6 +38,9 @@ pub enum Gesture {
     Unpin { last: u64 }
     /// Dragging clip `r` by one of its parts from `tick`. It would become `now`.
     Tape { r: u64, hold: Hold, tick: u64, now: engine.Region }
+    /// Choosing a stretch of the take in `row`, between where the press was and where the pointer is. Until it has
+    /// `moved` it is only a click.
+    Phrase { row: u64, from: u64, to: u64, moved: bool }
     /// Changing a clip's gain.
     Gain { r: u64, from: u64 }
     /// Changing the tempo that a clip was made at.
@@ -222,6 +225,15 @@ pub enum Msg {
     /// A press on track `t`'s clips, `y` of the way down.
     TapeDown { t: u64, tick: u64, y: f32, grab: u64, how: Press }
     TapeMove(u64)
+    /// Show the selected track's takes under its clips, or don't.
+    ToggleTakes
+    /// A press on the take in `row`, by its number. `grab` is how far the pointer can stray and still be clicking.
+    TakeDown { row: u64, tick: u64, how: Press }
+    TakeMove { tick: u64, grab: u64 }
+    /// Hear all of the take in this row.
+    HearTake(u64)
+    /// Scroll the takes by rows.
+    ScrollTakes(f32)
     GainDown
     /// Change the selected clip's gain by this many tenths of a decibel.
     StepGain(i64)
@@ -417,6 +429,10 @@ pub struct State {
     tried: u64 = 0
     /// The selected clip. Look through `State.picked_region`, because it may be gone.
     pub clip: Option<u64> = .None
+    /// Whether takes are on show, and how many of their rows are scrolled past: see `State.take_rows`.
+    pub takes: bool = false
+    pub take_top: u64 = 0
+    takes_scrolled: f32 = 0.0
     /// Which of `INPUT_NAMES` to record.
     pub input: u64 = 0
     /// Play the input through the headphones while an audio track is selected.
@@ -777,7 +793,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .TracksAlone | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .StepGain(_) | .FollowTempo | .OwnTempoDown | .StepOwnTempo { .. } | .ScaleOwnTempo { .. } | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
+        .TapeDown { .. } | .TakeDown { .. } | .HearTake(_) | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .StepGain(_) | .FollowTempo | .OwnTempoDown | .StepOwnTempo { .. } | .ScaleOwnTempo { .. } | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
         .PutNote | .Stretch(_) | .TrimStart(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
@@ -1417,6 +1433,11 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             tape_down(mut s, t, tick, y, grab, how)
         }
         .TapeMove(tick) => tape_move(mut s, tick)
+        .ToggleTakes => toggle_takes(mut s)
+        .TakeDown { row, tick, how } => if s.tape() { phrase_down(mut s, row, tick, how) }
+        .TakeMove { tick, grab } => phrase_move(mut s, tick, grab)
+        .HearTake(row) => if s.tape() { hear_take(mut s, row) }
+        .ScrollTakes(by) => scroll_takes(mut s, by)
         .GainDown => if s.picked_region() is .Some(r) {
             open_step(mut s)
             s.gesture = .Gain { r, from: s.song.regions[r].gain }
@@ -1488,7 +1509,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             s.gesture = .None
             // A click changes nothing, so say what would.
             if s.tempo_held() { s.notice = TEMPO_HELD } else if s.song.tempo == from { s.notice = "Tempo  ·  Drag the number up to speed up or down to slow down, or press - and + for one beat per minute at a time." }
-        } else if s.gesture is .Section { .. } { settle_section(mut s) } else if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if s.gesture is .CutLine { .. } { slice_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
+        } else if s.gesture is .Section { .. } { settle_section(mut s) } else if s.in_lane() { lane_up(mut s) } else if s.gesture is .Tape { .. } { tape_up(mut s) } else if s.gesture is .Phrase { .. } { phrase_up(mut s) } else if s.gesture is .CutLine { .. } { slice_up(mut s) } else if is_track { roll_up(mut s) } else { s.gesture = .None }
         .Hit(row) => if is_track && row < s.song.rows(s.track) {
             let pitch = s.song.note(s.track, row)
             s.tried_on = s.track

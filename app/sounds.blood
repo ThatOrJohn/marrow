@@ -434,6 +434,7 @@ fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
     let best = if whole > 0 { whole - 1 } else { 0 }
     let done = s.song.record(passes, best, end)
     for c in done.cmds { if make(mut s, c) is .Some(back) { s.take.push(back) } }
+    if done.takes > 0 { open_takes(mut s) }
     s.clip = .None
     for i in 0..engine.REGIONS {
         let r = s.song.regions[i]

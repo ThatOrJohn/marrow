@@ -1809,6 +1809,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             "Draw, or click to add a point. Shift-drag draws a line, Cmd-drag selects, option-drag copies, Control-drag erases. W records knobs. Arrows show a cursor."
         } else if s.tape() && s.page == .Arrange {
             "Drag a clip to move it by bars, shift-click splits it, option-drag copies, Control-click erases. The Audio page has trims and fades. R records."
+        } else if s.tape() && !s.shown_takes().is_empty() {
+            "Drag across a take to hear it there, or click to hear it from cut to cut. A row's number plays all of it. Control-click deletes a take. Cmd-Z goes back."
         } else if s.tape() {
             "Drag a clip to move it, its ends to trim it, its top corners to fade it. Shift-click splits, option-drag copies, Control-click erases. R records, I imports."
         } else if s.page == .Arrange {

@@ -320,6 +320,11 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("own") { return "${OWN_TEMPO}  ·  The tempo this clip was made at. If it drifts off the beat, drag this or use arrows until it fits." }
     if h == tools.child("half") { return "${HALF}  ·  Halve the clip’s own tempo. Press it if the loop plays at half the speed it should." }
     if h == tools.child("double") { return "${DOUBLE}  ·  Double the clip’s own tempo. Press it if the loop plays twice as fast as it should." }
+    if h == tools.child("takes") { return "${TAKES}  ·  Show every take of this track under its clips. To record some, choose a section on the ruler and press R." }
+    if within(s, h, takes_id(), mut v) {
+        for row in 1..=engine.TAKE_ROWS { if h == takes_id().child("numbers").child("row$row").child("all") { return "Take  ·  Hear all of this take, in place of everything chosen in these bars. Cmd-Z brings that back." } }
+        return area(s, h, h == takes_id().child("rows"), "Take  ·  Drag across a phrase to hear it from this take, or click for the phrase between two cuts. Bright parts are heard.")
+    }
     if h == inputs.child("hear") { return "${HEAR_INPUT}  ·  Hear yourself through headphones, and see your level on the meter before you record. Red is too loud." }
     let dynamics = ed.child("dynamics")
     if h == dynamics.child("label").child("which") { return if s.sliced() { "Velocity and pan  ·  Switch between the sliced loop, each note’s strength and its left or right position." } else { "Velocity and pan  ·  Switch between editing each note’s strength and its left or right position." } }

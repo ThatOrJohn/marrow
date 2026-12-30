@@ -1,6 +1,6 @@
 # Combining takes
 
-The plan for 0.21.0. Steps 1 and 2 are built: songs can hold takes, `Project.pick` chooses a phrase from one, and recording makes them. The window doesn't show them yet. Step 2 still has to be tried with a real microphone. Step 3 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for 0.21.0. Steps 1 and 2 are built: songs can hold takes, `Project.pick` chooses a phrase from one, and recording makes them. The Audio page shows them in rows, to choose from with a mouse. Both have been tried with a real microphone, and the joins sounded acceptable, so there is no longer fade for now. Step 4 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 Combining takes, or *comping*, means recording the same part several times and building one good version from the best phrases of each. The release also makes splitting, fading and copying clips work from the keyboard, which choosing phrases needs, and stops the first change of tempo from holding up the window.
 
@@ -73,7 +73,7 @@ Today a recording ignores the chosen section, replaces what was on the track and
 |---|---|
 | Drag across a take | Hear it there. The ends snap to the grid |
 | Click a take | Hear it for the phrase that is on top there, from cut to cut |
-| Press a row's number | Hear all of that take |
+| Press a row's number | Hear all of that take. Only takes in the bars on show count, or in the section if there is one, so finished parts of the song stay as they are |
 | Control-click a take | Delete it. Phrases already chosen from it stay |
 
 The parts of each take that are heard are bright, and the rest is dim.
@@ -100,8 +100,8 @@ So choosing a phrase takes a cut on either side of it, then **Option-Down** unti
 ## Order of work
 
 1. **Done.** The format and the engine's side: `take`, version 18 and its conversion, everything that has to leave takes out, and `Project.pick`. The tests are in `engine/takes_tests.blood`.
-2. **Built.** Recording: repeating a section, `Pass`, making takes, and keeping what a recording replaces. `Project.record` places the takes, and `next_round` and `finish_tape` in `app/sounds.blood` work out the passes. The tests are in `app/takes_tests.blood` and `engine/takes_tests.blood`. It still has to be tried with a real microphone.
-3. **[Core]** The rows, with a mouse. Then build a vocal from three passes and listen to the joins.
+2. **Done.** Recording: repeating a section, `Pass`, making takes, and keeping what a recording replaces. `Project.record` places the takes, and `next_round` and `finish_tape` in `app/sounds.blood` work out the passes. The tests are in `app/takes_tests.blood` and `engine/takes_tests.blood`.
+3. **Done.** The rows, with a mouse, in `app/takes.blood` and `app/takes_view.blood`. Choosing a take that is already heard there does nothing, so a phrase keeps its own gain. The tests are in `app/takes_tests.blood`.
 4. **[Starter]** The keyboard and VoiceOver, with splitting, fades and copying. Patterns: `app/tape_keys.blood`, and **Gain** in `app/tape_view.blood`.
 5. **[Core]** Finding hits on a thread of its own.
 6. **[Starter]** Quick Help, the guide and keyboard pages, which say that splitting needs a mouse, the comparison with commercial DAWs, and the release notes. Say if a lesson is left for later.

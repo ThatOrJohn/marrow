@@ -57,12 +57,67 @@ pub fn Project.pick(p: Project, track: u64, row: u64, from: u64, to: u64) -> Opt
     .Some(out)
 }
 
+/// Whether take `x` plays the same place of the same sound as `r` does at every tick, however loud either is.
+priv fn Project.lines_up(p: Project, x: Region, r: Region) -> bool {
+    x.track == r.track && x.sound == r.sound && x.tempo == r.tempo && x.follow == r.follow
+        && (x.from.to_f64() + p.place_in(x, r.at.to_f64()) - r.from.to_f64()).abs() <= 1.5
+}
+
+/// The tick that `r` ends on, to the nearest.
+priv fn Project.end_tick(p: Project, r: Region) -> u64 { std.num.min((p.region_end(r) + 0.5).to_u64(), SONG_TICKS) }
+
+/// The stretches of take `x` that are heard, in ticks.
+pub fn Project.heard_parts(p: Project, x: Region) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let end = p.end_tick(x)
+    for r in p.regions {
+        if !r.heard() || r.track != x.track || r.sound != x.sound { continue }
+        let (a, b) = (std.num.max(r.at, x.at), std.num.min(p.end_tick(r), end))
+        if a < b && p.lines_up(x, r) { out.push((a, b)) }
+    }
+    out
+}
+
+/// Whether the take in `row` is all that is heard on `track` between two ticks, as far as it reaches. Then choosing it
+/// there would change nothing except how loud it is.
+pub fn Project.hears(p: Project, track: u64, row: u64, from: u64, to: u64) -> bool {
+    for x in p.regions {
+        if x.len == 0 || x.track != track || x.take != row { continue }
+        let (a, b) = (std.num.max(from, x.at), std.num.min(to, p.end_tick(x)))
+        if a >= b { continue }
+        for r in p.regions { if r.heard() && r.track == track && r.at < b && p.end_tick(r) > a && !p.lines_up(x, r) { return false } }
+        // They come in any order, so go on from the furthest one that joins up.
+        let parts = p.heard_parts(x)
+        let at = a
+        while at < b {
+            let next = at
+            for (c, d) in parts { if c <= at && d > next { next = d } }
+            if next == at { return false }
+            at = next
+        }
+    }
+    true
+}
+
+/// The stretch around `tick` that a cut or an end closes off on both sides: the clip heard there, or the gap between two.
+pub fn Project.phrase_at(p: Project, track: u64, tick: u64) -> (u64, u64) {
+    let (from, to) = (0u64, SONG_TICKS)
+    for r in p.regions {
+        if !r.heard() || r.track != track { continue }
+        let end = p.end_tick(r)
+        if r.at <= tick && end > tick {
+            from = std.num.max(from, r.at)
+            to = std.num.min(to, end)
+        } else if end <= tick { from = std.num.max(from, end) } else { to = std.num.min(to, r.at) }
+    }
+    (from, to)
+}
+
 /// Whether a take on `r`'s track has all of the audio that `r` plays, at the same place.
 priv fn Project.has_take(p: Project, r: Region) -> bool {
     for x in p.regions {
-        if x.len == 0 || x.take == 0 || x.track != r.track || x.sound != r.sound || x.at > r.at { continue }
-        if x.tempo != r.tempo || x.follow != r.follow || r.from + r.len > x.from + x.len + 1 { continue }
-        if (x.from.to_f64() + p.place_in(x, r.at.to_f64()) - r.from.to_f64()).abs() <= 1.5 { return true }
+        if x.len == 0 || x.take == 0 || x.at > r.at || r.from + r.len > x.from + x.len + 1 { continue }
+        if p.lines_up(x, r) { return true }
     }
     false
 }
