@@ -90,6 +90,12 @@ fn say(mut s: State, text: str) {
     s.left_control = false
 }
 
+/// Says it, and shows it at the bottom of the window as well: for a key that did nothing anyone could see.
+fn tell(mut s: State, text: str) {
+    say(mut s, text)
+    s.notice = text.clone()
+}
+
 /// Notes which control has the focus. The one it left gets its full description back on the next tick:
 /// any sooner, and the change would be read out before the control that the player moved to.
 fn track_focus(mut s: State, focus: ui.Id) {

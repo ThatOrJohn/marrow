@@ -43,6 +43,8 @@ pub enum Gesture {
     Phrase { row: u64, from: u64, to: u64, moved: bool }
     /// Changing a clip's gain.
     Gain { r: u64, from: u64 }
+    /// Changing how long it fades in, or out.
+    Fade { r: u64, out: bool, from: u64 }
     /// Changing the tempo that a clip was made at.
     OwnTempo { r: u64, from: u64 }
     /// Choosing a section on the ruler, from the bar that was pressed. Until the pointer has been over
@@ -237,6 +239,13 @@ pub enum Msg {
     GainDown
     /// Change the selected clip's gain by this many tenths of a decibel.
     StepGain(i64)
+    /// The same for how long it fades in, or out. `fine` steps are a hundredth of a second.
+    FadeDown { out: bool }
+    StepFade { out: bool, by: i64, fine: bool }
+    /// Show a line to cut the selected clip at, or cut there if it is on show.
+    CutClip
+    /// Hear the take below in the selected clip's place, or the one above.
+    StepTake { below: bool }
     /// Have the selected clip follow the song's tempo, or stop.
     FollowTempo
     OwnTempoDown
@@ -429,6 +438,9 @@ pub struct State {
     tried: u64 = 0
     /// The selected clip. Look through `State.picked_region`, because it may be gone.
     pub clip: Option<u64> = .None
+    /// A clip and the tick of a line in it to cut at. Look through `State.cut_line`, because the clip may have changed.
+    cutting: Option<(u64, u64)> = .None
+    copied_clip: Option<engine.Region> = .None
     /// Whether takes are on show, and how many of their rows are scrolled past: see `State.take_rows`.
     pub takes: bool = false
     pub take_top: u64 = 0
@@ -793,7 +805,7 @@ priv fn ends_recording(msg: Msg) -> bool {
     match msg {
         .TogglePlay | .Follow(_) | .Pattern(_) | .PatternAll(_) | .Track(_) | .Choose(_) | .FirstTrack(_) | .InsertEffect(_) | .UsePreset(_) | .UseStarter(_) | .RemoveTrack | .Command(_) | .Stems | .TracksAlone | .ExportMidi | .Context(_) => true
         .ClipDown { .. } | .RollDown { .. } | .VelocityDown { .. } | .Nudge { .. } => true
-        .TapeDown { .. } | .TakeDown { .. } | .HearTake(_) | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .StepGain(_) | .FollowTempo | .OwnTempoDown | .StepOwnTempo { .. } | .ScaleOwnTempo { .. } | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
+        .TapeDown { .. } | .TakeDown { .. } | .HearTake(_) | .Import | .Slice | .MoreSlices(_) | .NextLoopBars | .NextInput | .GainDown | .StepGain(_) | .FadeDown { .. } | .StepFade { .. } | .CutClip | .StepTake { .. } | .FollowTempo | .OwnTempoDown | .StepOwnTempo { .. } | .ScaleOwnTempo { .. } | .Close | .NewSong | .StartFrom(_) | .OpenSong | .Go(_) | .Export | .SaveAs => true
         .PutNote | .Stretch(_) | .TrimStart(_) | .Accent(_) | .PutClip | .ClearClip | .PutPoint => true
         // Another row is another track.
         .MoveBar { down, .. } => down != 0
@@ -1192,6 +1204,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         }
         .Show(page) => {
             s.page = page
+            s.cutting = .None
             s.bar_on = false
             s.lane_on = false
             if page == .Live && !s.follow && !s.launching { begin_live(mut s) }
@@ -1423,6 +1436,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
                 let v = (from.to_f32() + up * 2.0) / 5.0
                 edit(mut s, .Region { r, part: .Gain, v: (engine.clamp(v, 0.0, engine.GAIN_TOP.to_f32() / 5.0) + 0.5).to_u64() * 5 })
             }
+            .Fade { r, out, from } => edit(mut s, .Region { r, part: if out { .FadeOut } else { .FadeIn }, v: dragged_fade(s.song.regions[r], out, from, up) })
             .OwnTempo { r, from } => edit(mut s, .Region { r, part: .Tempo, v: dragged_tempo(from, up) })
             _ => ()
         }
@@ -1443,6 +1457,19 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             s.gesture = .Gain { r, from: s.song.regions[r].gain }
         }
         .StepGain(by) => if s.gesture is .None { step_gain(mut s, by) }
+        .FadeDown { out } => if s.picked_region() is .Some(r) {
+            open_step(mut s)
+            s.gesture = .Fade { r, out, from: if out { s.song.regions[r].fade_out } else { s.song.regions[r].fade_in } }
+        }
+        .StepFade { out, by, fine } => if s.gesture is .None { step_fade(mut s, out, by, fine) }
+        .CutClip => if s.tape() && s.page == .Notes && s.gesture is .None {
+            cut_clip(mut s)
+            cmds.focus(tape_grid_id())
+        }
+        .StepTake { below } => if s.tape() && s.page == .Notes && s.gesture is .None {
+            step_take(mut s, below)
+            cmds.focus(tape_grid_id())
+        }
         .FollowTempo => follow_tempo(mut s)
         .OwnTempoDown => if s.following_clip() is .Some(r) {
             open_step(mut s)
@@ -1541,7 +1568,11 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .NextZoom => if is_track { s.zoom = if s.zoom == 0 { 1 } else if s.zoom * 2 >= s.song.bars[s.slot()] { 0 } else { s.zoom * 2 } }
         .Quantize => if is_track { quantize(mut s) }
         .SelectAll => if s.page == .Automate { select_points(mut s) } else if is_track { s.sel = s.song.notes[s.slot()].clone() }
-        .Escape => {
+        .Escape => if s.cut_line() is .Some(_) {
+            // Only the line goes. The next press does the rest.
+            s.cutting = .None
+            say(mut s, s.clip_text())
+        } else {
             if s.section() is .Some(_) { clear_section(mut s) }
             // The first press goes back to the note cursor, and the second puts it away.
             if s.sel.is_empty() { s.cursor_on = false }
@@ -1561,11 +1592,13 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         } else if is_track { swap_notes(mut s, s.picked(), []) }
         .Copy => if s.page == .Automate {
             copy_points(mut s)
+        } else if s.tape() {
+            copy_clip(mut s)
         } else if is_track && !s.picked().is_empty() {
             s.clipboard = s.picked()
             s.copied_from = s.slot()
         }
-        .Paste => if s.page == .Automate { paste_points(mut s) } else if is_track { paste(mut s) }
+        .Paste => if s.page == .Automate { paste_points(mut s) } else if s.tape() { paste_clip(mut s) } else if is_track { paste(mut s) }
         .Nudge { dt, dr } => if s.page == .Automate {
             if s.picked_points().is_empty() {
                 move_lane_cursor(mut s, dt, dr)

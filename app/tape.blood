@@ -76,6 +76,7 @@ fn tape_down(mut s: State, t: u64, tick: u64, y: f32, grab: u64, how: Press) nee
     s.track = t
     s.picking = .None
     s.gesture = .None
+    s.cutting = .None
     let .Some(i) = s.region_at(tick, grab) else {
         s.clip = .None
         return

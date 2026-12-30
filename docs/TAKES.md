@@ -1,6 +1,6 @@
 # Combining takes
 
-The plan for 0.21.0. Steps 1 and 2 are built: songs can hold takes, `Project.pick` chooses a phrase from one, and recording makes them. The Audio page shows them in rows, to choose from with a mouse. Both have been tried with a real microphone, and the joins sounded acceptable, so there is no longer fade for now. Step 4 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
+The plan for 0.21.0. Steps 1 to 4 are built: songs can hold takes, `Project.pick` chooses a phrase from one, and recording makes them. The Audio page shows them in rows, to choose from with a mouse or the keyboard. Recording and the mouse have been tried with a real microphone, and the joins sounded acceptable, so there is no longer fade for now. Step 5 is next. When it is done, or dropped, move what is still true into the [architecture notes](ARCHITECTURE.md) and delete this file.
 
 Combining takes, or *comping*, means recording the same part several times and building one good version from the best phrases of each. The release also makes splitting, fading and copying clips work from the keyboard, which choosing phrases needs, and stops the first change of tempo from holding up the window.
 
@@ -87,7 +87,7 @@ The parts of each take that are heard are bright, and the rest is dim.
 | **Cmd-C**, **Cmd-V** | Copy the clip and paste it after itself, a whole number of beats on, as with notes |
 | **Tab** to **Fade in** or **Fade out**, then arrows | Set the selected clip's fades. They work like **Gain** |
 
-So choosing a phrase takes a cut on either side of it, then **Option-Down** until it sounds right. VoiceOver says which take is heard, such as "Take 3 of 5, bar 6 beat 1 to bar 7 beat 3". **Enter**, **Option-Up** and **Option-Down** do nothing on an audio track now: `PutNote` and `Accent` in `app/state.blood` skip it. `Paste` doesn't, so it has to be told apart from pasting notes.
+So choosing a phrase takes a cut on either side of it, then **Option-Down** until it sounds right. VoiceOver says which take is heard, such as "Take 3 of 5, bar 6 beat 1 to bar 7 beat 3". The cuts stay while takes are tried, even when the same take is on the other side of one. Otherwise the phrase would grow, and the next key would change more than was meant. `Project.try_take` is `pick` without the joining.
 
 ## Finding hits without holding up the window
 
@@ -102,7 +102,7 @@ So choosing a phrase takes a cut on either side of it, then **Option-Down** unti
 1. **Done.** The format and the engine's side: `take`, version 18 and its conversion, everything that has to leave takes out, and `Project.pick`. The tests are in `engine/takes_tests.blood`.
 2. **Done.** Recording: repeating a section, `Pass`, making takes, and keeping what a recording replaces. `Project.record` places the takes, and `next_round` and `finish_tape` in `app/sounds.blood` work out the passes. The tests are in `app/takes_tests.blood` and `engine/takes_tests.blood`.
 3. **Done.** The rows, with a mouse, in `app/takes.blood` and `app/takes_view.blood`. Choosing a take that is already heard there does nothing, so a phrase keeps its own gain. The tests are in `app/takes_tests.blood`.
-4. **[Starter]** The keyboard and VoiceOver, with splitting, fades and copying. Patterns: `app/tape_keys.blood`, and **Gain** in `app/tape_view.blood`.
+4. **Done.** The keyboard and VoiceOver, with splitting, fades and copying, in `app/tape_keys.blood` and `step_take` in `app/takes.blood`. **Fade in** and **Fade out** are beside the input, because the row with **Gain** is full. The tests are in `app/tape_keys_tests.blood` and `app/takes_tests.blood`.
 5. **[Core]** Finding hits on a thread of its own.
 6. **[Starter]** Quick Help, the guide and keyboard pages, which say that splitting needs a mouse, the comparison with commercial DAWs, and the release notes. Say if a lesson is left for later.
 

@@ -243,7 +243,9 @@ pub fn State.input_text(s: State) -> (str, bool) {
     if s.in_hot > 0 { return ("Too loud. Turn the input down.", true) }
     if s.in_name.is_empty() { return ("No input found", true) }
     let name = s.in_name.clone()
-    if name.len() > 30 { name = "${name[0..name.floor_char_boundary(28)]}..." }
+    // The selected clip's fades need some of the room.
+    let most: u64 = if s.picked_region() is .Some(_) { 14 } else { 30 }
+    if name.len() > most { name = "${name[0..name.floor_char_boundary(most - 2)]}..." }
     if s.bluetooth & 1 == 1 { return ("$name: Bluetooth can sound poor and lag", true) }
     if s.bluetooth & 2 == 2 { return ("$name. Your Bluetooth output plays late.", true) }
     (name, false)

@@ -750,6 +750,8 @@ test "The pointer finds help on bars, notes, clips, points and slices" {
         let tape = with_clip(.Notes)
         assert pointed(mut tape, tape_grid_id()).contains("Drag a clip")
         assert pointed(mut tape, ed.child("tools").child("gain")).contains("/   Clip gain")
+        assert pointed(mut tape, ed.child("inputs").child("fade_in")).contains("/   Fade in")
+        assert pointed(mut tape, ed.child("inputs").child("fade_out")).contains("/   Fade out")
         for c in tape.song.reshape(0, tape.song.following(tape.song.regions[0], 96000)) { tape.song.apply(c) }
         for (key, name) in [("follow", FOLLOW_TEMPO), ("own", OWN_TEMPO), ("half", HALF), ("double", DOUBLE)] {
             assert pointed(mut tape, ed.child("tools").child(key)).contains("/   $name ")

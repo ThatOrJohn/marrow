@@ -325,6 +325,8 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         for row in 1..=engine.TAKE_ROWS { if h == takes_id().child("numbers").child("row$row").child("all") { return "Take  ·  Hear all of this take, in place of everything chosen in these bars. Cmd-Z brings that back." } }
         return area(s, h, h == takes_id().child("rows"), "Take  ·  Drag across a phrase to hear it from this take, or click for the phrase between two cuts. Bright parts are heard.")
     }
+    if h == inputs.child("fade_in") { return "Fade in  ·  How long the clip takes to reach full volume. Drag up or down, or use arrows. Option-arrow for fine control." }
+    if h == inputs.child("fade_out") { return "Fade out  ·  How long the clip takes to fall silent at its end. Drag up or down, or use arrows. Option-arrow for fine control." }
     if h == inputs.child("hear") { return "${HEAR_INPUT}  ·  Hear yourself through headphones, and see your level on the meter before you record. Red is too loud." }
     let dynamics = ed.child("dynamics")
     if h == dynamics.child("label").child("which") { return if s.sliced() { "Velocity and pan  ·  Switch between the sliced loop, each note’s strength and its left or right position." } else { "Velocity and pan  ·  Switch between editing each note’s strength and its left or right position." } }

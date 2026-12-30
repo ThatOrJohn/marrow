@@ -102,14 +102,22 @@ priv fn with_takes(move s: app.State, n: u64) -> app.State {
     move s
 }
 
-priv fn shoot_takes(dir: str) -> bool needs { ui.WindowHost } {
+priv fn shoot_takes(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sys.Fs } {
     let a = with_takes(with_audio(mid_song(6, .Notes)), 4)
     a.gesture = .Phrase { row: 2, from: 27 * engine.BEAT, to: 30 * engine.BEAT, moved: true }
     let b = with_takes(with_audio(mid_song(6, .Notes)), 9)
     b.quick_help = true
     let one = shoot("$dir/takes.png", move a)
     let two = shoot("$dir/many_takes.png", move b)
-    one && two
+    // The line to cut at, and the longest warning beside the clip's fades.
+    let c = with_takes(with_audio(mid_song(6, .Notes)), 4)
+    c.bluetooth = 1
+    c.in_name = "Somebody's wireless headphones"
+    c.playing = false
+    let cmds = ui.Cmds.new<app.Msg>()
+    app.update(mut c, .CutClip, mut cmds)
+    let three = shoot("$dir/cut_line.png", move c)
+    one && two && three
 }
 
 /// The same rack, presets and choice, for another picture.
@@ -369,7 +377,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     provide { ui.WindowHost } {
         if part == "big" { return if shoot_big(args[0]) { 0 } else { 1 } }
         if part == "notice" { return if shoot_notices(args[0]) { 0 } else { 1 } }
-        if part == "takes" { return if shoot_takes(args[0]) { 0 } else { 1 } }
+        if part == "takes" { provide { device.Sys, std.sys.MemFs } { return if shoot_takes(args[0]) { 0 } else { 1 } } }
         if part == "midi" { return if shoot_learn(args[0]) { 0 } else { 1 } }
         if part == "wide" { return if shoot_wide(args[0]) { 0 } else { 1 } }
         if part == "help" {

@@ -120,6 +120,66 @@ fn hear_take(mut s: State, row: u64) needs { device.Sys } {
     if a < b { choose_take(mut s, row, a, b) } else { s.notice = "Take $row has nothing in these bars." }
 }
 
+/// The rows with a take of any part of clip `r`, from the top.
+fn State.rows_for(s: State, r: engine.Region) -> Vec<u64> {
+    let used: Vec<bool> = Vec.filled(engine.TAKE_ROWS + 1, false)
+    let end = s.song.region_end(r)
+    for x in s.song.regions { if x.len > 0 && x.track == r.track && x.at.to_f64() + 0.5 < end && s.song.region_end(x) > r.at.to_f64() + 0.5 { used[x.take] = true } }
+    let out: Vec<u64> = []
+    for row in 1..=engine.TAKE_ROWS { if used[row] { out.push(row) } }
+    out
+}
+
+/// Which take clip `r` is, such as "take 3 of 5", or nothing if it isn't one. Without the count if a row before the last
+/// has nothing there, because the number is the row's.
+fn State.take_name(s: State, r: engine.Region) -> str {
+    let .Some(row) = s.song.take_of(r) else { return "" }
+    let rows = s.rows_for(r)
+    let n = rows.len()
+    if n > 0 && rows[n - 1] == n { "take $row of $n" } else { "take $row" }
+}
+
+/// Hears the take below in the selected clip's place, or the one above. Its ends stay where they are, unless the take
+/// is shorter.
+fn step_take(mut s: State, below: bool) needs { device.Sys } {
+    let .Some(i) = s.picked_region() else { step_clip(mut s, below); return }
+    let r = s.song.regions[i]
+    let rows = s.rows_for(r)
+    if rows.is_empty() { tell(mut s, "No takes of this clip"); return }
+    let to: Option<u64> = .None
+    if s.song.take_of(r) is .Some(now) {
+        for row in rows { if if below { row > now && to is .None } else { row < now } { to = .Some(row) } }
+    } else { to = .Some(if below { rows[0] } else { rows[rows.len() - 1] }) }
+    let .Some(row) = to else { tell(mut s, if below { "No take below" } else { "No take above" }); return }
+    let end = s.clip_end(i)
+    let .Some(cmds) = s.song.try_take(r.track, row, r.at, end) else {
+        warn(mut s, "This song can't hold any more clips")
+        return
+    }
+    edit_all(mut s, cmds)
+    s.clip = .None
+    for k in s.clips_in_order() {
+        let x = s.song.regions[k]
+        if s.clip is .None && x.at >= r.at && x.at < end && s.song.take_of(x) == .Some(row) { s.clip = .Some(k) }
+    }
+    show_take(mut s, row)
+    let .Some(k) = s.picked_region() else { return }
+    let now = s.song.regions[k]
+    show_clip_at(mut s, now.at)
+    let name = s.take_name(now)
+    say(mut s, "T${name[1..name.len()]}, ${bar_beat(now.at)}, to ${bar_beat(s.clip_end(k))}")
+}
+
+/// Scrolls the takes so that `row` is on show.
+priv fn show_take(mut s: State, row: u64) {
+    let all = s.take_rows()
+    if all.len() <= TAKES_SHOWN { return }
+    let k: u64 = 0
+    while k + 1 < all.len() && all[k] != row { k += 1 }
+    let top = std.num.min(s.take_top, all.len() - TAKES_SHOWN)
+    s.take_top = if k < top { k } else if k >= top + TAKES_SHOWN { k + 1 - TAKES_SHOWN } else { top }
+}
+
 /// Lets the take in `row` be heard between two ticks, as one undo step, and selects the clip that makes.
 priv fn choose_take(mut s: State, row: u64, from: u64, to: u64) needs { device.Sys } {
     let reaches = false

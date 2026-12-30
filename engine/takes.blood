@@ -18,7 +18,13 @@ priv fn joined(a: Region, b: Region) -> Region { Region { len: b.from + b.len - 
 
 /// The edits that let the take in `row` of `track` be heard between two ticks, in place of what was. Where the take has
 /// nothing, nothing changes. `.None` if the song can't hold the clips that needs.
-pub fn Project.pick(p: Project, track: u64, row: u64, from: u64, to: u64) -> Option<Vec<Cmd>> {
+pub fn Project.pick(p: Project, track: u64, row: u64, from: u64, to: u64) -> Option<Vec<Cmd>> { p.choose(track, row, from, to, true) }
+
+/// The same, but the cuts at either end stay even if the same take goes on past them. For trying one take after
+/// another in a phrase, which would otherwise grow as soon as it matched what is beside it.
+pub fn Project.try_take(p: Project, track: u64, row: u64, from: u64, to: u64) -> Option<Vec<Cmd>> { p.choose(track, row, from, to, false) }
+
+priv fn Project.choose(p: Project, track: u64, row: u64, from: u64, to: u64, join: bool) -> Option<Vec<Cmd>> {
     let out: Vec<Cmd> = []
     if row == 0 { return .Some(out) }
     let q = p.clone()
@@ -38,7 +44,7 @@ pub fn Project.pick(p: Project, track: u64, row: u64, from: u64, to: u64) -> Opt
         let slot: Option<u64> = .None
         for i in 0..REGIONS {
             let r = q.regions[i]
-            if !r.heard() || r.track != track { continue }
+            if !join || !r.heard() || r.track != track { continue }
             if q.carries_on(r, piece) {
                 piece = joined(r, piece)
             } else if q.carries_on(piece, r) {
@@ -76,6 +82,14 @@ pub fn Project.heard_parts(p: Project, x: Region) -> Vec<(u64, u64)> {
         if a < b && p.lines_up(x, r) { out.push((a, b)) }
     }
     out
+}
+
+/// The row of the take that clip `r` was chosen from, if there is one.
+pub fn Project.take_of(p: Project, r: Region) -> Option<u64> {
+    for x in p.regions {
+        if x.len > 0 && x.take > 0 && p.lines_up(x, r) && x.at < p.end_tick(r) && p.end_tick(x) > r.at { return .Some(x.take) }
+    }
+    .None
 }
 
 /// Whether the take in `row` is all that is heard on `track` between two ticks, as far as it reaches. Then choosing it

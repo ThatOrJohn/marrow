@@ -212,6 +212,15 @@ priv fn tape_inputs(mut v: ui.View<Msg>, s: State) {
         let (text, warns) = s.input_text()
         v.text("device", text, if warns { alarm } else { dim })
         v.space()
+        if s.picked_region() is .Some(i) {
+            let r = s.song.regions[i]
+            for (out, key, label, frames) in [(false, "fade_in", "Fade in", r.fade_in), (true, "fade_out", "Fade out", r.fade_out)] {
+                let steps: [Msg; 4] = [.StepFade { out, by: 1, fine: false }, .StepFade { out, by: -1, fine: false }, .StepFade { out, by: 1, fine: true }, .StepFade { out, by: -1, fine: true }]
+                clip_dial(mut v, key, label, "${seconds(frames)} s", "$label, ${seconds(frames)} seconds", 94.0, .FadeDown { out }, steps)
+            }
+            // A warning needs the room more.
+            if warns { return }
+        }
         if s.delay >= 0.0 { v.text("delay", "You hear yourself ${(s.delay + 0.5).to_u64()} ms late", dim) }
     }
 }
@@ -229,6 +238,12 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
             let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(2048)
             lane_lines(s, h, mut shapes)
             paint_track(LANE_W, s, s.track, s.lane_left * engine.BAR, s.span * engine.BAR, h, true, mut shapes)
+            if s.cut_line() is .Some(at) {
+                let x = lane_x(s, at.to_f32())
+                slab_in(mut shapes, LANE_W, x - 1.0, 0.0, 2.0, h, ink(MASTER_INK))
+                slab_in(mut shapes, LANE_W, x - 5.0, 0.0, 10.0, 5.0, ink(MASTER_INK))
+                slab_in(mut shapes, LANE_W, x - 5.0, h - 5.0, 10.0, 5.0, ink(MASTER_INK))
+            }
             v.tris(shapes)
             v.canvas("head", ui.Size { w: LANE_W, h }) { mut c, _ =>
                 let spot = s.control_spot(engine.param(s.track, 0, 0))
@@ -239,6 +254,7 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
             }
         }
         v.describe(0, clips_speech(s))
+        v.on_key(.Enter, NONE, .CutClip)
         v.on_input { move e =>
             let tick = lane_tick(s, e.x / e.rect.w)
             match e.kind {

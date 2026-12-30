@@ -133,15 +133,16 @@ priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: 
         sync_focus(mut r, mut s)
         if said != s.said {
             said = s.said
-            // The grid says it by itself while it has the focus. A notice says more, and comes next.
-            if !speaks(s.focused) && s.spoken.len() > 0 && s.notice.is_empty() { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.a11y_announce(s.spoken, true) } }
+            // The grid says it by itself while it has the focus. A notice that says more comes next.
+            if !speaks(s.focused) && s.spoken.len() > 0 && (s.notice.is_empty() || s.notice == s.spoken) { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.a11y_announce(s.spoken, true) } }
         }
         if announced != s.notice || selected != s.track {
             let changed = selected != s.track
             selected = s.track
             announced = s.notice.clone()
             let text = if announced.len() > 0 { announced.clone() } else if changed && !s.steering { "Selected ${strip_name(s.song, selected)}" } else { "" }
-            if text.len() > 0 && !s.songs {
+            // What `tell` shows has been said already.
+            if text.len() > 0 && text != s.spoken && !s.songs {
                 let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.a11y_announce(text, true) }
             }
         }

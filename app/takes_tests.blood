@@ -378,3 +378,96 @@ test "the takes open after a recording, scroll past six, and fit under the clips
         while device.Sys.cmd_pop() != 0 {}
     }
 }
+
+test "with only the keyboard, a cut on either side makes a phrase, and Option with Up and Down tries each take in it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_takes()
+        let was = s.song.clone()
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        w.prefer(.Instant)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let opt = ui.Mods { opt: true }
+        // Each key, what it says, and what is heard then.
+        let whole: Vec<(u64, u64, u64)> = [(2, 4, 20)]
+        let steps: Vec<(ui.KeyIn, ui.Mods, str, Vec<(u64, u64, u64)>)> = [
+            (.Down, NONE, "Clip 1 of 1, take 3 of 3, c.wav, bar 2, beat 1, to bar 6, beat 1", whole.clone())
+            // The song is stopped in front of the clip, so the line starts in the middle.
+            (.Enter, NONE, "Cut at bar 4, beat 1", whole.clone())
+            (.Left, NONE, "bar 3, beat 4", whole.clone())
+            (.Enter, NONE, "Cut. Clip 2 of 2, take 3 of 3, c.wav, bar 3, beat 4, to bar 6, beat 1", [(2, 4, 11), (2, 11, 20)])
+            (.Enter, NONE, "Cut at bar 5, beat 1", [(2, 4, 11), (2, 11, 20)])
+            (.Left, NONE, "bar 4, beat 4", [(2, 4, 11), (2, 11, 20)])
+            (.Enter, NONE, "Cut. Clip 3 of 3", [(2, 4, 11), (2, 11, 15), (2, 15, 20)])
+            (.Up, NONE, "Clip 2 of 3", [(2, 4, 11), (2, 11, 15), (2, 15, 20)])
+            (.Down, opt, "No take below", [(2, 4, 11), (2, 11, 15), (2, 15, 20)])
+            (.Up, opt, "Take 2 of 3, bar 3, beat 4, to bar 4, beat 4", [(2, 4, 11), (1, 11, 15), (2, 15, 20)])
+            (.Up, opt, "Take 1 of 3", [(2, 4, 11), (0, 11, 15), (2, 15, 20)])
+            (.Up, opt, "No take above", [(2, 4, 11), (0, 11, 15), (2, 15, 20)])
+            (.Down, opt, "Take 2 of 3", [(2, 4, 11), (1, 11, 15), (2, 15, 20)])
+            // The phrase keeps its ends when it matches what is beside it, so the next key doesn't change more.
+            (.Down, opt, "Take 3 of 3, bar 3, beat 4, to bar 4, beat 4", [(2, 4, 11), (2, 11, 15), (2, 15, 20)])
+            (.Up, opt, "Take 2 of 3", [(2, 4, 11), (1, 11, 15), (2, 15, 20)])
+        ]
+        for (key, mods, says, hears) in steps {
+            w.input_with(mut s, .Key { key, mods }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert s.spoken.starts_with(says) && comp(s) == hears
+            assert w.focused() == tape_grid_id() && w.a11y.speak(tape_grid_id()).contains(says)
+        }
+        act(mut s, [.StepTake { below: true }, .StepTake { below: true }])
+        assert s.notice == "No take below"
+        let one = three_takes()
+        one.clip = .Some(3)
+        act(mut one, [.Nudge { dt: 0, dr: -1 }])
+        assert one.notice.contains("only clip") && one.notice.contains("Option-Up")
+        act(mut s, [.Undo])
+        for i in 0..3u64 { assert s.song.regions[i] == was.regions[i] }
+        // Two cuts and five choices, each its own step.
+        for _ in 0..7u64 { act(mut s, [.Undo]) }
+        assert s.song.regions == was.regions && !s.can_undo()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "trying takes back and forth uses no more clips, and one that is short changes only what it covers" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_takes()
+        let i: u64 = 3
+        // The third take stops after a bar and a half.
+        s.song.apply(.Region { r: 2, part: .Len, v: 144000 })
+        s.takes = true
+        act(mut s, sweep_take(1, 6, 14))
+        s.clip = .Some(i)
+        act(mut s, sweep_take(1, 4, 20))
+        assert comp(s) == [(0, 4, 20)]
+        act(mut s, [.StepTake { below: true }, .StepTake { below: true }])
+        assert comp(s) == [(2, 4, 10), (1, 10, 20)] && s.spoken == "Take 3 of 3, bar 2, beat 1, to bar 3, beat 3"
+        let used = s.song.free_regions(engine.REGIONS).len()
+        for _ in 0..20u64 { act(mut s, [.StepTake { below: false }, .StepTake { below: false }, .StepTake { below: true }, .StepTake { below: true }]) }
+        assert s.song.free_regions(engine.REGIONS).len() == used && comp(s) == [(2, 4, 10), (1, 10, 20)]
+        // A clip that is no take of these bars says so, and one below a missing row gives only its number.
+        s.song.apply(.Region { r: 0, part: .Len, v: 0 })
+        act(mut s, [.StepTake { below: false }])
+        assert s.spoken.starts_with("Take 2, bar 2")
+        for r in 0..engine.REGIONS { if s.song.regions[r].take > 0 { s.song.apply(.Region { r, part: .Len, v: 0 }) } }
+        act(mut s, [.StepTake { below: true }])
+        assert s.spoken == "No takes of this clip"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a take past the six on show scrolls into view when it is chosen" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = three_takes()
+        for row in 4..=9u64 { for c in s.song.reshape(row + 10, engine.Region { take: row, sound: 0, from: row * 1000, ..s.song.regions[0] }) { s.song.apply(c) } }
+        act(mut s, [.ToggleTakes])
+        assert s.shown_takes()[0] == 4
+        s.clip = .Some(3)
+        act(mut s, [.StepTake { below: false }])
+        assert s.shown_takes()[0] == 2 && s.spoken.starts_with("Take 2 of 9")
+        for _ in 0..7u64 { act(mut s, [.StepTake { below: true }]) }
+        assert s.shown_takes()[5] == 9 && s.spoken.starts_with("Take 9 of 9")
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

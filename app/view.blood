@@ -1700,6 +1700,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     v.key(key, ui.Mods { opt: true }, .Stretch(by))
                     v.key(key, ui.Mods { shift: true }, .TrimStart(by))
                 }
+                v.key(.Up, ui.Mods { opt: true }, .StepTake { below: false })
+                v.key(.Down, ui.Mods { opt: true }, .StepTake { below: true })
+                v.key(.Char { ch: 'c' }, cmd, .Copy)
+                v.key(.Char { ch: 'v' }, cmd, .Paste)
             }
             v.key(.Backspace, NONE, .EraseSelected)
             v.key(.Delete, NONE, .EraseSelected)
