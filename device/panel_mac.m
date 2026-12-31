@@ -1,5 +1,5 @@
-// The parts of macOS that only speak Objective-C: choosing files, songs opened from Finder, and permission
-// to use the microphone.
+// The parts of macOS that only speak Objective-C: choosing files, songs opened from Finder, sounds dropped on the
+// window, and permission to use the microphone.
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -73,29 +73,70 @@ uint64_t daw_name_copy(const uint8_t *home, size_t home_len, const uint8_t *name
   }
 }
 
-// Main thread. Asks where to put a WAV file of the song, and suggests calling it `name`. macOS itself asks
-// before replacing a file.
-uint64_t daw_name_wav(const uint8_t *home, size_t home_len, const uint8_t *name, size_t name_len, uint8_t *path, size_t cap, uint8_t *target, size_t count) {
+// Changes the kind of file that an export makes, and with it the end of the name in the dialog.
+@interface OssoFileKind : NSObject
+@property(weak) NSSavePanel *panel;
+@end
+@implementation OssoFileKind
+- (void)choose:(NSPopUpButton *)b {
+  // `UTTypeMPEG4Audio` would call it .mp4.
+  UTType *m4a = [UTType typeWithFilenameExtension:@"m4a"] ?: UTTypeMPEG4Audio;
+  self.panel.allowedContentTypes = @[ b.selectedTag == 1 ? m4a : UTTypeWAV ];
+}
+@end
+
+static NSStackView *labelled(NSString *name, NSView *control) {
+  NSTextField *label = [NSTextField labelWithString:name];
+  label.alignment = NSTextAlignmentRight;
+  [label.widthAnchor constraintEqualToConstant:70].active = YES;
+  [control.widthAnchor constraintEqualToConstant:270].active = YES;
+  NSStackView *row = [NSStackView stackViewWithViews:@[ label, control ]];
+  row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  return row;
+}
+
+// What an export's dialog asks besides a name. `kind` and `level` are the two choices in it.
+static NSView *export_choices(NSSavePanel *p, NSPopUpButton *kind, NSPopUpButton *level) {
+  // A button doesn't keep what it tells about a choice.
+  static OssoFileKind *chooser;
+  if (!chooser) chooser = [OssoFileKind new];
+  chooser.panel = p;
+  [kind addItemWithTitle:@"WAV, full quality"];
+  [kind addItemWithTitle:@"M4A, much smaller to send"];
+  kind.lastItem.tag = 1;
+  kind.accessibilityLabel = @"File type";
+  kind.toolTip = @"Both play almost anywhere. An M4A file is about a ninth of the size. Keep a WAV for other music programs.";
+  kind.target = chooser;
+  kind.action = @selector(choose:);
+  [level addItemWithTitle:@"Keep mix level"];
+  for (NSInteger n = 6; n <= 36; n++) {
+    [level addItemWithTitle:[NSString stringWithFormat:@"−%ld LUFS", (long)n]];
+    level.lastItem.tag = n;
+  }
+  level.accessibilityLabel = @"Loudness";
+  level.toolTip = @"Targets keep true peaks below −1 dBTP. Keep mix level leaves the master unchanged.";
+  NSStackView *rows = [NSStackView stackViewWithViews:@[ labelled(@"File type", kind), labelled(@"Loudness", level) ]];
+  rows.orientation = NSUserInterfaceLayoutOrientationVertical;
+  rows.spacing = 6;
+  rows.edgeInsets = NSEdgeInsetsMake(10, 14, 10, 14);
+  rows.frame = NSMakeRect(0, 0, 390, 76);
+  return rows;
+}
+
+// Main thread. Asks where to put a WAV or M4A file of the song, and suggests calling it `name`. Its loudness goes to
+// `target`: a number of LUFS below zero, or 0 to leave it. macOS itself asks before replacing a file.
+uint64_t daw_name_export(const uint8_t *home, size_t home_len, const uint8_t *name, size_t name_len, uint8_t *path, size_t cap, uint8_t *target, size_t count) {
   @autoreleasepool {
     NSSavePanel *p = [NSSavePanel savePanel];
     p.directoryURL = folder_at(home, home_len);
     p.allowedContentTypes = @[ UTTypeWAV ];
     p.nameFieldStringValue = [[NSString alloc] initWithBytes:name length:name_len encoding:NSUTF8StringEncoding] ?: @"My song";
     p.nameFieldLabel = @"Name:";
-    p.message = @"Export the song as a WAV file, which any music player can open";
+    p.message = @"Export the song as a file that any music player can open";
     p.prompt = @"Export";
-    NSPopUpButton *level = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 230, 28) pullsDown:NO];
-    [level addItemWithTitle:@"Keep mix level"];
-    for (NSInteger n = 6; n <= 36; n++) {
-      [level addItemWithTitle:[NSString stringWithFormat:@"−%ld LUFS", (long)n]];
-      level.lastItem.tag = n;
-    }
-    level.accessibilityLabel = @"Loudness";
-    level.toolTip = @"Targets keep true peaks below −1 dBTP. Keep mix level leaves the master unchanged.";
-    NSStackView *row = [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"Loudness"], level]];
-    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    row.frame = NSMakeRect(0, 0, 320, 36);
-    p.accessoryView = row;
+    NSPopUpButton *kind = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    NSPopUpButton *level = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    p.accessoryView = export_choices(p, kind, level);
     if (!count || [p runModal] != NSModalResponseOK) return 0;
     target[0] = (uint8_t)level.selectedTag;
     return give(p.URL.path, path, cap);
@@ -166,6 +207,85 @@ static void mind_title_bar(NSEvent *e) {
   if (w.movable != movable) w.movable = movable;
 }
 
+// The first file last dropped on the window, where that was, and how many there were, until the window takes it. Main
+// thread only.
+static NSString *dropped;
+static float dropped_at[3];
+// The same for files that are still being dragged over it. No files means no drag.
+static float over_at[3];
+
+// Catches files dragged in from Finder. It lies under the page, across all of it. AppKit looks for a view that takes
+// files wherever the pointer is, so it needs nothing drawn, and clicks and keys never come here.
+@interface OssoDrops : NSView
+@end
+@implementation OssoDrops
+- (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
+- (NSArray<NSURL *> *)files:(id<NSDraggingInfo>)drag {
+  return [drag.draggingPasteboard readObjectsForClasses:@[ NSURL.class ] options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+}
+// Notes where the drag is, or that there is none, and has the window look: it sleeps while nothing happens.
+- (void)over:(id<NSDraggingInfo>)drag files:(NSUInteger)count {
+  float now[3] = {0, 0, 0};
+  if (count) {
+    NSPoint p = [self convertPoint:drag.draggingLocation fromView:nil];
+    now[0] = (float)p.x;
+    now[1] = (float)(self.bounds.size.height - p.y);
+    now[2] = (float)count;
+  }
+  if (!memcmp(now, over_at, sizeof now)) return;
+  memcpy(over_at, now, sizeof now);
+  [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0
+                                  windowNumber:0 context:nil subtype:0 data1:0 data2:0]
+           atStart:NO];
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag {
+  NSUInteger count = [self files:drag].count;
+  [self over:drag files:count];
+  return count ? NSDragOperationCopy : NSDragOperationNone;
+}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)drag { return [self draggingEntered:drag]; }
+- (void)draggingExited:(id<NSDraggingInfo>)drag { [self over:drag files:0]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)drag { [self over:drag files:0]; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag {
+  NSArray<NSURL *> *files = [self files:drag];
+  if (!files.count) return NO;
+  [self over:drag files:files.count];
+  dropped = files.firstObject.filePathURL.path;
+  memcpy(dropped_at, over_at, sizeof dropped_at);
+  [self over:drag files:0];
+  return dropped != nil;
+}
+@end
+
+// Main thread. Whether files are being dragged over the window: 1 with their place and number in `at`, as in
+// `daw_dropped`, or 0.
+uint64_t daw_dragging(float *at, size_t count) {
+  if (over_at[2] == 0 || count < 3) return 0;
+  memcpy(at, over_at, sizeof over_at);
+  return 1;
+}
+
+// Main thread. Takes what was dropped: the path of the first file, and in `at` its place in points from the top left of
+// the window and how many files there were. 0 if there is nothing.
+uint64_t daw_dropped(uint8_t *path, size_t cap, float *at, size_t count) {
+  if (!dropped || count < 3) return 0;
+  NSString *p = dropped;
+  dropped = nil;
+  memcpy(at, dropped_at, sizeof dropped_at);
+  return give(p, path, cap);
+}
+
+static void catch_drops(NSWindow *w) {
+  static __weak OssoDrops *it;
+  if (!ours(w) || (it && it.window == w)) return;
+  OssoDrops *v = [[OssoDrops alloc] initWithFrame:w.contentView.bounds];
+  v.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  [v registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+  // Under everything: the UI library sends keys elsewhere when something lies over its page.
+  [w.contentView addSubview:v positioned:NSWindowBelow relativeTo:nil];
+  it = v;
+}
+
 @interface DawOpens : NSObject
 @end
 @implementation DawOpens
@@ -180,7 +300,10 @@ static void mind_title_bar(NSEvent *e) {
                                                  forEventClass:kCoreEventClass
                                                     andEventID:kAEOpenDocuments];
 }
-- (void)level:(NSNotification *)n { level_lights(n.object); }
+- (void)level:(NSNotification *)n {
+  level_lights(n.object);
+  catch_drops(n.object);
+}
 - (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
   (void)reply;
   NSAppleEventDescriptor *files = [event paramDescriptorForKeyword:keyDirectObject];
@@ -192,8 +315,8 @@ static void mind_title_bar(NSEvent *e) {
 }
 @end
 
-// Main thread, before the window opens. From then on, songs double-clicked in Finder wait in `daw_opened`, and
-// quick presses on the top row of buttons don't zoom the window.
+// Main thread, before the window opens. From then on, songs double-clicked in Finder wait in `daw_opened`, files
+// dropped on the window wait in `daw_dropped`, and quick presses on the top row of buttons don't zoom the window.
 void daw_catch_opens(void) {
   static DawOpens *it;
   if (it) return;

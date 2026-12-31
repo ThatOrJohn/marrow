@@ -11,7 +11,7 @@ const ENDING: u64 = 14
 const OWN_TRACKS: [u64; 3] = [engine.DRUMS, BASS, BELLS]
 
 /// Whether a step has more than one good answer. It waits for Next, so that the player can go on trying.
-fn takes_a_choice(task: Task) -> bool { task == .OwnBeat || task == .OwnKit || task == .OwnVoice || task == .OwnEnding }
+fn takes_a_choice(task: Task) -> bool { task == .OwnBeat || task == .OwnKit || task == .OwnVoice || task == .OwnEnding || task == .LofiSwing || task == .LofiReturn }
 
 /// The bars that a step asks to be laid on several tracks: an instrument, the first bar and the one after the last.
 fn fills_of(task: Task) -> Vec<(u64, u64, u64)> {

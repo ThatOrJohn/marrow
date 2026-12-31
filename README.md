@@ -19,7 +19,7 @@ After that it opens normally. Each new version you download asks once more.
 
 ## Start here
 
-- **New to music software?** Press **Learn**, then **Make your first song**. It takes you from an empty window to a short song in 20 steps, with no instrument or music knowledge needed. Then **A song of your own** leaves the beat, the sounds and the ending to you, and exports the result. Thirteen more lessons follow.
+- **New to music software?** Press **Learn**, then **Make your first song**. It takes you from an empty window to a short song in 20 steps, with no instrument or music knowledge needed. Then **A song of your own** leaves the beat, the sounds and the ending to you, and exports the result, and **Lo-Fi Beat** gives you a beat to change. Thirteen more lessons follow.
 - **Want something to change?** **Home → Starter songs** has four short songs to make your own.
 - **Know your way around already?** Open the demo, and press **?** to have Quick Help explain whatever you point at.
 - **Can't hear anything?** Open **Help ? → No sound?**.
@@ -31,10 +31,10 @@ The [guide](docs/GUIDE.md) covers everything else, with steps to try.
 - **Write.** Up to 32 tracks of [patterns](docs/GUIDE.md#tracks-and-patterns), with a [piano roll](docs/GUIDE.md#notes), slides, recording from a MIDI keyboard, and songs [from MIDI files](docs/GUIDE.md#starting-from-a-midi-file).
 - **Sounds.** Drums, five pitched instruments, a [sampler](docs/GUIDE.md#the-sampler) that slices drum loops, and 24 starter sounds.
 - **Shape.** Up to twelve effects in a [rack](docs/GUIDE.md#the-rack) that can split into branches, with modulators, macros, presets and MIDI Learn.
-- **Record.** [Audio tracks](docs/GUIDE.md#audio-tracks) for microphones, WAV files and voice memos. [Combine the best phrases](docs/GUIDE.md#combining-takes) of several takes, and have recordings follow the song's tempo at their own pitch.
+- **Record.** [Audio tracks](docs/GUIDE.md#audio-tracks) for microphones, and for WAV files and voice memos that you drop in from Finder. [Combine the best phrases](docs/GUIDE.md#combining-takes) of several takes, and have recordings follow the song's tempo at their own pitch.
 - **Arrange.** A 256-bar timeline with [section edits](docs/GUIDE.md#sections), and [automation](docs/GUIDE.md#automation) for any knob and the tempo.
 - **Perform.** A [Live grid](docs/GUIDE.md#playing-a-set-in-live) that launches patterns, audio and scenes, and captures them to the timeline.
-- **Finish.** A [mixer](docs/GUIDE.md#mixing) with two buses and a limiter, and [export](docs/GUIDE.md#sending-a-song-to-someone) to WAV, stems or MIDI.
+- **Finish.** A [mixer](docs/GUIDE.md#mixing) with two buses and a limiter, and [export](docs/GUIDE.md#sending-a-song-to-someone) to WAV, a smaller M4A, stems or MIDI.
 - **Work without a mouse.** Most editing works from the [keyboard, and with VoiceOver](docs/KEYBOARD.md).
 
 Not there yet: time signatures other than 4/4, and plug-ins beyond one Audio Unit effect on the master. The [roadmap](docs/ROADMAP.md) says what's next.

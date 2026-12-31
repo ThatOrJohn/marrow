@@ -1,0 +1,171 @@
+/// A sound dropped on the window from Finder. `device/panel_mac.m` catches it, `landing_of` says what was under it, and
+/// `drop_sound` does what the import dialog would do there.
+namespace app
+
+/// What a file was dropped on.
+@derive(Copy, Eq)
+pub enum Landing {
+    /// Track `t`: its name, or its row on the timeline at `bar`.
+    Row { t: u64, bar: Option<u64> }
+    /// Beside the tracks, where there is room for another.
+    Bare { bar: Option<u64> }
+    /// Anywhere else, which stands for the selected track.
+    Page
+}
+
+priv fn covers(r: ui.Rect, x: f32, y: f32) -> bool { x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h }
+
+/// What is at a point of the window, counted from its top left.
+fn landing_of(s: State, scene: ui.Scene<Msg>, x: f32, y: f32) -> Landing {
+    let middle = ui.key("root").child("middle")
+    let list = middle.child("tracks")
+    if scene.rect_of(list) is .Some(r) && covers(r, x, y) {
+        for t in s.rows() { if scene.rect_of(list.child("t$t")) is .Some(row) && covers(row, x, y) { return .Row { t, bar: .None } } }
+        return .Bare { bar: .None }
+    }
+    // The timeline is also what the other pages show for the master and the buses.
+    let editor = middle.child("editor")
+    let .Some(clips) = scene.rect_of(editor.child("clips")) else { return .Page }
+    let .Some(all) = scene.rect_of(editor) else { return .Page }
+    if !covers(all, x, y) { return .Page }
+    let shown = s.rows()
+    // Nothing on the empty timeline tells one bar from another.
+    if shown.is_empty() { return .Bare { bar: .None } }
+    let span = s.arrange_bars()
+    let left = std.num.min(s.origin, engine.BARS - span)
+    let (along, row) = clip_at(x - clips.x, y - clips.y, clips.w / span.to_f32(), s.row_height())
+    let bar: Option<u64> = .Some(left + std.num.min(along, span - 1))
+    // On the ruler, above the rows, only the bar is certain.
+    if y < clips.y || row >= shown.len() { return .Bare { bar } }
+    .Row { t: shown[row], bar }
+}
+
+/// What is at a point of the app's window.
+priv fn landing_in(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State, x: f32, y: f32) -> Option<Landing> {
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return .None }
+    let .Some(slot) = r.take_slot(ix) else { return .None }
+    let to = landing_of(s, slot.session.scene, x, y)
+    r.restore_slot(ix, move slot)
+    .Some(to)
+}
+
+/// Takes what was dropped since the last time, if anything was, as a message for `update`.
+fn catch_drop(mut r: ui.app.Runner<ui.app.Main, Msg>, s: State) -> Option<Msg> needs { device.Sys } {
+    let at: [f32; 3] = [0.0, 0.0, 0.0]
+    let .Some(path) = path_from({ mut buf => device.Sys.dropped(mut buf, mut at) }) else { return .None }
+    let .Some(to) = landing_in(mut r, s, at[0], at[1]) else { return .None }
+    .Some(.Drop { path, files: at[2].to_u64(), to })
+}
+
+/// Follows a file that is being dragged over the window, so that `drop_aim` can show where it would go. It isn't a
+/// message, because those end what the player is doing.
+fn watch_drag(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { device.Sys } {
+    let at: [f32; 3] = [0.0, 0.0, 0.0]
+    let over: Option<Landing> = if device.Sys.dragging(mut at) == 1 { landing_in(mut r, s, at[0], at[1]) } else { .None }
+    if over == s.over { return }
+    s.over = over
+    r.invalidate(ui.app.MAIN)
+}
+
+/// The track that a drop goes to, or none for a new one, and the bar under the pointer if there is one.
+priv fn State.drop_target(s: State, to: Landing) -> (Option<u64>, Option<u64>) {
+    match to {
+        .Row { t, bar } => (.Some(t), bar)
+        .Bare { bar } => (.None, bar)
+        .Page => (if s.takes_sounds(s.track) { .Some(s.track) } else { .None }, .None)
+    }
+}
+
+/// Whether something has the whole window, so that there is no track to see under the pointer.
+priv fn State.covered(s: State) -> bool {
+    s.asking || s.export is .Some(_) || s.exported is .Some(_) || s.naming is .Some(_) || s.restart is .Some(_) || s.listing
+}
+
+/// Where the sound would go if the file over the window were let go now: a track, or none for a new one, and the bar
+/// where its clip would start. A sampler has no clips.
+@derive(Copy, Eq)
+struct DropAim { t: Option<u64>, bar: Option<u64> }
+
+/// Nothing while no file is over the window, or if the drop would be turned down.
+fn State.drop_aim(s: State) -> Option<DropAim> {
+    let .Some(to) = s.over else { return .None }
+    if s.covered() || s.songs || s.recording || s.unfinished() { return .None }
+    let (t, bar) = s.drop_target(to)
+    if t is .Some(t) {
+        if !s.takes_sounds(t) { return .None }
+        if s.song.device(t, 1) == engine.SAMPLER { return .Some(DropAim { t: .Some(t), bar: .None }) }
+    } else if s.free_track() is .None { return .None }
+    .Some(DropAim { t, bar: .Some(bar ?? s.cue) })
+}
+
+/// Whether to show a place for the new track that a drop would add. Many tracks leave no room for it.
+fn State.drop_slot(s: State) -> bool {
+    let n = s.rows().len()
+    s.drop_aim() is .Some(x) && x.t is .None && n > 0 && s.row_height() * (n + 1).to_f32() <= s.middle_h() - 24.0 - HEAD_H - 30.0
+}
+
+/// Outlines where on the timeline a dropped sound would go: a bar of an audio track, or all of a sampler's row.
+fn aim_drop(mut c: ui.canvas.Ctx, s: State, left: u64, span: u64, bar_w: f32, row_h: f32) {
+    let .Some(x) = s.drop_aim() else { return }
+    let .Some(t) = x.t else { return }
+    let .Some(row) = s.row_of_track(t) else { return }
+    let y = row_h * row.to_f32()
+    let .Some(bar) = x.bar else {
+        outline(mut c, 0.0, y, bar_w * span.to_f32(), row_h)
+        return
+    }
+    if bar >= left && bar < left + span { outline(mut c, bar_w * (bar - left).to_f32(), y, bar_w, row_h) }
+}
+
+/// Whether a track plays sounds: an audio track or a sampler.
+priv fn State.takes_sounds(s: State, t: u64) -> bool {
+    if t >= engine.TRACKS || !s.song.used(t) { return false }
+    let kind = s.song.device(t, 1)
+    kind == engine.AUDIO || kind == engine.SAMPLER
+}
+
+/// What a file that isn't a sound is for, if its name says so.
+priv fn other_use(file: str) -> Option<str> {
+    let small = std.text.ascii_lower_str(file)
+    if small.ends_with(".osso") || small.ends_with(".marrow") { return .Some("$file is a song. To open it, press ${HOME}, then Open song.") }
+    if is_midi(small) { return .Some("$file is a MIDI file. To make a new song from it, press ${HOME}, then Open song.") }
+    .None
+}
+
+/// Brings a dropped file into the song, where it was dropped.
+fn drop_sound(mut s: State, path: str, files: u64, to: Landing) needs { device.Sys, std.sys.Fs } {
+    if s.covered() { return }
+    if s.songs {
+        warn(mut s, "Open a song first. Then drop the sound on one of its tracks.")
+        return
+    }
+    if s.recording || s.unfinished() {
+        warn(mut s, "Finish the recording first. Then drop the sound again.")
+        return
+    }
+    if files > 1 {
+        warn(mut s, "Drop one sound at a time.")
+        return
+    }
+    let parts = path.split("/")
+    let file = parts[parts.len() - 1].clone()
+    if other_use(file) is .Some(why) {
+        warn(mut s, why)
+        return
+    }
+    let (t, bar) = s.drop_target(to)
+    if t is .Some(t) && !s.takes_sounds(t) {
+        warn(mut s, "${strip_name(s.song, t)} plays notes, not sounds. Drop the file on an audio or ${SAMPLER_NAME} track, or below the tracks to add one for it.")
+        return
+    }
+    s.picking = .None
+    s.gesture = .None
+    let made = if t is .Some(t) {
+        s.track = t
+        import_at(mut s, path, bar ?? s.cue)
+    } else { import_on_new(mut s, path, bar ?? s.cue) }
+    // If something went wrong on the way, that is on show.
+    if !made || !s.notice.is_empty() { return }
+    let name = strip_name(s.song, s.track)
+    s.notice = if s.samples() { "$name now plays $file." } else { "Put $file on $name at bar ${(bar ?? s.cue) + 1}." }
+}

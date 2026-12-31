@@ -1,0 +1,208 @@
+namespace app
+
+/// Drums, an audio track and a sampler, in that order, with the drums selected, and two files to drop.
+priv fn drop_song() -> State needs { std.sys.Fs } {
+    let p = engine.Project.empty()
+    for (t, kind) in [(0u64, engine.DRUMS), (1, engine.AUDIO), (2, engine.SAMPLER)] { for c in p.add_track(t, kind) { p.apply(c) } }
+    let s = State.new(p, "song.osso")
+    s.track = 0
+    try {
+        std.sys.Fs.make_dir_all("/tmp/x")?
+        std.sys.Fs.write("/tmp/x/Hum.wav", audio.encode_wav_mono_i16(Vec.filled(4800, 0.25f32), 48000)?)?
+        std.sys.write_text("/tmp/x/Notes.txt", "just some words")?
+    } catch { _ => {} }
+    move s
+}
+
+priv fn drop(mut s: State, name: str, to: Landing) needs { device.Sys, std.sys.Fs } { act(mut s, [.Drop { path: "/tmp/x/$name", files: 1, to }]) }
+
+/// The regions on track `t`, as their bars and lengths.
+priv fn clips_on(s: State, t: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for r in s.song.regions { if r.track == t && r.len > 0 { out.push((r.at / engine.BAR, r.len)) } }
+    out
+}
+
+test "a dropped sound does what choosing it in the dialog would, at the bar under it" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = drop_song()
+        let chosen = drop_song()
+        // In a folder of its own, so that both files keep their name.
+        chosen.path = "other.osso"
+        chosen.track = 1
+        chosen.cue = 6
+        import(mut chosen, "/tmp/x/Hum.wav")
+        drop(mut s, "Hum.wav", .Row { t: 1, bar: .Some(6) })
+        assert s.song == chosen.song && s.track == 1 && s.picked_region() == chosen.picked_region()
+        // Where playing starts is the player's to choose.
+        assert s.cue == 0 && !s.warned && s.notice == "Put Hum.wav on Audio at bar 7."
+        act(mut s, [.Undo])
+        assert clips_on(s, 1).is_empty()
+
+        // A name has no bar, so it goes to the green mark, as from the dialog.
+        s.cue = 2
+        drop(mut s, "Hum.wav", .Row { t: 1, bar: .None })
+        assert clips_on(s, 1) == [(2, 4800)]
+
+        drop(mut s, "Hum.wav", .Row { t: 2, bar: .Some(9) })
+        assert s.track == 2 && s.song.samples[2] == s.song.sounds.len() && s.notice == "Sampler now plays Hum.wav." && clips_on(s, 2).is_empty()
+        // Anywhere on a page is the track that it is about.
+        let had = s.song.samples[2]
+        drop(mut s, "Hum.wav", .Page)
+        assert s.song.samples[2] == had + 1 && track_count(s.song) == 3
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a sound dropped beside the tracks gets one of its own, and one undo takes both back" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (to, at) in [(Landing.Bare { bar: .Some(4) }, 4u64), (.Bare { bar: .None }, 1), (.Page, 1)] {
+            let s = drop_song()
+            s.cue = 1
+            let was = s.song.clone()
+            drop(mut s, "Hum.wav", to)
+            assert track_count(s.song) == 4 && s.track == 3 && s.tape() && clips_on(s, 3) == [(at, 4800)]
+            assert s.page == .Arrange && s.picked_region() is .Some(_) && s.notice == "Put Hum.wav on Audio 2 at bar ${at + 1}."
+            act(mut s, [.Undo])
+            // The file stays with the song, as after any import.
+            assert track_count(s.song) == 3 && clips_on(s, 3).is_empty() && s.song.sounds.len() == was.sounds.len() + 1
+            assert !s.can_undo()
+            act(mut s, [.Redo])
+            assert track_count(s.song) == 4 && clips_on(s, 3) == [(at, 4800)]
+        }
+        // The very first thing in an empty song.
+        let _ = drop_song()
+        let s = State.new(engine.Project.empty(), "new.osso")
+        drop(mut s, "Hum.wav", .Bare { bar: .None })
+        assert s.track == 0 && clips_on(s, 0) == [(0, 4800)] && s.song.valid()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a file that can't go where it was dropped changes nothing, and says why" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = drop_song()
+        let was = s.song.clone()
+        let tries: [(str, Landing, str); 6] = [
+            ("Hum.wav", .Row { t: 0, bar: .Some(1) }, "plays notes, not sounds")
+            ("Notes.txt", .Row { t: 1, bar: .Some(1) }, "isn't a WAV or M4A file")
+            ("Notes.txt", .Bare { bar: .None }, "isn't a WAV or M4A file")
+            ("Gone.wav", .Bare { bar: .None }, "Couldn't read")
+            ("Mine.osso", .Page, "is a song")
+            ("Tune.MID", .Page, "is a MIDI file")
+        ]
+        for (name, to, why) in tries {
+            drop(mut s, name, to)
+            assert s.warned && s.notice.contains(why) && s.song == was && !s.can_undo() && !s.dirty
+        }
+        act(mut s, [.Drop { path: "/tmp/x/Hum.wav", files: 2, to: .Row { t: 1, bar: .Some(0) } }])
+        assert s.warned && s.notice.contains("one sound at a time") && s.song == was
+
+        // While something else has the window, or a recording is under way.
+        s.songs = true
+        drop(mut s, "Hum.wav", .Page)
+        assert s.warned && s.song == was
+        s.songs = false
+        s.asking = true
+        drop(mut s, "Hum.wav", .Page)
+        assert s.song == was && s.asking
+        s.asking = false
+        s.taking = true
+        drop(mut s, "Hum.wav", .Row { t: 1, bar: .Some(0) })
+        assert s.warned && s.notice.contains("recording") && s.song == was && s.taking
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a full song says so instead of dropping the sound somewhere else" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = drop_song()
+        for t in 3..engine.TRACKS { for c in s.song.add_track(t, BASS) { s.song.apply(c) } }
+        let was = s.song.clone()
+        drop(mut s, "Hum.wav", .Bare { bar: .None })
+        assert s.warned && s.notice.contains("tracks are in use") && s.song == was && s.song.sounds.is_empty()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a drop lands on the track and bar that are under the pointer" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (w_pt, h_pt, origin) in [(WIN_W, WIN_H, 0u64), (WIN_W + 448.0, WIN_H + 280.0, 0), (WIN_W, WIN_H, 20)] {
+            let s = drop_song()
+            s.origin = origin
+            let w = ui.Scene.open<Msg>(8192, w_pt, h_pt)
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            for _ in 0..2u64 {
+                w.invalidate()
+                let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+                track_height(mut s, w)
+            }
+            let middle = ui.key("root").child("middle")
+            let .Some(clips) = w.rect_of(middle.child("editor").child("clips")) else { assert false; return }
+            let bar_w = clips.w / s.arrange_bars().to_f32()
+            for t in 0..3u64 {
+                let y = clips.y + s.row_height() * (t.to_f32() + 0.5)
+                for bar in [0u64, 5, 15] {
+                    for part in [0.05f32, 0.95] { assert landing_of(s, w, clips.x + bar_w * (bar.to_f32() + part), y) == .Row { t, bar: .Some(origin + bar) } }
+                }
+                // The name beside the row.
+                let .Some(name) = w.rect_of(middle.child("tracks").child("t$t")) else { assert false; return }
+                assert landing_of(s, w, name.x + 40.0, y) == .Row { t, bar: .None }
+            }
+            let below = clips.y + clips.h + 20.0
+            assert landing_of(s, w, clips.x + bar_w * 3.5, below) == .Bare { bar: .Some(origin + 3) }
+            assert landing_of(s, w, clips.x + bar_w * 3.5, clips.y - 10.0) == .Bare { bar: .Some(origin + 3) }
+            assert landing_of(s, w, 60.0, below) == .Bare { bar: .None }
+            assert landing_of(s, w, w_pt / 2.0, h_pt - 100.0) == .Page && landing_of(s, w, w_pt / 2.0, 20.0) == .Page
+
+            s.page = .Notes
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert landing_of(s, w, w_pt / 2.0, h_pt / 2.0) == .Page
+        }
+        // An empty timeline has rows for nothing.
+        let s = State.new(engine.Project.empty(), "new.osso")
+        let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert landing_of(s, w, WIN_W * 0.6, WIN_H * 0.4) == .Bare { bar: .None }
+    }
+}
+
+test "while a file is over the window, the place it would go is outlined, and only if it can go there" {
+    provide { device.Sys, std.sys.MemFs } {
+        // The drums are selected, and the green mark is at bar 1.
+        for (to, aim) in [
+            (Landing.Row { t: 1, bar: .Some(6) }, Option<DropAim>.Some(DropAim { t: .Some(1), bar: .Some(6) })), (.Row { t: 1, bar: .None }, .Some(DropAim { t: .Some(1), bar: .Some(0) }))
+            (.Row { t: 2, bar: .Some(6) }, .Some(DropAim { t: .Some(2), bar: .None })), (.Row { t: 0, bar: .Some(6) }, .None)
+            (.Bare { bar: .Some(4) }, .Some(DropAim { t: .None, bar: .Some(4) })), (.Page, .Some(DropAim { t: .None, bar: .Some(0) }))
+        ] {
+            let s = drop_song()
+            assert s.drop_aim() is .None && !s.drop_slot()
+            s.over = .Some(to)
+            assert s.drop_aim() == aim
+            assert s.drop_slot() == (aim is .Some(x) && x.t is .None)
+            let w = ui.Scene.open<Msg>(8192, WIN_W, WIN_H)
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            let middle = ui.key("root").child("middle")
+            assert (w.rect_of(middle.child("tracks").child("coming")) is .Some(_)) == s.drop_slot()
+            assert (w.rect_of(middle.child("editor").child("coming")) is .Some(_)) == s.drop_slot()
+            // Showing it moves nothing else, so the pointer stays over the same place.
+            if w.rect_of(middle.child("editor").child("clips")) is .Some(r) && to is .Row { bar: .Some(bar), .. } {
+                assert landing_of(s, w, r.x + r.w / s.arrange_bars().to_f32() * (bar.to_f32() + 0.5), r.y + s.row_height() * 0.5) is .Row { t: 0, .. }
+            }
+            // The drop goes to the place that was outlined.
+            drop(mut s, "Hum.wav", to)
+            if aim is .Some(x) {
+                if x.t is .Some(t) { assert s.track == t } else { assert s.track == 3 }
+                if x.bar is .Some(bar) { assert clips_on(s, s.track) == [(bar, 4800)] }
+            } else { assert s.warned }
+            s.asking = true
+            assert s.drop_aim() is .None
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

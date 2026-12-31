@@ -160,6 +160,7 @@ fn State.lesson_drag(s: State, p: u64) -> f32 {
         .Some(.TurnMacro) => 160.0
         // A press alone shows a knob's lane.
         .Some(.OpenCurve) => 0.0
+        .Some(.LofiSwing) => 80.0
         _ => -30.0
     }
 }

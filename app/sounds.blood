@@ -128,11 +128,11 @@ fn write_rest(mut s: State) -> bool needs { std.sys.Fs } {
     s.unwritten.is_empty()
 }
 
-/// Whether there is room for another sound, and for a region on an audio track.
-priv fn has_room(mut s: State) -> bool {
+/// Whether there is room for another sound, and for a region if it becomes a `clip`.
+priv fn has_room(mut s: State, clip: bool) -> bool {
     if s.song.sounds.len() >= engine.SOUNDS {
         warn(mut s, "This song can't hold any more sounds")
-    } else if s.tape() && s.song.free_regions(1).is_empty() {
+    } else if clip && s.song.free_regions(1).is_empty() {
         warn(mut s, "This song can't hold any more clips")
     } else {
         return true
@@ -146,7 +146,7 @@ fn ask_for_sound(mut s: State) needs { device.Sys, std.sys.Fs } {
         warn(mut s, "Select an audio or sampler track to import into")
         return
     }
-    if !has_room(mut s) { return }
+    if !has_room(mut s, s.tape()) { return }
     let buf: Vec<u8> = Vec.filled(4096, 0)
     let n = device.Sys.pick_sound(mut buf)
     if n == 0 { return }
@@ -154,32 +154,67 @@ fn ask_for_sound(mut s: State) needs { device.Sys, std.sys.Fs } {
     import(mut s, path)
 }
 
-/// Brings a WAV or M4A file into the song: onto an audio track at the cue, or into a sampler.
-pub fn import(mut s: State, path: str) needs { device.Sys, std.sys.Fs } {
-    if !has_room(mut s) { return }
+/// A sound that was read from a file, and what it is called.
+struct Fetched { stem: str, wav: Vec<u8>, samples: Vec<f32> }
+
+/// Reads a WAV or M4A file, or says why it can't be used.
+priv fn fetch_sound(mut s: State, path: str) -> Option<Fetched> needs { device.Sys, std.sys.Fs } {
     let parts = path.split("/")
     let file = parts[parts.len() - 1].clone()
     let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { _ => {
         warn(mut s, "Couldn't read $file")
-        return
+        return .None
     } }
     let got = read_sound(move bytes)
     let trouble = got.trouble(file)
     let .Sound { bytes: wav, samples } = move got else {
         warn(mut s, trouble)
-        return
+        return .None
     }
-    let len = samples.len() / 2
     let small = std.text.ascii_lower_str(file)
     let stem = if small.ends_with(".wav") || small.ends_with(".m4a") { file[0..file.len() - 4].clone() } else { file.clone() }
+    .Some(Fetched { stem, wav: move wav, samples: move samples })
+}
+
+/// Brings a WAV or M4A file into the song: onto an audio track at the cue, or into a sampler.
+pub fn import(mut s: State, path: str) needs { device.Sys, std.sys.Fs } { let _ = import_at(mut s, path, s.cue) }
+
+/// The same, with a clip at `bar`. False, with a reason on show, if it can't be done.
+fn import_at(mut s: State, path: str, bar: u64) -> bool needs { device.Sys, std.sys.Fs } {
+    if !has_room(mut s, s.tape()) { return false }
+    let .Some(got) = fetch_sound(mut s, path) else { return false }
+    let Fetched { stem, wav, samples } = move got
+    let len = samples.len() / 2
     let slot = add_sound(mut s, stem, move wav, move samples)
     if s.samples() {
         edit_all(mut s, s.song.resample(s.track, slot + 1))
-        return
+        return true
     }
     let r = s.song.free_regions(1)[0]
-    edit_all(mut s, s.song.reshape(r, engine.Region { track: s.track, at: s.cue * engine.BAR, sound: slot, len }))
+    edit_all(mut s, s.song.reshape(r, engine.Region { track: s.track, at: bar * engine.BAR, sound: slot, len }))
     s.clip = .Some(r)
+    true
+}
+
+/// Brings a file into the song on an audio track of its own, as one undo step.
+fn import_on_new(mut s: State, path: str, bar: u64) -> bool needs { device.Sys, std.sys.Fs } {
+    let .Some(t) = s.free_track() else {
+        warn(mut s, "All ${engine.TRACKS} tracks are in use. Drop the sound on an audio or ${SAMPLER_NAME} track.")
+        return false
+    }
+    if !has_room(mut s, true) { return false }
+    // Before the track, so that a file that can't be used doesn't leave an empty one.
+    let .Some(got) = fetch_sound(mut s, path) else { return false }
+    let Fetched { stem, wav, samples } = move got
+    let len = samples.len() / 2
+    let slot = add_sound(mut s, stem, move wav, move samples)
+    edit_all(mut s, s.song.add_track(t, engine.AUDIO))
+    let r = s.song.free_regions(1)[0]
+    for c in s.song.reshape(r, engine.Region { track: t, at: bar * engine.BAR, sound: slot, len }) { edit(mut s, c) }
+    choose_pattern(mut s, t, 0)
+    s.track = t
+    s.clip = .Some(r)
+    true
 }
 
 /// Why the input couldn't be opened.
@@ -273,7 +308,7 @@ priv fn State.no_room(s: State, n: u64) -> str {
 
 /// Opens the input for a take. False, with a reason on show, if that can't be done.
 fn open_tape(mut s: State) -> bool needs { device.Sys } {
-    if !has_room(mut s) { return false }
+    if !has_room(mut s, s.tape()) { return false }
     s.tape_track = s.track
     s.around = if s.section() is .Some((from, to)) { .Some((from * engine.BAR, to * engine.BAR)) } else { .None }
     let full = s.no_room(1)

@@ -1,4 +1,4 @@
-/// Making a WAV file of the song from the window.
+/// Making a WAV or M4A file of the song from the window.
 ///
 /// A long song takes a while to render, so a thread of its own does it. The window only asks, shows how far
 /// it has got, and hears how it went. Playing stops meanwhile, so the two don't compete for the processor.
@@ -7,7 +7,7 @@ namespace app
 /// How many frames are rendered between looks at whether to stop: a tenth of a second.
 const SLICE: u64 = 4800
 
-/// A WAV file being made, as the window sees it.
+/// A WAV or M4A file being made, as the window sees it. The end of its path says which.
 pub struct Export {
     pub lufs: Option<f32> = .None
     pub stems: bool = false
@@ -30,7 +30,7 @@ pub struct Exported {
     pub kind: ExportKind
 }
 
-pub enum ExportKind { Wav, Parts, Midi }
+pub enum ExportKind { Mix, Parts, Midi }
 
 pub struct Order { pub lufs: Option<f32> = .None, pub stems: bool = false, pub alone: bool = false, pub path: str, pub song: engine.Project }
 
@@ -134,6 +134,17 @@ priv fn write_wav(x: Exporter, path: str, buf: audio.Buffer) -> Option<Outcome> 
     } catch { _ => .Some(.Failed) }
 }
 
+/// The same for an M4A file.
+priv fn write_m4a(x: Exporter, path: str, buf: audio.Buffer) -> Option<Outcome> needs { device.Sys, std.sys.Fs } {
+    let got = encode_m4a(buf, { => !x.stop.load(.Acquire) })
+    if x.stop.load(.Acquire) { return .Some(.Stopped) }
+    let .Some(bytes) = got else { return .Some(.Failed) }
+    try {
+        std.sys.Fs.write(path, bytes)?
+        .None
+    } catch { _ => .Some(.Failed) }
+}
+
 priv fn make_mix(x: Exporter, lanes: engine.Lanes, order: Order) -> Outcome needs { device.Sys, std.sys.Fs, std.tasks.Tasks } {
     let got = engine.bounce_while(order.song, copy_sounds(lanes, order.song), SLICE) { done, all =>
         x.made.store(done * 1000 / all, .Relaxed)
@@ -151,17 +162,19 @@ priv fn make_mix(x: Exporter, lanes: engine.Lanes, order: Order) -> Outcome need
         report = if (loud.integrated_lufs - target).abs() > 0.5 { "Missed $target LUFS." } else { "Reached $target LUFS." }
         if result.held { report = "$report Peaks reduced to stay under -1 dBTP." }
     }
-    if write_wav(x, order.path, buf) is .Some(bad) { return bad }
+    if is_m4a(order.path) {
+        if write_m4a(x, order.path, buf) is .Some(bad) { return bad }
+    } else if write_wav(x, order.path, buf) is .Some(bad) { return bad }
     if report.len() > 0 { .Mastered(report) } else { .Made(buf.frames() / buf.sample_rate.to_u64()) }
 }
 
-/// Asks where to put a WAV file of the song. Waits for the answer.
-fn ask_for_wav(mut s: State) needs { device.Sys } {
+/// Asks where to put a WAV or M4A file of the song. Waits for the answer.
+fn ask_for_export(mut s: State) needs { device.Sys } {
     if s.export is .Some(_) || !can_export(mut s) { return }
     let home = std.bytes.of_str(s.home)
     let name = std.bytes.of_str(s.plain_song_name())
     let target: [u8; 1] = [0]
-    if path_from({ mut buf => device.Sys.name_wav(home, name, mut buf, mut target) }) is .Some(path) {
+    if path_from({ mut buf => device.Sys.name_export(home, name, mut buf, mut target) }) is .Some(path) {
         let n = target[0]
         start_export(mut s, path, if n >= 6 && n <= 36 { .Some(-n.to_f32()) } else { .None })
     }
@@ -239,14 +252,14 @@ pub fn State.plain_song_name(s: State) -> str {
     name
 }
 
-/// Begins a WAV file at `path`.
+/// Begins a file of the song at `path`: an M4A if it is called one, and a WAV if not.
 pub fn start_export(mut s: State, path: str, lufs: Option<f32>) needs { device.Sys } {
     if !can_export(mut s) { return }
     halt(mut s)
     s.songs = false
     s.gesture = .None
     s.picking = .None
-    s.export = .Some(Export { lufs, path: if std.text.ascii_lower_str(path).ends_with(".wav") { path.clone() } else { "$path.wav" } })
+    s.export = .Some(Export { lufs, path: if is_m4a(path) || std.text.ascii_lower_str(path).ends_with(".wav") { path.clone() } else { "$path.wav" } })
 }
 
 /// Passes on what the window wants to the other thread, and what that has to say to the window.
@@ -279,7 +292,7 @@ pub fn mind_export(mut s: State, x: Exporter) {
                 .Failed => "Couldn't write $name. Check that there is room on the disk, or choose another folder."
             } }
             if done && !stems { note_export(mut s) }
-            if done { s.exported = .Some(Exported { path: path.clone(), said: s.notice.clone(), kind: if stems { .Parts } else { .Wav } }) }
+            if done { s.exported = .Some(Exported { path: path.clone(), said: s.notice.clone(), kind: if stems { .Parts } else { .Mix } }) }
         }
         .Err(_) => s.export = .Some(Export { lufs: now.lufs, stems: now.stems, alone: now.alone, path: now.path.clone(), sent: true, stopping: now.stopping, made: x.made.load(.Relaxed).to_f32() / 1000.0 })
     }

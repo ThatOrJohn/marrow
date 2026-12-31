@@ -253,7 +253,7 @@ test "Learn keys and pointer gestures reach the practice controls" {
             let .Some(button) = w.rect_of(lesson_card(COURSES[course.place()]).child("ways").child("open")) else { assert false; return }
             assert button.y > 0.0 && button.bottom() < WIN_H
             // Mixing has a key, and Automation only its button.
-            if lesson_key(course.place()) is .Some(ch) { help_input(mut w, mut menu, .Key { key: .Char { ch } }) } else {
+            if lesson_key(COURSES, course.place()) is .Some(ch) { help_input(mut w, mut menu, .Key { key: .Char { ch } }) } else {
                 let (x, y) = (button.x + 8.0, button.y + 8.0)
                 help_input(mut w, mut menu, .Down { x, y })
                 help_input(mut w, mut menu, .Up { x, y })
@@ -439,7 +439,7 @@ test "the new lessons change what is heard" {
 
 test "every lesson fits on the Learn screen and answers to its key" {
     provide { device.Sys, std.sys.MemFs } {
-        let keys: [u32; 10] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
+        let keys: [u32; 13] = ['a', 'b', 'c', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
         for i in 0..COURSES.len() {
             let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.osso") }
             menu.state.home = "home"
@@ -454,7 +454,7 @@ test "every lesson fits on the Learn screen and answers to its key" {
                 assert menu.state.next == .Some(COURSES[i].course.destination("home"))
             }
         }
-        assert lesson_key(8) == .Some('9') && lesson_key(9) == .Some('0') && lesson_key(10) is .None
+        for i in 0..COURSES.len() { assert lesson_key(COURSES, i) == (if i < keys.len() { .Some(keys[i]) } else { .None }) }
     }
 }
 
@@ -614,7 +614,7 @@ test "Start over shows only beside a lesson that was begun, and Escape goes back
 }
 
 test "the lesson list keeps the names that players' files have" {
-    let kept: [(Course, str, str); 15] = [
+    let kept: [(Course, str, str); 16] = [
         (.First, "h/First song.osso", "f/.first-song-step"), (.Recording, "h/Recording audio.osso", "f/.recording-step")
         (.Automation, "h/Automation.osso", "f/.automation-step"), (.Mixing, "h/Mixing.osso", "f/.mixing-step")
         (.Beats, "h/Beats and rhythm.osso", "f/.beats-step"), (.Sound, "h/Sound design.osso", "f/.sound-step")
@@ -622,7 +622,7 @@ test "the lesson list keeps the names that players' files have" {
         (.Shaping, "h/EQ and buses.osso", "f/.eq-step"), (.Slicing, "h/Slicing.osso", "f/.slicing-step")
         (.Macros, "h/Macros.osso", "f/.macros-step"), (.Takes, "h/Combining takes.osso", "f/.takes-step")
         (.Tempo, "h/Following the tempo.osso", "f/.tempo-step"), (.Curves, "h/Shaping a build.osso", "f/.curves-step")
-        (.Own, "h/A song of my own.osso", "f/.own-song-step"),
+        (.Own, "h/A song of my own.osso", "f/.own-song-step"), (.Lofi, "h/Lo-fi beat.osso", "f/.lofi-step"),
     ]
     for (course, folder, marker) in kept { assert course.folder("h") == folder && course.marker("f") == marker }
     // A course that isn't listed would get the first one's place.

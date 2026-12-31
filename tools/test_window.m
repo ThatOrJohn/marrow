@@ -1,4 +1,4 @@
-// A standalone macOS smoke test of the window buttons. It opens a window for a moment.
+// A standalone macOS smoke test of the window buttons, dropped files and the export dialog's choices. It opens a window for a moment.
 #import "../device/panel_mac.m"
 #include <assert.h>
 #include <stdio.h>
@@ -27,6 +27,62 @@ static void check(NSWindow *w) {
     }
 }
 
+// Stands in for a drag from Finder.
+@interface FakeDrag : NSObject
+@property(strong) NSPasteboard *draggingPasteboard;
+@property NSPoint draggingLocation;
+@end
+@implementation FakeDrag
+@end
+
+// A file dropped on the window comes out with its place, once. Text is turned away.
+static void check_drops(NSWindow *w) {
+    OssoDrops *drops = nil;
+    for (NSView *v in w.contentView.subviews) if ([v isKindOfClass:OssoDrops.class]) { assert(!drops); drops = (OssoDrops *)v; }
+    // Under the rest of the page, and as large as it is, however the window has been resized.
+    assert(drops && w.contentView.subviews.firstObject == drops && NSEqualRects(drops.frame, w.contentView.bounds));
+    uint8_t path[4096];
+    float at[3];
+    FakeDrag *drag = [FakeDrag new];
+    id<NSDraggingInfo> info = (id)drag;
+    drag.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [drag.draggingPasteboard writeObjects:@[ @"just some words" ]];
+    assert([drops draggingEntered:info] == NSDragOperationNone && ![drops performDragOperation:info] && !daw_dropped(path, sizeof path, at, 3));
+    [drag.draggingPasteboard clearContents];
+    [drag.draggingPasteboard writeObjects:@[ [NSURL fileURLWithPath:@"/tmp/Größe 1.wav"], [NSURL fileURLWithPath:@"/tmp/2.wav"] ]];
+    drag.draggingLocation = NSMakePoint(300, w.contentView.bounds.size.height - 120);
+    assert(!daw_dragging(at, 3) && [drops draggingEntered:info] == NSDragOperationCopy);
+    assert(daw_dragging(at, 3) && at[0] == 300 && at[1] == 120 && at[2] == 2);
+    [drops draggingExited:info];
+    assert(!daw_dragging(at, 3));
+    assert([drops draggingUpdated:info] == NSDragOperationCopy && daw_dragging(at, 3) && [drops performDragOperation:info]);
+    // Letting go ends the drag.
+    assert(!daw_dragging(at, 3));
+    uint64_t n = daw_dropped(path, sizeof path, at, 3);
+    NSString *got = [[NSString alloc] initWithBytes:path length:n encoding:NSUTF8StringEncoding];
+    assert([got.precomposedStringWithCanonicalMapping isEqual:@"/tmp/Größe 1.wav"]);
+    assert(at[0] == 300 && at[1] == 120 && at[2] == 2);
+    assert(!daw_dropped(path, sizeof path, at, 3));
+    [drag.draggingPasteboard releaseGlobally];
+}
+
+// Choosing a kind of file changes the end of the name that the export dialog gives. The dialog itself stays shut.
+static void check_export(void) {
+    NSSavePanel *p = [NSSavePanel savePanel];
+    p.allowedContentTypes = @[ UTTypeWAV ];
+    NSPopUpButton *kind = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    NSPopUpButton *level = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    NSView *choices = export_choices(p, kind, level);
+    [choices layoutSubtreeIfNeeded];
+    assert(kind.frame.size.width > 200 && level.frame.size.width > 200);
+    for (NSInteger tag = 1; tag >= 0; --tag) {
+        [kind selectItemWithTag:tag];
+        [kind sendAction:kind.action to:kind.target];
+        assert([p.allowedContentTypes.firstObject.preferredFilenameExtension isEqual:tag ? @"m4a" : @"wav"]);
+    }
+    assert(level.selectedTag == 0 && level.numberOfItems == 32);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -39,6 +95,10 @@ int main(void) {
         w.releasedWhenClosed = NO;
         w.titlebarAppearsTransparent = YES;
         w.titleVisibility = NSWindowTitleHidden;
+        // Stands for the page that the UI library draws.
+        NSView *page = [[NSView alloc] initWithFrame:w.contentView.bounds];
+        page.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [w.contentView addSubview:page];
         [w orderFront:nil];
         [w update];
         settle();
@@ -52,6 +112,7 @@ int main(void) {
         [w update];
         settle();
         check(w);
+        check_drops(w);
         // Any other window keeps its buttons where macOS puts them.
         NSWindow *plain = [[NSWindow alloc] initWithContentRect:NSMakeRect(80, 80, 400, 300) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
         plain.releasedWhenClosed = NO;
@@ -59,6 +120,7 @@ int main(void) {
         [plain update];
         assert(NSEqualRects(was, [plain standardWindowButton:NSWindowCloseButton].frame));
         [w close];
-        puts("Window button test passed.");
+        check_export();
+        puts("Window tests passed.");
     }
 }

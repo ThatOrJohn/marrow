@@ -2,7 +2,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros, Takes, Tempo, Curves, Own }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros, Takes, Tempo, Curves, Own, Lofi }
 
 const LIVE_RETURN_STEP: u64 = 5
 const LIVE_REPLAY_STEP: u64 = 9
@@ -46,6 +46,11 @@ const CURVE_STEPS: [Task; 9] = [
 const OWN_STEPS: [Task; 21] = [
     .OwnIntro, .AddDrums, .OpenNotes, .Kick, .Loop, .OwnBeat, .OwnKit, .AddBass, .OwnBass, .AddBells, .OwnTune, .OwnVoice,
     .OpenArrange, .OwnLay, .Breakdown, .OwnEnding, .HearArrangement, .Level, .SaveIt, .OwnExport, .OwnFinish,
+]
+
+/// A beat to try things on. It ends with a question that has more than one good answer.
+const LOFI_STEPS: [Task; 10] = [
+    .LofiIntro, .LofiHear, .LofiMove, .LofiSwing, .LofiBass, .LofiBreak, .LofiHearBreak, .LofiReturn, .SaveIt, .LofiFinish,
 ]
 
 const RECORD_STEPS: [Task; 8] = [
@@ -123,21 +128,26 @@ pub struct Listing {
     topic: Topic
 }
 
-/// Every lesson, in the order of the Learn screen: the songs, then each of `TOPICS`. The first ten open with the keys
-/// 1 to 9 and 0: see `lesson_key`. Add a new one after the others of its topic, so that the numbers still run in order.
+/// Every lesson, in the order of the Learn screen: the songs, then each of `TOPICS`. `lesson_key`
+/// gives each its key. Add a new one after the others of its topic, so that the keys still run in order.
 ///
 /// A new lesson needs a `Course`, an entry here, and its steps in `Course.count` and `Lesson.current`. Without a song of
 /// its own in `Course.song`, it starts from the practice song.
-pub const COURSES: [Listing; 15] = [
+pub const COURSES: [Listing; 16] = [
     Listing {
         course: .First, id: "first", title: "Make your first song", folder: "First song.osso", bookmark: ".first-song-step"
         goal: "Write a beat and melody, arrange them and mix."
-        needs: "No instrument needed", topic: .Songs
+        needs: "No gear needed", topic: .Songs
     }
     Listing {
         course: .Own, id: "own", title: "A song of your own", folder: "A song of my own.osso", bookmark: ".own-song-step"
         goal: "Choose the beat, the sounds and the ending, then export it."
-        needs: "No instrument needed", topic: .Songs
+        needs: "No gear needed", topic: .Songs
+    }
+    Listing {
+        course: .Lofi, id: "lofi", title: "Lo-Fi Beat", folder: "Lo-fi beat.osso", bookmark: ".lofi-step"
+        goal: "Loosen up a beat, drop the drums and bring them back bigger."
+        needs: "Headphones help", topic: .Songs
     }
     Listing {
         course: .Beats, id: "beats", title: "Beats & Rhythm", folder: "Beats and rhythm.osso", bookmark: ".beats-step"
@@ -212,9 +222,18 @@ fn Course.place(c: Course) -> u64 {
     0
 }
 
-/// The key that opens the lesson in place `i` of the Learn screen. Later ones have none.
-fn lesson_key(i: u64) -> Option<u32> {
-    if i < 9 { .Some('1' + i.to_u32()) } else if i == 9 { .Some('0') } else { .None }
+/// The key that opens lesson `i` of `courses`. The songs have letters, and the first ten others numbers, so that a new
+/// song doesn't move the numbers along. Later ones have none.
+fn lesson_key(courses: [Listing], i: u64) -> Option<u32> {
+    let before: u64 = 0
+    for k in 0..i { if (courses[k].topic == .Songs) == (courses[i].topic == .Songs) { before += 1 } }
+    if courses[i].topic == .Songs { return .Some('a' + before.to_u32()) }
+    if before < 9 { .Some('1' + before.to_u32()) } else if before == 9 { .Some('0') } else { .None }
+}
+
+/// What a card shows for that key.
+fn lesson_key_name(ch: u32) -> str {
+    if ch >= 'a' { "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[(ch - 'a').to_u64()..(ch - 'a').to_u64() + 1].clone() } else { "${ch - '0'}" }
 }
 
 fn Course.count(c: Course) -> u64 {
@@ -234,6 +253,7 @@ fn Course.count(c: Course) -> u64 {
         .Tempo => TEMPO_STEPS.len()
         .Curves => CURVE_STEPS.len()
         .Own => OWN_STEPS.len()
+        .Lofi => LOFI_STEPS.len()
     }
 }
 
@@ -254,6 +274,7 @@ fn Lesson.current(l: Lesson) -> Task {
         .Tempo => TEMPO_STEPS[l.step]
         .Curves => CURVE_STEPS[l.step]
         .Own => OWN_STEPS[l.step]
+        .Lofi => LOFI_STEPS[l.step]
     }
 }
 
@@ -281,7 +302,7 @@ fn practice_song() -> engine.Project {
 }
 
 /// The song that a course starts from.
-fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else if c == .Macros { macro_song() } else if c == .Takes { takes_song() } else if c == .Tempo { tempo_song() } else if c == .Own { engine.Project.empty() } else { practice_song() } }
+fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else if c == .Macros { macro_song() } else if c == .Takes { takes_song() } else if c == .Tempo { tempo_song() } else if c == .Own { engine.Project.empty() } else if c == .Lofi { lofi_song() } else { practice_song() } }
 
 /// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
 fn beat_song() -> engine.Project {
@@ -418,6 +439,11 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
     }
     // Each of its steps shows the way to its own page.
     if course == .Own { s.span = ARRANGED_BARS }
+    if course == .Lofi {
+        s.span = ARRANGED_BARS
+        if s.track_of(engine.SAMPLER) is .Some(t) { s.track = t }
+        show_notes(mut s)
+    }
     if s.lesson is .Some(l) && l.step >= 2 && (course == .Automation || course == .Mixing || course == .Sound) {
         s.page = if course == .Automation { .Automate } else if course == .Mixing { .Mixer } else { s.page }
         if s.track_of(STRINGS) is .Some(t) {
@@ -481,6 +507,7 @@ priv fn practice_trace(task: Task) -> bool {
         .AddPair | .GroupPair | .LowerCutoff | .AssignMacro | .TurnMacro => true
         .HearFirst | .PickThird | .PickFourth | .SlowDown | .TurnFollow | .SpeedUp => true
         .DrawRise | .CopyRise => true
+        .LofiMove | .LofiSwing | .LofiBass | .LofiBreak | .LofiReturn => true
         .AddDrums | .Kick | .OwnBeat | .OwnKit | .AddBass | .OwnBass | .AddBells | .OwnTune | .OwnVoice | .OwnLay | .OwnEnding | .Level => true
         .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
@@ -631,7 +658,7 @@ fn State.shape_detour(s: State, task: Task) -> Option<(Msg, str)> {
 /// Whether the step works on sections, so that their buttons have to be on show.
 fn State.arranging(s: State) -> bool {
     match s.task() {
-        .Some(.ChooseLoop) | .Some(.CopyLoop) | .Some(.CopyAgain) | .Some(.ThinIntro) | .Some(.Breakdown) | .Some(.WindDown) | .Some(.HearArrangement) | .Some(.OwnLay) | .Some(.OwnEnding) => true
+        .Some(.ChooseLoop) | .Some(.CopyLoop) | .Some(.CopyAgain) | .Some(.ThinIntro) | .Some(.Breakdown) | .Some(.WindDown) | .Some(.HearArrangement) | .Some(.OwnLay) | .Some(.OwnEnding) | .Some(.LofiBreak) | .Some(.LofiHearBreak) | .Some(.LofiReturn) => true
         _ => false
     }
 }
@@ -641,6 +668,7 @@ fn clears_of(task: Task) -> Vec<(u64, u64, u64)> {
     match task {
         .ThinIntro => [(STRINGS, 0, 4), (BELLS, 0, 4)]
         .Breakdown => [(engine.DRUMS, BREAK_BAR, 12)]
+        .LofiBreak => [(engine.SAMPLER, GAP_BAR, RETURN_BAR)]
         .WindDown => [(engine.DRUMS, 14, ARRANGED_BARS), (BASS, 14, ARRANGED_BARS)]
         _ => []
     }
@@ -677,6 +705,7 @@ fn State.ruler_aim(s: State) -> Option<(u64, u64)> {
         .CopyLoop => if s.section() != .Some((0, LOOP_BARS)) { .Some((0, LOOP_BARS)) } else { .None }
         .CopyAgain => if s.section() != .Some((0, 2 * LOOP_BARS)) { .Some((0, 2 * LOOP_BARS)) } else { .None }
         .HearArrangement => if s.section() is .None && !s.playing && s.cue != 0 { .Some((0, 1)) } else { .None }
+        .LofiHearBreak => if s.section() is .None && !s.playing && s.cue != LEAD_IN_BAR { .Some((LEAD_IN_BAR, LEAD_IN_BAR + 1)) } else { .None }
         _ => .None
     }
 }
@@ -698,6 +727,7 @@ fn comparison(s: State) -> Option<Comparison> {
         .Recording => engine.AUDIO
         .Mixing | .Sound => STRINGS
         .Beats => engine.DRUMS
+        .Lofi => if l.current() == .LofiSwing { engine.SAMPLER } else { return .None }
         .Shaping => match l.current() {
             .AddEq | .FindMud | .CutMud => STRINGS
             .AddSqueeze | .EvenOut => engine.DRUMS
@@ -730,6 +760,7 @@ fn comparison(s: State) -> Option<Comparison> {
         } else {
             Comparison { knob: SWING_KNOB, a: "A  Straight", b: "B  Swing", after: 0.6, listen: "Listen for every other sixteenth landing later on the hi-hat." }
         }
+        .Lofi => Comparison { knob: SWING_KNOB, a: "A  Straight", b: "B  Swung", after: 0.7, listen: "Listen to the quiet hats between the kicks and claps. On B, some of them hang back." }
         _ => return .None
     }
     if !s.song.lanes[pair.knob].is_empty() { return .None }

@@ -1,0 +1,28 @@
+/// Making a song's M4A file: much smaller than a WAV, for sending to people.
+namespace app
+
+/// How many bits a second of it takes: about a ninth of a WAV file's, and still hard to tell from one.
+const SEND_BITS: u32 = 256000
+
+pub fn is_m4a(path: str) -> bool { std.text.ascii_lower_str(path).ends_with(".m4a") }
+
+/// `buf` as an M4A file, or nothing if it can't be made or `go_on` says to stop. It needs no disk. Only one thread at
+/// a time may do this.
+pub fn encode_m4a(buf: audio.Buffer, go_on: () -> bool) -> Option<Vec<u8>> needs { device.Sys } {
+    defer device.Sys.encode_close()
+    if device.Sys.encode_open(buf.sample_rate, SEND_BITS) != 0 { return .None }
+    let at: u64 = 0
+    // A second at a time.
+    let each = buf.sample_rate.to_u64() * 2
+    while at < buf.samples.len() {
+        if !go_on() { return .None }
+        let to = std.num.min(at + each, buf.samples.len())
+        if device.Sys.encode_write(buf.samples[at..to]) != 0 { return .None }
+        at = to
+    }
+    let n = device.Sys.encode_finish()
+    if n == 0 { return .None }
+    let bytes: Vec<u8> = Vec.filled(n, 0)
+    if device.Sys.encode_read(mut bytes) != n { return .None }
+    .Some(move bytes)
+}

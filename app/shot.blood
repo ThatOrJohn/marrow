@@ -190,6 +190,13 @@ priv fn shoot_menu(dir: str) -> bool needs { ui.WindowHost } {
     menu.learning = true
     menu.labels = ["Resume  ·  7 / 20", "Review", "Start", "Start", "Start", "Start", "Start", "Resume  ·  12 / 13"]
     let ok = shoot("$dir/learn.png", move menu)
+    // A file from Finder over a row, and below the tracks.
+    for (name, to) in [("row", app.Landing.Row { t: 1, bar: .Some(5) }), ("below", .Bare { bar: .Some(3) })] {
+        let s = app.State.new(engine.Project.empty(), "song.osso")
+        for (t, kind) in [(0u64, engine.DRUMS), (1, engine.AUDIO), (2, engine.SAMPLER)] { for c in s.song.add_track(t, kind) { s.song.apply(c) } }
+        s.over = .Some(to)
+        if !shoot("$dir/drag_$name.png", move s) { ok = false }
+    }
     // Where Tab has got to: a button in color, and a plain one.
     for (name, tabs) in [("open", 2u64), ("over", 3)] {
         let on = app.State.new(engine.Project.empty(), "song.osso")
@@ -308,6 +315,25 @@ priv fn shoot_own(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sys.F
     ok
 }
 
+/// The lo-fi beat, from its first step to its last.
+priv fn shoot_lofi(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sys.Fs } {
+    let ok = true
+    for stop in 0..10u64 {
+        let .Ok(s) = app.open_next(app.Course.Lofi.destination("home$stop")) else { return false }
+        s.tel[engine.TEL_LOAD] = 0.12
+        for step in 0..stop {
+            s.lesson = .Some(app.Lesson { course: .Lofi, step })
+            app.follow_detour(mut s)
+            app.follow_step(mut s)
+        }
+        s.lesson = .Some(app.Lesson { course: .Lofi, step: stop, clock: 110 })
+        app.follow_detour(mut s)
+        s.notice = ""
+        if !shoot("$dir/lesson_lofi_$stop.png", move s) { ok = false }
+    }
+    ok
+}
+
 /// The rest of the tutorial pictures. They are apart so that all three parts can be drawn at once.
 priv fn shoot_more_lessons(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sys.Fs } {
     let ok = true
@@ -398,7 +424,7 @@ priv fn shoot_notices(dir: str) -> bool needs { ui.WindowHost } {
     making.export = .Some(app.Export { path: "Tracks", stems: true, alone: true, made: 0.4, sent: true })
     let d = shoot("$dir/notice_export.png", move making)
     let made = sliced_loop()
-    made.exported = .Some(app.Exported { path: "Music/Osso/First song.wav", said: "Made First song.wav, 1 min 4 s long. You can send it to anyone.", kind: .Wav })
+    made.exported = .Some(app.Exported { path: "Music/Osso/First song.wav", said: "Made First song.wav, 1 min 4 s long. You can send it to anyone.", kind: .Mix })
     let e = shoot("$dir/notice_exported.png", move made)
     let gone = sliced_loop()
     gone.exported = .Some(app.Exported { path: "Tracks", said: "Made the folder Tracks. ${app.adds_up(true)}", kind: .Parts })
@@ -479,7 +505,7 @@ priv fn shoot_big(dir: str) -> bool needs { ui.WindowHost } {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "lesson-1" || part == "lesson-2" || part == "lesson-3" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice" || part == "midi" || part == "takes" || part == "learn" || part == "own") {
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "lesson-1" || part == "lesson-2" || part == "lesson-3" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice" || part == "midi" || part == "takes" || part == "learn" || part == "own" || part == "lofi") {
         std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|lesson-1|lesson-2|lesson-3|help|section|starters|big|wide|notice|midi|takes|learn|own]")
         return 2
     }
@@ -488,6 +514,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         if part == "big" { return if shoot_big(args[0]) { 0 } else { 1 } }
         if part == "notice" { return if shoot_notices(args[0]) { 0 } else { 1 } }
         if part == "takes" { provide { device.Sys, std.sys.MemFs } { return if shoot_takes(args[0]) { 0 } else { 1 } } }
+        if part == "lofi" { provide { device.Sys, std.sys.MemFs } { return if shoot_lofi(args[0]) { 0 } else { 1 } } }
         if part == "own" { provide { device.Sys, std.sys.MemFs } { return if shoot_own(args[0]) { 0 } else { 1 } } }
         if part == "learn" { return if shoot_menu(args[0]) { 0 } else { 1 } }
         if part == "midi" { return if shoot_learn(args[0]) { 0 } else { 1 } }
@@ -567,7 +594,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
                 let all = part == "all" || part == "lesson"
                 let first = !(all || part == "lesson-1") || shoot_lesson(args[0])
                 let second = !(all || part == "lesson-2") || shoot_more_lessons(args[0])
-                let third = !(all || part == "lesson-3") || (shoot_lane_lessons(args[0]) && shoot_own(args[0]))
+                let third = !(all || part == "lesson-3") || (shoot_lane_lessons(args[0]) && shoot_own(args[0]) && shoot_lofi(args[0]))
                 taught = first && second && third
             }
         }

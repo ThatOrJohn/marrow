@@ -47,7 +47,7 @@ test "a WAV made from the window is the song as it bounces, unsaved edits and so
         mind_export(mut s, x)
         assert s.export is .None && s.notice.starts_with("Made Mine.wav")
         let .Some(done) = s.exported else { assert false; return }
-        assert done.path == "out/Mine.wav" && done.said == s.notice && done.kind is .Wav
+        assert done.path == "out/Mine.wav" && done.said == s.notice && done.kind is .Mix
         // Without a full path there is nothing to show, so it says so and stays.
         send_all(mut s, [.ShowExported])
         assert s.warned && s.exported is .Some(_)
@@ -178,5 +178,69 @@ test "every track can be exported as it is before its bus" {
         work(x, lanes)
         mind_export(mut s, x)
         assert s.notice.contains("add up to your mix") && std.sys.Fs.exists("Stems/2 - Bus A.wav")?
+    }
+}
+
+test "an M4A made from the window has the same song in it, in a fraction of the size" {
+    provide { device.Sys, std.sys.MemFs, std.tasks.PoolTasks } {
+        let s = State.new(short_song(), "a.osso")
+        let lanes = engine.Lanes.new(s.song)
+        defer lanes.close()
+        let x = Exporter.new()
+        defer x.close()
+        for name in ["Mine.M4A", "Mine.wav"] {
+            start_export(mut s, name, .None)
+            mind_export(mut s, x)
+            work(x, lanes)
+            mind_export(mut s, x)
+            assert !s.warned && s.notice.starts_with("Made $name")
+            let .Some(done) = s.exported else { assert false; return }
+            assert done.path == name && done.kind is .Mix
+            s.exported = .None
+        }
+        let small = std.sys.Fs.read("Mine.M4A")?
+        let full = std.sys.Fs.read("Mine.wav")?
+        assert small.len() > 1000 && small.len() < full.len() / 5
+        let .Sound { samples: got, .. } = read_sound(small.clone()) else { assert false; return }
+        let .Sound { samples: want, .. } = read_sound(full) else { assert false; return }
+        // As long to the frame, and in step: a copy that is late or early wouldn't cancel out.
+        assert got.len() == want.len()
+        let (left, all): (f64, f64) = (0.0, 0.0)
+        for i in 0..want.len() {
+            left += ((got[i] - want[i]) * (got[i] - want[i])).to_f64()
+            all += (want[i] * want[i]).to_f64()
+        }
+        assert all > 1.0 && left < all * 0.01
+
+        // The loudness goes into it too.
+        start_export(mut s, "Quiet.m4a", .Some(-30.0))
+        mind_export(mut s, x)
+        work(x, lanes)
+        mind_export(mut s, x)
+        assert s.notice.starts_with("Made Quiet.m4a. Reached")
+        let .Sound { samples: quiet, .. } = read_sound(std.sys.Fs.read("Quiet.m4a")?) else { assert false; return }
+        assert (audio.measure_lufs(quiet, 48000).integrated_lufs + 30.0).abs() < 0.5
+
+        // Stopping while it is being packed leaves the old one.
+        x.stop.store(true, .Release)
+        assert write_m4a(x, "Mine.M4A", audio.Buffer.silent(48000, 480000)) is .Some(.Stopped)
+        assert std.sys.Fs.read("Mine.M4A")? == small
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "packing a song stays inside full scale, stops when told to, and refuses what isn't sound" {
+    provide { device.Sys } {
+        let loud = audio.Buffer.silent(48000, 100001)
+        for i in 0..100001u64 { loud.samples[i * 2] = std.f32.sin(i.to_f32() * 0.05) * 3.0 }
+        let .Some(bytes) = encode_m4a(loud, { => true }) else { assert false; return }
+        let .Sound { samples, .. } = read_sound(bytes) else { assert false; return }
+        assert samples.len() == 100001 * 2
+        for i in 0..100001u64 { assert samples[i * 2].abs() < 1.35 && samples[i * 2 + 1].abs() < 0.01 }
+        assert encode_m4a(loud, { => false }) is .None
+        loud.samples[7] = 0.0 / 0.0
+        assert encode_m4a(loud, { => true }) is .None
+        // The next one isn't bothered by those.
+        assert encode_m4a(audio.Buffer.silent(48000, 10), { => true }) is .Some(_)
     }
 }

@@ -51,6 +51,11 @@ pub shareable extern service Sys {
     fn decode_open(bytes: [u8], seconds: u32, mut info: [u32]) -> i32 = "daw_decode_open"
     fn decode_read(mut out: [f32]) -> i32 = "daw_decode_read"
     fn decode_close() = "daw_decode_close"
+    fn encode_open(rate: u32, bits: u32) -> i32 = "daw_encode_open"
+    fn encode_write(lr: [f32]) -> i32 = "daw_encode_write"
+    fn encode_finish() -> u64 = "daw_encode_finish"
+    fn encode_read(mut bytes: [u8]) -> u64 = "daw_encode_read"
+    fn encode_close() = "daw_encode_close"
     fn pick_song(home: [u8], mut path: [u8]) -> u64 = "daw_pick_song"
     fn trash(path: [u8]) -> i32 = "daw_trash"
     fn reveal(path: [u8]) -> i32 = "daw_reveal"
@@ -58,7 +63,7 @@ pub shareable extern service Sys {
     fn pick_midi(mut path: [u8]) -> u64 = "daw_pick_midi"
     fn name_song(home: [u8], name: [u8], mut path: [u8]) -> u64 = "daw_name_song"
     fn name_copy(home: [u8], name: [u8], mut path: [u8]) -> u64 = "daw_name_copy"
-    fn name_wav(home: [u8], name: [u8], mut path: [u8], mut target: [u8]) -> u64 = "daw_name_wav"
+    fn name_export(home: [u8], name: [u8], mut path: [u8], mut target: [u8]) -> u64 = "daw_name_export"
     fn name_midi(home: [u8], name: [u8], mut path: [u8]) -> u64 = "daw_name_midi"
     fn au_render(mut lr: [f32], offline: u32) -> i32 = "daw_au_render"
     fn au_action(action: u32, mut text: [u8]) -> u64 = "daw_au_action"
@@ -70,6 +75,8 @@ pub shareable extern service Sys {
     fn prompt(kind: u32, initial: [u8], mut out: [u8]) -> u64 = "daw_prompt"
     fn catch_opens() = "daw_catch_opens"
     fn opened(mut path: [u8]) -> u64 = "daw_opened"
+    fn dropped(mut path: [u8], mut at: [f32]) -> u64 = "daw_dropped"
+    fn dragging(mut at: [f32]) -> u64 = "daw_dragging"
 }
 
 test "commands come out in the order they went in" {

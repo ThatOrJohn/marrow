@@ -23,7 +23,7 @@ pub struct Feature {
     lesson: Taught
 }
 
-pub const FEATURES: [Feature; 66] = [
+pub const FEATURES: [Feature; 67] = [
     Feature { name: "Start or open a song", topics: HOME, lesson: .NotNeeded("Home says what each choice does.") }
     Feature { name: "Start a song from a MIDI file", place: "the File menu, and Open song on Home", lesson: .NotNeeded("It is one dialog, and a message says what came along.") }
     Feature { name: "Follow a lesson", topics: "${NEXT}, ${BACK}, Leave, Compare, My mix", lesson: .NotNeeded("Each step says what to do.") }
@@ -31,7 +31,7 @@ pub const FEATURES: [Feature; 66] = [
     Feature { name: "Save a copy with Save As", place: "the File menu, and the hint on Save", lesson: .NotNeeded("It is one dialog, and the hint on Save explains it.") }
     Feature { name: "Undo and redo", topics: "${UNDO} and ${REDO}", lesson: .NotNeeded("Lessons use it along the way, and its hint is enough.") }
     Feature { name: "Play the song", topics: "${PLAY} / ${STOP}, ${SONG}", lesson: .Taught { course: .First, step: .Listen } }
-    Feature { name: "Export a WAV", place: "Home and the File menu", lesson: .Taught { course: .Own, step: .OwnExport } }
+    Feature { name: "Export the song as WAV or M4A", place: "Home and the File menu", lesson: .Taught { course: .Own, step: .OwnExport } }
     Feature { name: "Export stems and separate tracks", place: "the File menu", lesson: .Gap }
     Feature { name: "Export MIDI", place: "the File menu", lesson: .Gap }
     Feature { name: "Find out why there is no sound", topics: "Help, No sound?", lesson: .NotNeeded("It explains itself as it checks.") }
@@ -41,6 +41,7 @@ pub const FEATURES: [Feature; 66] = [
     Feature { name: "Mute and solo", topics: "Mute, Solo", lesson: .Gap }
     Feature { name: "Choose a starter sound", topics: "Plain, Sound, Saved presets", lesson: .Taught { course: .Own, step: .OwnKit } }
     Feature { name: "Write notes", topics: NOTES, lesson: .Taught { course: .First, step: .Kick } }
+    Feature { name: "Move notes", place: "the notes themselves, which can be dragged", lesson: .Taught { course: .Lofi, step: .LofiMove } }
     Feature { name: "Choose and loop patterns", topics: "Pattern, Same pattern", lesson: .Taught { course: .Beats, step: .LoopBeat } }
     Feature { name: "Set pattern length, grid and zoom", topics: "Length, Grid, Zoom", lesson: .Gap }
     Feature { name: "Change how hard notes land", topics: "Velocity", lesson: .Taught { course: .Beats, step: .SoftHats } }
@@ -57,7 +58,7 @@ pub const FEATURES: [Feature; 66] = [
     Feature { name: "Name and find markers", place: "the Arrange menu", lesson: .Gap }
     Feature { name: "Record audio", topics: "${AUDIO_PAGE}, Input, ${HEAR_INPUT}, ${RECORD}", lesson: .Taught { course: .Recording, step: .CutTake } }
     Feature { name: "Combine takes", topics: "${TAKES}, Take", lesson: .Taught { course: .Takes, step: .PickThird } }
-    Feature { name: "Import a sound file", topics: IMPORT_AUDIO, lesson: .Gap }
+    Feature { name: "Import a sound file, or drop one from Finder", topics: IMPORT_AUDIO, lesson: .Gap }
     Feature { name: "Have a clip follow the tempo", topics: "${FOLLOW_TEMPO}, ${OWN_TEMPO}, ${HALF}, ${DOUBLE}", lesson: .Taught { course: .Tempo, step: .TurnFollow } }
     Feature { name: "Edit audio clips", topics: "Clip gain, Fade in, Fade out", lesson: .Gap }
     Feature { name: "Play a sound file in the Sampler", topics: "Start, End", lesson: .Gap }
