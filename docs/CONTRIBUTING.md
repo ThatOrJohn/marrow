@@ -4,7 +4,7 @@ To choose something to work on, see [Picking something to work on](ROADMAP.md#pi
 
 ## Running from source
 
-Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) on an Apple Silicon Mac, then run `blood pkg fetch` once in this folder.
+Install [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29) on an Apple Silicon Mac, then run `blood pkg fetch` once in this folder.
 
 ```sh
 blood run --release app.main                  # opens song.osso, or the demo if there isn't one
