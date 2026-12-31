@@ -10,6 +10,14 @@ Invite someone new to music software. Start at Home and say “Use Learn to make
 - Listen together. Ask “What would you change?” Have them close the instructions and repeat one edit they learned. Ask them to play back the difference.
 - Record elapsed time, whether they saved a playable song and whether they repeated the edit unaided.
 
+## A song of their own
+
+This needs Osso 0.24.0 or later. Say “Use A song of your own to make something, and play it for me outside Osso.”
+
+- Record how long they take to get a beat they like, and to play the exported file.
+- At the steps with several good answers, note whether they try more than one, and whether they know to press Next.
+- Afterwards, ask them to change one thing and export again without help. Ask which version they prefer, and why.
+
 ## Returning to two lessons
 
 On day one, say “Try Automation and Mixing. Make a change in each and leave both unfinished so you can continue tomorrow.” Let the player decide when to switch and save. Before quitting, privately note each lesson's last edit, step and last observed save.
@@ -20,7 +28,7 @@ Have them finish one lesson. Ask what they expect Review to do, then let them tr
 
 ## From a phone recording
 
-This needs a version of Osso newer than 0.23.0, which can't import M4A files. Ask the player to bring a voice memo, or to hum one on their phone. Say “Turn this recording into music.” Give no other instructions.
+This needs Osso 0.24.0 or later, because earlier versions can't import M4A files. Ask the player to bring a voice memo, or to hum one on their phone. Say “Turn this recording into music.” Give no other instructions.
 
 ## A song for a friend
 

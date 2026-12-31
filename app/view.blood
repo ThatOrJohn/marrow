@@ -1341,8 +1341,9 @@ priv fn symbol(mut v: ui.View<Msg>, key: str, name: str, size: f32, rgb: u32) {
 }
 
 /// Keep each action a single focus stop, including its description and shortcut.
-priv fn way(mut v: ui.View<Msg>, key: str, label: str, icon: str, rgb: u32, what: str, shortcut: str, move msg: Msg) {
+priv fn way(mut v: ui.View<Msg>, s: State, key: str, label: str, icon: str, rgb: u32, what: str, shortcut: str, move msg: Msg) {
     let primary = key == "new"
+    let aim = s.aims_at(msg)
     let title = v.style(words(17.0, ui.FACE_SEMIBOLD, if primary { BG } else { TEXT }))
     let detail = v.style(words(13.0, ui.FACE_REGULAR, if primary { 0x513129 } else { DIM }))
     let fg = if primary { BG } else { rgb }
@@ -1350,7 +1351,7 @@ priv fn way(mut v: ui.View<Msg>, key: str, label: str, icon: str, rgb: u32, what
         radius: 13.0, pad: ui.Insets.xy(22.0, 0.0)
         bg: .Some(ink(if primary { MASTER_INK } else { PANEL }))
         hover_bg: .Some(ink(if primary { 0xFFD7B2 } else { WELL }))
-        border_w: 1.0, border: .Some(ink(if primary { MASTER_INK } else { LINE })), hover_border: .Some(ink(rgb))
+        border_w: if aim { 2.0 } else { 1.0 }, border: .Some(ink(if aim { AIM } else if primary { MASTER_INK } else { LINE })), hover_border: .Some(ink(if aim { AIM } else { rgb }))
     })
     v.row(key, ui.Box {}) { mut v =>
         v.row("go", ui.Box { h: .Fixed(78.0), w: .Fill, style: st, gap: 20.0, align: .Center }) { mut v =>
@@ -1445,14 +1446,14 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
         v.col("songs", ui.Box { w: .Fixed(502.0), gap: 12.0 }) { mut v =>
             v.text("title", if s.welcome { "Welcome" } else { HOME }, v.style(words(32.0, ui.FACE_SEMIBOLD, TEXT)))
             if s.notice.len() > 0 { v.text("why", s.notice, loud_words(mut v, s)) }
-            way(mut v, "new", "New song", "plus", MASTER_INK, "Start with an empty session.", "⌘ N", .NewSong)
-            way(mut v, "starts", "Starter songs", "square.grid.2x2", INKS[5], "Make one of four arrangements your own.", "", .BrowseStarts)
-            way(mut v, "open", "Open song", "folder", INKS[2], "Continue a saved project, or start from a MIDI file.", "⌘ O", .OpenSong)
-            way(mut v, "learn", "Learn", "book", INKS[1], "Lessons from your first beat to a clearer mix.", "", .BrowseLessons)
-            way(mut v, "demo", "Demo", "waveform", INKS[3], "Explore a finished song and its instruments.", "", if s.welcome { .Cancel } else { .Go(.Demo("${s.home}/Demo.osso")) })
+            way(mut v, s, "new", "New song", "plus", MASTER_INK, "Start with an empty session.", "⌘ N", .NewSong)
+            way(mut v, s, "starts", "Starter songs", "square.grid.2x2", INKS[5], "Make one of four arrangements your own.", "", .BrowseStarts)
+            way(mut v, s, "open", "Open song", "folder", INKS[2], "Continue a saved project, or start from a MIDI file.", "⌘ O", .OpenSong)
+            way(mut v, s, "learn", "Learn", "book", INKS[1], "Lessons from your first beat to a clearer mix.", "", .BrowseLessons)
+            way(mut v, s, "demo", "Demo", "waveform", INKS[3], "Explore a finished song and its instruments.", "", if s.welcome { .Cancel } else { .Go(.Demo("${s.home}/Demo.osso")) })
             if !s.welcome {
-                way(mut v, "stems", "Export stems", "slider.horizontal.3", INKS[4], "Save the parts as WAV files that add up to your mix.", "", .Stems)
-                way(mut v, "export", EXPORT_WAV, "square.and.arrow.up", MASTER_INK, "Render the current song to an audio file.", "⌘ E", .Export)
+                way(mut v, s, "stems", "Export stems", "slider.horizontal.3", INKS[4], "Save the parts as WAV files that add up to your mix.", "", .Stems)
+                way(mut v, s, "export", EXPORT_WAV, "square.and.arrow.up", MASTER_INK, "Render the current song to an audio file.", "⌘ E", .Export)
                 v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                     let name = s.song_name()
                     v.text("song", if name.len() > 40 { "${name[0..name.floor_char_boundary(38)]}..." } else { name.clone() }, dim)

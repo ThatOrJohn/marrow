@@ -278,10 +278,18 @@ pub fn mind_export(mut s: State, x: Exporter) {
                 .Stopped => if stems { "Stopped. The files that were finished are still in the folder." } else { "Stopped. No file was made." }
                 .Failed => "Couldn't write $name. Check that there is room on the disk, or choose another folder."
             } }
+            if done && !stems { note_export(mut s) }
             if done { s.exported = .Some(Exported { path: path.clone(), said: s.notice.clone(), kind: if stems { .Parts } else { .Wav } }) }
         }
         .Err(_) => s.export = .Some(Export { lufs: now.lufs, stems: now.stems, alone: now.alone, path: now.path.clone(), sent: true, stopping: now.stopping, made: x.made.load(.Relaxed).to_f32() / 1000.0 })
     }
+}
+
+/// Tells the lesson, if there is one, that its song is a file now.
+priv fn note_export(mut s: State) {
+    let .Some(l) = s.lesson else { return }
+    l.exported = true
+    s.lesson = .Some(l)
 }
 
 /// Which of the two sets of files adds up to the mix.

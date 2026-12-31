@@ -7,6 +7,16 @@ namespace app
 /// One thing to do.
 @derive(Copy, Eq)
 pub enum Task {
+    OwnIntro
+    OwnBeat
+    OwnKit
+    OwnBass
+    OwnTune
+    OwnVoice
+    OwnLay
+    OwnEnding
+    OwnExport
+    OwnFinish
     TakeIntro
     HearNewest
     OpenTakes
@@ -150,6 +160,8 @@ pub struct Lesson {
     /// Ticks since it was finished, and since it came on show.
     pub waited: u64 = 0
     pub clock: u64 = 0
+    /// A WAV file was made during this step. Nothing in the song shows that.
+    pub exported: bool = false
 }
 
 /// How long "Done" stays up before the next step, in ticks of 16 ms.
@@ -172,6 +184,56 @@ pub fn State.task(s: State) -> Option<Task> {
 /// What the player reads: the step's name, what to do, and what it is for.
 pub fn words_of(task: Task) -> (str, str, str) {
     match task {
+        .OwnIntro => (
+            "A song that sounds like you",
+            "Press ${NEXT} to make one song from the first beat to a file you can send. The beat, the sounds and the ending are up to you.",
+            "The yellow outlines still show the way. Where a step has several good answers, it waits for you to press ${NEXT}, so take your time and try a few."
+        )
+        .OwnBeat => (
+            "Make the beat yours",
+            "Add six hits or more in the rows other than Kick, wherever you like. Claps on beats 2 and 4, with hats in between, are a good start.",
+            "Keep listening as you click. If a hit gets in the way, click it again to clear it. Gaps matter as much as hits. When it makes you nod, press ${NEXT}."
+        )
+        .OwnKit => (
+            "Choose your drum sounds",
+            "Press ${DRUMS_NAME}, the name on the card at the bottom left. Try each kit while your beat plays, then press ${NEXT} on the one you like.",
+            "The rhythm stays the same, but the kit changes its mood. A dusty kit feels relaxed, and a club kit pushes. If you like Plain best, skip this step."
+        )
+        .OwnBass => (
+            "Write the bass line",
+            "For each outline, press at its left end, drag to its right end, and let go.",
+            "Each row is a pitch, and higher up sounds higher. The long first note gives you a home to come back to. The shorter ones after it push the song along."
+        )
+        .OwnTune => (
+            "Write the tune",
+            "Fill in the five outlines in the same way. Drag a note's right end if it is too short.",
+            "It climbs once, then comes down to rest. Ears like that shape. Later, move a note or two in the lighter rows, which fit the song's key, and it becomes your own tune."
+        )
+        .OwnVoice => (
+            "Choose who plays the tune",
+            "Press ${BELLS_NAME}, the name on the card at the bottom left. Try each sound, then press ${NEXT} on the one you like.",
+            "The same notes can sound like a toy, a piano or a church tower. Listen for one that stands out from the drums and bass. If you like Plain best, skip this step."
+        )
+        .OwnLay => (
+            "Lay out the song",
+            "In each row, press at the left end of the outline and drag to its right end. The tune starts at bar 5.",
+            "Each block is your pattern, played once. The drums and bass have four bars to themselves, so that the tune arrives as something new."
+        )
+        .OwnEnding => (
+            "Decide how it ends",
+            "Choose one or two rows and drag across bars 15 and 16 to clear them. Leave at least one playing.",
+            "End on the tune and it floats away. End on the drums and it walks off. To hear yours, click bar number 13, then ${SONG} and ${PLAY}. ${UNDO} lets you try another."
+        )
+        .OwnExport => (
+            "Turn it into a file",
+            "Press ${HOME}, the house at the top left. Then press ${EXPORT_WAV} and choose where to keep it.",
+            "So far your song only plays in Osso. A WAV file plays almost anywhere. Osso then offers to show it in Finder, so that you can hear it away from here."
+        )
+        .OwnFinish => (
+            "It's your song",
+            "Press ${FINISH}. Then change one thing, such as a few drum hits, and export it again under another name.",
+            "Play the two files one after the other. Which would you send to a friend, and why? To start another song from nothing, press ${HOME}, then New song."
+        )
         .TakeIntro => (
             "Three tries, one good tune",
             "Press ${NEXT} to build a clean tune from three takes. Each one goes wrong in a different place.",
@@ -817,9 +879,9 @@ fn instrument_of(task: Task) -> u64 {
         .AddAudio | .InputCheck | .CutTake | .HearTake => engine.AUDIO
         .HearNewest | .OpenTakes | .HearFirst | .PickThird | .PickFourth => engine.AUDIO
         .HearTogether | .SlowDown | .PickClip | .TurnFollow | .SpeedUp => engine.AUDIO
-        .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums => engine.DRUMS
-        .AddBass | .BassLine | .LayBass => BASS
-        .AddBells | .Melody | .LayBells | .AddEcho | .Level | .Pan => BELLS
+        .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums | .OwnBeat | .OwnKit => engine.DRUMS
+        .AddBass | .BassLine | .LayBass | .OwnBass => BASS
+        .AddBells | .Melody | .LayBells | .AddEcho | .Level | .Pan | .OwnTune | .OwnVoice => BELLS
         _ => 0
     }
 }
@@ -850,6 +912,8 @@ fn notes_of(task: Task) -> Vec<engine.Note> {
             row
         }
         .BassLine => [(2, 1, 36), (6, 1, 36), (10, 1, 39), (14, 1, 43)]
+        .OwnBass => [(0, 4, 36), (6, 2, 43), (8, 2, 36), (11, 2, 39), (14, 2, 41)]
+        .OwnTune => [(0, 3, 72), (3, 3, 75), (6, 4, 74), (10, 2, 70), (12, 4, 67)]
         .Melody => [(0, 4, 67), (4, 2, 72), (6, 2, 70), (8, 6, 67), (14, 2, 63)]
         _ => []
     }
@@ -900,8 +964,18 @@ pub fn State.lesson_count(s: State) -> (u64, u64) {
     let .Some(task) = s.task() else { return (0, 0) }
     let notes = notes_of(task).len()
     if notes > 0 { return (notes - s.notes_left().len(), notes) }
+    if task == .OwnBeat { return (std.num.min(s.own_hits(), OWN_HITS), OWN_HITS) }
     let (from, to) = bars_of(task)
     let got: u64 = 0
+    let fills = fills_of(task)
+    if !fills.is_empty() {
+        let all: u64 = 0
+        for (kind, a, b) in fills {
+            all += b - a
+            got += s.busy_bars(kind, a, b)
+        }
+        return (got, all)
+    }
     let clears = clears_of(task)
     if !clears.is_empty() {
         let all: u64 = 0
@@ -931,6 +1005,8 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
+        .OwnIntro | .OwnFinish => false
+        .OwnBeat | .OwnKit | .OwnVoice | .OwnLay | .OwnEnding | .OwnExport => s.own_done(task)
         .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish | .CurveIntro | .CurveFinish => false
         .OpenCurve | .DrawRise | .PickRise | .CopyRise => s.curves_done(task)
         .HearNewest | .OpenTakes | .HearFirst | .PickThird | .PickFourth => s.takes_done(task)
@@ -979,7 +1055,7 @@ pub fn State.step_done(s: State) -> bool {
         .StopTake => !s.playing
         .AddDrums | .AddBass | .AddBells => s.track_of(instrument_of(task)) is .Some(_)
         .OpenNotes => s.page == .Notes && s.drums()
-        .Kick | .ClapAndHat | .BassLine | .Melody | .LayDrums | .LayBass | .LayBells | .Hats | .Fill | .PlaceFill | .Stutter | .PlaceBeat => {
+        .Kick | .ClapAndHat | .BassLine | .Melody | .OwnBass | .OwnTune | .LayDrums | .LayBass | .LayBells | .Hats | .Fill | .PlaceFill | .Stutter | .PlaceBeat => {
             let (got, all) = s.lesson_count()
             got == all
         }
@@ -1023,11 +1099,13 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     }
     if s.arranging() {
         if s.page != .Arrange { return .Some((.Show(.Arrange), "This is done on the timeline. Press ${ARRANGE}.")) }
+        if task == .OwnEnding { return s.ending_detour() }
         if task == .CopyAgain && s.song.length() < 2 * LOOP_BARS { return .Some((.LastStep, "The first copy is missing. Press ${BACK} to make it.")) }
         if task == .HearArrangement {
             if s.section() is .Some((from, to)) { return .Some((.Command(22), "${bars_name(from, to)} would loop. Press ${CLEAR}, below the tracks, to hear the whole song.")) }
             if !s.follow { return .Some((.Follow(true), "Press ${SONG} to hear the timeline.")) }
         } else if !clears_of(task).is_empty() && s.song.length() < ARRANGED_BARS {
+            if s.lesson is .Some(l) && l.course == .Own { return s.ending_detour() }
             return .Some((.LastStep, "The song is shorter than sixteen bars. Press ${BACK} to copy the loop again."))
         }
         return .None
@@ -1072,7 +1150,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
         if s.page != .Notes { return .Some((.Show(.Notes), "Press ${AUDIO_PAGE} to see the input and waveform.")) }
         if task == .HearTake && !s.has_take() { return .Some((.LastStep, "There is no take yet. Press ${BACK} to record one.")) }
     }
-    if notes_of(task).is_empty() && task != .SoftHats { return .None }
+    if notes_of(task).is_empty() && task != .SoftHats && task != .OwnBeat { return .None }
     if s.page != .Notes { return .Some((.Show(.Notes), "The notes are on another page. Press ${NOTES}.")) }
     let want = pattern_of(task)
     if s.pattern[t] != want {
@@ -1096,6 +1174,7 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
     if s.macros_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.takes_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.curves_warning(task) is .Some(why) { return .Some(why.clone()) }
+    if s.own_warning(task) is .Some(why) { return .Some(why.clone()) }
     if (task == .HearNewest || task == .HearTogether || task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
@@ -1128,6 +1207,7 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     if s.detour() is .Some((msg, _)) { return .Some(msg.clone()) }
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
+        .OwnIntro | .OwnKit | .OwnVoice | .OwnExport | .OwnFinish => s.own_aim(task)
         .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish | .CurveIntro | .CurveFinish => .Some(.NextStep)
         .HearNewest | .HearTogether => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }
         .OpenTakes => .Some(.ToggleTakes)
@@ -1191,7 +1271,7 @@ pub fn State.aims_at(s: State, msg: Msg) -> bool {
     if s.lesson is .None { return false }
     // This step is about a button that may be fine as it is, so both it and Next are outlined.
     if msg == .NextInput { return s.task() == .Some(.InputCheck) && s.detour() is .None }
-    s.lesson_aim() is .Some(x) && x == msg
+    (s.lesson_aim() is .Some(x) && x == msg) || s.any_sound(msg)
 }
 
 /// Starts the tutorial, after the last step that the song shows was done.
@@ -1207,6 +1287,8 @@ pub fn begin_lesson(mut s: State) {
 /// Goes `by` steps on or back. Going on from the last step ends the tutorial.
 priv fn turn_page(mut s: State, on: bool) needs { std.sys.Fs } {
     let .Some(l) = s.lesson else { return }
+    // The sounds stay open while the player tries them, and would hide the rack after that.
+    if l.current() == .OwnKit || l.current() == .OwnVoice { s.picking = .None }
     if on && l.step + 1 == l.course.count() {
         s.lesson = .None
         return
@@ -1222,6 +1304,7 @@ fn mind_lesson(mut s: State, ticked: bool) -> bool needs { std.sys.Fs } {
     let .Some(l) = s.lesson else { return false }
     if s.preview_side is .Some(_) { return true }
     let done = s.step_done()
+    let moves_on = done && l.open && !takes_a_choice(l.current())
     if !done {
         l.open = true
         l.waited = 0
@@ -1229,11 +1312,11 @@ fn mind_lesson(mut s: State, ticked: bool) -> bool needs { std.sys.Fs } {
     if ticked {
         l.clock += 1
         // Not in the middle of a drag, which may still change it.
-        if done && l.open && s.gesture == .None { l.waited += 1 }
+        if moves_on && s.gesture == .None { l.waited += 1 }
     }
     s.lesson = .Some(l)
     if l.waited >= PAUSE { turn_page(mut s, true) }
-    l.clock < PICTURE_TICKS || (done && l.open)
+    l.clock < PICTURE_TICKS || moves_on
 }
 
 /// Goes to where the step can be done, without doing it. For pictures.
@@ -1259,11 +1342,13 @@ pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
         for bar in from..to { update(mut s, if bar == from { .ClipDown { t, bar } } else { .ClipMove { t, bar } }, mut cmds) }
         update(mut s, .Release, mut cmds)
     }
+    own_example(mut s, task)
     // Presses whatever is outlined, as a player would, until that isn't a button.
     for _ in 0..6u64 {
         if s.step_done() { return }
         let .Some(msg) = s.lesson_aim() else { break }
-        if msg == .NextStep { return }
+        // Exporting asks where to put the file, and nobody is there to answer.
+        if msg == .NextStep || msg == .Export { return }
         update(mut s, msg, mut cmds)
         if msg is .KnobDown(p) {
             update(mut s, .DragTo(s.lesson_drag(p)), mut cmds)

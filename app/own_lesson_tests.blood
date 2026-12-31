@@ -1,0 +1,203 @@
+namespace app
+
+/// The lesson at the step `task`, with what comes before it done by following it.
+priv fn own_at(task: Task) -> State needs { device.Sys, std.sys.Fs } {
+    let s = reopened(.Own)
+    while s.task() != .Some(task) {
+        follow_detour(mut s)
+        follow_step(mut s)
+        act(mut s, [.NextStep])
+    }
+    move s
+}
+
+priv fn wait(mut s: State, ticks: u64) needs { device.Sys, std.sys.Fs } { for _ in 0..ticks { act(mut s, [.Tick]) } }
+
+test "pressing what is outlined takes one song from nothing to a file" {
+    provide { device.Sys, std.sys.MemFs, std.tasks.PoolTasks } {
+        let s = reopened(.Own)
+        assert s.song == engine.Project.empty() && !s.dirty
+        for i in 0..Course.Own.count() {
+            let .Some(l) = s.lesson else { assert false; return }
+            let task = l.current()
+            assert l.step == i
+            if task != .OwnIntro && task != .OwnFinish {
+                assert !s.step_done()
+                follow_detour(mut s)
+                assert s.lesson_warning() is .None || task == .SaveIt
+                follow_step(mut s)
+                // No engine is running here to say which bar it is playing.
+                if task == .HearArrangement { s.tel[engine.TEL_BAR] = 8.0 }
+                if task == .OwnExport {
+                    assert s.songs && s.aims_at(.Export) && !s.step_done()
+                    std.sys.Fs.make_dir_all("out")?
+                    let lanes = engine.Lanes.new(s.song)
+                    defer lanes.close()
+                    let x = Exporter.new()
+                    defer x.close()
+                    start_export(mut s, "out/Mine", .None)
+                    mind_export(mut s, x)
+                    work(x, lanes)
+                    mind_export(mut s, x)
+                    // Closing the message at once doesn't take the step back.
+                    assert s.exported is .Some(_) && s.step_done()
+                    act(mut s, [.LeaveExported])
+                }
+                assert s.step_done()
+            }
+            act(mut s, [.NextStep])
+        }
+        assert s.lesson is .None && !s.dirty && s.song.valid() && s.song.length() == ARRANGED_BARS
+        assert std.sys.Fs.read("out/Mine.wav")?.len() > 1000 && lesson_label(.Own, "home") == "Review"
+        // The part before the drums come back differs from the one before it, in more than its place.
+        let t = s.track_of(engine.DRUMS) ?? 0
+        assert s.song.timeline[t * engine.BARS + 7] == 1 && s.song.timeline[t * engine.BARS + 8] == 0
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "a step with several good answers waits for Next" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = own_at(.OwnBeat)
+        follow_step(mut s)
+        assert s.step_done() && s.own_hits() == OWN_HITS && s.aims_at(.NextStep)
+        wait(mut s, PAUSE * 3)
+        assert s.task() == .Some(.OwnBeat)
+        // More kicks aren't a rhythm of one's own.
+        act(mut s, [.Undo])
+        assert !s.step_done() && s.lesson_count() == (OWN_HITS - 1, OWN_HITS)
+        act(mut s, [.RollDown { tick: 3 * engine.STEP + 20, row: 0, grab: 10, how: .Plain }, .Release])
+        assert !s.step_done()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "any of an instrument's sounds will do, and choosing stays open until Next" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (task, kind) in [(Task.OwnKit, engine.DRUMS), (.OwnVoice, BELLS)] {
+            let s = own_at(task)
+            let t = s.track_of(kind) ?? 0
+            assert s.track == t && s.aims_at(.Ask(.Slot { strip: t, slot: 1 }))
+            act(mut s, [.Ask(.NewTrack)])
+            assert s.aims_at(.Cancel)
+            act(mut s, [.Cancel, .Ask(.Slot { strip: t, slot: 1 })])
+            let first = (kind - 1) * engine.STARTERS_EACH
+            for n in 0..engine.STARTERS_EACH { assert s.aims_at(.UseStarter(first + n)) }
+            assert !s.aims_at(.UseStarter(first + engine.STARTERS_EACH)) && !s.step_done()
+            let notes = s.song.notes[engine.clip_slot(t, 0)].clone()
+            for n in 0..engine.STARTERS_EACH {
+                act(mut s, [.UseStarter(first + n)])
+                assert s.step_done() && s.picking is .Some(_) && s.track_of(kind) == .Some(t)
+            }
+            assert s.song.notes[engine.clip_slot(t, 0)] == notes
+            // Plain is where it began.
+            act(mut s, [.Choose(kind)])
+            assert !s.step_done()
+            act(mut s, [.Undo, .NextStep])
+            assert s.picking is .None && s.task() != .Some(task)
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the song can end in any way that leaves something playing" {
+    provide { device.Sys, std.sys.MemFs } {
+        let ways: Vec<Vec<u64>> = [[engine.DRUMS], [BASS], [BELLS], [engine.DRUMS, BELLS]]
+        for gone in ways {
+            let s = own_at(.OwnEnding)
+            assert s.detour() is .None && !s.step_done()
+            for kind in gone {
+                let t = s.track_of(kind) ?? 0
+                act(mut s, [.ClipDown { t, bar: ENDING }, .ClipMove { t, bar: ENDING + 1 }, .Release])
+            }
+            assert s.step_done() && s.aims_at(.NextStep)
+        }
+        // Clearing everything leaves no ending, and undo brings one back.
+        let s = own_at(.OwnEnding)
+        for t in 0..3u64 { act(mut s, [.ClipDown { t, bar: ENDING }, .ClipMove { t, bar: ENDING + 1 }, .Release]) }
+        assert !s.step_done() && s.aims_at(.Undo) && s.lesson_warning() is .Some(_)
+        act(mut s, [.Undo])
+        assert s.step_done()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the song says how far the player got without a bookmark" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (task, then) in [(Task.AddDrums, Task.OpenNotes), (.OwnKit, .AddBass), (.OwnTune, .OwnVoice), (.OwnLay, .Breakdown), (.OwnEnding, .HearArrangement)] {
+            let s = own_at(task)
+            follow_detour(mut s)
+            follow_step(mut s)
+            let again = State.new(s.song.clone(), "home/Another.osso")
+            resume_course(mut again, .Own)
+            assert again.task() == .Some(then)
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "stems don't count as exporting the song, and a WAV does" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = own_at(.OwnExport)
+        assert !s.step_done() && s.aims_at(.AskSongs)
+        let x = Exporter.new()
+        defer x.close()
+        for stems in [true, false] {
+            s.export = .Some(Export { path: "out/Mine", stems, sent: true })
+            let _ = x.outcomes.try_send(.Made(3))
+            mind_export(mut s, x)
+            assert s.exported is .Some(_) && s.step_done() == !stems
+            act(mut s, [.LeaveExported])
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "every sound the player can choose changes what is heard" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = own_at(.SaveIt)
+        for kind in [engine.DRUMS, BELLS] {
+            let t = s.track_of(kind) ?? 0
+            let heard: Vec<Vec<f32>> = []
+            for n in 0..engine.STARTERS_EACH {
+                let p = s.song.clone()
+                // One bar of it is enough to hear.
+                for i in 0..3u64 { for bar in 0..engine.BARS { p.apply(.Clip { t: i, bar, v: if bar == 0 { 1 } else { 0 } }) } }
+                for c in p.use_rack(t, engine.starter_sound((kind - 1) * engine.STARTERS_EACH + n), 0) { p.apply(c) }
+                let x = engine.bounce(p).samples
+                for y in heard { assert y != x }
+                heard.push(x.clone())
+            }
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "reading the lesson again leaves the finished song alone" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = own_at(.OwnExport)
+        let was = s.song.clone()
+        for i in 0..Course.Own.count() {
+            s.lesson = .Some(Lesson { course: .Own, step: i })
+            follow_detour(mut s)
+            // What the song shows was done isn't asked for again.
+            if s.task() is .Some(task) && practice_trace(task) { assert s.step_done() && s.aims_at(.NextStep) }
+        }
+        assert s.song == was
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "bars that aren't laid yet don't pass for a break" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = own_at(.OwnLay)
+        // The tune and the bass come first, and the drums stop short.
+        for (kind, from, to) in [(BELLS, 4u64, 16u64), (BASS, 0, 16), (engine.DRUMS, 0, 8)] {
+            let t = s.track_of(kind) ?? 0
+            for bar in from..to { act(mut s, [if bar == from { .ClipDown { t, bar } } else { .ClipMove { t, bar } }]) }
+            act(mut s, [.Release])
+            assert !s.step_done()
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
