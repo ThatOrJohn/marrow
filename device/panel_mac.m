@@ -126,14 +126,41 @@ static NSString *asked_for;
 // window, and a double-click zooms it. The top row of buttons reaches into that strip, so pressing Undo twice
 // zoomed. A window that can't be moved does neither, so it is one while the pointer is on that row. The bare
 // space around the row, in points, stays a title bar.
-static const CGFloat MARGIN = 13, LIGHTS = 64;
+//
+// `MIDDLE` is how far down the middle of that row is: `TRANSPORT_H` in app/view.blood, and the margin above it.
+static const CGFloat MARGIN = 13, LIGHTS = 74, MIDDLE = 30;
+
+// The app's own window, with the page drawn under its title bar. File dialogs are windows too, and look after
+// themselves.
+static BOOL ours(NSWindow *w) { return [w isMemberOfClass:NSWindow.class] && w.titlebarAppearsTransparent; }
+
+// Puts the close, minimize and zoom buttons level with the top row. AppKit has no setting for it, and puts them
+// back whenever it lays the title bar out, so this runs again after every resize and update. The bar around them
+// grows as well, because a button outside it can't be pressed. In full screen they belong to macOS.
+static void level_lights(NSWindow *w) {
+  if (!ours(w) || w.styleMask & NSWindowStyleMaskFullScreen) return;
+  NSView *close = [w standardWindowButton:NSWindowCloseButton], *bar = close.superview, *box = bar.superview;
+  if (!box || box == w.contentView.superview) return;
+  NSRect f = box.frame;
+  CGFloat top = NSMaxY(box.superview.bounds);
+  if (f.size.height != 2 * MIDDLE || NSMaxY(f) != top) {
+    f.size.height = 2 * MIDDLE;
+    f.origin.y = top - f.size.height;
+    box.frame = f;
+  }
+  for (NSWindowButton b = NSWindowCloseButton; b <= NSWindowZoomButton; ++b) {
+    NSView *v = [w standardWindowButton:b];
+    NSPoint p = v.frame.origin;
+    CGFloat y = NSMidY(v.superview.bounds) - v.frame.size.height / 2;
+    if (v && fabs(p.y - y) > 0.25) [v setFrameOrigin:NSMakePoint(p.x, y)];
+  }
+}
 
 static void mind_title_bar(NSEvent *e) {
   NSWindow *w = e.window;
-  // File dialogs are windows too, and look after themselves.
-  if (![w isMemberOfClass:NSWindow.class] || !w.titlebarAppearsTransparent) return;
+  if (!ours(w)) return;
   NSPoint p = e.locationInWindow;
-  BOOL strip = p.y >= NSMaxY(w.contentLayoutRect);
+  BOOL strip = p.y >= MIN(NSMaxY(w.contentLayoutRect), w.frame.size.height - 2 * MIDDLE);
   BOOL bare = w.frame.size.height - p.y <= MARGIN || p.x <= LIGHTS;
   BOOL movable = !strip || bare;
   if (w.movable != movable) w.movable = movable;
@@ -146,11 +173,14 @@ static void mind_title_bar(NSEvent *e) {
   (void)n;
   [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved | NSEventMaskLeftMouseDown
                                         handler:^NSEvent *(NSEvent *e) { mind_title_bar(e); return e; }];
+  for (NSNotificationName name in @[ NSWindowDidUpdateNotification, NSWindowDidResizeNotification, NSWindowDidExitFullScreenNotification ])
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(level:) name:name object:nil];
   [NSAppleEventManager.sharedAppleEventManager setEventHandler:self
                                                    andSelector:@selector(open:reply:)
                                                  forEventClass:kCoreEventClass
                                                     andEventID:kAEOpenDocuments];
 }
+- (void)level:(NSNotification *)n { level_lights(n.object); }
 - (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
   (void)reply;
   NSAppleEventDescriptor *files = [event paramDescriptorForKeyword:keyDirectObject];

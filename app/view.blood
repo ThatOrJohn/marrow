@@ -13,6 +13,8 @@ const MIDDLE_H: f32 = 484.0
 const HEAD_H: f32 = 30.0
 const LINE_H: f32 = 25.0
 pub const TIMELINE_W: f32 = 896.0
+/// How much wider their panel is on Automate and Audio, which reaches the window's right margin.
+const CLOSE_PAD: f32 = 34.0
 const INSTRUMENT_ICONS: [str; 8] = ["square.grid.3x3.fill", "waveform", "pianokeys", "waveform.path", "bell", "guitars", "mic", "slider.horizontal.3"]
 const KNOB_W: f32 = 49.0
 const RACK_H: f32 = 126.0
@@ -298,6 +300,7 @@ priv fn panel(mut v: ui.View<Msg>) -> ui.StyleId {
     v.style(ui.Style { bg: .Some(ink(PANEL)), gradient: faceplate(INKS[2], 0.045), radius: 10.0, pad: ui.Insets.all(12.0) })
 }
 
+/// `MIDDLE` in device/panel_mac.m puts the window's own buttons level with this row.
 const TRANSPORT_H: f32 = 32.0
 
 /// One hit area per control, including its symbol. Keep the same keys for Quick Help and lessons.
@@ -332,8 +335,8 @@ priv fn transport(mut v: ui.View<Msg>, s: State) {
     let big = v.style(words(15.0, ui.FACE_TABULAR_MONO, TEXT))
     let moves = v.style(words(10.5, ui.FACE_REGULAR, INKS[1]))
     v.row("transport", ui.Box { gap: 4.0, align: .Center, h: .Fixed(TRANSPORT_H) }) { mut v =>
-        // Leave room for the native window controls and draggable title strip.
-        v.spacer("lights", .Fixed(52.0), .Fixed(1.0))
+        // Leave room for the window's own buttons, which end 69 points in, and a gap after them.
+        v.spacer("lights", .Fixed(62.0), .Fixed(1.0))
         tool(mut v, s, "songs", HOME, "house.fill", false, 36.0, .None, .AskSongs)
         tool(mut v, s, "play", if s.playing { STOP } else { PLAY }, if s.playing { "stop.fill" } else { "play.fill" }, false, 42.0, .Some(INKS[1]), .TogglePlay)
         let left = s.tel[engine.TEL_COUNT_IN].to_u64()
@@ -395,8 +398,10 @@ fn State.root_gap(s: State) -> f32 { if s.quick_help { 4.0 } else { 11.0 } }
 
 /// Leave a row for the master and pattern controls. Automation has one compact reference lane.
 fn State.row_height(s: State) -> f32 {
-    let count = std.num.clamp(track_count(s.song), 1, ROWS)
-    std.num.min(64.0, (s.middle_h() - 24.0 - HEAD_H - 30.0) / count.to_f32())
+    let count = std.num.clamp(track_count(s.song), 1, s.rows_fit())
+    // Pads can use the height, for their notes and waveforms.
+    let (spare, most): (f32, f32) = if s.page == .Live { (s.spare(), if s.spare() > 0.0 { 96.0 } else { 64.0 }) } else { (0.0, 64.0) }
+    std.num.min(most, (s.middle_h() + spare - 24.0 - HEAD_H - 30.0) / count.to_f32())
 }
 
 fn switches(mut v: ui.View<Msg>, s: State, strip: u64) {
@@ -512,9 +517,22 @@ pub fn clip_at(x: f32, y: f32, bar_w: f32, row_h: f32) -> (u64, u64) {
     (bar, (std.num.max(y, 0.0) / row_h).to_u64())
 }
 
-/// Of the timelines, only Arrange stretches horizontally. The roll has a `Sheet`, and other close-up editors use their own fixed tick scale.
-fn arrange_width(mut v: ui.View<Msg>, s: State) -> f32 {
-    if s.page == .Arrange && s.lesson is .None { TIMELINE_W + std.num.max(0.0, v.width() - WIN_W) } else { TIMELINE_W }
+/// How much wider the window is than the layout is drawn for. In a lesson, every page stays as the lesson describes it.
+fn wider(mut v: ui.View<Msg>, s: State) -> f32 { if s.lesson is .None { std.num.max(0.0, v.width() - WIN_W) } else { 0.0 } }
+
+/// How much higher it is. See `State.spare` for what has no window to ask.
+fn taller(mut v: ui.View<Msg>, s: State) -> f32 { if s.lesson is .None { std.num.max(0.0, v.height() - WIN_H) } else { 0.0 } }
+
+/// How wide a timeline is, on Arrange, Automate and Audio alike. The roll has a `Sheet`.
+fn arrange_width(mut v: ui.View<Msg>, s: State) -> f32 { TIMELINE_W + wider(mut v, s) }
+
+/// How much higher the window is than the layout is drawn for, as far as `State` knows.
+fn State.spare(s: State) -> f32 { if s.lesson is .None { s.tall } else { 0.0 } }
+
+/// Learns that from the window. The mixer has no middle, so there the last answer stands.
+fn track_height(mut s: State, scene: ui.Scene<Msg>) {
+    if !(s.lesson is .None) { return }
+    if scene.rect_of(ui.key("root").child("middle")) is .Some(b) { s.tall = std.num.max(b.h - MIDDLE_H, 0.0) }
 }
 
 /// Bar numbers and the cue over `span` bars from `left`. Clicking one moves the cue there, and dragging
@@ -701,7 +719,7 @@ priv fn live_keys(mut v: ui.View<Msg>, t: u64, col: u64, description: str) {
 priv fn live_grid(mut v: ui.View<Msg>, s: State) {
     let st = panel(mut v)
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
-    let w = 97.0
+    let w = 97.0 + wider(mut v, s) / engine.PATTERNS.to_f32()
     let h = s.row_height()
     v.col("live", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
         v.row("scenes", ui.Box { h: .Fixed(HEAD_H), gap: 6.0, align: .Center }) { mut v =>
@@ -763,11 +781,12 @@ priv fn live_grid(mut v: ui.View<Msg>, s: State) {
                             } else { miniature(mut v, s.song, t, 0, bars, n + 1, (w - 8.0) / bars.to_f32(), high, rgb) }
                         }
                         if curve {
-                            v.stack("motion", ui.Box { w: .Fixed(88.0), h: .Fixed(10.0) }) { mut v =>
+                            v.stack("motion", ui.Box { w: .Fixed(w - 9.0), h: .Fixed(10.0) }) { mut v =>
                                 let shapes: Vec<ui.engine.TriInst> = []
                                 for i in 0..44u64 {
                                     let x = engine.value_at(s.song.lanes[lane], (start + span * i / 44).to_f64())
-                                    slab_in(mut shapes, 88.0, i.to_f32() * 2.0, 8.0 - x * 7.0, 2.0, 1.5, ink(TEXT))
+                                    let each = (w - 9.0) / 44.0
+                                    slab_in(mut shapes, w - 9.0, i.to_f32() * each, 8.0 - x * 7.0, each, 1.5, ink(TEXT))
                                 }
                                 v.tris(shapes)
                             }
@@ -1473,6 +1492,8 @@ fn learn_screen(mut v: ui.View<Msg>, s: State, courses: [Listing]) {
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
         v.col("learn", ui.Box { w: .Fixed(1088.0), gap: 12.0 }) { mut v =>
             v.row("head", ui.Box { align: .Center }) { mut v =>
+                // Beside the window's own buttons, which end 69 points in, unless the window is wide enough to be clear of them.
+                v.spacer("lights", .Fixed(std.num.max(0.0, 80.0 - (v.width() - 1088.0) / 2.0)), .Fixed(1.0))
                 v.text("title", "Learn", title)
                 v.space()
                 chip(mut v, s, "back", "${HOME}  ·  Esc", 108.0, .None, .BackHome)
@@ -1765,7 +1786,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: '/' }, ui.Mods { shift: true }, .ToggleHelp)
         transport(mut v, s)
         if s.page == .Mixer { mixer(mut v, s) } else {
-            let extra = if (s.page == .Arrange && s.lesson is .None) || s.roll_grows() { std.num.max(0.0, v.height() - WIN_H) } else { 0.0 }
+            let extra = taller(mut v, s)
             v.row("middle", ui.Box { h: .Fixed(s.middle_h() + extra), gap: 12.0 }) { mut v =>
                 tracks(mut v, s)
                 if s.page == .Live {

@@ -37,7 +37,7 @@ Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automa
 
 ## Next: decide who Osso is for
 
-Combining takes was built for 0.21.0. For 0.22.0, two [lessons](#in-app-help-and-lessons) teach that and following the tempo, and a song can [start from a MIDI file](GUIDE.md#starting-from-a-midi-file).
+Combining takes was built for 0.21.0. For 0.22.0, two [lessons](#in-app-help-and-lessons) teach that and following the tempo, and a song can [start from a MIDI file](GUIDE.md#starting-from-a-midi-file). For 0.23.0, Automate, Audio and Live fill a bigger window, and a lesson teaches working with several automation points.
 
 Next, expand [plugins](#plugins) if people who already make music elsewhere are who we want to reach. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says why that comes next.
 
@@ -79,7 +79,7 @@ These are built and pass their tests, but they still need a full check by ear, b
 
 ## Done so far
 
-The [release notes](https://github.com/ThatOrJohn/osso/releases) say what came when, and the [architecture notes](ARCHITECTURE.md) how it works. In short: an app to download, live playing and recording from MIDI keyboards, a piano roll, automation, audio tracks, a sampler that slices loops, a rack with branches, groups, macros and presets, MIDI Learn, buses, a limiter, stems, MIDI file export, a Live grid, eleven lessons, audio that follows the tempo, and combining takes.
+The [release notes](https://github.com/ThatOrJohn/osso/releases) say what came when, and the [architecture notes](ARCHITECTURE.md) how it works. In short: an app to download, live playing and recording from MIDI keyboards, a piano roll, automation, audio tracks, a sampler that slices loops, a rack with branches, groups, macros and presets, MIDI Learn, buses, a limiter, stems, MIDI file export, a Live grid, fourteen lessons, audio that follows the tempo, and combining takes.
 
 What those left out, in case someone needs it:
 
@@ -133,7 +133,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good. The [listening checklist](listening-checklist.md) covers Phaser and the starter sounds. Phaser passed on 2026-12-28.
 - **Teach each feature.** Update [in-app help and lessons](#in-app-help-and-lessons) as controls change. Explain what each action is for in the checks we ask players to try, too.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
-- **Window basics.** Notes fills a bigger window, with more pitches and wider bars: see `Sheet` in `app/roll_view.blood`. **[Core]** Do the same for Automate, Live and audio clips, and support smaller windows.
+- **Window basics.** Every page fills a bigger window, except in a lesson. **[Core]** Support smaller windows. **[Core]** Show more tracks on Arrange in a higher window, as Live does.
 - **No mouse needed.** New editing should work from the keyboard and with VoiceOver. Pattern: the note cursor in `app/roll.blood`. The UI library shows knobs and faders to VoiceOver as buttons, because it has no sliders with increment and decrement actions. The sliders of the master Audio Unit do have them.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Core]**, always.
 
@@ -141,7 +141,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 
 #### Done so far
 
-**Home → Learn** has thirteen independent lessons. Open any lesson with its button, or one of the first ten with its number key. **0** opens the tenth. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has fourteen independent lessons. Open any lesson with its button, or one of the first ten with its number key. **0** opens the tenth. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
@@ -158,6 +158,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 | None | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
 | None | Combine Takes | 9 | Build one good tune from three takes that each go wrong somewhere | 0.22.0 |
 | None | Follow the Tempo | 9 | Slow a song down, hear a recording drift, and have it follow the tempo | 0.22.0 |
+| None | Shape a Build | 9 | Open a filter with one line, select its points and copy them along the song | 0.23.0 |
 
 Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. **Start over** moves that song to the Trash and begins with a new one. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
 
@@ -193,7 +194,7 @@ Use the [playtest guide](learn-playtest.md) for both sessions.
 
 `blood run app.coverage.main` prints every feature with its Quick Help topics and its lesson, gaps first. The list is in `app/features.blood`. MIDI Learn can wait, because its lesson needs a controller.
 
-Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, edit several automation points, and put an effect on a bus.
+Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, and put an effect on a bus. The Learn screen is full, so a new lesson needs a new layout first.
 
 The [architecture notes](ARCHITECTURE.md#what-has-help-and-a-lesson) say what a new control, feature or lesson needs.
 

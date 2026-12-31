@@ -1,0 +1,143 @@
+/// Automate, Audio and Live in a window bigger than the smallest one. Notes has its own test, in `app/slicing_tests.blood`.
+namespace app
+
+const MORE_W: f32 = 448.0
+const MORE_H: f32 = 280.0
+
+/// Draws twice: `State` learns the size from the first, as it does after each event in the app.
+priv fn settle(mut s: State, mut w: ui.Scene<Msg>) {
+    let sh = ui.FakeShell {}
+    for _ in 0..2u64 {
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        track_height(mut s, w)
+        track_sheet(mut s, w)
+    }
+}
+
+priv fn big_window() -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(8192, WIN_W + MORE_W, WIN_H + MORE_H)
+    w.prefer(.Instant)
+    w
+}
+
+priv fn editor_id() -> ui.Id { ui.key("root").child("middle").child("editor") }
+
+test "Automate fills a bigger window, and a press lands on the bar and value it looks like" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = engine.Project.empty()
+        for c in p.add_track(0, BASS) { p.apply(c) }
+        let s = State.new(p, "wide.osso")
+        s.page = .Automate
+        s.span = 4
+        let w = big_window()
+        settle(mut s, mut w)
+        let .Some(l) = w.rect_of(lane_grid_id()) else { assert false; return }
+        assert l.w == TIMELINE_W + MORE_W && l.h == LANE_H + MORE_H && s.tall == MORE_H
+        assert l.x + l.w <= WIN_W + MORE_W - 14.0
+        // The ruler has the same scale, and three bars and a beat along is the same place on both.
+        let .Some(r) = w.rect_of(editor_id().child("ruler")) else { assert false; return }
+        assert r.x == l.x && r.w == l.w
+        let y = l.y + 5.0 + (l.h - 10.0) * 0.75
+        w.input_with(mut s, ui.Input.Down { x: l.x + l.w * 3.25 / 4.0, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: l.x + l.w * 3.25 / 4.0, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        let points = s.song.lanes[s.lane()]
+        assert points.len() == 1 && points[0].at == 3 * engine.BAR + engine.BEAT && (points[0].value() - 0.25).abs() < 0.01
+        w.input_with(mut s, ui.Input.Down { x: r.x + r.w * 0.6, y: r.y + 8.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.cue == 2
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Audio fills a bigger window, with room for more rows of takes, and gives them back" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = State.new(takes_song(), "wide.osso")
+        s.waves = [Wave.of([0.1, 0.1]), Wave.of([0.1, 0.1]), Wave.of([0.1, 0.1])]
+        s.page = .Notes
+        s.track = 2
+        s.span = 4
+        for row in 4..=14u64 { for c in s.song.reshape(row + 10, engine.Region { take: row, ..s.song.regions[0] }) { s.song.apply(c) } }
+        let w = big_window()
+        settle(mut s, mut w)
+        let .Some(alone) = w.rect_of(tape_grid_id()) else { assert false; return }
+        assert alone.w == TIMELINE_W + MORE_W && alone.h == TAPE_H + MORE_H
+        send_all(mut s, [.ToggleTakes])
+        settle(mut s, mut w)
+        // Half of 280 points is five more rows of 28.
+        assert s.takes_fit() == 11 && s.shown_takes() == [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        let .Some(clips) = w.rect_of(tape_grid_id()) else { assert false; return }
+        let .Some(rows) = w.rect_of(takes_id()) else { assert false; return }
+        assert rows.w == clips.w && rows.x == clips.x && clips.y + clips.h <= rows.y && rows.h == 11.0 * TAKE_H
+        assert clips.h > 150.0 && rows.y + rows.h <= 14.0 + 28.0 + 12.0 + MIDDLE_H + MORE_H - 12.0
+        // Across bar 3, in the last row.
+        let y = rows.y + TAKE_H * 10.5
+        w.input_with(mut s, ui.Input.Down { x: rows.x + rows.w * 0.502, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Move { x: rows.x + rows.w * 0.748, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        w.input_with(mut s, ui.Input.Up { x: rows.x + rows.w * 0.748, y }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.song.hears(2, 14, 2 * engine.BAR + engine.STEP, 3 * engine.BAR - engine.STEP)
+        // Back in the smallest window, the clips keep most of the page.
+        let small = ui.Scene.open<Msg>(8192, WIN_W, WIN_H)
+        small.prefer(.Instant)
+        settle(mut s, mut small)
+        assert s.tall == 0.0 && s.shown_takes().len() == TAKES_SHOWN
+        let .Some(back) = small.rect_of(tape_grid_id()) else { assert false; return }
+        assert back.w == TIMELINE_W && back.h == TAPE_H - s.takes_h()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "Live shows more tracks in a bigger window, on rows that still line up with the track list" {
+    provide { device.Sys, std.sys.MemFs } {
+        let p = engine.Project.empty()
+        for t in 0..engine.TRACKS { for c in p.add_track(t, engine.DRUMS) { p.apply(c) } }
+        let s = State.new(p, "wide.osso")
+        s.page = .Live
+        let w = big_window()
+        settle(mut s, mut w)
+        assert s.rows().len() == 27 && s.rows_text() == .Some("1–27/32") && s.row_height() >= 25.0
+        let live = ui.key("root").child("middle").child("live")
+        let tracks = ui.key("root").child("middle").child("tracks")
+        for t in [0u64, 13, 26] {
+            let .Some(row) = w.rect_of(live.child("row$t")) else { assert false; return }
+            let .Some(name) = w.rect_of(tracks.child("t$t")) else { assert false; return }
+            assert (row.y - name.y).abs() < 0.5 && (row.h - name.h).abs() < 0.5
+        }
+        // The last pad and Stop are inside the panel, and the capture row is under the last track.
+        let .Some(panel) = w.rect_of(live) else { assert false; return }
+        let .Some(stop) = w.rect_of(live.child("row26").child("stop")) else { assert false; return }
+        let .Some(capture) = w.rect_of(live.child("capture")) else { assert false; return }
+        assert stop.x + stop.w <= panel.x + panel.w - 11.0 && stop.y + stop.h <= capture.y && capture.y + capture.h <= panel.y + panel.h
+        let .Some(pad) = w.rect_of(live.child("row26").child("pad7")) else { assert false; return }
+        assert pad.w == 97.0 + MORE_W / 8.0
+        w.input_with(mut s, ui.Input.Down { x: pad.x + pad.w - 3.0, y: pad.y + 3.0 }, draw) { mut s, move m, move c => update(mut s, m, mut c); move c }
+        assert s.pattern[26] == 7
+        // Arrange still has sixteen rows, and an arrow key reaches past the last pad on show.
+        s.page = .Arrange
+        assert s.rows().len() == ROWS
+        s.page = .Live
+        assert live_target(mut s, 26, 0, 1) == live.child("row27").child("pad0") && s.first_row() == 1
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "in a lesson, a bigger window leaves the pages the size that the lesson describes" {
+    provide { device.Sys, std.sys.MemFs } {
+        for page in [Page.Automate, .Live, .Arrange] {
+            let s = State.new(practice_song(), "wide.osso")
+            s.page = page
+            // Learned before the lesson began.
+            s.tall = MORE_H
+            s.lesson = .Some(Lesson { course: .Automation, step: 1 })
+            let w = big_window()
+            settle(mut s, mut w)
+            assert s.spare() == 0.0 && s.rows_fit() == ROWS && s.takes_fit() == TAKES_SHOWN && s.row_height() <= 64.0
+            let .Some(m) = w.rect_of(ui.key("root").child("middle")) else { assert false; return }
+            assert m.h == MIDDLE_H
+            if page == .Automate {
+                let .Some(l) = w.rect_of(lane_grid_id()) else { assert false; return }
+                assert l.w == TIMELINE_W && l.h == LANE_H
+            }
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

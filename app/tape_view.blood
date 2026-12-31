@@ -2,7 +2,9 @@
 namespace app
 
 const INPUTS_H: f32 = 24.0
+/// How high the clips are in the smallest window, with no takes under them.
 const TAPE_H: f32 = 372.0 - INPUTS_H
+const TAPE_LEAST: f32 = 60.0
 /// How wide one bar of a waveform is.
 const COLUMN: f32 = 2.0
 
@@ -227,31 +229,33 @@ priv fn tape_inputs(mut v: ui.View<Msg>, s: State) {
 
 fn tape_editor(mut v: ui.View<Msg>, s: State) {
     let st = panel(mut v)
-    let h = TAPE_H - s.takes_h()
-    let grab = (LANE_GRAB * (s.span * engine.BAR).to_f32() / LANE_W).to_u64()
+    let w = arrange_width(mut v, s)
+    // For one frame after a window shrinks, there are still as many rows as fitted before.
+    let h = std.num.max(TAPE_H + taller(mut v, s) - s.takes_h(), TAPE_LEAST)
+    let grab = (LANE_GRAB * (s.span * engine.BAR).to_f32() / w).to_u64()
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
-    v.col("editor", ui.Box { w: .Fixed(LABEL_W + CELL_W * 16.0 + 24.0), h: .Fill, style: st }) { mut v =>
+    v.col("editor", ui.Box { w: .Fixed(w + CLOSE_PAD), h: .Fill, style: st }) { mut v =>
         tape_tools(mut v, s)
         tape_inputs(mut v, s)
         ruler(mut v, s, s.lane_left, s.span)
-        v.stack("tape", ui.Box { w: .Fixed(LANE_W), h: .Fixed(h) }) { mut v =>
+        v.stack("tape", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
             let shapes: Vec<ui.engine.TriInst> = Vec.with_capacity(2048)
-            lane_lines(s, h, mut shapes)
-            paint_track(LANE_W, s, s.track, s.lane_left * engine.BAR, s.span * engine.BAR, h, true, mut shapes)
+            lane_lines(s, w, h, mut shapes)
+            paint_track(w, s, s.track, s.lane_left * engine.BAR, s.span * engine.BAR, h, true, mut shapes)
             if s.cut_line() is .Some(at) {
-                let x = lane_x(s, at.to_f32())
-                slab_in(mut shapes, LANE_W, x - 1.0, 0.0, 2.0, h, ink(MASTER_INK))
-                slab_in(mut shapes, LANE_W, x - 5.0, 0.0, 10.0, 5.0, ink(MASTER_INK))
-                slab_in(mut shapes, LANE_W, x - 5.0, h - 5.0, 10.0, 5.0, ink(MASTER_INK))
+                let x = lane_x(s, w, at.to_f32())
+                slab_in(mut shapes, w, x - 1.0, 0.0, 2.0, h, ink(MASTER_INK))
+                slab_in(mut shapes, w, x - 5.0, 0.0, 10.0, 5.0, ink(MASTER_INK))
+                slab_in(mut shapes, w, x - 5.0, h - 5.0, 10.0, 5.0, ink(MASTER_INK))
             }
             v.tris(shapes)
-            v.canvas("head", ui.Size { w: LANE_W, h }) { mut c, _ =>
+            v.canvas("head", ui.Size { w: w, h }) { mut c, _ =>
                 let spot = s.control_spot(engine.param(s.track, 0, 0))
-                let x = lane_x(s, spot)
-                if s.playing && spot >= 0.0 && x >= 0.0 && x <= LANE_W {
+                let x = lane_x(s, w, spot)
+                if s.playing && spot >= 0.0 && x >= 0.0 && x <= w {
                     c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.recording { 0xF25555 } else { TEXT }) })
                 }
-                aim_clip(mut c, s, h)
+                aim_clip(mut c, s, w, h)
             }
         }
         v.describe(0, clips_speech(s))
@@ -262,11 +266,11 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
                 .Down { button, .. } => if button == .Left || button == .Right { .Send(.TapeDown { t: s.track, tick, y: e.y / e.rect.h, grab, how: how(e.mods, button) }) } else { .Pass }
                 .Move => if s.gesture is .Tape { .. } { .Send(.TapeMove(tick)) } else { .Pass }
                 .Up { .. } | .Cancel => .Send(.Release)
-                .Wheel { dx, dy, .. } => .Send(.ScrollLane((if dx.abs() > dy.abs() { dx } else { dy }) / LANE_W))
+                .Wheel { dx, dy, .. } => .Send(.ScrollLane((if dx.abs() > dy.abs() { dx } else { dy }) / w))
                 _ => .Pass
             }
         }
-        takes_panel(mut v, s)
+        takes_panel(mut v, s, w)
         v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
         if s.preview_regions(s.track).is_empty() && !s.taping { v.text("none", "Nothing here yet. Press I to import a WAV file at the green mark, or R to record there.", dim) }
     }

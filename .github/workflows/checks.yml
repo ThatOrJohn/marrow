@@ -95,6 +95,11 @@ jobs:
           clang -fobjc-arc tools/test_native.m -framework AudioToolbox -framework AppKit -o "$RUNNER_TEMP/test_native"
           "$RUNNER_TEMP/test_native"
 
+      - name: Test the window buttons
+        run: |
+          clang -fobjc-arc tools/test_window.m -framework AppKit -framework AVFoundation -framework UniformTypeIdentifiers -o "$RUNNER_TEMP/test_window"
+          "$RUNNER_TEMP/test_window"
+
       - name: Build the app
         run: tools/make_app.sh
 

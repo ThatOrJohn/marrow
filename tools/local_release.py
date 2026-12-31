@@ -43,7 +43,10 @@ def main():
                         ["blood", "run", "--release", "app.probe.main", "--", "full"],
                         ["clang", "-fobjc-arc", "tools/test_native.m", "-framework", "AudioToolbox",
                          "-framework", "AppKit", "-o", f"{shots}/test_native"],
-                        [f"{shots}/test_native"], ["tools/make_app.sh"]):
+                        [f"{shots}/test_native"],
+                        ["clang", "-fobjc-arc", "tools/test_window.m", "-framework", "AppKit", "-framework",
+                         "AVFoundation", "-framework", "UniformTypeIdentifiers", "-o", f"{shots}/test_window"],
+                        [f"{shots}/test_window"], ["tools/make_app.sh"]):
             subprocess.run(command, check=True)
     if check_head() != sha:
         raise ValueError("main moved during checks")

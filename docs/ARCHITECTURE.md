@@ -62,7 +62,9 @@ The audio thread reports the source bar for each row and the master alongside in
 
 ## Tracks on show
 
-`app/rows.blood` decides which 16 tracks the window shows. The track list, timeline, Live pads and Mixer all draw `State.rows`, and `update` scrolls to a track whenever another one is selected. With more than 64 bars across, `clip_row` paints each track in one piece instead of making a control for every clip.
+`app/rows.blood` decides which tracks the window shows: 16, or more on Live in a higher window. The track list, timeline, Live pads and Mixer all draw `State.rows`, and `update` scrolls to a track whenever another one is selected. With more than 64 bars across, `clip_row` paints each track in one piece instead of making a control for every clip.
+
+A bigger window gives its extra room to the page, except in a lesson, whose outlines count on the smallest size. `wider` and `taller` in `app/view.blood` ask the window while drawing. `State` has no window to ask, so `track_height` notes the extra height in `State.tall` after each event, and `State.spare` turns that into more tracks on Live and more rows of takes. A press reads its place from the size the control was drawn at, never from a constant. The tests are in `app/wide_tests.blood`.
 
 ## Section edits
 
@@ -338,11 +340,11 @@ The other lessons are in `app/courses.blood`. `COURSES` there lists every lesson
 
 To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If the finished step shows in the song, leave it out of the exceptions in `leaves_a_trace`. The first test in `app/lesson_tests.blood` follows every step by pressing what is outlined.
 
-A new lesson follows the slicing, macros and takes ones, which each have a file for how their steps are judged, the way back and the warnings:
+A new lesson follows the slicing, macros, takes and curves ones, which each have a file for how their steps are judged, the way back and the warnings:
 
 - Without a song of its own in `Course.song`, it starts from the practice song. `resume_course` decides which page and track it resumes on.
-- Tests keep a step's words short: under 200 letters for what to do, and under 260 for why. About 50 letters of a goal fit on one line of the Learn screen, and two lines fit. The screen has room for fourteen lessons.
-- `follow_step` in `app/lesson.blood` does a step for the tests and pictures. It turns knobs, writes and erases notes and lays bars. `State.lesson_drag` tells it how far to drag a knob, and which way, and `State.tempo_drag` does the same for the tempo. It also chooses from takes and selects clips.
+- Tests keep a step's words short: under 200 letters for what to do, and under 260 for why. About 50 letters of a goal fit on one line of the Learn screen, and two lines fit. The screen has room for fourteen lessons, and has fourteen, so another needs a new layout.
+- `follow_step` in `app/lesson.blood` does a step for the tests and pictures. It turns knobs, writes and erases notes and lays bars. `State.lesson_drag` tells it how far to drag a knob, and which way, and `State.tempo_drag` does the same for the tempo. It also chooses from takes, selects clips and drags in the lane.
 - A practice song can come with recordings. `practice_sound` in `app/takes_lesson.blood` renders each by its file name, and `supply_sounds` writes the ones that the song's folder doesn't have. It never writes over a file.
 - Add its folder and bookmark to the test that keeps those names.
 

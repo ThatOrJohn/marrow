@@ -1,14 +1,14 @@
 /// Draws one knob's automation along the song, under the ruler and its track's clips.
 namespace app
 
-const LANE_W: f32 = 896.0
+/// How high the lane is in the smallest window.
 const LANE_H: f32 = 352.0
 /// How close to a point a press has to be.
 const LANE_GRAB: f32 = 7.0
 
-/// Where `tick` is across the lane, which may be off either side.
-fn lane_x(s: State, tick: f32) -> f32 {
-    (tick - (s.lane_left * engine.BAR).to_f32()) * LANE_W / (s.span * engine.BAR).to_f32()
+/// Where `tick` is across a lane `w` wide, which may be off either side.
+fn lane_x(s: State, w: f32, tick: f32) -> f32 {
+    (tick - (s.lane_left * engine.BAR).to_f32()) * w / (s.span * engine.BAR).to_f32()
 }
 
 /// The tick `ratio` of the way across the lane.
@@ -17,28 +17,31 @@ fn lane_tick(s: State, ratio: f32) -> u64 {
     std.num.min(s.lane_left * engine.BAR + x, engine.SONG_TICKS - 1)
 }
 
-/// Where a value is down the lane, leaving room for a point at either end.
-priv fn lane_y(v: f32) -> f32 { 5.0 + (1.0 - v) * (LANE_H - 10.0) }
+/// Where a value is down a lane `h` high, leaving room for a point at either end.
+fn lane_y(h: f32, v: f32) -> f32 { 5.0 + (1.0 - v) * (h - 10.0) }
+
+/// The value `y` points down a lane `h` high.
+priv fn lane_value(h: f32, y: f32) -> f32 { engine.clamp(1.0 - (y - 5.0) / (h - 10.0), 0.0, 1.0) }
 
 /// The tempo isn't any track's, so it has the master's color.
 priv fn lane_ink(s: State) -> u32 { if s.lane() == engine.TEMPO { MASTER_INK } else { strip_ink(s.track) } }
 
 /// Lines behind the curve: the grid, and quarters of the knob's range.
-priv fn lane_paper(s: State, mut out: Vec<ui.engine.TriInst>) {
-    lane_lines(s, LANE_H, mut out)
-    for i in 0..5u64 { slab_in(mut out, LANE_W, 0.0, lane_y(i.to_f32() / 4.0), LANE_W, 1.0, ink(if i == 2 { 0x4A4F5B } else { LINE })) }
+priv fn lane_paper(s: State, w: f32, h: f32, mut out: Vec<ui.engine.TriInst>) {
+    lane_lines(s, w, h, mut out)
+    for i in 0..5u64 { slab_in(mut out, w, 0.0, lane_y(h, i.to_f32() / 4.0), w, 1.0, ink(if i == 2 { 0x4A4F5B } else { LINE })) }
 }
 
-/// The background and the grid, `h` high.
-fn lane_lines(s: State, h: f32, mut out: Vec<ui.engine.TriInst>) {
-    slab_in(mut out, LANE_W, 0.0, 0.0, LANE_W, h, ink(0x212329))
+/// The background and the grid, `w` wide and `h` high.
+fn lane_lines(s: State, w: f32, h: f32, mut out: Vec<ui.engine.TriInst>) {
+    slab_in(mut out, w, 0.0, 0.0, w, h, ink(0x212329))
     let g = std.num.max(if s.grid == 0 { engine.BEAT } else { s.lane_grid() }, 1)
-    while LANE_W * g.to_f32() / (s.span * engine.BAR).to_f32() < 9.0 { g *= 2 }
+    while w * g.to_f32() / (s.span * engine.BAR).to_f32() < 9.0 { g *= 2 }
     let tick = s.lane_left * engine.BAR
     let end = tick + s.span * engine.BAR
     while tick <= end {
         let look: u32 = if tick % ((if s.span > 64 { 16 } else { 4 }) * engine.BAR) == 0 || (s.span < 64 && tick % engine.BAR == 0) { 0x6B7180 } else if tick % engine.BEAT == 0 && s.span < 64 { 0x4A4F5B } else { LINE }
-        slab_in(mut out, LANE_W, lane_x(s, tick.to_f32()), 0.0, 1.0, h, ink(look))
+        slab_in(mut out, w, lane_x(s, w, tick.to_f32()), 0.0, 1.0, h, ink(look))
         tick += g
     }
 }
@@ -81,83 +84,86 @@ priv fn lane_tools(mut v: ui.View<Msg>, s: State) {
 }
 
 /// What the lines across the tempo's lane stand for. The bottom one, 40, has no room under it.
-priv fn tempo_scale(mut v: ui.View<Msg>) {
+priv fn tempo_scale(mut v: ui.View<Msg>, w: f32, h: f32) {
     let small = v.style(words(10.5, ui.FACE_TABULAR_MONO, DIM))
-    v.col("scale", ui.Box { w: .Fixed(LANE_W), pad: ui.Insets.xy(4.0, 7.0) }) { mut v =>
-        for i in 0..4u64 { v.row("s$i", ui.Box { h: .Fixed((LANE_H - 10.0) / 4.0) }) { mut v => v.text("n", "${240 - i * 50}", small) } }
+    v.col("scale", ui.Box { w: .Fixed(w), pad: ui.Insets.xy(4.0, 7.0) }) { mut v =>
+        for i in 0..4u64 { v.row("s$i", ui.Box { h: .Fixed((h - 10.0) / 4.0) }) { mut v => v.text("n", "${240 - i * 50}", small) } }
     }
 }
 
 /// The curve, as straight lines from edge to edge.
-priv fn paint_lane(s: State, points: Vec<engine.Point>, mut c: ui.canvas.Ctx) {
+priv fn paint_lane(s: State, w: f32, h: f32, points: Vec<engine.Point>, mut c: ui.canvas.Ctx) {
     let rgb = lane_ink(s)
     if points.is_empty() {
-        let y = lane_y(s.rests(s.lane()))
-        c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(LANE_W, y), ui.canvas.StrokeStyle { width: 2.0, ink: ink(DIM) })
+        let y = lane_y(h, s.rests(s.lane()))
+        c.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(w, y), ui.canvas.StrokeStyle { width: 2.0, ink: ink(DIM) })
         return
     }
     let from = s.lane_left * engine.BAR
     let to = from + s.span * engine.BAR
     let line = ui.canvas.StrokeStyle { width: 2.0, ink: ink(if s.sweeping && s.lane() == s.sweep_of { 0xF25555 } else { rgb }) }
-    let was = ui.canvas.Pt.new(0.0, lane_y(engine.value_at(points, from.to_f64())))
+    let was = ui.canvas.Pt.new(0.0, lane_y(h, engine.value_at(points, from.to_f64())))
     for x in points {
         if x.at <= from { continue }
         if x.at >= to { break }
-        let here = ui.canvas.Pt.new(lane_x(s, x.at.to_f32()), lane_y(x.value()))
+        let here = ui.canvas.Pt.new(lane_x(s, w, x.at.to_f32()), lane_y(h, x.value()))
         c.line(was, here, line)
         was = here
     }
-    c.line(was, ui.canvas.Pt.new(LANE_W, lane_y(engine.value_at(points, to.to_f64()))), line)
+    c.line(was, ui.canvas.Pt.new(w, lane_y(h, engine.value_at(points, to.to_f64()))), line)
 }
 
-priv fn paint_points(s: State, points: Vec<engine.Point>, mut out: Vec<ui.engine.TriInst>) {
+priv fn paint_points(s: State, w: f32, h: f32, points: Vec<engine.Point>, mut out: Vec<ui.engine.TriInst>) {
     if s.gesture is .Lasso { from, to } {
-        let (a, b) = (lane_x(s, std.num.min(from.at, to.at).to_f32()), lane_x(s, std.num.max(from.at, to.at).to_f32()))
-        let top = lane_y(std.num.max(from.value(), to.value()))
-        slab_in(mut out, LANE_W, a, top, std.num.max(b - a, 1.0), std.num.max(lane_y(std.num.min(from.value(), to.value())) - top, 1.0), ui.Color.from_rgb(0xFFFFFF, 0.07))
+        let (a, b) = (lane_x(s, w, std.num.min(from.at, to.at).to_f32()), lane_x(s, w, std.num.max(from.at, to.at).to_f32()))
+        let top = lane_y(h, std.num.max(from.value(), to.value()))
+        slab_in(mut out, w, a, top, std.num.max(b - a, 1.0), std.num.max(lane_y(h, std.num.min(from.value(), to.value())) - top, 1.0), ui.Color.from_rgb(0xFFFFFF, 0.07))
     }
     let lit = s.lit_points()
     for x in points {
         let on = !lit.is_empty() && lit.contains(x.at)
         let r: f32 = if on { 5.0 } else { 3.5 }
-        let at = lane_x(s, x.at.to_f32())
-        if at < -r || at > LANE_W + r { continue }
-        slab_in(mut out, LANE_W, at - r, lane_y(x.value()) - r, r * 2.0, r * 2.0, if on { ink(TEXT) } else { ui.Color.mix_srgb(ink(lane_ink(s)), ink(0xFFFFFF), 0.4) })
+        let at = lane_x(s, w, x.at.to_f32())
+        if at < -r || at > w + r { continue }
+        slab_in(mut out, w, at - r, lane_y(h, x.value()) - r, r * 2.0, r * 2.0, if on { ink(TEXT) } else { ui.Color.mix_srgb(ink(lane_ink(s)), ink(0xFFFFFF), 0.4) })
     }
 }
 
 fn lane_editor(mut v: ui.View<Msg>, s: State) {
     let st = panel(mut v)
     let points = s.preview_lane()
-    let grab = (LANE_GRAB * (s.span * engine.BAR).to_f32() / LANE_W).to_u64()
-    v.col("editor", ui.Box { w: .Fixed(LABEL_W + CELL_W * 16.0 + 24.0), h: .Fill, style: st }) { mut v =>
+    let w = arrange_width(mut v, s)
+    let h = LANE_H + taller(mut v, s)
+    let grab = (LANE_GRAB * (s.span * engine.BAR).to_f32() / w).to_u64()
+    v.col("editor", ui.Box { w: .Fixed(w + CLOSE_PAD), h: .Fill, style: st }) { mut v =>
         lane_tools(mut v, s)
         ruler(mut v, s, s.lane_left, s.span)
         // The master has no clips of its own, but the lane stays where it was.
-        if s.track >= engine.MASTER { v.spacer("clips", .Fixed(LANE_W), .Fixed(LINE_H)) } else if s.tape() { tape_row(mut v, s, s.track, s.lane_left, s.span) } else { clip_row(mut v, s, s.track, s.lane_left, s.span) }
+        if s.track >= engine.MASTER { v.spacer("clips", .Fixed(w), .Fixed(LINE_H)) } else if s.tape() { tape_row(mut v, s, s.track, s.lane_left, s.span) } else { clip_row(mut v, s, s.track, s.lane_left, s.span) }
         v.spacer("gap", .Fixed(1.0), .Fixed(6.0))
-        v.stack("lane", ui.Box { w: .Fixed(LANE_W), h: .Fixed(LANE_H) }) { mut v =>
+        v.stack("lane", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
             let back: Vec<ui.engine.TriInst> = Vec.with_capacity(256)
-            lane_paper(s, mut back)
-            paint_points(s, points, mut back)
+            lane_paper(s, w, h, mut back)
+            paint_points(s, w, h, points, mut back)
             v.tris(back)
-            if s.lane() == engine.TEMPO { tempo_scale(mut v) }
-            v.canvas("curve", ui.Size { w: LANE_W, h: LANE_H }) { mut c, _ =>
-                paint_lane(s, points, mut c)
+            if s.lane() == engine.TEMPO { tempo_scale(mut v, w, h) }
+            v.canvas("curve", ui.Size { w: w, h: h }) { mut c, _ =>
+                paint_lane(s, w, h, points, mut c)
                 if s.task() is .Some(task) && (task == .FadeStart || task == .FadeEnd) && !s.step_done() && s.detour() is .None {
                     let high = task == .FadeStart || !s.practice_done(.FadeStart)
-                    let x = lane_x(s, (if high { engine.BAR / 2 } else { 5 * engine.BAR / 2 }).to_f32())
-                    let y = lane_y(if high { 0.75 } else { 0.1 })
+                    let x = lane_x(s, w, (if high { engine.BAR / 2 } else { 5 * engine.BAR / 2 }).to_f32())
+                    let y = lane_y(h, if high { 0.75 } else { 0.1 })
                     c.arc(ui.canvas.Pt.new(x, y), 10.0, 0.0, 6.283, ui.canvas.StrokeStyle { width: 3.0, ink: ink(AIM) })
                 }
+                aim_curve(mut c, s, w, h)
                 if s.lane_cursor() is .Some(at) {
-                    let x = lane_x(s, at.at.to_f32())
-                    if x >= 0.0 && x <= LANE_W { paint_lane_cursor(mut c, x, lane_y(at.value()), LANE_H) }
+                    let x = lane_x(s, w, at.at.to_f32())
+                    if x >= 0.0 && x <= w { paint_lane_cursor(mut c, x, lane_y(h, at.value()), h) }
                 }
                 let spot = s.control_spot(s.lane())
-                let x = lane_x(s, spot)
-                if s.playing && spot >= 0.0 && x >= 0.0 && x <= LANE_W {
-                    c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, LANE_H), ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) })
+                let x = lane_x(s, w, spot)
+                if s.playing && spot >= 0.0 && x >= 0.0 && x <= w {
+                    c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, h), ui.canvas.StrokeStyle { width: 2.0, ink: ink(TEXT) })
                 }
             }
         }
@@ -166,12 +172,12 @@ fn lane_editor(mut v: ui.View<Msg>, s: State) {
         v.on_key(.Enter, ui.Mods { shift: true }, .PickPoint)
         v.on_input { move e =>
             let at = lane_tick(s, e.x / e.rect.w)
-            let to = engine.clamp(1.0 - (e.y - 5.0) / (LANE_H - 10.0), 0.0, 1.0)
+            let to = lane_value(e.rect.h, e.y)
             match e.kind {
                 .Down { button, .. } => if button == .Left || button == .Right { .Send(.LaneDown { at, v: to, grab, how: if e.mods.cmd && button == .Left { .Select } else { how(e.mods, button) } }) } else { .Pass }
                 .Move => if s.in_lane() { .Send(.LaneMove { at, v: to, grab }) } else { .Pass }
                 .Up { .. } | .Cancel => .Send(.Release)
-                .Wheel { dx, dy, .. } => .Send(.ScrollLane((if dx.abs() > dy.abs() { dx } else { dy }) / LANE_W))
+                .Wheel { dx, dy, .. } => .Send(.ScrollLane((if dx.abs() > dy.abs() { dx } else { dy }) / w))
                 _ => .Pass
             }
         }

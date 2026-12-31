@@ -600,6 +600,8 @@ pub struct State {
     pub low: u64 = 48
     /// How many pitches it shows, which is more in a bigger window: see `track_sheet`.
     pub pitches: u64 = 24
+    /// How much higher the window is than the smallest one: see `State.spare`.
+    pub tall: f32 = 0.0
     /// The note cursor, for writing notes with the keyboard: see `State.cursor`.
     pub cursor_on: bool = false
     priv cursor_tick: u64 = 0

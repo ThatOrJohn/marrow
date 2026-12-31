@@ -79,6 +79,7 @@ The sound you have now is lit. **Plain** is the instrument with its starting set
 - **Macros** takes 10 steps. Group a filter and a drive on the bass, then make one knob that opens the filter as the drive backs off.
 - **Combine Takes** takes 9 steps. Three takes of a tune are ready, and each goes wrong in a different place. Choose the good bars of each to make one clean tune. You don't need a microphone.
 - **Follow the Tempo** takes 9 steps. Slow a song down, hear its recording leave the beat, then press **Follow tempo** to bring it back. Osso makes the recording itself here too.
+- **Shape a Build** takes 9 steps. Open the strings' filter with one straight line, select its points and copy them two bars on.
 
 Each lesson has its own practice song in `Music/Osso`, so switching lessons never changes your other songs. Press **Save** before you leave: a lesson resumes at the last step backed by saved work. A finished lesson starts again from the first step, with your song as you left it.
 
@@ -123,7 +124,7 @@ The timeline holds 256 bars of patterns, over eight minutes at 120 BPM, and zoom
 
 ### Working with tracks
 
-Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space in Arrange, Notes and Mixer. Screen readers receive selection and status announcements.
+Right-click a row or use the Track menu. Cmd-R renames, Cmd-D duplicates, and Cmd-[ or Cmd-] moves a row. Cmd-Up and Cmd-Down select tracks. A duplicate has independent notes, automation, regions and effects. Audio files are shared. Expand the window for more space on every page. Automate and Audio get wider bars and more height, Audio shows more rows of takes, and Live shows larger pads, or more tracks at once. In a lesson, only the Mixer grows. Screen readers receive selection and status announcements.
 
 To delete a whole track, click its name and then **Delete** beside **Add track**. In the Mixer, select a channel and click **Delete track** on its instrument card. Master stays in every song. Delete without Cmd still edits the selection in the editor.
 

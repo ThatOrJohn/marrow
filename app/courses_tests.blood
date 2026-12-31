@@ -587,14 +587,14 @@ test "Start over shows only beside a lesson that was begun, and Escape goes back
 }
 
 test "the lesson list keeps the names that players' files have" {
-    let kept: [(Course, str, str); 13] = [
+    let kept: [(Course, str, str); 14] = [
         (.First, "h/First song.osso", "f/.first-song-step"), (.Recording, "h/Recording audio.osso", "f/.recording-step")
         (.Automation, "h/Automation.osso", "f/.automation-step"), (.Mixing, "h/Mixing.osso", "f/.mixing-step")
         (.Beats, "h/Beats and rhythm.osso", "f/.beats-step"), (.Sound, "h/Sound design.osso", "f/.sound-step")
         (.Arranging, "h/Arrangement.osso", "f/.arrangement-step"), (.Performance, "h/Live performance.osso", "f/.live-step")
         (.Shaping, "h/EQ and buses.osso", "f/.eq-step"), (.Slicing, "h/Slicing.osso", "f/.slicing-step")
         (.Macros, "h/Macros.osso", "f/.macros-step"), (.Takes, "h/Combining takes.osso", "f/.takes-step")
-        (.Tempo, "h/Following the tempo.osso", "f/.tempo-step"),
+        (.Tempo, "h/Following the tempo.osso", "f/.tempo-step"), (.Curves, "h/Shaping a build.osso", "f/.curves-step"),
     ]
     for (course, folder, marker) in kept { assert course.folder("h") == folder && course.marker("f") == marker }
     // A course that isn't listed would get the first one's place.
