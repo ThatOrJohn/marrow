@@ -311,6 +311,7 @@ The file dialogs, and songs double-clicked in Finder, are in `device/panel_mac.m
 2. That copies the sounds out of the `Lanes` that are playing, so the file has what the player hears, saved or not, and calls `engine.bounce_while`. `app.bounce.main` does the same, so both make the same file.
 3. `bounce_while` shares out each block's tracks between four threads, through the `Crew` in `engine/crew.blood`. The jobs in `device_mac.c` are for the live engine, which keeps running meanwhile. `bounce_with` renders on one thread, and a test checks that both give the same samples.
 4. `bounce_while` asks after each slice whether to go on. The file is only written once all of it is there, so stopping leaves nothing behind.
+5. When it is done, `State.exported` holds where it went, and the window offers to show it in Finder with `daw_reveal` in `device/panel_mac.m`. MIDI files take only this step.
 
 A track is never split between threads, so an export takes at least as long as its busiest track. In the demo that is Strings, with two thirds of the work.
 

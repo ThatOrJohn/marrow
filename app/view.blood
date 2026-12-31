@@ -1584,6 +1584,34 @@ priv fn show_export(mut v: ui.View<Msg>, s: State, x: Export) {
     }
 }
 
+/// What was exported, how to hear it, and the way to it in Finder.
+priv fn exported_screen(mut v: ui.View<Msg>, s: State, x: Exported) {
+    let root = v.style(ui.Style { bg: .Some(ink(BG)) })
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.all(20.0) })
+    let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
+    let body = v.style(words(13.0, ui.FACE_REGULAR, TEXT))
+    let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+    let (what, next) = match x.kind {
+        .Wav => ("Your song is ready", "Now hear it away from Osso. Show it in Finder, then press Space to play it. Try other headphones or speakers too.")
+        .Parts => ("Your files are ready", "Show the folder in Finder to listen to the files or send them to someone.")
+        .Midi => ("Your MIDI file is ready", "It holds notes, not sound. Show it in Finder, then open it in another music program.")
+    }
+    v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.col("exported", ui.Box { w: .Fixed(420.0), gap: 14.0, style: st }) { mut v =>
+            v.text("title", what, title)
+            v.text("next", next, body)
+            v.text("said", x.said, dim)
+            if s.warned { v.text("why", s.notice, loud_words(mut v, s)) }
+            v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                if s.quick_help { v.text("help", "Enter shows it. Escape goes back.", dim) }
+                v.space()
+                chip(mut v, s, "leave", "Back to song", 100.0, .None, .LeaveExported)
+                chip(mut v, s, "show", "Show in Finder", 116.0, .Some(MASTER_INK), .ShowExported)
+            }
+        }
+    }
+}
+
 /// Asks for a preset's name. It takes the whole window, so that no letter is a shortcut meanwhile.
 priv fn ask_for_name(mut v: ui.View<Msg>, s: State, name: str) {
     let root = v.style(ui.Style { bg: .Some(ink(BG)) })
@@ -1618,6 +1646,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     if s.export is .Some(x) {
         v.key(.Escape, NONE, .StopExport)
         show_export(mut v, s, x)
+        return
+    }
+    if s.exported is .Some(x) {
+        v.key(.Escape, NONE, .LeaveExported)
+        v.key(.Enter, NONE, .ShowExported)
+        exported_screen(mut v, s, x)
         return
     }
     if s.naming is .Some(name) {

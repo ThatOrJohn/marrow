@@ -355,6 +355,9 @@ pub enum Msg {
     /// Ask where to put a WAV file of the song, then make it. Or stop making it.
     Export
     StopExport
+    /// Show what was exported in Finder. Or go back to the song without.
+    ShowExported
+    LeaveExported
     /// While idle: see whether a keyboard came, went or is being played.
     Look
 }
@@ -508,6 +511,8 @@ pub struct State {
     pub home: str = ""
     /// The WAV file being made. Nothing else can be done until it is finished or stopped.
     pub export: Option<Export> = .None
+    /// What was just exported. Nothing else can be done until the player looks at it in Finder or goes on.
+    pub exported: Option<Exported> = .None
     /// The song to go to, once whatever isn't saved has been settled.
     pub next: Option<Next> = .None
     /// It has been: this song is finished with.
@@ -1691,6 +1696,8 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .OpenMidi => ask_for_midi_song(mut s)
         .Go(to) => go(mut s, to.clone())
         .Export => ask_for_wav(mut s)
+        .ShowExported => show_exported(mut s)
+        .LeaveExported => s.exported = .None
         .StopExport => if s.export is .Some(x) { s.export = .Some(Export { lufs: x.lufs, stems: x.stems, alone: x.alone, path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }
         .Tick => {
             mind_finder(mut s)

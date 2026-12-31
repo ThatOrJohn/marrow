@@ -517,7 +517,11 @@ A song's folder only opens in Osso. A WAV file plays anywhere, so make one of th
 
 1. Press **Home**, then **Export WAV**. Cmd-E does the same.
 2. Choose a name and a place. Leave **Loudness** at **Keep mix level** or select a target from -36 to -6 LUFS, then press **Export**. The music stops while the file is made. That can take from seconds to a few minutes, depending on the song and the Mac, and **Cancel** gives up without leaving a file.
-3. Find the file in Finder and press Space to hear it.
+3. When the song is ready, press **Show in Finder**, or Enter. The file is selected there, so press Space to hear it. **Back to song**, or Escape, returns without leaving Osso.
+
+Listen away from Osso as well, on other headphones or speakers. What is too loud or too quiet is easier to notice there.
+
+Osso offers to show stems, separate tracks and MIDI files in the same way.
 
 The file holds the timeline from bar 1 to the last bar with something in it, and two more seconds for echoes to fade. It has whatever you would hear with **Song**, so check that no track is muted or soloed by mistake. The metronome is left out. If Osso says that the timeline is empty, your patterns aren't laid out along it yet: drag along a track on the **Arrange** page. Exporting doesn't save the song.
 

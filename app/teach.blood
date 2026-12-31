@@ -66,7 +66,7 @@ fn forget(mut s: State, p: u64) needs { device.Sys } {
 /// knobs back from controllers if what they had learned is no longer what `was` says.
 fn mind_learned(mut s: State, was: [u64]) needs { device.Sys } {
     if s.teaching is .Some(p) {
-        let away = s.asking || s.songs || s.naming is .Some(_) || s.export is .Some(_) || s.capturing || s.listing
+        let away = s.asking || s.songs || s.naming is .Some(_) || s.export is .Some(_) || s.exported is .Some(_) || s.capturing || s.listing
         if away || !s.song.has_knob(p) { stop_teaching(mut s) }
     }
     if !s.steered.is_empty() && was.len() > 0 && s.song.learned != was { take_all_back(mut s) }
