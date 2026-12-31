@@ -85,8 +85,8 @@ test "a file that can't go where it was dropped changes nothing, and says why" {
         let was = s.song.clone()
         let tries: [(str, Landing, str); 6] = [
             ("Hum.wav", .Row { t: 0, bar: .Some(1) }, "plays notes, not sounds")
-            ("Notes.txt", .Row { t: 1, bar: .Some(1) }, "isn't a WAV or M4A file")
-            ("Notes.txt", .Bare { bar: .None }, "isn't a WAV or M4A file")
+            ("Notes.txt", .Row { t: 1, bar: .Some(1) }, "isn't a WAV, MP3, M4A, AIFF, FLAC or AAC file")
+            ("Notes.txt", .Bare { bar: .None }, "isn't a WAV, MP3, M4A, AIFF, FLAC or AAC file")
             ("Gone.wav", .Bare { bar: .None }, "Couldn't read")
             ("Mine.osso", .Page, "is a song")
             ("Tune.MID", .Page, "is a MIDI file")

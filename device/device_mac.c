@@ -203,6 +203,9 @@ void daw_audio_stop(void) {
   for (uint32_t i = 0; i < HELPERS_MAX; i++) dispatch_semaphore_signal(job_ready);
 }
 
+// Another input or output was chosen, or the song that is open hasn't asked yet. See `daw_devices_moved`.
+static _Atomic int devices_moved = 1;
+
 // Makes everything ready for another song after daw_audio_stop. Call it once the engine thread and its
 // helpers have ended, and nothing is listening to the input: they are the other ends of these queues.
 void daw_reset(void) {
@@ -222,6 +225,8 @@ void daw_reset(void) {
   // CoreMIDI may be adding a note right now, so only the reading end moves.
   daw_midi_forget();
   atomic_store(&stopping, 0);
+  // The next song hasn't asked which input there is yet.
+  atomic_store(&devices_moved, 1);
 }
 
 // Engine thread. Offers jobs 0..n to the helpers. The engine thread must take jobs too, then call
@@ -581,7 +586,6 @@ int64_t daw_input_facts(AudioDeviceID dev, uint32_t *channels, double *hz) {
 
 // Which input is chosen, and what the output is, for the window to show. This opens nothing, so it needs no
 // permission. Asking macOS can take a while just after a device came or went, so that is only done after a change.
-static _Atomic int devices_moved = 1;
 static char pretend_name[256] = "Test input";
 static uint32_t pretend_bluetooth;
 
@@ -595,7 +599,7 @@ static AudioDeviceID default_device(AudioObjectPropertySelector which) {
   return device_frames(kAudioObjectSystemObject, which, kAudioObjectPropertyScopeGlobal);
 }
 
-// UI thread. 1 if another input or output was chosen since the last time, and the first time.
+// UI thread. 1 if another input or output was chosen since the last time, and the first time for each song.
 int32_t daw_devices_moved(void) {
   static int watching;
   if (!in_pretend && !watching) {

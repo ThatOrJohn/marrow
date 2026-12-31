@@ -14,7 +14,7 @@ Most of Osso can be played and edited without a mouse. The [guide](GUIDE.md) exp
 | Cmd-E | Export the song as a WAV or M4A file |
 | Space | Play or stop |
 | R | Record into the selected track, or stop |
-| I | Import a WAV or M4A file into the selected audio or sampler track |
+| I | Import a sound file into the selected audio or sampler track |
 | Arrows, Enter, Delete in Arrange | Move the bar cursor, place or clear the pattern there, or clear the bar |
 | Arrows, Enter in Live | Move between scenes, pads and stops, then activate the focused control |
 | 1-8 | Launch a scene in Live, or choose the selected track's pattern elsewhere |
@@ -47,7 +47,7 @@ Try it: build a drum part by pressing **Enter**, then **Right**, four times. On 
 
 Select an audio track and press **Cmd-2** for the Audio page. **Down** selects the first clip on show, then the next one, and **Up** goes back. **Left** and **Right** move the selected clip by one grid line. **Option-Left** and **Option-Right** move its end, and **Shift-Left** and **Shift-Right** its start, to the next grid line. Trimming hides part of the recording and never deletes it, so you can bring it back the same way. **Delete** takes the clip away, and **Escape** deselects it. **Cmd-C** copies it and **Cmd-V** pastes the copy after it, a whole number of beats on. Press **Grid** for smaller or bigger steps. **Cmd-Z** undoes one press at a time. VoiceOver reads the clip's name and where it starts and ends, then only what changed.
 
-Try it: import any WAV or M4A file with **I**. Press **Shift-Right** once, then play from the start of the clip. The recording begins one grid line later, and the rest of it is still in time.
+Try it: import any sound file with **I**. Press **Shift-Right** once, then play from the start of the clip. The recording begins one grid line later, and the rest of it is still in time.
 
 **To split a clip**, select it and press **Enter**. A line appears where the song is, or in the middle of the clip. **Left** and **Right** move it by a grid line, **Enter** cuts there, and **Escape** puts it away. The part after the cut is then selected.
 

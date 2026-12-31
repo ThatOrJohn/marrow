@@ -41,7 +41,7 @@ Osso is for someone who has never made music first. They should be able to finis
 
 Two milestones to try with new players, in the [playtests](#p0--check-what-players-can-do-unaided): a beat they like within ten minutes, and a song they have arranged, saved, exported and played outside Osso within thirty. Time spent exploring is fine. Time lost working out what to do next is not.
 
-Everything planned for this is built. Voice memos and other M4A files can be [imported](GUIDE.md#audio-tracks), or [dropped on the song from Finder](GUIDE.md#dropping-a-sound-from-finder). A song can be exported as a [smaller M4A file](GUIDE.md#sending-a-song-to-someone), and Osso offers to show it in Finder. What is left is to watch new players use it. What stops them decides what comes next.
+Everything planned for this is built. Voice memos, MP3s and other sound files can be [imported](GUIDE.md#importing-a-sound), or [dropped on the song from Finder](GUIDE.md#dropping-a-sound-from-finder). A song can be exported as a [smaller M4A file](GUIDE.md#sending-a-song-to-someone), and Osso offers to show it in Finder. What is left is to watch new players use it. What stops them decides what comes next.
 
 ### 1. Find the song after exporting it
 
@@ -72,6 +72,7 @@ These are built and pass their tests, but they still need a full check by ear, b
 - Slides on every instrument, above all Pluck, where a slide speeds the string up or slows it down, so it also dies away sooner or later.
 - Swapping effects while a song plays, a filter sweep recorded by hand, and a song that speeds up and slows down.
 - The limiter, with the master's Level raised. The demo at -14 and at -9 LUFS. An exported WAV file.
+- The Audio page's **Too quiet**, with **Hear input** on in headphones, and a real voice near and far from the microphone.
 - A recorded take against the beat. **Hear input** while singing, after running `app.mic.main`.
 
 **Try with real equipment**
@@ -92,7 +93,7 @@ These are built and pass their tests, but they still need a full check by ear, b
 
 - Export a song as M4A, send it to a phone and play it there.
 - Drop a voice memo on an audio track, a Sampler, a drum track and the space below the tracks, in a small window and a big one.
-- Choose a song in **Open a song**, and a WAV file in the import dialog.
+- Choose a song in **Open a song**, and a WAV, a FLAC and an AAC file in the import dialog.
 - Start a song from a MIDI file made by another program, from the File menu and from Home.
 
 **Watch someone new**
@@ -109,7 +110,7 @@ What those left out, in case someone needs it:
 - **Notes.** Notes have pitches of their own, so changing the key or scale doesn't transpose a song. Select all and use the arrow keys instead. The computer's keys record every note at the same length and loudness.
 - **Automation.** The reach of a modulator can't be automated. The tempo's lane can be drawn but not recorded.
 - **Takes.** None for notes from a keyboard. They have no names, colors or ratings, there is one combination at a time, and phrases are chosen on one track at a time.
-- **Audio.** Only WAV files, and M4A files holding AAC or Apple Lossless, can be imported. A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
+- **Audio.** WAV, MP3, M4A, AIFF, FLAC and AAC files can be imported, but not Ogg or CAF. AAC and some MP3 files keep the short silence at their start. A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
 - **Rack.** A branch can't be split again. Modulators act on a whole track, not on each voice. Groups can't be named.
 - **Macros and controllers.** No macros on a whole track, names for macros, knobs that send steps instead of positions, 14-bit controllers, lights or motors on a controller, or mappings shared between songs.
 - **Mixing.** A bus can't go into another bus. A Duck hears a track about 1.3 ms late, so that tracks can still render side by side. The limiter works on samples, not the true peaks between them.
@@ -132,9 +133,8 @@ What those left out, in case someone needs it:
 Add one when a project or a playtest needs it.
 
 - **[Core]** Reverse a sample, and record a track back into the Sampler.
-- **[Core]** Show whether the input is too quiet or too loud before recording a voice.
+- **[Core]** Settings for the player's own microphone and room. Osso decides what is **Too quiet** by levels that are the same for everyone, `HUSH` and `QUIET` in `app/sounds.blood`, but a noisy room or a different microphone can need others. A short check could set them: stay silent, then play or sing as you will in the take. Keep them with the Mac and not in the song, remember them for each input, and offer a way back to the usual levels.
 - **[Core]** Play a reference song at the same loudness as the mix, to compare them.
-- **[Core]** Import MP3, AIFF, FLAC and AAC files on their own.
 
 ### Plugins
 

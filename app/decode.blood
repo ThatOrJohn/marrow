@@ -8,7 +8,7 @@ namespace app
 pub enum Reading {
     /// The WAV file to keep, and what `decode_sound` makes of it.
     Sound { bytes: Vec<u8>, samples: Vec<f32> }
-    /// Neither a WAV nor an M4A file.
+    /// Not a kind of file that Osso reads.
     Unknown
     /// It is one, but what is inside is written in a way that Osso doesn't read.
     Encoding
@@ -21,17 +21,16 @@ pub enum Reading {
 pub fn Reading.trouble(r: Reading, file: str) -> str {
     match r {
         .Sound { .. } => ""
-        .Unknown => "$file isn't a WAV or M4A file, so it can't be imported"
+        .Unknown => "$file isn't a WAV, MP3, M4A, AIFF, FLAC or AAC file, so it can't be imported"
         .Encoding => "Osso can't read the kind of sound inside $file. Convert it to WAV in another app, then import that."
         .Long => "$file is longer than ten minutes, the most a sound can be. Trim it in another app first."
         .Damaged => "$file has no sound that Osso can read. It may be damaged or only partly copied."
     }
 }
 
-/// Reads a WAV or M4A file by what is in it, whatever it is called. Main thread.
+/// Reads a sound file by what is in it, whatever it is called. Main thread.
 pub fn read_sound(move bytes: Vec<u8>) -> Reading needs { device.Sys } {
-    if bytes.len() >= 12 && bytes[4..8] == b"ftyp" { return read_m4a(bytes) }
-    if bytes.len() < 12 || bytes[0..4] != b"RIFF" || bytes[8..12] != b"WAVE" { return .Unknown }
+    if bytes.len() < 12 || bytes[0..4] != b"RIFF" || bytes[8..12] != b"WAVE" { return read_other(bytes) }
     let .Some(samples) = decode_sound(bytes) else { return wav_trouble(bytes) }
     .Sound { bytes: move bytes, samples: move samples }
 }
@@ -55,9 +54,9 @@ priv fn wav_trouble(bytes: Vec<u8>) -> Reading {
 
 const SOUND_SECONDS: u64 = engine.SOUND_FRAMES / 48000
 
-/// Turns an M4A file into a WAV file at the same rate. Its numbers are fractions, as in a take, so that nothing is
+/// Turns any other sound file into a WAV file at the same rate. Its numbers are fractions, as in a take, so that nothing is
 /// lost or clipped on the way.
-priv fn read_m4a(bytes: Vec<u8>) -> Reading needs { device.Sys } {
+priv fn read_other(bytes: Vec<u8>) -> Reading needs { device.Sys } {
     let info: [u32; 2] = [0, 0]
     let e = device.Sys.decode_open(bytes, SOUND_SECONDS.to_u32(), mut info)
     let got: Vec<f32> = []
@@ -70,6 +69,7 @@ priv fn read_m4a(bytes: Vec<u8>) -> Reading needs { device.Sys } {
     device.Sys.decode_close()
     if e == 2 { return .Encoding }
     if e == 3 { return .Long }
+    if e == 4 { return .Unknown }
     if n < 0 { return .Damaged }
     let wav: Vec<u8> = try {
         if info[1] == 1 { audio.encode_wav_mono_f32(got, info[0])? } else { audio.encode_wav_f32(audio.Buffer { sample_rate: info[0], samples: move got })? }

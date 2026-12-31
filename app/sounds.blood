@@ -154,10 +154,19 @@ fn ask_for_sound(mut s: State) needs { device.Sys, std.sys.Fs } {
     import(mut s, path)
 }
 
+/// What a sound file is called without its ending.
+fn stem_of(file: str) -> str {
+    let small = std.text.ascii_lower_str(file)
+    for end in [".wav", ".mp3", ".m4a", ".aif", ".aiff", ".aifc", ".flac", ".aac"] {
+        if small.ends_with(end) { return file[0..file.len() - end.len()].clone() }
+    }
+    file.clone()
+}
+
 /// A sound that was read from a file, and what it is called.
 struct Fetched { stem: str, wav: Vec<u8>, samples: Vec<f32> }
 
-/// Reads a WAV or M4A file, or says why it can't be used.
+/// Reads a sound file, or says why it can't be used.
 priv fn fetch_sound(mut s: State, path: str) -> Option<Fetched> needs { device.Sys, std.sys.Fs } {
     let parts = path.split("/")
     let file = parts[parts.len() - 1].clone()
@@ -171,12 +180,10 @@ priv fn fetch_sound(mut s: State, path: str) -> Option<Fetched> needs { device.S
         warn(mut s, trouble)
         return .None
     }
-    let small = std.text.ascii_lower_str(file)
-    let stem = if small.ends_with(".wav") || small.ends_with(".m4a") { file[0..file.len() - 4].clone() } else { file.clone() }
-    .Some(Fetched { stem, wav: move wav, samples: move samples })
+    .Some(Fetched { stem: stem_of(file), wav: move wav, samples: move samples })
 }
 
-/// Brings a WAV or M4A file into the song: onto an audio track at the cue, or into a sampler.
+/// Brings a sound file into the song: onto an audio track at the cue, or into a sampler.
 pub fn import(mut s: State, path: str) needs { device.Sys, std.sys.Fs } { let _ = import_at(mut s, path, s.cue) }
 
 /// The same, with a clip at `bar`. False, with a reason on show, if it can't be done.
@@ -253,10 +260,39 @@ fn mind_devices(mut s: State) needs { device.Sys } {
     if device.Sys.devices_moved() == 0 { return }
     s.in_name = path_from({ mut buf => device.Sys.in_name(mut buf) }) ?? ""
     s.bluetooth = device.Sys.bluetooth()
+    s.in_soft = 0
+    s.in_good = 0
 }
 
 /// How many ticks the meter stays red: a second and a half.
 const HOT: u64 = 90
+
+/// A take that never gets louder than this, -26 dBFS, is too quiet: turning it up later brings up the noise too.
+const QUIET: f32 = 0.05
+
+/// Below this, -54 dBFS, it is probably only the room, and the player isn't playing or singing yet.
+const HUSH: f32 = 0.002
+
+/// How many ticks of quiet sound it takes to say so: a second, which takes longer to add up, because a voice has gaps.
+const SOFT: u64 = 60
+
+/// How many ticks of louder sound show that the level is fine: a third of a second, so that a click or a knock doesn't.
+const GOOD: u64 = 20
+
+/// Whether hardly any of the sound in a take is loud enough. One knock against the microphone doesn't make up for the rest.
+fn too_quiet(lr: [f32]) -> bool {
+    let (heard, good) = (0u64, 0u64)
+    let at: u64 = 0
+    while at < lr.len() {
+        let top: f32 = 0.0
+        let end = std.num.min(at + 1600, lr.len())
+        for x in lr[at..end] { top = std.num.max(top, x.abs()) }
+        if top >= HUSH { heard += 1 }
+        if top >= QUIET { good += 1 }
+        at = end
+    }
+    good * 20 <= heard
+}
 
 /// Keeps the input's meter up to date. There is something to show only while the input is open anyway.
 fn mind_level(mut s: State) needs { device.Sys } {
@@ -267,8 +303,11 @@ fn mind_level(mut s: State) needs { device.Sys } {
     if !s.taping && !s.hearing {
         s.in_level = 0.0
         s.in_hot = 0
+        s.in_soft = 0
+        s.in_good = 0
         return
     }
+    if now >= QUIET { s.in_good = std.num.min(s.in_good + 1, GOOD) } else if now >= HUSH && s.in_soft < SOFT { s.in_soft += 1 }
     s.in_level = std.num.max(now, s.in_level * 0.88)
     s.in_hot = if now >= 0.999 { HOT } else if s.in_hot > 0 { s.in_hot - 1 } else { 0 }
 }
@@ -277,6 +316,11 @@ fn mind_level(mut s: State) needs { device.Sys } {
 pub fn State.input_text(s: State) -> (str, bool) {
     if s.in_hot > 0 { return ("Too loud. Turn the input down.", true) }
     if s.in_name.is_empty() { return ("No input found", true) }
+    // Once the take has begun, it is too late to turn anything up. `finish_tape` has the last word on it.
+    if s.in_soft >= SOFT && s.in_good < GOOD && !s.taping {
+        // Being quiet isn't worth hiding the selected clip's fades for.
+        return if s.picked_region() is .Some(_) { ("Too quiet", false) } else { ("Too quiet. Turn the input up.", true) }
+    }
     let name = s.in_name.clone()
     // The selected clip's fades need some of the room.
     let most: u64 = if s.picked_region() is .Some(_) { 14 } else { 30 }
@@ -448,9 +492,11 @@ fn finish_tape(mut s: State) needs { device.Sys, std.sys.Fs } {
         warn(mut s, "The input sent something that isn't sound")
         return
     } }
+    let quiet = too_quiet(got)
     let got_frames = got.len() / 2
     let slot = add_sound(mut s, "${strip_name(s.song, s.tape_track)} take", move bytes, move got)
     if top >= 0.999 && s.notice.len() == 0 { warn(mut s, "The input was too loud, and clipped. Turn it down and try again.") }
+    if quiet && s.notice.len() == 0 { warn(mut s, "This take is very quiet. Turn the input up, or move closer to the microphone, and try again.") }
     let at = bar * engine.BAR
     let end = if s.around is .Some((_, to)) { to } else { engine.SONG_TICKS }
     let have = got_frames - s.lead.to_u64()

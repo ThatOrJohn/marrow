@@ -404,13 +404,19 @@ uint64_t daw_opened(uint8_t *path, size_t cap) {
   return give(p, path, cap);
 }
 
-// Main thread. Asks for a WAV or M4A file and waits. Writes its path to `path` and returns the length, or 0
+// Main thread. Asks for a sound file and waits. Writes its path to `path` and returns the length, or 0
 // if there is none.
 uint64_t daw_pick_sound(uint8_t *path, size_t cap) {
   @autoreleasepool {
     NSOpenPanel *p = [NSOpenPanel openPanel];
-    p.allowedContentTypes = @[ UTTypeWAV, UTTypeMPEG4Audio ];
-    p.message = @"Choose a WAV or M4A file, such as a voice memo";
+    NSMutableArray<UTType *> *kinds = [@[ UTTypeWAV, UTTypeMPEG4Audio, UTTypeMP3, UTTypeAIFF ] mutableCopy];
+    // macOS has no names in code for these.
+    for (NSString *end in @[ @"aifc", @"flac", @"aac" ]) {
+      UTType *t = [UTType typeWithFilenameExtension:end];
+      if (t) [kinds addObject:t];
+    }
+    p.allowedContentTypes = kinds;
+    p.message = @"Choose a sound file, such as a WAV, an MP3 or a voice memo";
     p.prompt = @"Import";
     return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
   }

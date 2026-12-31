@@ -472,6 +472,9 @@ pub struct State {
     pub in_hot: u64 = 0
     /// The loudest that `listen_in` heard since the last tick.
     in_peak: f32 = 0.0
+    /// For how many ticks something came in too quietly, and for how many loudly enough, since the input opened.
+    in_soft: u64 = 0
+    in_good: u64 = 0
     /// Audio is coming in for `tape_track`: from pressing Record until the engine says it is over.
     pub taping: bool = false
     pub tape_track: u64 = 0
@@ -1512,6 +1515,8 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .NextInput => {
             s.input = (s.input + 1) % INPUT_NAMES.len()
             device.Sys.hear_pick(s.input.to_u32())
+            s.in_soft = 0
+            s.in_good = 0
         }
         .ToggleHear => s.hear = !s.hear
         .RollDown { tick, row, grab, how } => if is_track { roll_down(mut s, tick, row, grab, how) }
