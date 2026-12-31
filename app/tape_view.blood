@@ -272,6 +272,6 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
         }
         takes_panel(mut v, s, w)
         v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
-        if s.preview_regions(s.track).is_empty() && !s.taping { v.text("none", "Nothing here yet. Press I to import a WAV or M4A file at the green mark, or R to record there.", dim) }
+        if s.preview_regions(s.track).is_empty() && !s.taping { v.text("none", "Nothing here yet. Press I to import a sound file at the green mark, or R to record there.", dim) }
     }
 }

@@ -136,7 +136,7 @@ Recording audio takes this path:
 
 Hearing the input is separate, in `device/hear_mac.c`, and can't change a take. It opens the input a second time, in chunks of 128 frames, and the output callback mixes it in after the engine's queue, which would add 11 ms. The input and output have clocks of their own, often at different rates, so the callback resamples, and plays up to 0.2% fast or slow to hold its small buffer steady. If that runs dry it fades, then keeps more in hand. `mind_input` in `app/sounds.blood` switches it on and off, and starts it again when the input changes. It is silenced on CoreAudio's own thread when the output becomes a loudspeaker, without waiting for the window.
 
-The Audio page's line about the input opens nothing, so it needs no permission. `mind_devices` asks macOS for the names only when `Sys.devices_moved` says that another input or output was chosen. The meter shows what a take or **Hear input** is getting already, and never opens the input by itself.
+The Audio page's line about the input opens nothing, so it needs no permission. `mind_devices` asks macOS for the names only when `Sys.devices_moved` says that another input or output was chosen. The meter shows what a take or **Hear input** is getting already, and never opens the input by itself. `mind_level` counts the ticks in which something came in, but too quietly, so an empty room doesn't count as too quiet.
 
 Tests call `Sys.in_pretend` and `Sys.hear_pretend`, and feed samples in, so they never open a microphone.
 
@@ -335,7 +335,7 @@ Leaving the song calls `Exporter.finish`, which stops an export and ends the thr
 
 A song is a folder. `song.json` in it is a `Project` with a `version`, and `audio` holds its WAV files. `find_song` turns whatever path was given into the folder and the file to read. `Project.valid` must accept a file before the engine sees it, because the engine indexes without checking again.
 
-`read_sound` in `app/decode.blood` reads a file that the player imports, and says why if it can't. It goes by what is in the file, not its name. An M4A file is decoded by macOS, in `device/decode_mac.c`, and becomes a WAV file at its own rate before it goes into the song. So opening and exporting a song only ever read WAV, and the song format doesn't know about M4A. This happens on the window's thread while the engine plays on. To take another encoding, add it to `known` there, with a test that nothing is missing at either end.
+`read_sound` in `app/decode.blood` reads a file that the player imports, and says why if it can't. It goes by what is in the file, not its name. Anything but a WAV is decoded by macOS, in `device/decode_mac.c`, and becomes a WAV file at its own rate before it goes into the song. So opening and exporting a song only ever read WAV, and the song format doesn't know about the others. `kind_of` there tells the kinds of file apart by their first bytes. AAC files, and MP3s without a LAME or Xing tag, don't say how much silence their encoder put first, so it stays in. This happens on the window's thread while the engine plays on. To take another encoding, add it to `known` there, with a test that nothing is missing at either end.
 
 When the format changes, raise the version, keep a copy of the old struct in `engine/old_songs.blood`, convert it there, and add a test. Songs store device kinds as numbers, so only add devices at the end of the tables.
 

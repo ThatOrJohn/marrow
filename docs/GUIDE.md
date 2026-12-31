@@ -11,7 +11,7 @@ Many sections have steps to try on the demo, which is on the Home screen. For sh
 - [Notes](#notes): [Slides](#slides), [Velocity and pan](#velocity-and-pan), [Playing and recording a MIDI keyboard](#playing-and-recording-a-midi-keyboard)
 - [Arranging](#arranging): [Sections](#sections)
 - [Automation](#automation): [Tempo changes](#tempo-changes)
-- [Audio tracks](#audio-tracks): [Recording from a microphone](#recording-from-a-microphone), [Combining takes](#combining-takes), [Audio that follows the tempo](#audio-that-follows-the-tempo)
+- [Audio tracks](#audio-tracks): [Importing a sound](#importing-a-sound), [Recording from a microphone](#recording-from-a-microphone), [Combining takes](#combining-takes), [Audio that follows the tempo](#audio-that-follows-the-tempo)
 - [The Sampler](#the-sampler): [Slicing a drum loop](#slicing-a-drum-loop)
 - [The rack](#the-rack): [Splitting into branches](#splitting-into-branches), [Groups](#groups), [Macros](#macros), [Modulators](#modulators), [Duck](#duck), [Presets](#presets), [Knobs on a MIDI controller](#knobs-on-a-midi-controller)
 - [Mixing](#mixing): [Buses](#buses), [Bell EQ and Phaser](#bell-eq-and-phaser), [Limiter](#limiter), [Audio Units](#audio-units)
@@ -258,15 +258,21 @@ Press a track's name to go back to its knobs. Audio clips speed up and slow down
 
 ## Audio tracks
 
-On an audio track you can import WAV and M4A files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. A clip can also follow the song's tempo at its own pitch. None of that changes the recording itself.
+On an audio track you can [import a sound file](#importing-a-sound), or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. A clip can also follow the song's tempo at its own pitch. None of that changes the recording itself.
 
 On an audio track, the Notes page becomes the Audio page. Recording and importing both start at the green mark on the ruler.
 
-**To use a voice memo from your iPhone**, send it to your Mac, with AirDrop for example. Then press **I** on an audio or Sampler track and choose it. Osso keeps a WAV copy in the song, so you can move or delete the original. A sound can be up to ten minutes long. If a file can't be used, Osso says why and leaves the song alone. M4A files can hold AAC, which is what Voice Memos normally makes, or Apple Lossless.
+### Importing a sound
+
+Press **I** on an audio or Sampler track and choose a file. Osso reads WAV, MP3, M4A, AIFF, FLAC and AAC files. It keeps a WAV copy in the song, so you can move or delete the original. A sound can be up to ten minutes long. If a file can't be used, Osso says why and leaves the song alone.
+
+**To use a voice memo from your iPhone**, send it to your Mac, with AirDrop for example. Then import it like any other file.
+
+**If a loop starts a little late**, it may be an AAC file, or an MP3 that doesn't say where its music begins. Those start with a short silence, often less than a twentieth of a second. Trim the start of the clip, or raise **Start** on the Sampler. WAV, AIFF and FLAC files don't have this.
 
 ### Dropping a sound from Finder
 
-You can also drag a WAV or M4A file from Finder and drop it on the song:
+You can also drag a sound file from Finder and drop it on the song:
 
 | Drop it on | What happens |
 | --- | --- |
@@ -298,7 +304,7 @@ While you drag, a yellow outline shows the track and bar where the sound will go
 
 The Audio page names the microphone that macOS has chosen, so you can see that it's the right one before you record. To use another, choose it in **System Settings**, **Sound**. Osso warns you if the microphone or the output is on Bluetooth. A Bluetooth microphone often sounds poor, and Bluetooth headphones play late, which makes it hard to stay on the beat. Wired headphones and a built-in or USB microphone avoid both.
 
-The meter moves while you record or while **Hear input** is on. The rest of the time the microphone is off. To set your level, put on headphones, turn on **Hear input** and play or sing as loudly as you will in the take. If the meter turns red, turn down the gain on the microphone or in **System Settings**. A recording that was too loud stays distorted, whatever you do afterwards.
+The meter moves while you record or while **Hear input** is on. The rest of the time the microphone is off. To set your level, put on headphones, turn on **Hear input** and play or sing as loudly as you will in the take. If the meter turns red, turn down the gain on the microphone or in **System Settings**. A recording that was too loud stays distorted, whatever you do afterwards. If Osso says **Too quiet**, turn the gain up or move closer to the microphone. You can turn a quiet recording up later, but its hiss gets louder too. Osso also tells you if a finished take is very quiet.
 
 **Hear input** plays the microphone through your headphones while an audio track is selected, whether you are recording or not. At the right is how late you hear yourself, in milliseconds: about 10 feels immediate, 20 starts to feel off, and Bluetooth headphones add far too much to sing with. It is dry, without the track's effects, and doesn't change what is recorded. If your microphone or interface has direct monitoring of its own, use one or the other, or you hear yourself twice. Wear headphones, or the microphone picks up the beat. The app won't play the input through the Mac's own speakers, a screen or AirPlay, because it would howl, but it can't tell when other outputs are speakers. The first time, macOS asks to let Osso use the microphone. If you run Osso from source, it asks for the app you started it from, such as Terminal.
 
@@ -377,7 +383,7 @@ Turning **Follow tempo** off and on again keeps the tempo you set.
 
 ## The Sampler
 
-The Sampler plays any WAV or M4A file across the keyboard. Choose one with **I**, or [drop it from Finder](#dropping-a-sound-from-finder). Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
+The Sampler plays any [sound file that Osso can import](#importing-a-sound) across the keyboard. Choose one with **I**, or [drop it from Finder](#dropping-a-sound-from-finder). Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
 
 ### Slicing a drum loop
 

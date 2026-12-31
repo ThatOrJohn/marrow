@@ -485,6 +485,40 @@ test "a take follows the tempo it was played at, unless that changed under it" {
     }
 }
 
+test "every song that is opened finds out which input there is" {
+    provide { device.Sys, std.sys.MemFs } {
+        device.Sys.reset()
+        device.Sys.in_pretend()
+        device.Sys.devices_pretend(std.bytes.of_str("Yeti X"), 0)
+        for path in ["one.osso", "two.osso"] {
+            // As `app.home.main` does between songs, while the inputs stay as they are.
+            device.Sys.reset()
+            let s = State.new(beat(), path)
+            s.track = 1
+            act(mut s, [.Look])
+            assert s.in_name == "Yeti X" && s.input_text().0 == "Yeti X"
+        }
+        device.Sys.devices_pretend(std.bytes.of_str("Test input"), 0)
+    }
+}
+
+test "a take is too quiet if hardly any of it is louder" {
+    let take: Vec<f32> = Vec.filled(480000, 0.02)
+    assert too_quiet(take)
+    // One knock, then a phrase.
+    for i in 0..4000u64 { take[i] = 0.6 }
+    assert too_quiet(take)
+    for i in 0..60000u64 { take[i] = 0.2 }
+    assert !too_quiet(take)
+    // A single clap in a silent room is fine.
+    let clap: Vec<f32> = Vec.filled(480000, 0.001)
+    for i in 0..8000u64 { clap[i] = 0.5 }
+    for i in 8000..30000u64 { clap[i] = 0.02 }
+    assert !too_quiet(clap)
+    for i in 0..30000u64 { clap[i] = 0.001 }
+    assert too_quiet(clap)
+}
+
 test "the Audio page names the input, warns of Bluetooth, and shows a level only while the input is open" {
     provide { device.Sys, std.sys.MemFs } {
         device.Sys.reset()
@@ -531,6 +565,38 @@ test "the Audio page names the input, warns of Bluetooth, and shows a level only
         assert s.in_hot == 0
         act(mut s, [.ToggleHear, .Tick])
         assert s.in_level == 0.0
+
+        // A second of quiet sound is worth a word. An empty room isn't, and nor is a pause after a good level.
+        device.Sys.devices_pretend(std.bytes.of_str("Yeti X"), 0)
+        act(mut s, [.Tick])
+        for (level, says) in [(0.001f32, false), (0.004, true), (0.02, true)] {
+            for i in 0..128u64 { loud[i * 2 + 1] = level }
+            act(mut s, [.ToggleHear])
+            for i in 0..SOFT + 5 {
+                device.Sys.hear_feed(loud, 48000.0, 0)
+                act(mut s, [.Tick])
+                if i == SOFT / 2 { assert !s.input_text().0.contains("quiet") }
+            }
+            assert s.input_text().0.starts_with("Too quiet") == says && s.input_text().1 == says
+            if says {
+                for i in 0..128u64 { loud[i * 2 + 1] = 0.3 }
+                for i in 0..GOOD {
+                    // A knock doesn't count as a good level.
+                    if i == 5 { assert s.input_text().0.starts_with("Too quiet") }
+                    device.Sys.hear_feed(loud, 48000.0, 0)
+                    act(mut s, [.Tick])
+                }
+                assert s.input_text().0 == s.in_name
+                for i in 0..128u64 { loud[i * 2 + 1] = level }
+                for _ in 0..SOFT + 5 {
+                    device.Sys.hear_feed(loud, 48000.0, 0)
+                    act(mut s, [.Tick])
+                }
+                assert s.input_text().0 == s.in_name
+            }
+            act(mut s, [.ToggleHear, .Tick])
+            assert s.in_soft == 0 && s.in_good == 0
+        }
 
         // While recording it shows the take itself, with Hear input off.
         act(mut s, [.Record])
