@@ -213,7 +213,7 @@ fn use_instrument(mut s: State, kind: u64) needs { device.Sys } {
     }
     s.saved = false
     if kind == engine.AUDIO { s.notice = "This is an Audio track. Press Close to use it, or another instrument to swap it." }
-    if kind == engine.SAMPLER { s.notice = "Press I to choose a WAV file for the sampler to play, or another instrument to swap it" }
+    if kind == engine.SAMPLER { s.notice = "Press I to choose a sound file for the sampler to play, or another instrument to swap it" }
     keep_choosing(mut s, to, engine.INSTRUMENT_NAMES[kind])
     try_out(mut s, to)
 }

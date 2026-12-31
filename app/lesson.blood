@@ -360,7 +360,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         .SliceFinish => (
             "A beat of your own",
             "Press ${FINISH}. Try moving a few notes up or down in ${NOTES}, so that other slices play.",
-            "For a loop of your own, add a ${SAMPLER_NAME} track, press ${IMPORT_WAV}, then ${SLICE_LOOP}. Fewer and More change how many hits it finds."
+            "For a loop of your own, add a ${SAMPLER_NAME} track, press ${IMPORT_AUDIO}, then ${SLICE_LOOP}. Fewer and More change how many hits it finds."
         )
         .OpenLive => (
             "Find the grid",
@@ -670,7 +670,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .InputCheck => (
             "Choose an input",
-            "Find Input 1 at the top of the ${AUDIO_PAGE} panel, to the right of ${IMPORT_WAV}. Beside it is the name of your microphone. If your microphone uses another channel, click to change it. Then press ${NEXT}.",
+            "Find Input 1 at the top of the ${AUDIO_PAGE} panel, to the right of ${IMPORT_AUDIO}. Beside it is the name of your microphone. If your microphone uses another channel, click to change it. Then press ${NEXT}.",
             "For a built-in, headset or USB microphone, keep Input 1. On an audio interface, match the socket. Leave ${HEAR_INPUT} off unless you’re wearing headphones."
         )
         .CutTake => (

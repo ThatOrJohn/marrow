@@ -31,7 +31,7 @@ const DUPLICATE: str = "Duplicate"
 /// Stops looping a section.
 const CLEAR: str = "Clear"
 const CAPTURE_TO_SONG: str = "Capture to song"
-const IMPORT_WAV: str = "Import WAV"
+const IMPORT_AUDIO: str = "Import audio"
 const HEAR_INPUT: str = "Hear input"
 const TAKES: str = "Takes"
 /// What the lines snap to, before its size.

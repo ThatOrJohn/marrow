@@ -140,7 +140,7 @@ priv fn has_room(mut s: State) -> bool {
     false
 }
 
-/// Asks for a WAV file. Waits for the answer, while the engine plays on.
+/// Asks for a sound file. Waits for the answer, while the engine plays on.
 fn ask_for_sound(mut s: State) needs { device.Sys, std.sys.Fs } {
     if !s.tape() && !s.samples() {
         warn(mut s, "Select an audio or sampler track to import into")
@@ -148,13 +148,13 @@ fn ask_for_sound(mut s: State) needs { device.Sys, std.sys.Fs } {
     }
     if !has_room(mut s) { return }
     let buf: Vec<u8> = Vec.filled(4096, 0)
-    let n = device.Sys.pick_wav(mut buf)
+    let n = device.Sys.pick_sound(mut buf)
     if n == 0 { return }
     let path: str = try { std.text.from_utf8_slice(buf[0..n])? } catch { _ => return }
     import(mut s, path)
 }
 
-/// Copies a WAV file into the song: onto an audio track at the cue, or into a sampler.
+/// Brings a WAV or M4A file into the song: onto an audio track at the cue, or into a sampler.
 pub fn import(mut s: State, path: str) needs { device.Sys, std.sys.Fs } {
     if !has_room(mut s) { return }
     let parts = path.split("/")
@@ -163,13 +163,16 @@ pub fn import(mut s: State, path: str) needs { device.Sys, std.sys.Fs } {
         warn(mut s, "Couldn't read $file")
         return
     } }
-    let .Some(samples) = decode_sound(bytes) else {
-        warn(mut s, "$file isn't a WAV file of ten minutes or less that this can read")
+    let got = read_sound(move bytes)
+    let trouble = got.trouble(file)
+    let .Sound { bytes: wav, samples } = move got else {
+        warn(mut s, trouble)
         return
     }
     let len = samples.len() / 2
-    let stem = if std.text.ascii_lower_str(file).ends_with(".wav") { file[0..file.len() - 4].clone() } else { file.clone() }
-    let slot = add_sound(mut s, stem, move bytes, move samples)
+    let small = std.text.ascii_lower_str(file)
+    let stem = if small.ends_with(".wav") || small.ends_with(".m4a") { file[0..file.len() - 4].clone() } else { file.clone() }
+    let slot = add_sound(mut s, stem, move wav, move samples)
     if s.samples() {
         edit_all(mut s, s.song.resample(s.track, slot + 1))
         return

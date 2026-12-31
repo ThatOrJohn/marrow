@@ -41,24 +41,15 @@ Osso is for someone who has never made music first. They should be able to finis
 
 Two milestones to try with new players, in the [playtests](#p0--check-what-players-can-do-unaided): a beat they like within ten minutes, and a song they have arranged, saved, exported and played outside Osso within thirty. Time spent exploring is fine. Time lost working out what to do next is not.
 
-This is the order for now. What stops players in a playtest can change it.
+Voice memos and other M4A files can now be [imported](GUIDE.md#audio-tracks). This is the order for the rest. What stops players in a playtest can change it.
 
-### 1. Bring in an idea from a phone
-
-Someone hums a tune into Voice Memos and wants drums under it. Voice Memos makes M4A files, and Osso reads only WAV.
-
-- **[Core]** Import AAC audio in M4A files, for audio tracks and the Sampler alike. Decode with macOS, away from the audio callback, and keep a WAV in the song, so that it plays after the original moves and its format doesn't change. Every import already goes through `decode_sound` in `app/song_file.blood`.
-- **[Starter]** Say why a file can't be used: it can't be read, its encoding isn't supported, or it is longer than ten minutes. Leave the song as it was.
-
-**Done when** a player can use a default iPhone memo as a clip and as a Sampler sound, move the original, reopen the song and export it. Check mono and stereo, 44.1 and 48 kHz, the first and last sounds, pitch and length, a damaged file and an M4A encoding that isn't supported.
-
-### 2. Find the song after exporting it
+### 1. Find the song after exporting it
 
 - **[Starter]** Offer to show the exported file in Finder, and invite the player to listen to it away from Osso.
 
 **Done when** a new player finds and plays their export without help.
 
-### 3. Learn by making something
+### 2. Learn by making something
 
 - **[Core]** Give Learn a new layout. The screen is full, and what follows needs room. Every lesson stays open without prerequisites.
 - **[Starter]** Then a route to a first song, through the steps that matter in Make your first song, Beats & Rhythm, Arrangement and Mixing. It keeps one song throughout. The player picks the sounds, changes the rhythm and decides how it ends, then exports it.
@@ -66,7 +57,7 @@ Someone hums a tune into Voice Memos and wants drums under it. Voice Memos makes
 
 **Done when** a new player exports a song with two contrasting sections, then changes one thing and exports again without help. After the lo-fi beat, they can play two versions to explain a choice, and use the technique in a different song with the instructions closed.
 
-### 4. Share it more easily
+### 3. Share it more easily
 
 - **[Core]** Export a smaller M4A copy for sending to people. WAV stays for full quality, stems for mixing elsewhere and MIDI for moving notes.
 - **[Core]** Drop a sound from Finder onto a track or the Sampler. Choosing it in a dialog keeps working.
@@ -119,7 +110,7 @@ What those left out, in case someone needs it:
 - **Notes.** Notes have pitches of their own, so changing the key or scale doesn't transpose a song. Select all and use the arrow keys instead. The computer's keys record every note at the same length and loudness.
 - **Automation.** The reach of a modulator can't be automated. The tempo's lane can be drawn but not recorded.
 - **Takes.** None for notes from a keyboard. They have no names, colors or ratings, there is one combination at a time, and phrases are chosen on one track at a time.
-- **Audio.** Only WAV files can be imported. A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
+- **Audio.** Only WAV files, and M4A files holding AAC or Apple Lossless, can be imported. A sound can be up to ten minutes long, and a song holds 256 sounds and 512 clips.
 - **Rack.** A branch can't be split again. Modulators act on a whole track, not on each voice. Groups can't be named.
 - **Macros and controllers.** No macros on a whole track, names for macros, knobs that send steps instead of positions, 14-bit controllers, lights or motors on a controller, or mappings shared between songs.
 - **Mixing.** A bus can't go into another bus. A Duck hears a track about 1.3 ms late, so that tracks can still render side by side. The limiter works on samples, not the true peaks between them.
@@ -133,7 +124,7 @@ What those left out, in case someone needs it:
 
 ### More projects
 
-- **[Starter]** If the [lo-fi beat](#3-learn-by-making-something) works in playtests, add others one at a time, reusing lessons that exist. Candidates are a trap beat, ambient music, a loop for a game and music from kitchen sounds.
+- **[Starter]** If the [lo-fi beat](#2-learn-by-making-something) works in playtests, add others one at a time, reusing lessons that exist. Candidates are a trap beat, ambient music, a loop for a game and music from kitchen sounds.
 
 **Done when** each one works from a fresh install and from the keyboard, can be resumed after quitting, and leaves an ordinary song to edit.
 
@@ -144,7 +135,7 @@ Add one when a project or a playtest needs it.
 - **[Core]** Reverse a sample, and record a track back into the Sampler.
 - **[Core]** Show whether the input is too quiet or too loud before recording a voice.
 - **[Core]** Play a reference song at the same loudness as the mix, to compare them.
-- **[Core]** Import MP3, AIFF, FLAC, AAC files on their own and lossless M4A.
+- **[Core]** Import MP3, AIFF, FLAC and AAC files on their own.
 
 ### Plugins
 
@@ -229,7 +220,7 @@ Use the [playtest guide](learn-playtest.md) for every session. Fix the earliest 
 
 - **[Starter]** Watch someone new to DAWs make a first song without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Keep the first lesson short.
 - **[Starter]** Ask a player to switch between two unfinished lessons, reopen Osso the next day and resume both. Check whether Save, Resume and Review behave as they expect.
-- **[Starter]** Once M4A files can be imported, ask someone to turn a phone recording into music. Ask someone else, starting with no files, to make a song they would send a friend.
+- **[Starter]** Ask someone to turn a phone recording into music. Ask someone else, starting with no files, to make a song they would send a friend.
 
 #### P1 · Connect help to lessons and troubleshoot playback
 
@@ -248,7 +239,7 @@ Use the [playtest guide](learn-playtest.md) for every session. Fix the earliest 
 
 `blood run app.coverage.main` prints every feature with its Quick Help topics and its lesson, gaps first. The list is in `app/features.blood`. MIDI Learn can wait, because its lesson needs a controller.
 
-Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, and put an effect on a bus. The Learn screen is full, so a new lesson needs the [new layout](#3-learn-by-making-something) first.
+Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, and put an effect on a bus. The Learn screen is full, so a new lesson needs the [new layout](#2-learn-by-making-something) first.
 
 The [architecture notes](ARCHITECTURE.md#what-has-help-and-a-lesson) say what a new control, feature or lesson needs.
 

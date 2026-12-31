@@ -204,7 +204,7 @@ priv fn tape_inputs(mut v: ui.View<Msg>, s: State) {
     let dim = v.style(words(12.0, ui.FACE_MEDIUM, DIM))
     let alarm = v.style(words(12.0, ui.FACE_MEDIUM, WARN_INK))
     v.row("inputs", ui.Box { h: .Fixed(INPUTS_H), gap: 6.0 }) { mut v =>
-        dot(mut v, s, "import", IMPORT_WAV, 84.0, .None, .Import)
+        dot(mut v, s, "import", IMPORT_AUDIO, 84.0, .None, .Import)
         dot(mut v, s, "input", INPUT_NAMES[s.input], 74.0, .None, .NextInput)
         dot(mut v, s, "hear", HEAR_INPUT, 74.0, if s.hearing { .Some(strip_ink(s.track)) } else { .None }, .ToggleHear)
         v.col("level", ui.Box { w: .Fixed(120.0) }) { mut v =>
@@ -272,6 +272,6 @@ fn tape_editor(mut v: ui.View<Msg>, s: State) {
         }
         takes_panel(mut v, s, w)
         v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
-        if s.preview_regions(s.track).is_empty() && !s.taping { v.text("none", "Nothing here yet. Press I to import a WAV file at the green mark, or R to record there.", dim) }
+        if s.preview_regions(s.track).is_empty() && !s.taping { v.text("none", "Nothing here yet. Press I to import a WAV or M4A file at the green mark, or R to record there.", dim) }
     }
 }

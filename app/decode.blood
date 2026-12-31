@@ -1,0 +1,80 @@
+/// Reading files made somewhere else, and saying what is wrong with one that can't be used.
+///
+/// A song keeps its sounds as WAV files, so anything else becomes one on its way in. Opening a song never
+/// needs macOS's decoders.
+namespace app
+
+/// What came of reading a file.
+pub enum Reading {
+    /// The WAV file to keep, and what `decode_sound` makes of it.
+    Sound { bytes: Vec<u8>, samples: Vec<f32> }
+    /// Neither a WAV nor an M4A file.
+    Unknown
+    /// It is one, but what is inside is written in a way that Osso doesn't read.
+    Encoding
+    Long
+    /// It is cut off, damaged or empty.
+    Damaged
+}
+
+/// What to tell the player about a file that can't be used, or nothing if it can.
+pub fn Reading.trouble(r: Reading, file: str) -> str {
+    match r {
+        .Sound { .. } => ""
+        .Unknown => "$file isn't a WAV or M4A file, so it can't be imported"
+        .Encoding => "Osso can't read the kind of sound inside $file. Convert it to WAV in another app, then import that."
+        .Long => "$file is longer than ten minutes, the most a sound can be. Trim it in another app first."
+        .Damaged => "$file has no sound that Osso can read. It may be damaged or only partly copied."
+    }
+}
+
+/// Reads a WAV or M4A file by what is in it, whatever it is called. Main thread.
+pub fn read_sound(move bytes: Vec<u8>) -> Reading needs { device.Sys } {
+    if bytes.len() >= 12 && bytes[4..8] == b"ftyp" { return read_m4a(bytes) }
+    if bytes.len() < 12 || bytes[0..4] != b"RIFF" || bytes[8..12] != b"WAVE" { return .Unknown }
+    let .Some(samples) = decode_sound(bytes) else { return wav_trouble(bytes) }
+    .Sound { bytes: move bytes, samples: move samples }
+}
+
+/// Why `decode_sound` wouldn't have a WAV file.
+priv fn wav_trouble(bytes: Vec<u8>) -> Reading {
+    // The format comes first now, and the sound straight after it.
+    let .Some(plain) = mend_wav(bytes) else { return .Damaged }
+    let size = number_at(plain, 16)
+    if size < 16 { return .Damaged }
+    let kind = number_at(plain, 20) & 0xFFFF
+    let bits = number_at(plain, 32) >> 16
+    // Whole numbers, fractions, or either with more said about it.
+    if (kind != 1 && kind != 3 && kind != 0xFFFE) || bits > 32 { return .Encoding }
+    let rate = number_at(plain, 24)
+    let each = number_at(plain, 32) & 0xFFFF
+    let sound = plain.len() - (28 + size + size % 2)
+    if rate > 0 && each > 0 && sound / each > rate * SOUND_SECONDS { return .Long }
+    .Damaged
+}
+
+const SOUND_SECONDS: u64 = engine.SOUND_FRAMES / 48000
+
+/// Turns an M4A file into a WAV file at the same rate. Its numbers are fractions, as in a take, so that nothing is
+/// lost or clipped on the way.
+priv fn read_m4a(bytes: Vec<u8>) -> Reading needs { device.Sys } {
+    let info: [u32; 2] = [0, 0]
+    let e = device.Sys.decode_open(bytes, SOUND_SECONDS.to_u32(), mut info)
+    let got: Vec<f32> = []
+    let n: i32 = if e == 0 { 1 } else { -1 }
+    let chunk: Vec<f32> = Vec.filled(8192, 0.0)
+    while n > 0 {
+        n = device.Sys.decode_read(mut chunk)
+        if n > 0 { got.append_copy(chunk.slice(0, n.to_u64() * info[1].to_u64())) }
+    }
+    device.Sys.decode_close()
+    if e == 2 { return .Encoding }
+    if e == 3 { return .Long }
+    if n < 0 { return .Damaged }
+    let wav: Vec<u8> = try {
+        if info[1] == 1 { audio.encode_wav_mono_f32(got, info[0])? } else { audio.encode_wav_f32(audio.Buffer { sample_rate: info[0], samples: move got })? }
+    } catch { _ => return .Damaged }
+    // From the file that is kept, so that the song sounds the same when it is opened again.
+    let .Some(samples) = decode_sound(wav) else { return .Damaged }
+    .Sound { bytes: move wav, samples: move samples }
+}
