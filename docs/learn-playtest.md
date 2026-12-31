@@ -18,6 +18,23 @@ On day two, reopen Osso at Home. Ask the player to continue each lesson and show
 
 Have them finish one lesson. Ask what they expect Review to do, then let them try it. Check that instructions restart and their song stays intact. Then ask what they expect **Start over** to do, and whether they can tell the two apart.
 
+## From a phone recording
+
+This needs a version of Osso that imports M4A files. Ask the player to bring a voice memo, or to hum one on their phone. Say “Turn this recording into music.” Give no other instructions.
+
+## A song for a friend
+
+Start with no files. Say “Make a song you would send a friend.” Give no other instructions.
+
+In both of these, record:
+
+- The first place they hesitate, and any help they needed.
+- The first time they go to another app, and what for.
+- How long until they have a beat they like, and until they play an exported song outside Osso.
+- One edit they repeat unaided.
+
+On a return visit, ask them to start a different song.
+
 ## Session notes
 
 | Task and step | Expected | Observed | Help needed | Repeated unaided? |

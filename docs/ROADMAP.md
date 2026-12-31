@@ -35,11 +35,43 @@ To begin a starter task, read the item below, the [architecture notes](ARCHITECT
 
 Known limits: 32 tracks, 12 effects per track, 256 bars, 1,024 points per automation lane, 4/4 only, a minimum window size, and macOS on Apple Silicon only.
 
-## Next: decide who Osso is for
+## Next: a first song from someone who has never made music
 
-Combining takes was built for 0.21.0. For 0.22.0, two [lessons](#in-app-help-and-lessons) teach that and following the tempo, and a song can [start from a MIDI file](GUIDE.md#starting-from-a-midi-file). For 0.23.0, Automate, Audio and Live fill a bigger window, and a lesson teaches working with several automation points.
+Osso is for someone who has never made music first. They should be able to finish a song, then make another one without instructions. [Plugins](#plugins) matter most to people who already use another program, so they wait in Later.
 
-Next, expand [plugins](#plugins) if people who already make music elsewhere are who we want to reach. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says why that comes next.
+Two milestones to try with new players, in the [playtests](#p0--check-what-players-can-do-unaided): a beat they like within ten minutes, and a song they have arranged, saved, exported and played outside Osso within thirty. Time spent exploring is fine. Time lost working out what to do next is not.
+
+This is the order for now. What stops players in a playtest can change it.
+
+### 1. Bring in an idea from a phone
+
+Someone hums a tune into Voice Memos and wants drums under it. Voice Memos makes M4A files, and Osso reads only WAV.
+
+- **[Core]** Import AAC audio in M4A files, for audio tracks and the Sampler alike. Decode with macOS, away from the audio callback, and keep a WAV in the song, so that it plays after the original moves and its format doesn't change. Every import already goes through `decode_sound` in `app/song_file.blood`.
+- **[Starter]** Say why a file can't be used: it can't be read, its encoding isn't supported, or it is longer than ten minutes. Leave the song as it was.
+
+**Done when** a player can use a default iPhone memo as a clip and as a Sampler sound, move the original, reopen the song and export it. Check mono and stereo, 44.1 and 48 kHz, the first and last sounds, pitch and length, a damaged file and an M4A encoding that isn't supported.
+
+### 2. Find the song after exporting it
+
+- **[Starter]** Offer to show the exported file in Finder, and invite the player to listen to it away from Osso.
+
+**Done when** a new player finds and plays their export without help.
+
+### 3. Learn by making something
+
+- **[Core]** Give Learn a new layout. The screen is full, and what follows needs room. Every lesson stays open without prerequisites.
+- **[Starter]** Then a route to a first song, through the steps that matter in Make your first song, Beats & Rhythm, Arrangement and Mixing. It keeps one song throughout. The player picks the sounds, changes the rhythm and decides how it ends, then exports it.
+- **[Starter]** Then one project, a lo-fi beat, starting from the loop that Osso generates for Slice a Loop. The player moves a slice, compares straight and swung drums, adds a bass note and drops the drums for a short break. It ends with a question that has more than one good answer, such as "How would you make the drums coming back feel bigger?"
+
+**Done when** a new player exports a song with two contrasting sections, then changes one thing and exports again without help. After the lo-fi beat, they can play two versions to explain a choice, and use the technique in a different song with the instructions closed.
+
+### 4. Share it more easily
+
+- **[Core]** Export a smaller M4A copy for sending to people. WAV stays for full quality, stems for mixing elsewhere and MIDI for moving notes.
+- **[Core]** Drop a sound from Finder onto a track or the Sampler. Choosing it in a dialog keeps working.
+
+**Done when** the smaller copy plays on a phone, and a dropped file does the same as one chosen in the dialog.
 
 ## To check by hand
 
@@ -99,7 +131,24 @@ What those left out, in case someone needs it:
 
 - **[Starter]** Add them one at a time. [Adding a device](ARCHITECTURE.md#adding-a-device) is the recipe, and the engine tests loop over every device. Someone still has to listen to each.
 
+### More projects
+
+- **[Starter]** If the [lo-fi beat](#3-learn-by-making-something) works in playtests, add others one at a time, reusing lessons that exist. Candidates are a trap beat, ambient music, a loop for a game and music from kitchen sounds.
+
+**Done when** each one works from a fresh install and from the keyboard, can be resumed after quitting, and leaves an ordinary song to edit.
+
+### Sounds and recordings
+
+Add one when a project or a playtest needs it.
+
+- **[Core]** Reverse a sample, and record a track back into the Sampler.
+- **[Core]** Show whether the input is too quiet or too loud before recording a voice.
+- **[Core]** Play a reference song at the same loudness as the mix, to compare them.
+- **[Core]** Import MP3, AIFF, FLAC, AAC files on their own and lossless M4A.
+
 ### Plugins
+
+These wait until playtests show that players leave Osso for a plugin, or until people who already make music elsewhere are who we want to reach. The [comparison with commercial DAWs](COMMERCIAL-GAPS.md#suggested-order-and-acceptance-tests) says what they would miss.
 
 One stereo AUv2 effect on the master works now, with generic sliders, and is saved with the song.
 
@@ -133,6 +182,8 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 - **Listen to it.** Tests show that sound comes out and stays in range, not that it is good. The [listening checklist](listening-checklist.md) covers Phaser and the starter sounds. Phaser passed on 2026-12-28.
 - **Teach each feature.** Update [in-app help and lessons](#in-app-help-and-lessons) as controls change. Explain what each action is for in the checks we ask players to try, too.
 - **No dropouts.** `app.probe.main -- full` should report none before a merge.
+- **Works offline.** Every introductory lesson and project works with networking off, without an account, plugins, downloads or extra gear. Where one uses a recording, offer a generated example.
+- **Stay small.** Prefer patterns, presets and generated audio to a library of samples. **[Starter]** For each release, record the download size, installed size, cold launch time and idle memory, on the same Mac and macOS version, and write down how they were measured. Look into anything that gets worse before setting budgets.
 - **Window basics.** Every page fills a bigger window, except in a lesson. **[Core]** Support smaller windows. **[Core]** Show more tracks on Arrange in a higher window, as Live does.
 - **No mouse needed.** New editing should work from the keyboard and with VoiceOver. Pattern: the note cursor in `app/roll.blood`. The UI library shows knobs and faders to VoiceOver as buttons, because it has no sliders with increment and decrement actions. The sliders of the master Audio Unit do have them.
 - **Old songs open.** Each format change comes with a conversion and a test. **[Core]**, always.
@@ -174,10 +225,11 @@ Learn’s **A/B** buttons compare dry and reverberant takes or strings, light an
 
 #### P0 · Check what players can do unaided
 
-Use the [playtest guide](learn-playtest.md) for both sessions.
+Use the [playtest guide](learn-playtest.md) for every session. Fix the earliest obstacle that keeps coming back. If players can finish a song but can't start another, improve the teaching before adding anything else.
 
 - **[Starter]** Watch someone new to DAWs make a first song without coaching. Note where they get stuck, listen to the result together and ask them to repeat an edit unaided. Keep the first lesson short.
 - **[Starter]** Ask a player to switch between two unfinished lessons, reopen Osso the next day and resume both. Check whether Save, Resume and Review behave as they expect.
+- **[Starter]** Once M4A files can be imported, ask someone to turn a phone recording into music. Ask someone else, starting with no files, to make a song they would send a friend.
 
 #### P1 · Connect help to lessons and troubleshoot playback
 
@@ -186,15 +238,17 @@ Use the [playtest guide](learn-playtest.md) for both sessions.
 #### P2 · Hear the difference and work in an open song
 
 - **[Core]** Guide a task in the player's own song, such as a fade, vocal take or export. Keep changes undoable and offer a practice copy before experimenting.
+- **[Core]** Explain intervals, scales and chords with the notes in the player's own song. Let them hear alternatives before an edit, which they can undo.
 
 #### P3 · Practice independently and expand the tracks
 
-- **[Core]** Offer an optional challenge without highlighted controls. For example, ask the player to fade out the last four bars of a different track. Check the result and offer a hint on request.
+- **[Core]** Offer an optional challenge without highlighted controls. For example, ask the player to fade out the last four bars of a different track. Check the result and offer a hint on request. Another could ask for a new song within a limit, such as four notes or one recorded sound, with only Quick Help.
+- **[Starter]** Teach listening. In one lesson, the player takes a starter song apart to find what carries the pulse. In another, they fix a deliberately muddy mix with level, arrangement or EQ and compare it with the original. Match loudness in comparisons where practical, so that louder doesn't always win.
 - **[Starter]** Add one lesson at a time using the walkthroughs in the [guide](GUIDE.md), `app/courses.blood` and `app/lesson.blood`. Aim for 3–8 minutes per follow-up lesson. Keep every lesson open without prerequisites. Test the actual edit, save, switching lessons, reopening and review in `app/courses_tests.blood`.
 
 `blood run app.coverage.main` prints every feature with its Quick Help topics and its lesson, gaps first. The list is in `app/features.blood`. MIDI Learn can wait, because its lesson needs a controller.
 
-Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, and put an effect on a bus. The Learn screen is full, so a new lesson needs a new layout first.
+Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, and put an effect on a bus. The Learn screen is full, so a new lesson needs the [new layout](#3-learn-by-making-something) first.
 
 The [architecture notes](ARCHITECTURE.md#what-has-help-and-a-lesson) say what a new control, feature or lesson needs.
 
@@ -223,3 +277,4 @@ Made on 2026-12-24, unless they say otherwise:
 2. **macOS first.** Other platforms would be nice but aren't a goal. Keep platform code inside `device/` so the option stays open, and don't delay features for it.
 3. **The name is Osso.** Chosen on 2026-12-25, in place of "Blood DAW". *Osso* is Italian for bone, and bone marrow is where blood is made. No trademark search has been done, and one is needed before selling anything under it.
 4. **The license is GPLv3 or later.** Chosen on 2026-12-25, so that nobody can sell a closed version. Blood is MIT, and its third-party notices list only licenses that fit with this. A downloadable app has to come with those notices, and with a way to get the source. Before accepting code from anyone else, decide whether to ask for the right to relicense it.
+5. **New players come first.** Chosen on 2026-12-30. Osso is for people who have never made music before it is for people moving from another program. Hosting more plugins waits until playtests show a need for it.
