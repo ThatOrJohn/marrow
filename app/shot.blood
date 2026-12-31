@@ -333,7 +333,16 @@ priv fn shoot_notices(dir: str) -> bool needs { ui.WindowHost } {
     let making = sliced_loop()
     making.export = .Some(app.Export { path: "Tracks", stems: true, alone: true, made: 0.4, sent: true })
     let d = shoot("$dir/notice_export.png", move making)
-    a && b && c && d
+    let made = sliced_loop()
+    made.exported = .Some(app.Exported { path: "Music/Osso/First song.wav", said: "Made First song.wav, 1 min 4 s long. You can send it to anyone.", kind: .Wav })
+    let e = shoot("$dir/notice_exported.png", move made)
+    let gone = sliced_loop()
+    gone.exported = .Some(app.Exported { path: "Tracks", said: "Made the folder Tracks. ${app.adds_up(true)}", kind: .Parts })
+    gone.notice = "It isn't there any more. It may have been moved, renamed or deleted."
+    gone.warned = true
+    gone.quick_help = true
+    let f = shoot("$dir/notice_exported_gone.png", move gone)
+    a && b && c && d && e && f
 }
 
 /// A knob waiting for a MIDI controller, one that has learned, and the list of them.

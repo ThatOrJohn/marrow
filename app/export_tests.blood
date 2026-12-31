@@ -38,7 +38,7 @@ test "a WAV made from the window is the song as it bounces, unsaved edits and so
         mind_export(mut s, x)
         work(x, lanes)
         mind_export(mut s, x)
-        assert s.export is .None && s.notice.starts_with("Couldn't write Mine.wav")
+        assert s.export is .None && s.notice.starts_with("Couldn't write Mine.wav") && s.exported is .None
 
         std.sys.Fs.make_dir_all("out")?
         start_export(mut s, "out/Mine", .None)
@@ -46,6 +46,13 @@ test "a WAV made from the window is the song as it bounces, unsaved edits and so
         work(x, lanes)
         mind_export(mut s, x)
         assert s.export is .None && s.notice.starts_with("Made Mine.wav")
+        let .Some(done) = s.exported else { assert false; return }
+        assert done.path == "out/Mine.wav" && done.said == s.notice && done.kind is .Wav
+        // Without a full path there is nothing to show, so it says so and stays.
+        send_all(mut s, [.ShowExported])
+        assert s.warned && s.exported is .Some(_)
+        send_all(mut s, [.LeaveExported])
+        assert !s.warned && s.notice.is_empty() && s.exported is .None
         // It isn't a save.
         assert s.dirty && !(std.sys.Fs.exists("home/Mine.osso/song.json")?)
         let want = audio.encode_wav_i24(engine.bounce_with(s.song, [hum.clone()]))?
@@ -85,7 +92,7 @@ test "stopping an export leaves the file that was there, and the next one works"
         assert s.export is .Some(_)
         work(x, lanes)
         mind_export(mut s, x)
-        assert s.export is .None && s.notice.starts_with("Stopped")
+        assert s.export is .None && s.exported is .None && s.notice.starts_with("Stopped")
         assert std.sys.Fs.read_text("a.wav")? == "old"
 
         start_export(mut s, "a.wav", .None)
@@ -152,6 +159,8 @@ test "every track can be exported as it is before its bus" {
         work(x, lanes)
         mind_export(mut s, x)
         assert s.export is .None && !s.warned && s.notice.starts_with("Made the folder Tracks.") && s.notice.contains("may not add up")
+        let .Some(done) = s.exported else { assert false; return }
+        assert done.path == "Tracks" && done.kind is .Parts
         let a = audio.decode_wav(std.sys.Fs.read("Tracks/1 - Bass.wav")?)?
         let b = audio.decode_wav(std.sys.Fs.read("Tracks/2 - Bass 2.wav")?)?
         // They start and end together, and neither the bus nor Mute counts.

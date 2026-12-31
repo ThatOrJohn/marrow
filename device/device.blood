@@ -53,6 +53,7 @@ pub shareable extern service Sys {
     fn decode_close() = "daw_decode_close"
     fn pick_song(home: [u8], mut path: [u8]) -> u64 = "daw_pick_song"
     fn trash(path: [u8]) -> i32 = "daw_trash"
+    fn reveal(path: [u8]) -> i32 = "daw_reveal"
     fn stem_folder(home: [u8], alone: u32, mut path: [u8]) -> u64 = "daw_stem_folder"
     fn pick_midi(mut path: [u8]) -> u64 = "daw_pick_midi"
     fn name_song(home: [u8], name: [u8], mut path: [u8]) -> u64 = "daw_name_song"
@@ -302,5 +303,11 @@ test "the input is never played through speakers" {
 test "what isn't there, or has no full path, can't go to the Trash" {
     provide { Sys } {
         for path in ["", "home/Macros.osso", "/no/such/folder/Macros.osso"] { assert Sys.trash(std.bytes.of_str(path)) == 0 }
+    }
+}
+
+test "what isn't there, or has no full path, can't be shown in Finder" {
+    provide { Sys } {
+        for path in ["", "home/Mine.wav", "/no/such/folder/Mine.wav"] { assert Sys.reveal(std.bytes.of_str(path)) == 0 }
     }
 }

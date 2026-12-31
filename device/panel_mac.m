@@ -255,6 +255,17 @@ int32_t daw_trash(const uint8_t *path, size_t n) {
   }
 }
 
+// Main thread. Shows a file or folder in Finder, selected. Returns 1, or 0 if it isn't there. Only takes a full
+// path, like `daw_trash`.
+int32_t daw_reveal(const uint8_t *path, size_t n) {
+  @autoreleasepool {
+    NSString *s = [[NSString alloc] initWithBytes:path length:n encoding:NSUTF8StringEncoding];
+    if (![s hasPrefix:@"/"] || ![NSFileManager.defaultManager fileExistsAtPath:s]) return 0;
+    [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:s] ]];
+    return 1;
+  }
+}
+
 // `alone` = tracks as they are before their buses, and not stems.
 uint64_t daw_stem_folder(const uint8_t *home, size_t n, uint32_t alone, uint8_t *path, size_t cap) {
   @autoreleasepool {

@@ -41,11 +41,11 @@ Osso is for someone who has never made music first. They should be able to finis
 
 Two milestones to try with new players, in the [playtests](#p0--check-what-players-can-do-unaided): a beat they like within ten minutes, and a song they have arranged, saved, exported and played outside Osso within thirty. Time spent exploring is fine. Time lost working out what to do next is not.
 
-Voice memos and other M4A files can now be [imported](GUIDE.md#audio-tracks). This is the order for the rest. What stops players in a playtest can change it.
+Voice memos and other M4A files can now be [imported](GUIDE.md#audio-tracks). After an export, Osso offers to [show the file in Finder](GUIDE.md#sending-a-song-to-someone) and invites the player to listen to it elsewhere. This is the order for the rest. What stops players in a playtest can change it.
 
 ### 1. Find the song after exporting it
 
-- **[Starter]** Offer to show the exported file in Finder, and invite the player to listen to it away from Osso.
+The screen for this is built. What is left is to watch a new player use it.
 
 **Done when** a new player finds and plays their export without help.
 

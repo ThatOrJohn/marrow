@@ -221,7 +221,10 @@ pub fn save_as(mut s: State, path: str) needs { std.sys.Fs } {
 fn mind_finder(mut s: State) needs { device.Sys, std.sys.Fs } {
     // It waits there until the WAV file is finished.
     if s.export is .Some(_) { return }
-    if path_from({ mut buf => device.Sys.opened(mut buf) }) is .Some(path) { go_to_song(mut s, path) }
+    if path_from({ mut buf => device.Sys.opened(mut buf) }) is .Some(path) {
+        s.exported = .None
+        go_to_song(mut s, path)
+    }
 }
 
 /// The window's state for what was chosen, or why it can't be opened.

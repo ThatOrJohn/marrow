@@ -22,6 +22,16 @@ pub struct Export {
     pub stopping: bool = false
 }
 
+/// What was just exported, while the window offers to show it in Finder.
+pub struct Exported {
+    pub path: str
+    /// What was made, as the notice says it.
+    pub said: str
+    pub kind: ExportKind
+}
+
+pub enum ExportKind { Wav, Parts, Midi }
+
 pub struct Order { pub lufs: Option<f32> = .None, pub stems: bool = false, pub alone: bool = false, pub path: str, pub song: engine.Project }
 
 pub enum Outcome {
@@ -162,14 +172,33 @@ fn ask_for_midi(mut s: State) needs { device.Sys, std.sys.Fs } {
     if s.export is .Some(_) || !can_export(mut s) { return }
     let home = std.bytes.of_str(s.home)
     let name = std.bytes.of_str(s.plain_song_name())
-    if path_from({ mut buf => device.Sys.name_midi(home, name, mut buf) }) is .Some(path) { write_midi(mut s, path) }
+    if path_from({ mut buf => device.Sys.name_midi(home, name, mut buf) }) is .Some(path) {
+        write_midi(mut s, path)
+        if s.warned { return }
+        // The screen that comes next has no Stop button.
+        halt(mut s)
+        s.exported = .Some(Exported { path: midi_path(path), said: s.notice.clone(), kind: .Midi })
+    }
+}
+
+/// `path`, ending as a MIDI file does.
+priv fn midi_path(path: str) -> str {
+    let lower = std.text.ascii_lower_str(path)
+    if lower.ends_with(".mid") || lower.ends_with(".midi") { path.clone() } else { "$path.mid" }
+}
+
+/// Shows what was exported in Finder, and goes back to the song. If it has gone, says so and stays.
+fn show_exported(mut s: State) needs { device.Sys } {
+    let .Some(x) = s.exported else { return }
+    if device.Sys.reveal(std.bytes.of_str(x.path)) == 1 { s.exported = .None } else {
+        warn(mut s, "It isn't there any more. It may have been moved, renamed or deleted.")
+    }
 }
 
 /// Writes the song's notes to a MIDI file at `path`, and says what such a file can't hold. This takes no time to
 /// speak of, so the window does it.
 pub fn write_midi(mut s: State, path: str) needs { std.sys.Fs } {
-    let lower = std.text.ascii_lower_str(path)
-    let to = if lower.ends_with(".mid") || lower.ends_with(".midi") { path.clone() } else { "$path.mid" }
+    let to = midi_path(path)
     let names: Vec<str> = []
     for t in 0..engine.TRACKS { names.push(strip_name(s.song, t)) }
     let got = s.song.midi_file(names)
@@ -235,26 +264,28 @@ pub fn mind_export(mut s: State, x: Exporter) {
         return
     }
     if now.stopping { x.stop.store(true, .Release) }
-    let (stems, alone) = (now.stems, now.alone)
-    let parts = now.path.split("/")
+    let (stems, alone, path) = (now.stems, now.alone, now.path.clone())
+    let parts = path.split("/")
     let name = parts[parts.len() - 1].clone()
     match x.outcomes.try_recv() {
         .Ok(how) => {
             s.export = .None
             s.warned = how is .Failed
+            let done = how is .Made(_) || how is .Mastered(_)
             s.notice = if stems && how is .Made(_) { "Made the folder $name. ${adds_up(alone)}" } else { match how {
                 .Mastered(report) => if s.au_lost.is_empty() { "Made $name. $report" } else { "Made $name. $report ${s.au_lost}" }
                 .Made(secs) => "Made $name, ${secs / 60} min ${secs % 60} s long. ${if s.au_lost.is_empty() { "You can send it to anyone." } else { s.au_lost.clone() }}"
                 .Stopped => if stems { "Stopped. The files that were finished are still in the folder." } else { "Stopped. No file was made." }
                 .Failed => "Couldn't write $name. Check that there is room on the disk, or choose another folder."
             } }
+            if done { s.exported = .Some(Exported { path: path.clone(), said: s.notice.clone(), kind: if stems { .Parts } else { .Wav } }) }
         }
         .Err(_) => s.export = .Some(Export { lufs: now.lufs, stems: now.stems, alone: now.alone, path: now.path.clone(), sent: true, stopping: now.stopping, made: x.made.load(.Relaxed).to_f32() / 1000.0 })
     }
 }
 
 /// Which of the two sets of files adds up to the mix.
-fn adds_up(alone: bool) -> str {
+pub fn adds_up(alone: bool) -> str {
     if alone { "Each track is as it was before its bus, so the files may not add up to your mix. Export Stems makes files that do." } else { "Played together, its files add up to your mix, as it is before the master." }
 }
 
