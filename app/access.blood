@@ -105,12 +105,20 @@ fn track_focus(mut s: State, focus: ui.Id) {
     s.left_control = !(s.steering && speaks(focus))
 }
 
-/// After each event, because moving the focus sends no message.
-fn sync_focus(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) {
+/// What the pointer is on, as `daw_pointer_over` in `device/panel_mac.m` counts it: 0 for nothing, 1 for something to
+/// press, 2 for something that takes drags itself. At the top of the window, a drag moves the window unless it is a 2.
+fn pointer_over(scene: ui.Scene<Msg>) -> u32 {
+    let on = scene.hovered()
+    if scene.is_dragging() || on == ui.key("root").child("transport").child("pace").child("tempo") { 2 } else if on.is_none() { 0 } else { 1 }
+}
+
+/// After each event, because moving the focus or the pointer sends no message.
+fn sync_focus(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State) needs { device.Sys } {
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
     let .Some(slot) = r.take_slot(ix) else { return }
     track_focus(mut s, slot.session.scene.focused())
     track_height(mut s, slot.session.scene)
     track_sheet(mut s, slot.session.scene)
+    device.Sys.pointer_over(pointer_over(slot.session.scene))
     r.restore_slot(ix, move slot)
 }

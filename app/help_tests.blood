@@ -47,6 +47,36 @@ priv fn check_point(mut w: ui.Scene<Msg>, mut s: State, id: ui.Id, expected: str
     panel_copy(w).contains(expected)
 }
 
+test "a drag on the top row belongs to the window, except on the tempo" {
+    provide { device.Sys, std.sys.MemFs } {
+        // The size it opens at, and one with wide gaps.
+        for wide in [0.0f32, 500.0] {
+            let window = HelpWindow { state: State.new(engine.Project.demo(), "top.osso") }
+            let w = ui.Scene.open<Msg>(2048, WIN_W + wide, WIN_H)
+            w.prefer(.Instant)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(window.state, mut sh, ui.OutlineText {}, draw)
+            let row = ui.key("root").child("transport")
+            let over = [
+                (row.child("play"), 1u32), (row.child("undo"), 1), (row.child("pages").child("mixer"), 1), (row.child("pace").child("faster"), 1)
+                (row.child("position"), 0), (row.child("pace").child("tempo"), 2)
+            ]
+            for (id, what) in over {
+                let .Some(r) = w.rect_of(id) else { assert false; return }
+                help_input(mut w, mut window, .Move { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 })
+                assert pointer_over(w) == what
+            }
+            // Between two groups of buttons, and beside the window's own.
+            let .Some(mixer) = w.rect_of(row.child("pages").child("mixer")) else { assert false; return }
+            let .Some(mode) = w.rect_of(row.child("mode")) else { assert false; return }
+            help_input(mut w, mut window, .Move { x: (mixer.x + mixer.w + mode.x) * 0.5, y: mixer.y + mixer.h * 0.5 })
+            assert pointer_over(w) == 0
+            help_input(mut w, mut window, .Move { x: 77.0, y: mixer.y + mixer.h * 0.5 })
+            assert pointer_over(w) == 0
+        }
+    }
+}
+
 test "Quick Help keyboard and pointer hits across the workstation" {
     provide { device.Sys, std.sys.MemFs } {
         let window = HelpWindow { state: State.new(engine.Project.demo(), "help.osso") }

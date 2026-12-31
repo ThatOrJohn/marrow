@@ -77,6 +77,7 @@ pub shareable extern service Sys {
     fn opened(mut path: [u8]) -> u64 = "daw_opened"
     fn dropped(mut path: [u8], mut at: [f32]) -> u64 = "daw_dropped"
     fn dragging(mut at: [f32]) -> u64 = "daw_dragging"
+    fn pointer_over(what: u32) = "daw_pointer_over"
 }
 
 test "commands come out in the order they went in" {
