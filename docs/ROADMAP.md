@@ -95,10 +95,6 @@ These are built and pass their tests, but they still need a full check by ear, b
 - Choose a song in **Open a song**, and a WAV file in the import dialog.
 - Start a song from a MIDI file made by another program, from the File menu and from Home.
 
-**Try the window**
-
-- Drag the window by the top row onto a second display and back.
-
 **Watch someone new**
 
 - Someone who has never used a terminal downloads Osso, finishes the tutorial, and opens their song again the next day. See the [playtests](#p0--check-what-players-can-do-unaided).
