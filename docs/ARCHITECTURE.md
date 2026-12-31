@@ -320,6 +320,8 @@ Leaving the song calls `Exporter.finish`, which stops an export and ends the thr
 
 A song is a folder. `song.json` in it is a `Project` with a `version`, and `audio` holds its WAV files. `find_song` turns whatever path was given into the folder and the file to read. `Project.valid` must accept a file before the engine sees it, because the engine indexes without checking again.
 
+`read_sound` in `app/decode.blood` reads a file that the player imports, and says why if it can't. It goes by what is in the file, not its name. An M4A file is decoded by macOS, in `device/decode_mac.c`, and becomes a WAV file at its own rate before it goes into the song. So opening and exporting a song only ever read WAV, and the song format doesn't know about M4A. This happens on the window's thread while the engine plays on. To take another encoding, add it to `known` there, with a test that nothing is missing at either end.
+
 When the format changes, raise the version, keep a copy of the old struct in `engine/old_songs.blood`, convert it there, and add a test. Songs store device kinds as numbers, so only add devices at the end of the tables.
 
 `Project.master_au` is the master's Audio Unit as text: a property list with the effect's identity, name, bypass and its own state (`ClassInfo`), in base64. Only `device/au_mac.m` reads it.

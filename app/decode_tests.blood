@@ -1,0 +1,116 @@
+/// Files made with macOS's `afconvert`, from tones, and what reading them gives.
+namespace app
+
+/// A fifth of a second of AAC in mono at 44.1 kHz: a 441 Hz tone at half of full scale, for the first and last 50 ms.
+const MEMO: str = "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"
+
+/// The same in stereo at 48 kHz and 480 Hz, with the right side half as loud.
+const WIDE: str = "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"
+
+/// `WIDE` again, but as FLAC in an M4A file, which isn't one of the encodings that Osso takes.
+const FLAC: str = "AAAAHGZ0eXBNNEEgAAAAAE00QSBtcDQyaXNvbQAAAzZtb292AAAAbG12aGQAAAAA51tXF+dbVxcAALuAAAAlgAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAByHRyYWsAAABcdGtoZAAAAAfnW1cX51tXFwAAAAEAAAAAAAAlgAAAAAAAAAAAAAAAAAEAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAWRtZGlhAAAAIG1kaGQAAAAA51tXF+dbVxcAALuAAAAlgAAAAAAAAAAiaGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAAAAAAABGm1pbmYAAAAQc21oZAAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAA3nN0YmwAAABmc3RzZAAAAAAAAAABAAAAVmZMYUMAAAAAAAAAAQAAAAAAAAAAAAIAAAAAAAC7gAAAAAAAMmRmTGEAAAAAgAAAIhIAEgAAAVIACOsLuALwAAAlgH6bmUORsZo+JnQm+QMDBq4AAAAgc3R0cwAAAAAAAAACAAAAAgAAEgAAAAABAAABgAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAwAAAAEAAAAgc3RzegAAAAAAAAAAAAAAAwAACGQAAAjrAAABUgAAABRzdGNvAAAAAAAAAAEAAANaAAAA+nVkdGEAAADybWV0YQAAAAAAAAAiaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAAxGlsc3QAAAC8LS0tLQAAABxtZWFuAAAAAGNvbS5hcHBsZS5pVHVuZXMAAAAUbmFtZQAAAABpVHVuU01QQgAAAIRkYXRhAAAAAQAAAAAgMDAwMDAwMDAgMDAwMDAwMDAgMDAwMDEwODAgMDAwMDAwMDAwMDAwMjU4MCAwMDAwMDAwMCAwMDAwMDAwMCAwMDAwMDAwMCAwMDAwMDAwMCAwMDAwMDAwMCAwMDAwMDAwMCAwMDAwMDAwMCAwMDAwMDAwMAAAEqltZGF0//haqACZRAAAAwMGA7Uwh+rwqKBCQkkgSSQkMhkzJksk6S2+3qfZbzyZmQyTCZISEkkJCSSBJJCQyGTMmSyTpKFvt6n2W88mZkMkwmSEhJJCQkkgSSQkMhkzJksk6S2+3qfZbzyZmQwJMJkhISSQkJJIEkkJDIZMyZLJOktvt6n2W88mZkMkwmSEhJJCQkkgSSQkMhkzJkCyTpLb7ep9lvPJmZDJMJkhISSQkJJIEkkJDIZMyZLJOktvt6n2W8wyZmQyTCZISEkkJCSSBJJCQyGTMmSyTpLb7ep9lvPJmZDJMJkhISSQkJJIEkkJDAhkzJksk6S2+3qfZbzyZmQyTCZISEkkJCSSBJJCQyGTMmSyTpLb7ep4WW88mZkMkwmSEhJJCQkkgSSQkMhkzJksk6S2+3qfZbzyZmQyTCZISEkkJCQJIEkkJDIZMyZLJOktvt6n2W88mZkMkwmSEhJJCQkkgSSQkMhkzJksk6S2+Dep9lvPJmZDJMJkhISSQkJJIEkkJDIZMyZLJOktvt6n2W88mZkMkwmQISEkkJCSSBJJCQyGTMmSyTpLb7ep9lvPJmZDJMJkhISSQkJJIEkkJDIZMyZLJOCS2+3qfZbzyZmQyTCZISEkkJCSSBJJCQyGTMmSyTpLb7ep9lvPJmQkMkwmSEhJJCQkkgSSQkMhkzJksk6S2+3qfZbzyZmQyTCZISEkkJCSSBJJCQyGTMCZLJOktvt6n2W88mZkMkwmSEhJJCQkkgSSQkMhkzJksk6S2+3qfZbDPJmZDJMJkhISSQkJJIEkkJDIZMyZLJOktvt6n2W88mZkMkwmSEhJJCQkkgSSQCQyGTMmSyTpLb7ep9lvPJmZDJMJkhISSQkJJIEkkJDIZMyZLJOktvt6gfZbzyZmQyTCZISEkkJCSSBJJCQyGTMmSyTpLb7ep9lvPJmZDJMJkhISSUpKkpSlaUpSpKkJUhKUJQlKEpRhKUoQjKUYRhGEIQjCMIQjGUIQhGEowjCEJQhCUoShKEqQlKUKShKVJUkAAAAAAAAAAAAAAABMAAAAAAAIwhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhCEIQhAP///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////9EAAAAgICAdqQSPQwWFAyGknw5MmcyZOHySwmQs0h5JKTnMmc5KSTwlmhMhpJ8OTJnMmTh8kCwmQs0h5JKTnMmc5KSTwlmhMhpJ8OTJnMmTh8ksJkLNIeSSk5zJnOSgSTwlmhMhpJ8OTJnMmTh8ksJkLNIeSSk5zJnOSkk8JZoTIaSfDkyZzJCTh8ksJkLNIeSSk5zJnOSkk8JZoTIaSfDkyZzJk4fJLCZCzSHkkpOcwJnOSkk8JZoTIaSfDkyZzJk4fJLCZCzSHkkpOcyZzkpJPCWaEyGknw5AyZzJk4fJLCZCzSHkkpOcyZzkpJPCWaEyGknw5MmcyZOHySwmQs0h5IEpOcyZzkpJPCWaEyGknw5MmcyZOHySwmQs0h5JKTnMmc5KSTwlmhMhgknw5MmcyZOHySwmQs0h5JKTnMmc5KSTwlmhMhpJ8OTJnMmTh8ksJkIM0h5JKTnMmc5KSTwlmhMhpJ8OTJnMmTh8ksJkLNIeSSk5zJnOSkk8IFmhMhpJ8OTJnMmTh8ksJkLNIeSSk5zJnOSkk8JZoTIaSfDkyZzJk4cMksJkLNIeSSk5zJnOSkk8JZoTIaSfDkyZzJk4fJLCZCzSHkkpOcyZzCSkk8JZoTIaSfDkyZzJk4fJLCZCzSHkkpOcyZzkpJPCWaEyGknw5MmcDJk4fJLCZCzSHkkpOcyZzkpJPCWaEyGknw5MmcyZOHySwmQs0h5JKTkMyZzkpJPCWaEyGknw5MmcyZOHySwmQs0h5JKTnMmc5KSTwlmhMhpJ8A5MmcyZOHySwmQs0h5JKTnMmc5KSTwlmhMhpJ8OTJnMmTh8ksJkLNIYZJKTnMmc5KSTwlmhMhpJ8OTJnMmTh8ksJkLNIeSSk5zJnOSkk8JZoScVkTVVERGRFVFVFRFRVRVRGRERVVMZUVkxUTWREVVVNVEVEVFVFRFRFVNVVREZUxUAAAAAAAAAAAAAAAAAAAAAGgAAAAAAAAAAAAAAAAAAAAuIiIiIiIiIiIiIiIiIiIiIiIiIiIiIgP///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8Ewb//hamAFnRAAAAAAAABah+X/5/hQ///////////////////////4f///////////////////////h///////////////////////+H///////////////////////4f///////////////////////h///////////////////////+H///////////////////////4f///////////////////////h///////////////////////+H///////////////////////4f///////////////////////h///////////////////////+H///////////////////////4f///////////////////////h///////////////////////+H///////////////////////4f///////////////////////h///////////////////////+kAAAAAAAAAAAoAAAAAAAAAAAAAAABykZUlGVJQhCMoRlCEYRlGMIRhGEITlGMYwlCcZQjCkYyhGFIRhKUqQlSEpUlSFKSlSVJSlaFKUpKErUhKko0pGVJRlSUIQjKEZQhGEZRjCEYRhCE5RjGMJDPVxeriuSRSKSJFESRIkkKIiJSEUiWRaJaJVatV2vrupr/lPVxeriuSRSKSJFESRIkkKAIQhMgQyEoQpCUhPTTtK7eJVZimwqbDZJDIZISGEJISEkgYQhCZAhkJQhSEpCemnaV2DxKrMU2FTYbJIZDJCQwhJCQkkDCEITIEMhKEKQlIT007Su3iVWYpsKmw2SQyGSEhiRJEiSQoiIlIRSJZFololVq1Xa+u6mv+U9XF6uK5JFIpIkURJEiSQoiIlIRSJZFololVq0G0rt4lVmKbCpsNkkMhkhIYQkhISSBhCEJkCGQlCFISkJ6adpXbxKrMU2FTYbJFFIpIkURJEiSQoiIlIRSJZFololVq1Xa+u6mv+U9XF6uK5JFIpIkURJEiSQoiIlIRSJZFokCQnpp2ldvEqsxTYVNhskhkMkJDCEkJCSQMIQhMgQyEoQpCUhPTTtK7eJVZimwj6uK5JFIpIkURJEiSQoiIlIRSJZFololVq1Xa+u6mv+U9XF6uK5JFIpIkURJEiSQoiIlIQBkJQhSEpCemnaV28SqzFNhU2GySGQyQkMISQkJJAwhCEyBDIShCkJSE9NO0rt4lQWYpsKmw2SQyGSEhhCSEhJIGEIQmQIZCUIUhKQnpp2ldvEqsxTYVNhskhkMkJDCEkJCRSFEREpCKRLItEtEqtWq7X13U1/ynq4vVxXJIpFJEiiJIkSSFEREpCKRLItEtEqtWq7Xht4lVmKbCpsNkkMhkhIYQkhISSBhCEJkCGQlCFISkJ6adpXbxKrMU2FTYbJIZDJEkURJEiSQoiIlIRSJZFololVq1Xa+u6mv+U9XF6uK5JFIpIkURJEiSQoiIlIRSJZFololViwAAAAAAAAof//////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////D///////////////////////8P///////////////////////w////////////////////////SAAAAAAAAAAAUAAAAAAAAAAC843jONZwrGcKwjOEJynKEI0jSEKShaFJWhS0qSxKlKUliVJWpC0qQtCVIQpGkYQlOU4QnGFYTjWE6xnG8ZznON4zjWcKxnCsIzhCcpyhCNI0hCkoWhSVoUESJBIiIkEiQihIoUiosuk06fHPOZ7x7bePebj3HbppqssqJQokKISJBIiIkEiQihIoUiosuk06fGM85nvHtt495uPcdummqyyolCiQohIkEiIiQSJCKEihSKiy6TTp8c85nvHtt495uPcdummqyyGiUKJCiEiQSIiJBIkIoSKFIqLLpNOnxzzme8e23j3m49x26aarLKiUKJCiEiQSIiJBIkIoSKFIqLLGk06fHPOZ7x7bePebj3HbppqssqJQokKISJBIiIkEiQihIoUiosuk06fHPOZ7x7bePebj3HbGmmqyyolCiQohIkEiIiQSJCKEihSKiy6TTp8c85nvHtt495uPcdummqyyolCiQohIkEiIiQSJCKEhKFIqLLpNOnxzzme8e23j3m49x26aarLKiUKJCiEiQSIiJBIkIoSKFIqLLpNOnxzzme8e23j2Obj3HbppqssqJQokKISJBIiIkEiQihIoUiosuk06fHPOZ7x7bePebj3HbppqssqJQokKISJBIiEiQSJCKEihSKiy6TTp8c85nvHtt495uPcdummqyyolCiQohIkEiIiQSJCKEihSKiy6TTp8c85ni8e23j3m49x26aarLKiUKJCiEiQSIiJBIkIoSKFIqLLpNOnxzzme8e23j3m49x26aarLKiUKIUKISJBIiIkEiQihIoUiosuk06fHPOZ7x7bePebj3HbppqssqJQokKISJBIiIkEiQihIoUiosuk06F8c85nvHtt495uPcdummqyyolCiQohIkEiIiQSJCKEihSKiy6TTp8c85nvHtt495uPcdummqHLKiUKJCiEiQSIiJBIkIoSKFIqLLpNOnxzzme8e23j3m49x26aarLKiUKJCiEiQSIiJBIkIoSKFIqEsuk06fHPOZ7x7bePebj3HbppqssqJQokKISJBIiIkEiQihIoUiosuk06fHPOZ7x7bePebj3ABwR//h6mAIBfygWDYKHAoOegAmjIyayYmLEwpEiIkgkSCSCRIJIiJEoJixMTLTIyNGQ7e2/HvH494/be+GRoyMmsmJixMKRIiJIJEgkgkSCSIiRKCYsTEy0yMjRkO3tvx7x+PeP23vhkaMjJrJiYsTCkSIiSCRIJIJEgkiIkSgmLExMtMjI0ZDt7b8e8fj3j9t74ZGjIyayYmLEwpEiIkgkSCSCRIJIiJEoJixMTLTIyNGQ7e2/HvFhsEHAoc9ABdNNVllRKFEhRCRIJEREgkSEUJFCkVFl0mnT455zPePbbx7zce47dNNVllRKFEhRCRIJEREgkSEUJFCkVFl0mnT455zPePbbx7zce47dNNVllRKFEhRCRIJEREgkSEUJFCkVFl0mnT455zPePbbx7zce47dNNVllRKFEhRCRIJEREgkSEUJFCkVFl0mnT455zPePWuI="
+
+priv fn file_of(text: str) -> Vec<u8> fails { std.Malformed } {
+    std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard)?
+}
+
+/// The loudest the left or right side gets between two frames.
+priv fn top(lr: [f32], side: u64, from: u64, to: u64) -> f32 {
+    let most: f32 = 0.0
+    for i in from..to { most = std.num.max(most, lr[i * 2 + side].abs()) }
+    most
+}
+
+/// How many times the left side goes from below zero to above it.
+priv fn rises(lr: [f32], from: u64, to: u64) -> u64 {
+    let n: u64 = 0
+    for i in from + 1..to { if lr[i * 2 - 2] < 0.0 && lr[i * 2] >= 0.0 { n += 1 } }
+    n
+}
+
+test "an M4A file comes in whole, in tune and in time" {
+    provide { device.Sys } {
+        for (text, right) in [(MEMO, 0.5f32), (WIDE, 0.25f32)] {
+            let .Sound { bytes, samples } = read_sound(file_of(text)?) else { assert false; return }
+            // Exactly as long as what went in, without the padding that AAC adds at both ends.
+            assert samples.len() == 9600 * 2
+            // Sound from the first moment to the last, with the gap where it was.
+            assert top(samples, 0, 0, 100) > 0.4 && top(samples, 0, 9500, 9600) > 0.4
+            assert top(samples, 0, 3400, 6200) < 0.05
+            let loud = top(samples, 0, 500, 1900)
+            assert loud > 0.45 && loud < 0.55
+            assert (top(samples, 1, 500, 1900) - right).abs() < 0.05
+            // Both tones go up every hundred frames of their own file: 20 times in 2,000 at 48 kHz.
+            let ups = rises(samples, 200, 2200)
+            let want: u64 = if right == 0.5 { 18 } else { 20 }
+            assert ups >= want - 1 && ups <= want + 1
+            // What is kept is a WAV file with the same sound.
+            assert decode_sound(bytes) == .Some(samples.clone())
+        }
+    }
+}
+
+test "a file that can't be used says why" {
+    provide { device.Sys } {
+        let memo = file_of(MEMO)?
+        assert read_sound(file_of(FLAC)?) is .Encoding
+        // Cut off in the middle of its sound, and before it.
+        assert read_sound(memo.slice(0, memo.len() - 200)) is .Damaged
+        assert read_sound(memo.slice(0, 300)) is .Damaged
+        assert read_sound([]) is .Unknown
+        assert read_sound(std.bytes.of_str("just some words")) is .Unknown
+        // The file after a bad one is fine.
+        assert read_sound(move memo) is .Sound { .. }
+
+        // Ten minutes and a second of WAV at a low rate, then ten minutes.
+        let wav = audio.encode_wav_mono_i16(Vec.filled(601 * 1000, 0.1f32), 1000)?
+        assert read_sound(wav.clone()) is .Long
+        assert read_sound(audio.encode_wav_mono_i16(Vec.filled(600 * 1000, 0.1f32), 1000)?) is .Sound { .. }
+        assert read_sound(wav.slice(0, 5000)) is .Damaged
+        // The code for ADPCM, which squeezes a WAV file.
+        let squeezed = audio.encode_wav_mono_i16(Vec.filled(1000, 0.1f32), 48000)?
+        squeezed[20] = 2
+        assert read_sound(move squeezed) is .Encoding
+        assert read_sound(audio.encode_wav_mono_i16([], 48000)?) is .Damaged
+    }
+}
+
+test "how long an M4A file may be is checked before decoding it" {
+    provide { device.Sys } {
+        let info: [u32; 2] = [0, 0]
+        assert device.Sys.decode_open(file_of(MEMO)?, 0, mut info) == 3
+        assert device.Sys.decode_open(file_of(MEMO)?, 1, mut info) == 0
+        assert info[0] == 44100 && info[1] == 1
+        device.Sys.decode_close()
+        let out: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+        assert device.Sys.decode_read(mut out) == -1
+    }
+}
+
+test "a voice memo becomes a clip and a sampler's sound, and outlives the file it came from" {
+    provide { device.Sys, std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/tmp/x")?
+        std.sys.Fs.write("/tmp/x/New Recording.M4A", file_of(MEMO)?)?
+        std.sys.Fs.write("/tmp/x/Bad.m4a", file_of(FLAC)?)?
+        let p = engine.Project.empty()
+        for c in p.add_track(0, engine.AUDIO) { p.apply(c) }
+        for c in p.add_track(1, engine.SAMPLER) { p.apply(c) }
+        let s = State.new(p.clone(), "song.osso")
+        for t in 0..2u64 {
+            s.track = t
+            import(mut s, "/tmp/x/Bad.m4a")
+            assert s.notice == Reading.Encoding.trouble("Bad.m4a") && s.song == p && !s.can_undo()
+        }
+        s.track = 0
+        import(mut s, "/tmp/x/New Recording.M4A")
+        s.track = 1
+        import(mut s, "/tmp/x/New Recording.M4A")
+        assert s.song.sounds == ["New Recording.wav", "New Recording 2.wav"]
+        assert s.song.regions[0] == engine.Region { track: 0, len: 9600 } && s.song.samples[1] == 2
+        std.sys.Fs.remove("/tmp/x/New Recording.M4A")?
+        act(mut s, [.Save])
+        let .Some(again) = load("song.osso/song.json") else { assert false; return }
+        for x in load_sounds("song.osso", again) { assert x.len() == 9600 * 2 && top(x, 0, 0, 100) > 0.4 }
+        assert again.sounds.len() == 2
+    }
+}

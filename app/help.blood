@@ -178,7 +178,7 @@ fn editor_help(s: State, root: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     let mixer = root.child("mixer")
     let desk = s.page == .Mixer
     if within(s, h, tracks, mut v) || within(s, h, mixer, mut v) {
-        if h == tracks.child("head").child("add") { return "${ADD_TRACK}  ·  Cmd-T opens the instrument picker. Choose Audio to record or import a WAV." }
+        if h == tracks.child("head").child("add") { return "${ADD_TRACK}  ·  Cmd-T opens the instrument picker. Choose Audio to record or import a sound file." }
         if h == tracks.child("head").child("delete") { return DELETE_HELP }
         if h == s.help_target.focus && h == tracks { return "Tracks  ·  Scroll here to see the rest of a long list. Cmd-Up and Cmd-Down move between tracks." }
         if h == s.help_target.focus && h == mixer { return "${MIXER}  ·  Scroll here to see the rest of the tracks. Tab moves on to the controls of each channel." }
@@ -293,7 +293,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     for n in 0..engine.PATTERNS { if h == patterns.child("p$n") { own = true } }
     if within(s, h, patterns, mut v) { return area(s, h, own, "Pattern  ·  Press 1–8 to choose which part to edit. Switch to Pattern playback to loop it.") }
     for kind in 1..engine.kinds_for(1) { if h == ed.child("start").child("kinds").child("first$kind") { own = true } }
-    if within(s, h, ed.child("start"), mut v) { return area(s, h, own, "First track  ·  Start a track with this sound. Choose Audio for recordings or Sampler to play a WAV at different pitches.") }
+    if within(s, h, ed.child("start"), mut v) { return area(s, h, own, "First track  ·  Start a track with this sound. Choose Audio for recordings or Sampler to play a sound file at different pitches.") }
     if within(s, h, ed.child("ruler"), mut v) { return area(s, h, h == ed.child("ruler") || h == ed.child("ruler").child("cue"), "Ruler  ·  Click a bar to start there. Drag across bars to choose a section, or use the Arrange menu to choose one by keyboard.") }
     if h == clips_grid() { return "Timeline  ·  Arrows choose a bar. Enter places the selected pattern, or clears it. Delete clears the bar. 1–8 change the pattern." }
     let section = ed.child("section")
@@ -313,7 +313,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("fewer") { return "Fewer slices  ·  Cut only at the plainer hits. Good when one drum has been cut in two." }
     if h == tools.child("more") { return "More slices  ·  Cut at quieter hits too. Good when a slice holds two drums." }
     if h == tools.child("fit") { return "Loop fills  ·  Change how many bars the loop takes. Press it if the loop sounds twice as fast or slow as it should." }
-    if h == inputs.child("import") { return "${IMPORT_WAV}  ·  Press I to bring a recording into the selected track." }
+    if h == inputs.child("import") { return "${IMPORT_AUDIO}  ·  Press I to bring a WAV or M4A file, such as a voice memo, into the selected track." }
     if h == inputs.child("input") { return "Input  ·  Choose which channels to record. The microphone is named on the right. Change it in System Settings, Sound." }
     if h == tools.child("gain") { return "Clip gain  ·  Drag up or down, or use arrows, to balance this clip against the others. Option-arrow for fine control." }
     if h == tools.child("follow") { return "${FOLLOW_TEMPO}  ·  Have this clip speed up and slow down with the song, at its own pitch. Turn it off to keep its original speed." }
@@ -379,7 +379,7 @@ priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         if h == head.child("back") { return "Move earlier  ·  Move this effect one place earlier. Try comparing echo before and after distortion." }
         if h == head.child("inside") { return "Mod  ·  Show modulators for this device. Assign one to a knob on the same card." }
         if h == head.child("remove") { return DELETE_HELP }
-        if h == head.child("sound") { return "${IMPORT_WAV}  ·  Import a WAV into the sampler. Use Start and End to choose the part each note plays." }
+        if h == head.child("sound") { return "${IMPORT_AUDIO}  ·  Import a WAV or M4A file into the sampler. Use Start and End to choose the part each note plays." }
         if h == head.child("slice") { return if s.sliced() { "${SLICE_LOOP}  ·  Put the sound back together. Cmd-Z brings the slices back." } else { "${SLICE_LOOP}  ·  Cut a drum loop at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order." } }
         for k in 0..engine.KNOBS {
             let p = engine.param(s.track, slot, k)

@@ -255,7 +255,7 @@ pub enum Msg {
     ScaleOwnTempo { double: bool }
     /// A click on one of the clip's numbers gives it the arrow keys.
     FocusClipDial(ui.Id)
-    /// Ask for a WAV file for the selected track.
+    /// Ask for a sound file for the selected track.
     Import
     /// Cut the selected sampler's sound at its hits, or put it back together.
     Slice
@@ -953,7 +953,7 @@ fn start_track(mut s: State, t: u64, kind: u64) needs { device.Sys } {
 
 fn blank_track(mut s: State, t: u64, kind: u64) needs { device.Sys } {
     start_track(mut s, t, kind)
-    if kind == engine.SAMPLER { s.notice = "Press I to choose a WAV file for the sampler to play" }
+    if kind == engine.SAMPLER { s.notice = "Press I to choose a sound file for the sampler to play" }
 }
 
 /// Goes back to the song's modulators.

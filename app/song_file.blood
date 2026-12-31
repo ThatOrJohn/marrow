@@ -129,14 +129,14 @@ pub fn find_song(path: str) -> Place needs { std.sys.Fs } {
 }
 
 /// The four bytes from `at` as a number, lowest first.
-priv fn number_at(bytes: [u8], at: u64) -> u64 {
+fn number_at(bytes: [u8], at: u64) -> u64 {
     bytes[at].to_u64() | bytes[at + 1].to_u64() << 8 | bytes[at + 2].to_u64() << 16 | bytes[at + 3].to_u64() << 24
 }
 
 /// A WAV file with only its format and its sound, or `.None` if one of them isn't all there. Parts with an odd
 /// length should have a byte after them to make it even. Some programs leave that out, mostly after 24-bit
 /// mono, and then `audio` can't find its way through the file.
-priv fn mend_wav(bytes: Vec<u8>) -> Option<Vec<u8>> {
+fn mend_wav(bytes: Vec<u8>) -> Option<Vec<u8>> {
     if bytes.len() < 12 || bytes[0..4] != b"RIFF" || bytes[8..12] != b"WAVE" { return .None }
     let out = bytes.slice(0, 12)
     let at: u64 = 12

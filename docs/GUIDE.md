@@ -233,9 +233,11 @@ Press a track's name to go back to its knobs. Audio clips speed up and slow down
 
 ## Audio tracks
 
-On an audio track you can import WAV files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. A clip can also follow the song's tempo at its own pitch. None of that changes the recording itself.
+On an audio track you can import WAV and M4A files, or record from a microphone or interface over the song, with a bar of count-in. Clips move, trim, split, copy and fade, and each has its own gain. A clip can also follow the song's tempo at its own pitch. None of that changes the recording itself.
 
 On an audio track, the Notes page becomes the Audio page. Recording and importing both start at the green mark on the ruler.
+
+**To use a voice memo from your iPhone**, send it to your Mac, with AirDrop for example. Then press **I** on an audio or Sampler track and choose it. Osso keeps a WAV copy in the song, so you can move or delete the original. A sound can be up to ten minutes long. If a file can't be used, Osso says why and leaves the song alone. M4A files can hold AAC, which is what Voice Memos normally makes, or Apple Lossless.
 
 | Do this | To |
 |---|---|
@@ -334,7 +336,7 @@ Turning **Follow tempo** off and on again keeps the tempo you set.
 
 ## The Sampler
 
-The Sampler plays any WAV file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
+The Sampler plays any WAV or M4A file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
 
 ### Slicing a drum loop
 

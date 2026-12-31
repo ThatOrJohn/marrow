@@ -213,13 +213,13 @@ uint64_t daw_opened(uint8_t *path, size_t cap) {
   return give(p, path, cap);
 }
 
-// Main thread. Asks for a WAV file and waits. Writes its path to `path` and returns the length, or 0
+// Main thread. Asks for a WAV or M4A file and waits. Writes its path to `path` and returns the length, or 0
 // if there is none.
-uint64_t daw_pick_wav(uint8_t *path, size_t cap) {
+uint64_t daw_pick_sound(uint8_t *path, size_t cap) {
   @autoreleasepool {
     NSOpenPanel *p = [NSOpenPanel openPanel];
-    p.allowedContentTypes = @[ UTTypeWAV ];
-    p.message = @"Choose a WAV file";
+    p.allowedContentTypes = @[ UTTypeWAV, UTTypeMPEG4Audio ];
+    p.message = @"Choose a WAV or M4A file, such as a voice memo";
     p.prompt = @"Import";
     return [p runModal] == NSModalResponseOK ? give(p.URL.path, path, cap) : 0;
   }

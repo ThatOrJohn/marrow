@@ -1016,7 +1016,7 @@ priv fn device_card(mut v: ui.View<Msg>, s: State, slot: u64, w: ui.Sizing) {
                 if slot == 1 && !s.samples() { ribbon(mut v, rgb); v.space() }
                 if slot == 1 && s.samples() {
                     let n = s.song.samples[s.track]
-                    let name = if n == 0 { IMPORT_WAV } else { s.song.sounds[n - 1].clone() }
+                    let name = if n == 0 { IMPORT_AUDIO } else { s.song.sounds[n - 1].clone() }
                     if name.len() > 20 { name = "${name[0..name.floor_char_boundary(18)]}..." }
                     dot(mut v, s, "sound", name, 130.0, .None, .Import)
                     if n > 0 { dot(mut v, s, "slice", SLICE_LOOP, 44.0, if s.sliced() { .Some(rgb) } else { .None }, .Slice) }

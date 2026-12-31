@@ -57,10 +57,10 @@ pub const FEATURES: [Feature; 66] = [
     Feature { name: "Name and find markers", place: "the Arrange menu", lesson: .Gap }
     Feature { name: "Record audio", topics: "${AUDIO_PAGE}, Input, ${HEAR_INPUT}, ${RECORD}", lesson: .Taught { course: .Recording, step: .CutTake } }
     Feature { name: "Combine takes", topics: "${TAKES}, Take", lesson: .Taught { course: .Takes, step: .PickThird } }
-    Feature { name: "Import a WAV", topics: IMPORT_WAV, lesson: .Gap }
+    Feature { name: "Import a sound file", topics: IMPORT_AUDIO, lesson: .Gap }
     Feature { name: "Have a clip follow the tempo", topics: "${FOLLOW_TEMPO}, ${OWN_TEMPO}, ${HALF}, ${DOUBLE}", lesson: .Taught { course: .Tempo, step: .TurnFollow } }
     Feature { name: "Edit audio clips", topics: "Clip gain, Fade in, Fade out", lesson: .Gap }
-    Feature { name: "Play a WAV in the Sampler", topics: "Start, End", lesson: .Gap }
+    Feature { name: "Play a sound file in the Sampler", topics: "Start, End", lesson: .Gap }
     Feature { name: "Slice a drum loop", topics: "${SLICE_LOOP}, ${SLICES}, Fewer slices, More slices, Loop fills", lesson: .Taught { course: .Slicing, step: .CutLoop } }
     Feature { name: "Draw automation", topics: "${AUTOMATE}, Automation", lesson: .Taught { course: .Automation, step: .FadeStart } }
     Feature { name: "Draw lines, and select and copy points", place: "the line below the rack, on ${AUTOMATE}", lesson: .Taught { course: .Curves, step: .CopyRise } }

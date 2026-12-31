@@ -20,7 +20,7 @@ Have them finish one lesson. Ask what they expect Review to do, then let them tr
 
 ## From a phone recording
 
-This needs a version of Osso that imports M4A files. Ask the player to bring a voice memo, or to hum one on their phone. Say “Turn this recording into music.” Give no other instructions.
+This needs a version of Osso newer than 0.23.0, which can't import M4A files. Ask the player to bring a voice memo, or to hum one on their phone. Say “Turn this recording into music.” Give no other instructions.
 
 ## A song for a friend
 
