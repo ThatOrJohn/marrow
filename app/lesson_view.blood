@@ -59,6 +59,16 @@ fn aim_bars(mut c: ui.canvas.Ctx, s: State) {
         let .Some(down) = s.row_of_track(t) else { continue }
         outline(mut c, s.bar_w() * a.to_f32(), s.row_height() * down.to_f32(), s.bar_w() * (b - a).to_f32(), s.row_height())
     }
+    // An ending can be any of the rows, so all of them are outlined.
+    let whole = if task == .OwnEnding { OWN_TRACKS.to_vec().map { kind => (kind, ENDING, ARRANGED_BARS) } } else { fills_of(task) }
+    if !whole.is_empty() && !s.step_done() && s.detour() is .None {
+        for (kind, a, b) in whole {
+            let .Some(t) = s.track_of(kind) else { continue }
+            let .Some(down) = s.row_of_track(t) else { continue }
+            if task == .OwnLay && s.busy_bars(kind, a, b) == b - a { continue }
+            outline(mut c, s.bar_w() * a.to_f32(), s.row_height() * down.to_f32(), s.bar_w() * (b - a).to_f32(), s.row_height())
+        }
+    }
     let (from, to) = bars_of(task)
     let .Some(t) = s.track_of(instrument_of(task)) else { return }
     if to == from || s.step_done() { return }
@@ -236,6 +246,8 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
         .SoundIntro | .Darken => picture_filter(mut c, now)
         .Swell | .Ring | .SoundFinish => picture_envelope(mut c, now)
         .OpenNotes | .Kick | .Loop | .ClapAndHat | .AddDrums => picture_beat(mut c, now)
+        .OwnBeat | .OwnKit => picture_beat(mut c, now)
+        .OwnBass | .OwnTune | .OwnVoice => picture_drag(mut c, now)
         .AddBass | .BassLine | .AddBells | .Melody => picture_drag(mut c, now)
         .AutoIntro | .OpenLane | .FadeStart | .FadeEnd | .AutoFinish => picture_fade(mut c, now)
         .CurveIntro | .OpenCurve | .DrawRise | .PickRise | .CopyRise | .CurveFinish => picture_builds(mut c, now)
@@ -291,7 +303,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         if !s.capturing {
             v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
                 let last = l.step + 1 == l.course.count()
-                let read = task == .TakeIntro || task == .TempoIntro || task == .CurveIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+                let read = task == .OwnIntro || task == .TakeIntro || task == .TempoIntro || task == .CurveIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
                 chip(mut v, s, "next", if last { FINISH } else if read { NEXT } else { "Skip this step" }, 132.0, .None, .NextStep)
                 v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                     if l.step > 0 { chip(mut v, s, "back", BACK, 50.0, .None, .LastStep) }

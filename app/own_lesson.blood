@@ -1,0 +1,127 @@
+/// How the steps of the route to a song of the player's own are judged. The words are in `app/lesson.blood`. It starts
+/// from an empty song and keeps it to the end, so it shares many steps with the tutorial and the lesson on arranging.
+/// Where the choice is the player's, any answer that can be heard counts.
+namespace app
+
+/// How many hits the player adds to the kick.
+const OWN_HITS: u64 = 6
+/// The bars that the ending has to itself, counted from 0.
+const ENDING: u64 = 14
+/// The tracks of the song, by instrument.
+const OWN_TRACKS: [u64; 3] = [engine.DRUMS, BASS, BELLS]
+
+/// Whether a step has more than one good answer. It waits for Next, so that the player can go on trying.
+fn takes_a_choice(task: Task) -> bool { task == .OwnBeat || task == .OwnKit || task == .OwnVoice || task == .OwnEnding }
+
+/// The bars that a step asks to be laid on several tracks: an instrument, the first bar and the one after the last.
+fn fills_of(task: Task) -> Vec<(u64, u64, u64)> {
+    if task == .OwnLay { [(engine.DRUMS, 0, ARRANGED_BARS), (BASS, 0, ARRANGED_BARS), (BELLS, 4, ARRANGED_BARS)] } else { [] }
+}
+
+/// The hits in the beat that aren't the kick.
+fn State.own_hits(s: State) -> u64 {
+    let .Some(t) = s.track_of(engine.DRUMS) else { return 0 }
+    let n: u64 = 0
+    for x in s.song.notes[engine.clip_slot(t, 0)] { if engine.DRUM_KEYS[x.pitch % 12] != 0 { n += 1 } }
+    n
+}
+
+/// How many of the song's tracks play in both bars of the ending, and how many in neither.
+priv fn State.ending(s: State) -> (u64, u64) {
+    let (stay, go): (u64, u64) = (0, 0)
+    for kind in OWN_TRACKS {
+        let n = s.busy_bars(kind, ENDING, ARRANGED_BARS)
+        if n == ARRANGED_BARS - ENDING { stay += 1 } else if n == 0 && s.track_of(kind) is .Some(_) { go += 1 }
+    }
+    (stay, go)
+}
+
+/// Whether the song was laid out and then had its break taken from it. Going back to the layout must not ask for those
+/// bars again: dragging over the rest of the row would clear it.
+priv fn State.carved(s: State) -> bool {
+    let drums = s.busy_bars(engine.DRUMS, 0, BREAK_BAR) == BREAK_BAR && s.busy_bars(engine.DRUMS, 12, ENDING) == ENDING - 12
+    let rest = s.busy_bars(BASS, 0, ENDING) == ENDING && s.busy_bars(BELLS, 4, ENDING) == ENDING - 4
+    drums && rest && s.thinned(.Breakdown)
+}
+
+fn State.own_done(s: State, task: Task) -> bool {
+    match task {
+        .OwnBeat => s.own_hits() >= OWN_HITS
+        .OwnKit | .OwnVoice => {
+            let kind = instrument_of(task)
+            let .Some(t) = s.track_of(kind) else { return false }
+            s.song.preset_of(t, 1) != .Some(engine.plain_sound(kind))
+        }
+        .OwnLay => {
+            let (got, all) = s.lesson_count()
+            got == all || s.carved()
+        }
+        .OwnEnding => {
+            let (stay, go) = s.ending()
+            s.gesture == .None && s.song.length() == ARRANGED_BARS && stay > 0 && go > 0
+        }
+        .OwnExport => { let .Some(l) = s.lesson else { return false }; l.exported }
+        _ => false
+    }
+}
+
+/// The way back from an ending that is gone altogether, or a song that never got that far.
+fn State.ending_detour(s: State) -> Option<(Msg, str)> {
+    if s.song.length() >= ARRANGED_BARS || !(s.gesture is .None) { return .None }
+    if s.song.length() >= ENDING { return .Some((.Undo, "Nothing plays right to the end now. Press ${UNDO} to bring one part back.")) }
+    .Some((.LastStep, "The song is shorter than sixteen bars. Press ${BACK} until the lesson asks you to lay it out."))
+}
+
+fn State.own_warning(s: State, task: Task) -> Option<str> {
+    if s.step_done() || (task != .OwnLay && task != .OwnEnding) { return .None }
+    for kind in OWN_TRACKS {
+        let name = engine.INSTRUMENT_NAMES[kind]
+        let .Some(t) = s.track_of(kind) else { return .Some("The $name track isn't there. Press ${UNDO} to bring it back.") }
+        if task == .OwnEnding && s.pattern[t] != 0 { return .Some("Pattern ${s.pattern[t] + 1} is chosen for $name, so a drag writes it instead of clearing. Choose pattern 1.") }
+    }
+    .None
+}
+
+/// What to press next in a step of this lesson.
+fn State.own_aim(s: State, task: Task) -> Option<Msg> {
+    match task {
+        .OwnIntro | .OwnFinish => .Some(.NextStep)
+        .OwnKit | .OwnVoice => {
+            let kind = instrument_of(task)
+            let .Some(t) = s.track_of(kind) else { return .None }
+            let here: Pick = .Slot { strip: t, slot: 1 }
+            if s.picking == .Some(here) { return .Some(.UseStarter((kind - 1) * engine.STARTERS_EACH)) }
+            // The track can be selected already with another choice open.
+            .Some(if s.picking is .Some(_) { .Cancel } else { .Ask(here) })
+        }
+        // Its button is on Home.
+        .OwnExport => .Some(if s.songs { .Export } else { .AskSongs })
+        _ => .None
+    }
+}
+
+/// Whether `msg` chooses one of several sounds that are all as good.
+fn State.any_sound(s: State, msg: Msg) -> bool {
+    let .Some(task) = s.task() else { return false }
+    if task != .OwnKit && task != .OwnVoice { return false }
+    let .UseStarter(i) = msg else { return false }
+    s.lesson_aim() is .Some(.UseStarter(first)) && i >= first && i < first + engine.STARTERS_EACH
+}
+
+/// Does what the player would in the steps that leave it to them. For `follow_step`.
+fn own_example(mut s: State, task: Task) needs { device.Sys, std.sys.Fs } {
+    let cmds = ui.Cmds.new<Msg>()
+    if s.step_done() { return }
+    if task == .OwnBeat {
+        for (step, row) in [(4u64, 1u64), (12, 1), (2, 2), (6, 2), (10, 2), (14, 3)] {
+            update(mut s, .RollDown { tick: step * engine.STEP + 20, row, grab: 10, how: .Plain }, mut cmds)
+            update(mut s, .Release, mut cmds)
+        }
+    }
+    let drags: Vec<(u64, u64, u64)> = if task == .OwnEnding { [(engine.DRUMS, ENDING, ARRANGED_BARS), (BASS, ENDING, ARRANGED_BARS)] } else { fills_of(task) }
+    for (kind, from, to) in drags {
+        let .Some(t) = s.track_of(kind) else { continue }
+        for bar in from..to { update(mut s, if bar == from { .ClipDown { t, bar } } else { .ClipMove { t, bar } }, mut cmds) }
+        update(mut s, .Release, mut cmds)
+    }
+}

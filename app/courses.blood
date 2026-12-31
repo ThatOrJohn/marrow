@@ -2,7 +2,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros, Takes, Tempo, Curves }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros, Takes, Tempo, Curves, Own }
 
 const LIVE_RETURN_STEP: u64 = 5
 const LIVE_REPLAY_STEP: u64 = 9
@@ -40,6 +40,12 @@ const TEMPO_STEPS: [Task; 9] = [
 
 const CURVE_STEPS: [Task; 9] = [
     .CurveIntro, .OpenCurve, .DrawRise, .PickRise, .CopyRise, .PlayPractice, .StopPractice, .SaveIt, .CurveFinish,
+]
+
+/// One song from the first beat to a file. It borrows the steps whose words are as true here as where they come from.
+const OWN_STEPS: [Task; 21] = [
+    .OwnIntro, .AddDrums, .OpenNotes, .Kick, .Loop, .OwnBeat, .OwnKit, .AddBass, .OwnBass, .AddBells, .OwnTune, .OwnVoice,
+    .OpenArrange, .OwnLay, .Breakdown, .OwnEnding, .HearArrangement, .Level, .SaveIt, .OwnExport, .OwnFinish,
 ]
 
 const RECORD_STEPS: [Task; 8] = [
@@ -122,10 +128,15 @@ pub struct Listing {
 ///
 /// A new lesson needs a `Course`, an entry here, and its steps in `Course.count` and `Lesson.current`. Without a song of
 /// its own in `Course.song`, it starts from the practice song.
-pub const COURSES: [Listing; 14] = [
+pub const COURSES: [Listing; 15] = [
     Listing {
         course: .First, id: "first", title: "Make your first song", folder: "First song.osso", bookmark: ".first-song-step"
         goal: "Write a beat and melody, arrange them and mix."
+        needs: "No instrument needed", topic: .Songs
+    }
+    Listing {
+        course: .Own, id: "own", title: "A song of your own", folder: "A song of my own.osso", bookmark: ".own-song-step"
+        goal: "Choose the beat, the sounds and the ending, then export it."
         needs: "No instrument needed", topic: .Songs
     }
     Listing {
@@ -222,6 +233,7 @@ fn Course.count(c: Course) -> u64 {
         .Takes => TAKE_STEPS.len()
         .Tempo => TEMPO_STEPS.len()
         .Curves => CURVE_STEPS.len()
+        .Own => OWN_STEPS.len()
     }
 }
 
@@ -241,6 +253,7 @@ fn Lesson.current(l: Lesson) -> Task {
         .Takes => TAKE_STEPS[l.step]
         .Tempo => TEMPO_STEPS[l.step]
         .Curves => CURVE_STEPS[l.step]
+        .Own => OWN_STEPS[l.step]
     }
 }
 
@@ -268,7 +281,7 @@ fn practice_song() -> engine.Project {
 }
 
 /// The song that a course starts from.
-fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else if c == .Macros { macro_song() } else if c == .Takes { takes_song() } else if c == .Tempo { tempo_song() } else { practice_song() } }
+fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else if c == .Macros { macro_song() } else if c == .Takes { takes_song() } else if c == .Tempo { tempo_song() } else if c == .Own { engine.Project.empty() } else { practice_song() } }
 
 /// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
 fn beat_song() -> engine.Project {
@@ -403,6 +416,8 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         s.page = .Arrange
         s.span = ARRANGED_BARS
     }
+    // Each of its steps shows the way to its own page.
+    if course == .Own { s.span = ARRANGED_BARS }
     if s.lesson is .Some(l) && l.step >= 2 && (course == .Automation || course == .Mixing || course == .Sound) {
         s.page = if course == .Automation { .Automate } else if course == .Mixing { .Mixer } else { s.page }
         if s.track_of(STRINGS) is .Some(t) {
@@ -466,6 +481,7 @@ priv fn practice_trace(task: Task) -> bool {
         .AddPair | .GroupPair | .LowerCutoff | .AssignMacro | .TurnMacro => true
         .HearFirst | .PickThird | .PickFourth | .SlowDown | .TurnFollow | .SpeedUp => true
         .DrawRise | .CopyRise => true
+        .AddDrums | .Kick | .OwnBeat | .OwnKit | .AddBass | .OwnBass | .AddBells | .OwnTune | .OwnVoice | .OwnLay | .OwnEnding | .Level => true
         .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
     }
@@ -615,7 +631,7 @@ fn State.shape_detour(s: State, task: Task) -> Option<(Msg, str)> {
 /// Whether the step works on sections, so that their buttons have to be on show.
 fn State.arranging(s: State) -> bool {
     match s.task() {
-        .Some(.ChooseLoop) | .Some(.CopyLoop) | .Some(.CopyAgain) | .Some(.ThinIntro) | .Some(.Breakdown) | .Some(.WindDown) | .Some(.HearArrangement) => true
+        .Some(.ChooseLoop) | .Some(.CopyLoop) | .Some(.CopyAgain) | .Some(.ThinIntro) | .Some(.Breakdown) | .Some(.WindDown) | .Some(.HearArrangement) | .Some(.OwnLay) | .Some(.OwnEnding) => true
         _ => false
     }
 }
@@ -646,7 +662,8 @@ fn State.thinned(s: State, task: Task) -> bool {
     }
     match task {
         .ThinIntro => s.busy_bars(engine.DRUMS, 0, 4) == 4
-        .Breakdown => s.busy_bars(STRINGS, BREAK_BAR, 12) == 4
+        // Whichever of them the song has.
+        .Breakdown => s.busy_bars(STRINGS, BREAK_BAR, 12) == 4 || s.busy_bars(BELLS, BREAK_BAR, 12) == 4
         _ => s.busy_bars(STRINGS, 14, ARRANGED_BARS) == 2
     }
 }

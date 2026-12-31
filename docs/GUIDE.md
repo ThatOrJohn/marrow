@@ -5,7 +5,7 @@ How to do things in Osso, by task. New to music software? Start with **Learn →
 Many sections have steps to try on the demo, which is on the Home screen. For shortcuts, working without a mouse and VoiceOver, see [Keyboard and VoiceOver](KEYBOARD.md).
 
 - [Finding your way](#finding-your-way): [Starter songs](#starter-songs), [Starting from a MIDI file](#starting-from-a-midi-file), [Starter sounds](#starter-sounds)
-- [Learn](#learn): [Make your first song](#make-your-first-song), [Compare two sounds](#compare-two-sounds)
+- [Learn](#learn): [Make your first song](#make-your-first-song), [A song of your own](#a-song-of-your-own), [Compare two sounds](#compare-two-sounds)
 - [Quick Help](#quick-help): [No sound?](#no-sound)
 - [Tracks and patterns](#tracks-and-patterns): [Working with tracks](#working-with-tracks), [Many tracks](#many-tracks)
 - [Notes](#notes): [Slides](#slides), [Velocity and pan](#velocity-and-pan), [Playing and recording a MIDI keyboard](#playing-and-recording-a-midi-keyboard)
@@ -64,9 +64,10 @@ The sound you have now is lit. **Plain** is the instrument with its starting set
 
 ## Learn
 
-**Learn** on the Home screen lists the lessons by topic, with a whole song to make at the top. Start anywhere. To open a lesson from the keyboard, press the number on its card. Cards without a number open with their button.
+**Learn** on the Home screen lists the lessons by topic, with whole songs to make at the top. Start anywhere. To open a lesson from the keyboard, press the number on its card. Cards without a number open with their button.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
+- **A song of your own** takes 21 steps, with no instrument needed. You keep one song from the first beat to a WAV file, and choose its beat, its sounds and its ending.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
 - **Automation** takes 8 steps. Place two points on the Strings level lane to fade the chords over a steady drum beat. Listen back in Song mode.
 - **Mixing** takes 9 steps. Balance the strings against the drums, pan them to the right and send some of their sound to reverb. Use headphones or stereo speakers to hear the placement.
@@ -88,6 +89,17 @@ To begin a lesson again with a new practice song, press **Start over** below **R
 ### Make your first song
 
 This lesson explains each step in a strip across the window, and outlines what to press in yellow. It notices when you have done a step and moves on, and says so if you stray. You write a beat, a bass line and a tune, lay them along the timeline, add an echo, mix a little, and save. No keyboard or music knowledge is needed, but headphones help.
+
+### A song of your own
+
+This lesson starts from an empty song, so you can begin here or after **Make your first song**. Some of its steps have several good answers. They wait until you press **Next**, so that you can try a few.
+
+1. Write a beat of your own over a steady kick, and choose a drum kit while it plays.
+2. Fill in a bass line and a tune, then choose who plays the tune.
+3. Lay the parts along sixteen bars, take the drums away for four of them, and decide what plays last.
+4. Set the level of the tune, save, and export a WAV file.
+
+At the end, change one thing and export it again under another name. Play the two files one after the other to hear what the change did.
 
 ### Compare two sounds
 
