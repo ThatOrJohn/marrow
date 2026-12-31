@@ -5,7 +5,7 @@ namespace app
 pub const WIN_W: f32 = 1184.0
 pub const WIN_H: f32 = 812.0
 /// The height of a lesson on the Learn screen. Six to a column fit the smallest window.
-priv const COURSE_H: f32 = 86.0
+priv const COURSE_H: f32 = 84.0
 const CELL_W: f32 = 52.0
 const LABEL_W: f32 = 74.0
 /// The track list and the timeline share these, so their rows line up.
@@ -1462,33 +1462,42 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-priv fn course_row(mut v: ui.View<Msg>, s: State, i: u64, x: Listing) {
-    let title = v.style(words(17.0, ui.FACE_SEMIBOLD, TEXT))
-    let small = v.style(words(12.5, ui.FACE_REGULAR, DIM))
-    let index = v.style(words(13.0, ui.FACE_SEMIBOLD, x.color))
-    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(18.0, 6.0) })
-    v.row(x.id, ui.Box { h: .Fixed(COURSE_H), style: st, gap: 16.0, align: .Center }) { mut v =>
-        // As wide as any number, so that the titles line up.
-        v.row("place", ui.Box { w: .Fixed(18.0) }) { mut v => v.text("number", if i < 9 { "0${i + 1}" } else { "${i + 1}" }, index) }
+/// The card of lesson `i` in `COURSES`.
+priv fn course_card(mut v: ui.View<Msg>, s: State, i: u64, x: Listing) {
+    let color = x.topic.color()
+    let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
+    let small = v.style(words(12.0, ui.FACE_REGULAR, DIM))
+    let fact = v.style(words(12.0, ui.FACE_MEDIUM, color))
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.xy(12.0, 6.0) })
+    v.row(x.id, ui.Box { w: .Fill, h: .Fixed(COURSE_H), style: st, gap: 10.0, align: .Center }) { mut v =>
         v.col("description", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
             v.text("title", x.title, title)
             v.text("goal", x.goal, small)
-            v.text("needs", "${x.course.count()} steps   ·   ${x.needs}", index)
+            v.row("facts", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                if lesson_key(i) is .Some(_) {
+                    let cap = v.style(ui.Style { bg: .Some(ink(WELL)), radius: 4.0, pad: ui.Insets.xy(0.0, 0.0) })
+                    v.row("key", ui.Box { w: .Fixed(18.0), justify: .Center, style: cap }) { mut v => v.text("number", "${(i + 1) % 10}", fact) }
+                }
+                v.text("needs", if x.needs.is_empty() { "${x.course.count()} steps" } else { "${x.course.count()} steps  ·  ${x.needs}" }, fact)
+            }
         }
         let label = s.labels.get_cloned(i) ?? "Start"
-        v.col("ways", ui.Box { w: .Fixed(124.0), gap: 6.0 }) { mut v =>
-            chip(mut v, s, "open", label, 124.0, .Some(x.color), .Go(x.course.destination(s.home)))
-            if can_start_over(label) { chip(mut v, s, "over", START_OVER, 124.0, .None, .AskStartOver(.Some(x.course))) }
+        v.col("ways", ui.Box { w: .Fixed(112.0), gap: 6.0 }) { mut v =>
+            chip(mut v, s, "open", label, 112.0, .Some(color), .Go(x.course.destination(s.home)))
+            if can_start_over(label) { chip(mut v, s, "over", START_OVER, 112.0, .None, .AskStartOver(.Some(x.course))) }
         }
     }
 }
 
-/// The lessons in two columns, down the first and then the second.
+priv fn topic_title(mut v: ui.View<Msg>, topic: Topic) {
+    v.text("title", topic.title(), v.style(words(13.0, ui.FACE_SEMIBOLD, topic.color())))
+}
+
+/// Whole songs side by side along the top, and the other lessons below, in a column or part of one for each topic.
 fn learn_screen(mut v: ui.View<Msg>, s: State, courses: [Listing]) {
     let root = v.style(ui.Style { bg: .Some(ink(BG)) })
     let title = v.style(words(30.0, ui.FACE_SEMIBOLD, TEXT))
     let dim = v.style(words(13.0, ui.FACE_REGULAR, DIM))
-    let half = (courses.len() + 1) / 2
     v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
         v.col("learn", ui.Box { w: .Fixed(1088.0), gap: 12.0 }) { mut v =>
             v.row("head", ui.Box { align: .Center }) { mut v =>
@@ -1499,22 +1508,28 @@ fn learn_screen(mut v: ui.View<Msg>, s: State, courses: [Listing]) {
                 chip(mut v, s, "back", "${HOME}  ·  Esc", 108.0, .None, .BackHome)
             }
             v.text("intro", "Start anywhere. Each lesson has its own practice song. Save before leaving to keep your work.", dim)
-            v.row("lessons", ui.Box { gap: 12.0 }) { mut v =>
-                v.col("first", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-                    for i in 0..half { course_row(mut v, s, i, courses[i]) }
-                }
-                v.col("second", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-                    for i in half..courses.len() { course_row(mut v, s, i, courses[i]) }
+            v.col("songs", ui.Box { gap: 7.0 }) { mut v =>
+                topic_title(mut v, .Songs)
+                v.row("cards", ui.Box { gap: 12.0 }) { mut v =>
+                    for i in 0..courses.len() { if courses[i].topic == .Songs { course_card(mut v, s, i, courses[i]) } }
                 }
             }
-            v.text("keys", "Press ${lesson_keys(courses.len())} to open a lesson. Follow the yellow outlines at your own pace.", dim)
+            v.row("lessons", ui.Box { gap: 12.0 }) { mut v =>
+                for c in 0..TOPIC_COLUMNS {
+                    v.col("c$c", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                        for topic in TOPICS {
+                            if topic.column() != c { continue }
+                            v.col(topic.id(), ui.Box { gap: 7.0 }) { mut v =>
+                                topic_title(mut v, topic)
+                                for i in 0..courses.len() { if courses[i].topic == topic { course_card(mut v, s, i, courses[i]) } }
+                            }
+                        }
+                    }
+                }
+            }
+            v.text("keys", "Press the number on a card, or Tab and Enter, to open a lesson. Follow the yellow outlines at your own pace.", dim)
         }
     }
-}
-
-/// Which keys open the lessons, when there are `n`. The rest are reached with Tab.
-fn lesson_keys(n: u64) -> str {
-    if n < 10 { "1–$n" } else if n == 10 { "1–9 or 0" } else { "1–9 or 0, or Tab and Enter," }
 }
 
 /// The songs to start from. Each opens as a copy, so there is always a fresh one.

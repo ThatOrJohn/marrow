@@ -252,7 +252,7 @@ test "Learn keys and pointer gestures reach the practice controls" {
             let sh = ui.FakeShell {}
             let _ = w.step_with(menu.state, mut sh, ui.OutlineText {}, draw)
             let id = if course == .Automation { "automation" } else { "mixing" }
-            let .Some(button) = w.rect_of(root.child("learn").child("lessons").child("first").child(id).child("ways").child("open")) else { assert false; return }
+            let .Some(button) = w.rect_of(lesson_card(COURSES[course.place()]).child("ways").child("open")) else { assert false; return }
             assert button.y > 0.0 && button.bottom() < WIN_H
             help_input(mut w, mut menu, .Key { key: .Char { ch: key } })
             assert menu.state.next == .Some(course.destination("home"))
@@ -455,46 +455,61 @@ test "every lesson fits on the Learn screen and answers to its key" {
     }
 }
 
-/// Each row and its button are inside the window, below the one before it, and in order down two columns.
+/// Where a lesson's card is on the Learn screen.
+priv fn lesson_card(x: Listing) -> ui.Id {
+    let learn = ui.key("root").child("learn")
+    if x.topic == .Songs { return learn.child("songs").child("cards").child(x.id) }
+    learn.child("lessons").child("c${x.topic.column()}").child(x.topic.id()).child(x.id)
+}
+
+/// Every lesson has a card inside the window, clear of the others, with its words and buttons inside it.
 priv fn check_lessons(w: ui.Scene<Msg>, courses: [Listing]) {
-    let root = ui.key("root").child("learn")
-    let .Some(head) = w.rect_of(root.child("head")) else { assert false; return }
-    let .Some(keys) = w.rect_of(root.child("keys")) else { assert false; return }
+    let learn = ui.key("root").child("learn")
+    let .Some(intro) = w.rect_of(learn.child("intro")) else { assert false; return }
+    let .Some(keys) = w.rect_of(learn.child("keys")) else { assert false; return }
+    let .Some(head) = w.rect_of(learn.child("head")) else { assert false; return }
     assert head.y >= 0.0 && keys.bottom() <= WIN_H
-    let half = (courses.len() + 1) / 2
-    let last = head.bottom()
-    for i in 0..courses.len() {
-        if i == half { last = head.bottom() }
-        let row = root.child("lessons").child(if i < half { "first" } else { "second" }).child(courses[i].id)
-        let .Some(card) = w.rect_of(row) else { assert false; return }
-        let .Some(button) = w.rect_of(row.child("ways").child("open")) else { assert false; return }
-        let .Some(needs) = w.rect_of(row.child("description").child("needs")) else { assert false; return }
-        assert card.y > last && card.bottom() < keys.y
-        assert card.x >= 0.0 && card.x + card.w <= WIN_W && (card.x > WIN_W / 2.0) == (i >= half)
+    let seen: Vec<ui.Rect> = []
+    for x in courses {
+        let at = lesson_card(x)
+        let .Some(card) = w.rect_of(at) else { assert false; return }
+        let .Some(button) = w.rect_of(at.child("ways").child("open")) else { assert false; return }
+        let .Some(title) = w.rect_of(at.child("description").child("title")) else { assert false; return }
+        let .Some(facts) = w.rect_of(at.child("description").child("facts")) else { assert false; return }
+        assert card.y > intro.bottom() && card.bottom() < keys.y && card.x >= 0.0 && card.x + card.w <= WIN_W
         assert button.y > card.y && button.bottom() < card.bottom() && button.x + button.w < card.x + card.w
-        if w.rect_of(row.child("ways").child("over")) is .Some(over) {
+        if w.rect_of(at.child("ways").child("over")) is .Some(over) {
             assert over.y > button.bottom() && over.bottom() < card.bottom() && over.x + over.w < card.x + card.w
         }
-        // The goal can take two lines, and the last line still has to fit under it.
-        assert needs.bottom() <= card.bottom()
-        last = card.bottom()
+        // The goal can take two lines, and the rest still has to fit around it.
+        assert title.y >= card.y && facts.bottom() <= card.bottom() && facts.x + facts.w <= button.x
+        if w.rect_of(at.child("description").child("facts").child("key")) is .Some(key) { assert key.w < 24.0 }
+        for other in seen {
+            assert card.y >= other.bottom() || other.y >= card.bottom() || card.x >= other.x + other.w || other.x >= card.x + card.w
+        }
+        seen.push(card)
     }
 }
 
-test "the Learn screen has room for fourteen lessons" {
-    let ids: [str; 14] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"]
+test "the Learn screen has room for three songs and seventeen lessons" {
+    let room: [(Topic, u64); 5] = [(.Songs, 3), (.Writing, 6), (.Sound, 6), (.Recording, 3), (.Automating, 2)]
     let many: Vec<Listing> = []
-    for i in 0..ids.len() {
-        // The longest goal of all.
-        let x = COURSES[8].clone()
-        x.id = ids[i].clone()
-        many.push(move x)
-    }
     let s = State.new(engine.Project.empty(), "untouched.osso")
+    for (topic, n) in room {
+        for i in 0..n {
+            // The longest goal of all, and the most buttons.
+            let x = COURSES[8].clone()
+            x.id = "${topic.id()}$i"
+            x.topic = topic
+            many.push(move x)
+            s.labels.push("Review")
+        }
+    }
     let w = ui.Scene.open<Msg>(4096, WIN_W, WIN_H)
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}) { s, mut v => learn_screen(mut v, s, many) }
+    assert many.len() == 20
     check_lessons(w, many)
 }
 
@@ -570,9 +585,8 @@ test "Start over shows only beside a lesson that was begun, and Escape goes back
         let sh = ui.FakeShell {}
         let _ = w.step_with(menu.state, mut sh, ui.OutlineText {}, draw)
         check_lessons(w, COURSES)
-        let rows = ui.key("root").child("learn").child("lessons").child("first")
-        assert w.rect_of(rows.child("first").child("ways").child("over")) is .None
-        let .Some(over) = w.rect_of(rows.child("recording").child("ways").child("over")) else { assert false; return }
+        assert w.rect_of(lesson_card(COURSES[0]).child("ways").child("over")) is .None
+        let .Some(over) = w.rect_of(lesson_card(COURSES[Course.Recording.place()]).child("ways").child("over")) else { assert false; return }
         let (x, y) = (over.x + 8.0, over.y + 8.0)
         help_input(mut w, mut menu, .Down { x, y })
         help_input(mut w, mut menu, .Up { x, y })

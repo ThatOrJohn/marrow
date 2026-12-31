@@ -51,8 +51,9 @@ The screen for this is built. What is left is to watch a new player use it.
 
 ### 2. Learn by making something
 
-- **[Core]** Give Learn a new layout. The screen is full, and what follows needs room. Every lesson stays open without prerequisites.
-- **[Starter]** Then a route to a first song, through the steps that matter in Make your first song, Beats & Rhythm, Arrangement and Mixing. It keeps one song throughout. The player picks the sounds, changes the rhythm and decides how it ends, then exports it.
+Learn now groups its lessons by topic, with room at the top for the two songs below.
+
+- **[Starter]** A route to a first song, through the steps that matter in Make your first song, Beats & Rhythm, Arrangement and Mixing. It keeps one song throughout. The player picks the sounds, changes the rhythm and decides how it ends, then exports it.
 - **[Starter]** Then one project, a lo-fi beat, starting from the loop that Osso generates for Slice a Loop. The player moves a slice, compares straight and swung drums, adds a bass note and drops the drums for a short break. It ends with a question that has more than one good answer, such as "How would you make the drums coming back feel bigger?"
 
 **Done when** a new player exports a song with two contrasting sections, then changes one thing and exports again without help. After the lo-fi beat, they can play two versions to explain a choice, and use the technique in a different song with the instructions closed.
@@ -183,7 +184,7 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 
 #### Done so far
 
-**Home → Learn** has fourteen independent lessons. Open any lesson with its button, or one of the first ten with its number key. **0** opens the tenth. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has fourteen independent lessons. They are grouped by topic, and none has to come first. Open any lesson with its button, or with the number on its card if it has one. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
@@ -239,7 +240,7 @@ Use the [playtest guide](learn-playtest.md) for every session. Fix the earliest 
 
 `blood run app.coverage.main` prints every feature with its Quick Help topics and its lesson, gaps first. The list is in `app/features.blood`. MIDI Learn can wait, because its lesson needs a controller.
 
-Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, and put an effect on a bus. The Learn screen is full, so a new lesson needs the [new layout](#2-learn-by-making-something) first.
+Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, and put an effect on a bus. The Learn screen has room for a few more: see the [architecture notes](ARCHITECTURE.md).
 
 The [architecture notes](ARCHITECTURE.md#what-has-help-and-a-lesson) say what a new control, feature or lesson needs.
 

@@ -76,6 +76,31 @@ const BELL_EQ: u64 = 9
 /// The bar that the fill goes in, counted from 0.
 const FILL_BAR: u64 = 3
 
+/// The parts of the Learn screen. `Songs` goes along the top, and each of the others heads a group below it.
+@derive(Copy, Eq)
+pub enum Topic { Songs, Writing, Sound, Recording, Automating }
+
+/// The topics below the songs, from the left and then down.
+const TOPICS: [Topic; 4] = [.Writing, .Sound, .Recording, .Automating]
+const TOPIC_COLUMNS: u64 = 3
+
+/// Which column of the Learn screen a topic is in. The short ones share the last.
+fn Topic.column(t: Topic) -> u64 {
+    match t { .Songs | .Writing => 0, .Sound => 1, .Recording | .Automating => 2 }
+}
+
+fn Topic.id(t: Topic) -> str {
+    match t { .Songs => "songs", .Writing => "writing", .Sound => "sound", .Recording => "recording", .Automating => "automating" }
+}
+
+fn Topic.title(t: Topic) -> str {
+    match t { .Songs => "Start here", .Writing => "Write and arrange", .Sound => "Sound and mix", .Recording => "Record", .Automating => "Automate" }
+}
+
+fn Topic.color(t: Topic) -> u32 {
+    match t { .Songs => MASTER_INK, .Writing => 0xE8C15A, .Sound => 0xB09AFF, .Recording => 0x53DEB8, .Automating => 0x74B4FF }
+}
+
 /// What a lesson is called, where it is kept, and what the Learn screen says about it.
 pub struct Listing {
     course: Course
@@ -87,11 +112,13 @@ pub struct Listing {
     folder: str
     bookmark: str
     goal: str
+    /// What the player should have at hand, or nothing. The practice song is always ready, so it goes without saying.
     needs: str
-    color: u32
+    topic: Topic
 }
 
-/// Every lesson, in the order of the Learn screen. The first ten open with the keys 1 to 9 and 0: see `lesson_key`.
+/// Every lesson. The first ten open with the keys 1 to 9 and 0, by their place here: see `lesson_key`. The Learn screen
+/// groups them by topic, in this order within each. Add new ones at the end, so that the keys stay the same.
 ///
 /// A new lesson needs a `Course`, an entry here, and its steps in `Course.count` and `Lesson.current`. Without a song of
 /// its own in `Course.song`, it starts from the practice song.
@@ -99,72 +126,72 @@ pub const COURSES: [Listing; 14] = [
     Listing {
         course: .First, id: "first", title: "Make your first song", folder: "First song.osso", bookmark: ".first-song-step"
         goal: "Write a beat and melody, arrange them and mix."
-        needs: "No instrument needed", color: MASTER_INK
+        needs: "No instrument needed", topic: .Songs
     }
     Listing {
         course: .Recording, id: "recording", title: "Record audio", folder: "Recording audio.osso", bookmark: ".recording-step"
         goal: "Record a voice or instrument over a four-bar drum beat."
-        needs: "Microphone and headphones", color: 0x53DEB8
+        needs: "Mic, headphones", topic: .Recording
     }
     Listing {
         course: .Automation, id: "automation", title: "Automation", folder: "Automation.osso", bookmark: ".automation-step"
         goal: "Draw a fade so the strings give way to the drums."
-        needs: "Two tracks ready to play", color: 0x74B4FF
+        needs: "", topic: .Automating
     }
     Listing {
         course: .Mixing, id: "mixing", title: "Mixing", folder: "Mixing.osso", bookmark: ".mixing-step"
         goal: "Balance two tracks with level, pan and reverb."
-        needs: "Headphones or stereo speakers", color: 0xB09AFF
+        needs: "Headphones help", topic: .Sound
     }
     Listing {
         course: .Beats, id: "beats", title: "Beats & Rhythm", folder: "Beats and rhythm.osso", bookmark: ".beats-step"
         goal: "Give a plain beat hats, swing and a fill."
-        needs: "Drums ready to play", color: 0xFF8A70
+        needs: "", topic: .Writing
     }
     Listing {
         course: .Sound, id: "sound", title: "Sound Design", folder: "Sound design.osso", bookmark: ".sound-step"
         goal: "Shape bright strings into a soft, wide pad."
-        needs: "Two tracks ready to play", color: 0xF2A6D8
+        needs: "", topic: .Sound
     }
     Listing {
         course: .Arranging, id: "arranging", title: "Arrangement", folder: "Arrangement.osso", bookmark: ".arrangement-step"
-        goal: "Turn a four-bar loop into a song with a start, a middle and an end."
-        needs: "Four tracks ready to play", color: 0x9AD36A
+        goal: "Turn a loop into a song with a start, a middle and an end."
+        needs: "", topic: .Writing
     }
     Listing {
         course: .Performance, id: "performance", title: "Live Performance", folder: "Live performance.osso", bookmark: ".live-step"
         goal: "Launch scenes, capture a take and play it back."
-        needs: "Six-track demo", color: 0xE597C9
+        needs: "", topic: .Writing
     }
     Listing {
         course: .Shaping, id: "shaping", title: "EQ, Compression & Buses", folder: "EQ and buses.osso", bookmark: ".eq-step"
-        goal: "Clear space with EQ, even out the drums and mix two tracks on one fader."
-        needs: "Four tracks ready to play", color: 0x7FD0D8
+        goal: "Clear space, even out drums and mix two tracks on one fader."
+        needs: "", topic: .Sound
     }
     Listing {
         course: .Slicing, id: "slicing", title: "Slice a Loop", folder: "Slicing.osso", bookmark: ".slicing-step"
         goal: "Cut up a drum loop and make a new beat from it."
-        needs: "Drum loop ready to slice", color: 0xE8C15A
+        needs: "", topic: .Writing
     }
     Listing {
         course: .Macros, id: "macros", title: "Macros", folder: "Macros.osso", bookmark: ".macros-step"
         goal: "Turn two knobs with one, in opposite directions."
-        needs: "Drums and bass ready to play", color: 0xFFB454
+        needs: "", topic: .Sound
     }
     Listing {
         course: .Takes, id: "takes", title: "Combine Takes", folder: "Combining takes.osso", bookmark: ".takes-step"
-        goal: "Build one good tune from three takes that each go wrong somewhere."
-        needs: "Three takes ready to choose from", color: 0x53DEB8
+        goal: "Build one good tune from three takes with mistakes."
+        needs: "", topic: .Recording
     }
     Listing {
         course: .Tempo, id: "tempo", title: "Follow the Tempo", folder: "Following the tempo.osso", bookmark: ".tempo-step"
         goal: "Change the tempo and keep a recording on the beat."
-        needs: "Beat and recording ready to play", color: 0x74B4FF
+        needs: "", topic: .Recording
     }
     Listing {
         course: .Curves, id: "curves", title: "Shape a Build", folder: "Shaping a build.osso", bookmark: ".curves-step"
         goal: "Open a filter with one line, then copy it along the song."
-        needs: "Two tracks ready to play", color: 0xF2A6D8
+        needs: "", topic: .Automating
     }
 ]
 

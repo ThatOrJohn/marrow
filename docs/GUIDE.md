@@ -64,7 +64,7 @@ The sound you have now is lit. **Plain** is the instrument with its starting set
 
 ## Learn
 
-**Learn** on the Home screen lists the lessons. Start anywhere. Press **1** through **9** to open a lesson from the keyboard, or **0** for the tenth. Later ones open with their button.
+**Learn** on the Home screen lists the lessons by topic, with a whole song to make at the top. Start anywhere. To open a lesson from the keyboard, press the number on its card. Cards without a number open with their button.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
