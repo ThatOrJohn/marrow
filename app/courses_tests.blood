@@ -242,8 +242,7 @@ test "automation and mixing keep separate songs, steps and review states" {
 test "Learn keys and pointer gestures reach the practice controls" {
     provide { device.Sys, std.sys.MemFs } {
         let root = ui.key("root")
-        let choices: [(Course, u32); 2] = [(Course.Automation, '3'), (Course.Mixing, '4')]
-        for (course, key) in choices {
+        for course in [Course.Automation, .Mixing] {
             let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.osso") }
             menu.state.home = "home"
             act(mut menu.state, [.BrowseLessons])
@@ -251,10 +250,14 @@ test "Learn keys and pointer gestures reach the practice controls" {
             w.prefer(.Instant)
             let sh = ui.FakeShell {}
             let _ = w.step_with(menu.state, mut sh, ui.OutlineText {}, draw)
-            let id = if course == .Automation { "automation" } else { "mixing" }
             let .Some(button) = w.rect_of(lesson_card(COURSES[course.place()]).child("ways").child("open")) else { assert false; return }
             assert button.y > 0.0 && button.bottom() < WIN_H
-            help_input(mut w, mut menu, .Key { key: .Char { ch: key } })
+            // Mixing has a key, and Automation only its button.
+            if lesson_key(course.place()) is .Some(ch) { help_input(mut w, mut menu, .Key { key: .Char { ch } }) } else {
+                let (x, y) = (button.x + 8.0, button.y + 8.0)
+                help_input(mut w, mut menu, .Down { x, y })
+                help_input(mut w, mut menu, .Up { x, y })
+            }
             assert menu.state.next == .Some(course.destination("home"))
             let .Some(to) = menu.state.next else { assert false; return }
             let .Ok(s) = open_next(to) else { assert false; return }
@@ -491,6 +494,16 @@ priv fn check_lessons(w: ui.Scene<Msg>, courses: [Listing]) {
     }
 }
 
+test "the lessons are listed in the order of the Learn screen, so that their numbers are too" {
+    let at: u64 = 0
+    for x in COURSES {
+        // The songs come first, then each topic in turn.
+        while at < TOPICS.len() + 1 && x.topic != (if at == 0 { Topic.Songs } else { TOPICS[at - 1] }) { at += 1 }
+        assert at <= TOPICS.len()
+    }
+    for i in 1..TOPICS.len() { assert TOPICS[i - 1].column() <= TOPICS[i].column() }
+}
+
 test "the Learn screen has room for three songs and seventeen lessons" {
     let room: [(Topic, u64); 5] = [(.Songs, 3), (.Writing, 6), (.Sound, 6), (.Recording, 3), (.Automating, 2)]
     let many: Vec<Listing> = []
@@ -498,7 +511,7 @@ test "the Learn screen has room for three songs and seventeen lessons" {
     for (topic, n) in room {
         for i in 0..n {
             // The longest goal of all, and the most buttons.
-            let x = COURSES[8].clone()
+            let x = COURSES[Course.Shaping.place()].clone()
             x.id = "${topic.id()}$i"
             x.topic = topic
             many.push(move x)

@@ -103,6 +103,9 @@ priv fn chip(mut v: ui.View<Msg>, s: State, key: str, label: str, w: f32, lit: O
         hover_bg: .Some(ui.Color.mix_srgb(ink(lit ?? WELL), ink(TEXT), 0.10))
         bg: .Some(ink(lit ?? WELL)), color: .Some(ink(if on { BG } else { idle }))
         border_w: if aim { 2.0 } else { 1.0 }, border: .Some(ink(if aim { AIM } else { lit ?? LINE })), hover_border: .Some(ink(if aim { AIM } else { DIM }))
+        // Also how it looks when Tab reaches it. A color that is bright already needs more than hovering gives it.
+        pressed_bg: if on { .Some(ui.Color.mix_srgb(ink(lit ?? WELL), ink(TEXT), 0.75)) } else { .None }
+        pressed_border: if on && !aim { .Some(ink(TEXT)) } else { .None }
     })
     v.button_box(key, label, .Fixed(w), .Fixed(28.0), st, move msg)
 }

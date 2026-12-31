@@ -189,18 +189,18 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
 | 1 | Make your first song | 20 | Write drums, bass and a tune, arrange them, add echo, mix and save | 0.8.0 |
-| 2 | Record audio | 8 | Choose an input, record over a drum beat and listen back | 0.8.0 |
-| 3 | Automation | 8 | Place two level points to fade the strings while the drums stay steady | 0.8.1 |
-| 4 | Mixing | 9 | Balance two tracks, pan the strings and send them to reverb | 0.8.1 |
-| 5 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
-| 6 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
-| 7 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
-| 8 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | 0.11.0 |
-| 9 | EQ, Compression & Buses | 13 | Cut the strings with EQ, compress the drums and move two tracks on one bus fader | 0.12.0 |
-| 0 | Slice a Loop | 12 | Slice a drum loop into time, repeat a clap, change the tempo and lay the new beat along the timeline | 0.20.0 |
-| None | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
+| 2 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
+| 3 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
+| 4 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | 0.11.0 |
+| 5 | Slice a Loop | 12 | Slice a drum loop into time, repeat a clap, change the tempo and lay the new beat along the timeline | 0.20.0 |
+| 6 | Mixing | 9 | Balance two tracks, pan the strings and send them to reverb | 0.8.1 |
+| 7 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
+| 8 | EQ, Compression & Buses | 13 | Cut the strings with EQ, compress the drums and move two tracks on one bus fader | 0.12.0 |
+| 9 | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
+| 0 | Record audio | 8 | Choose an input, record over a drum beat and listen back | 0.8.0 |
 | None | Combine Takes | 9 | Build one good tune from three takes that each go wrong somewhere | 0.22.0 |
 | None | Follow the Tempo | 9 | Slow a song down, hear a recording drift, and have it follow the tempo | 0.22.0 |
+| None | Automation | 8 | Place two level points to fade the strings while the drums stay steady | 0.8.1 |
 | None | Shape a Build | 9 | Open a filter with one line, select its points and copy them along the song | 0.23.0 |
 
 Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. **Start over** moves that song to the Trash and begins with a new one. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.

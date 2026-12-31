@@ -26,6 +26,31 @@ priv fn shoot_at(path: str, move s: app.State, wide: f32, high: f32) -> bool nee
     ok
 }
 
+/// The same as `shoot`, after pressing Tab `tabs` times.
+priv fn shoot_focused(path: str, move s: app.State, tabs: u64) -> bool needs { ui.WindowHost } {
+    let r = ui.app.Runner.open_headless<ui.app.Main, app.Msg>()
+    defer r.close()
+    let ok = false
+    for turn in 0..5u64 {
+        let _ = r.next(
+            mut s,
+            { s, mut sh => sh.window(ui.app.MAIN, "Osso", app.WIN_W, app.window_h(s)) },
+            { _, s, mut v => app.draw(s, mut v) },
+            { mut _s, move _m, mut _c => () },
+        )
+        if turn == 0 {
+            let .Some(ix) = r.find_slot(ui.app.MAIN) else { return false }
+            let .Some(slot) = r.take_slot(ix) else { return false }
+            for _ in 0..tabs { slot.session.scene.input_with(mut s, .Key { key: .Tab }, { s, mut v => app.draw(s, mut v) }, { mut _s, move _m, move cmds => move cmds }) }
+            r.restore_slot(ix, move slot)
+            continue
+        }
+        r.with_window(ui.app.MAIN) { mut w => ok = w.screenshot(path) }
+        if ok { break }
+    }
+    ok
+}
+
 /// A state as it looks mid-song, without an engine running.
 priv fn mid_song(track: u64, page: app.Page) -> app.State {
     let s = app.State.new(engine.Project.demo(), "song.json")
@@ -163,8 +188,17 @@ priv fn shoot_menu(dir: str) -> bool needs { ui.WindowHost } {
     let menu = app.State.new(engine.Project.empty(), "song.osso")
     menu.songs = true
     menu.learning = true
-    menu.labels = ["Resume  ·  7 / 20", "Start", "Resume  ·  4 / 8", "Start", "Review", "Start", "Start", "Start", "Resume  ·  12 / 13"]
-    shoot("$dir/learn.png", move menu)
+    menu.labels = ["Resume  ·  7 / 20", "Review", "Start", "Start", "Start", "Start", "Start", "Resume  ·  12 / 13"]
+    let ok = shoot("$dir/learn.png", move menu)
+    // Where Tab has got to: a button in color, and a plain one.
+    for (name, tabs) in [("open", 2u64), ("over", 3)] {
+        let on = app.State.new(engine.Project.empty(), "song.osso")
+        on.songs = true
+        on.learning = true
+        on.labels = ["Resume  ·  7 / 20"]
+        if !shoot_focused("$dir/learn_focus_$name.png", move on, tabs) { ok = false }
+    }
+    ok
 }
 
 priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sys.Fs } {

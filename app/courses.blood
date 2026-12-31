@@ -117,8 +117,8 @@ pub struct Listing {
     topic: Topic
 }
 
-/// Every lesson. The first ten open with the keys 1 to 9 and 0, by their place here: see `lesson_key`. The Learn screen
-/// groups them by topic, in this order within each. Add new ones at the end, so that the keys stay the same.
+/// Every lesson, in the order of the Learn screen: the songs, then each of `TOPICS`. The first ten open with the keys
+/// 1 to 9 and 0: see `lesson_key`. Add a new one after the others of its topic, so that the numbers still run in order.
 ///
 /// A new lesson needs a `Course`, an entry here, and its steps in `Course.count` and `Lesson.current`. Without a song of
 /// its own in `Course.song`, it starts from the practice song.
@@ -129,29 +129,9 @@ pub const COURSES: [Listing; 14] = [
         needs: "No instrument needed", topic: .Songs
     }
     Listing {
-        course: .Recording, id: "recording", title: "Record audio", folder: "Recording audio.osso", bookmark: ".recording-step"
-        goal: "Record a voice or instrument over a four-bar drum beat."
-        needs: "Mic, headphones", topic: .Recording
-    }
-    Listing {
-        course: .Automation, id: "automation", title: "Automation", folder: "Automation.osso", bookmark: ".automation-step"
-        goal: "Draw a fade so the strings give way to the drums."
-        needs: "", topic: .Automating
-    }
-    Listing {
-        course: .Mixing, id: "mixing", title: "Mixing", folder: "Mixing.osso", bookmark: ".mixing-step"
-        goal: "Balance two tracks with level, pan and reverb."
-        needs: "Headphones help", topic: .Sound
-    }
-    Listing {
         course: .Beats, id: "beats", title: "Beats & Rhythm", folder: "Beats and rhythm.osso", bookmark: ".beats-step"
         goal: "Give a plain beat hats, swing and a fill."
         needs: "", topic: .Writing
-    }
-    Listing {
-        course: .Sound, id: "sound", title: "Sound Design", folder: "Sound design.osso", bookmark: ".sound-step"
-        goal: "Shape bright strings into a soft, wide pad."
-        needs: "", topic: .Sound
     }
     Listing {
         course: .Arranging, id: "arranging", title: "Arrangement", folder: "Arrangement.osso", bookmark: ".arrangement-step"
@@ -164,19 +144,34 @@ pub const COURSES: [Listing; 14] = [
         needs: "", topic: .Writing
     }
     Listing {
-        course: .Shaping, id: "shaping", title: "EQ, Compression & Buses", folder: "EQ and buses.osso", bookmark: ".eq-step"
-        goal: "Clear space, even out drums and mix two tracks on one fader."
-        needs: "", topic: .Sound
-    }
-    Listing {
         course: .Slicing, id: "slicing", title: "Slice a Loop", folder: "Slicing.osso", bookmark: ".slicing-step"
         goal: "Cut up a drum loop and make a new beat from it."
         needs: "", topic: .Writing
     }
     Listing {
+        course: .Mixing, id: "mixing", title: "Mixing", folder: "Mixing.osso", bookmark: ".mixing-step"
+        goal: "Balance two tracks with level, pan and reverb."
+        needs: "Headphones help", topic: .Sound
+    }
+    Listing {
+        course: .Sound, id: "sound", title: "Sound Design", folder: "Sound design.osso", bookmark: ".sound-step"
+        goal: "Shape bright strings into a soft, wide pad."
+        needs: "", topic: .Sound
+    }
+    Listing {
+        course: .Shaping, id: "shaping", title: "EQ, Compression & Buses", folder: "EQ and buses.osso", bookmark: ".eq-step"
+        goal: "Clear space, even out drums and mix two tracks on one fader."
+        needs: "", topic: .Sound
+    }
+    Listing {
         course: .Macros, id: "macros", title: "Macros", folder: "Macros.osso", bookmark: ".macros-step"
         goal: "Turn two knobs with one, in opposite directions."
         needs: "", topic: .Sound
+    }
+    Listing {
+        course: .Recording, id: "recording", title: "Record audio", folder: "Recording audio.osso", bookmark: ".recording-step"
+        goal: "Record a voice or instrument over a four-bar drum beat."
+        needs: "Mic, headphones", topic: .Recording
     }
     Listing {
         course: .Takes, id: "takes", title: "Combine Takes", folder: "Combining takes.osso", bookmark: ".takes-step"
@@ -187,6 +182,11 @@ pub const COURSES: [Listing; 14] = [
         course: .Tempo, id: "tempo", title: "Follow the Tempo", folder: "Following the tempo.osso", bookmark: ".tempo-step"
         goal: "Change the tempo and keep a recording on the beat."
         needs: "", topic: .Recording
+    }
+    Listing {
+        course: .Automation, id: "automation", title: "Automation", folder: "Automation.osso", bookmark: ".automation-step"
+        goal: "Draw a fade so the strings give way to the drums."
+        needs: "", topic: .Automating
     }
     Listing {
         course: .Curves, id: "curves", title: "Shape a Build", folder: "Shaping a build.osso", bookmark: ".curves-step"
