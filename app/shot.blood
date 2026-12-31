@@ -26,6 +26,31 @@ priv fn shoot_at(path: str, move s: app.State, wide: f32, high: f32) -> bool nee
     ok
 }
 
+/// The same as `shoot`, after pressing Tab `tabs` times.
+priv fn shoot_focused(path: str, move s: app.State, tabs: u64) -> bool needs { ui.WindowHost } {
+    let r = ui.app.Runner.open_headless<ui.app.Main, app.Msg>()
+    defer r.close()
+    let ok = false
+    for turn in 0..5u64 {
+        let _ = r.next(
+            mut s,
+            { s, mut sh => sh.window(ui.app.MAIN, "Osso", app.WIN_W, app.window_h(s)) },
+            { _, s, mut v => app.draw(s, mut v) },
+            { mut _s, move _m, mut _c => () },
+        )
+        if turn == 0 {
+            let .Some(ix) = r.find_slot(ui.app.MAIN) else { return false }
+            let .Some(slot) = r.take_slot(ix) else { return false }
+            for _ in 0..tabs { slot.session.scene.input_with(mut s, .Key { key: .Tab }, { s, mut v => app.draw(s, mut v) }, { mut _s, move _m, move cmds => move cmds }) }
+            r.restore_slot(ix, move slot)
+            continue
+        }
+        r.with_window(ui.app.MAIN) { mut w => ok = w.screenshot(path) }
+        if ok { break }
+    }
+    ok
+}
+
 /// A state as it looks mid-song, without an engine running.
 priv fn mid_song(track: u64, page: app.Page) -> app.State {
     let s = app.State.new(engine.Project.demo(), "song.json")
@@ -158,6 +183,24 @@ priv fn learning(task: app.Task, page: app.Page) -> app.State needs { device.Sys
     s
 }
 
+/// The Learn screen, with some lessons begun.
+priv fn shoot_menu(dir: str) -> bool needs { ui.WindowHost } {
+    let menu = app.State.new(engine.Project.empty(), "song.osso")
+    menu.songs = true
+    menu.learning = true
+    menu.labels = ["Resume  ·  7 / 20", "Review", "Start", "Start", "Start", "Start", "Start", "Resume  ·  12 / 13"]
+    let ok = shoot("$dir/learn.png", move menu)
+    // Where Tab has got to: a button in color, and a plain one.
+    for (name, tabs) in [("open", 2u64), ("over", 3)] {
+        let on = app.State.new(engine.Project.empty(), "song.osso")
+        on.songs = true
+        on.learning = true
+        on.labels = ["Resume  ·  7 / 20"]
+        if !shoot_focused("$dir/learn_focus_$name.png", move on, tabs) { ok = false }
+    }
+    ok
+}
+
 priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sys.Fs } {
     let ok = true
     let steps: [(str, app.Task, app.Page); 9] = [
@@ -165,11 +208,7 @@ priv fn shoot_lesson(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sy
         ("lay", .LayBass, .Arrange), ("echo", .AddEcho, .Arrange), ("pan", .Pan, .Arrange), ("finish", .Finish, .Arrange),
     ]
     for (name, task, page) in steps { if !shoot("$dir/lesson_$name.png", learning(task, page)) { ok = false } }
-    let menu = app.State.new(engine.Project.empty(), "song.osso")
-    menu.songs = true
-    menu.learning = true
-    menu.labels = ["Resume  ·  7 / 20", "Start", "Resume  ·  4 / 8", "Start", "Review"]
-    if !shoot("$dir/learn.png", move menu) { ok = false }
+    if !shoot_menu(dir) { ok = false }
     let over = app.State.new(engine.Project.empty(), "song.osso")
     over.restart = .Some(.Macros)
     if !shoot("$dir/start_over.png", move over) { ok = false }
@@ -415,8 +454,8 @@ priv fn shoot_big(dir: str) -> bool needs { ui.WindowHost } {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let args = std.os.args()
     let part = if args.len() == 2 { args[1].clone() } else { "all" }
-    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "lesson-1" || part == "lesson-2" || part == "lesson-3" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice" || part == "midi" || part == "takes") {
-        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|lesson-1|lesson-2|lesson-3|help|section|starters|big|wide|notice|midi]")
+    if args.len() == 0 || args.len() > 2 || !(part == "help" || part == "all" || part == "app" || part == "lesson" || part == "lesson-1" || part == "lesson-2" || part == "lesson-3" || part == "section" || part == "starters" || part == "big" || part == "wide" || part == "notice" || part == "midi" || part == "takes" || part == "learn") {
+        std.sys.Stdio.eprintln("usage: app.shot.main OUT_DIR [app|lesson|lesson-1|lesson-2|lesson-3|help|section|starters|big|wide|notice|midi|takes|learn]")
         return 2
     }
     let mods_now: [f32; 3] = [0.7, -0.4, 0.5]
@@ -424,6 +463,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         if part == "big" { return if shoot_big(args[0]) { 0 } else { 1 } }
         if part == "notice" { return if shoot_notices(args[0]) { 0 } else { 1 } }
         if part == "takes" { provide { device.Sys, std.sys.MemFs } { return if shoot_takes(args[0]) { 0 } else { 1 } } }
+        if part == "learn" { return if shoot_menu(args[0]) { 0 } else { 1 } }
         if part == "midi" { return if shoot_learn(args[0]) { 0 } else { 1 } }
         if part == "wide" { return if shoot_wide(args[0]) { 0 } else { 1 } }
         if part == "help" {

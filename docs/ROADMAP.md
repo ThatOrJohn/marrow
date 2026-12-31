@@ -51,8 +51,9 @@ The screen for this is built. What is left is to watch a new player use it.
 
 ### 2. Learn by making something
 
-- **[Core]** Give Learn a new layout. The screen is full, and what follows needs room. Every lesson stays open without prerequisites.
-- **[Starter]** Then a route to a first song, through the steps that matter in Make your first song, Beats & Rhythm, Arrangement and Mixing. It keeps one song throughout. The player picks the sounds, changes the rhythm and decides how it ends, then exports it.
+Learn now groups its lessons by topic, with room at the top for the two songs below.
+
+- **[Starter]** A route to a first song, through the steps that matter in Make your first song, Beats & Rhythm, Arrangement and Mixing. It keeps one song throughout. The player picks the sounds, changes the rhythm and decides how it ends, then exports it.
 - **[Starter]** Then one project, a lo-fi beat, starting from the loop that Osso generates for Slice a Loop. The player moves a slice, compares straight and swung drums, adds a bass note and drops the drums for a short break. It ends with a question that has more than one good answer, such as "How would you make the drums coming back feel bigger?"
 
 **Done when** a new player exports a song with two contrasting sections, then changes one thing and exports again without help. After the lo-fi beat, they can play two versions to explain a choice, and use the technique in a different song with the instructions closed.
@@ -183,23 +184,23 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 
 #### Done so far
 
-**Home → Learn** has fourteen independent lessons. Open any lesson with its button, or one of the first ten with its number key. **0** opens the tenth. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has fourteen independent lessons. They are grouped by topic, and none has to come first. Open any lesson with its button, or with the number on its card if it has one. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
 | 1 | Make your first song | 20 | Write drums, bass and a tune, arrange them, add echo, mix and save | 0.8.0 |
-| 2 | Record audio | 8 | Choose an input, record over a drum beat and listen back | 0.8.0 |
-| 3 | Automation | 8 | Place two level points to fade the strings while the drums stay steady | 0.8.1 |
-| 4 | Mixing | 9 | Balance two tracks, pan the strings and send them to reverb | 0.8.1 |
-| 5 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
-| 6 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
-| 7 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
-| 8 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | 0.11.0 |
-| 9 | EQ, Compression & Buses | 13 | Cut the strings with EQ, compress the drums and move two tracks on one bus fader | 0.12.0 |
-| 0 | Slice a Loop | 12 | Slice a drum loop into time, repeat a clap, change the tempo and lay the new beat along the timeline | 0.20.0 |
-| None | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
+| 2 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
+| 3 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
+| 4 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | 0.11.0 |
+| 5 | Slice a Loop | 12 | Slice a drum loop into time, repeat a clap, change the tempo and lay the new beat along the timeline | 0.20.0 |
+| 6 | Mixing | 9 | Balance two tracks, pan the strings and send them to reverb | 0.8.1 |
+| 7 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
+| 8 | EQ, Compression & Buses | 13 | Cut the strings with EQ, compress the drums and move two tracks on one bus fader | 0.12.0 |
+| 9 | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
+| 0 | Record audio | 8 | Choose an input, record over a drum beat and listen back | 0.8.0 |
 | None | Combine Takes | 9 | Build one good tune from three takes that each go wrong somewhere | 0.22.0 |
 | None | Follow the Tempo | 9 | Slow a song down, hear a recording drift, and have it follow the tempo | 0.22.0 |
+| None | Automation | 8 | Place two level points to fade the strings while the drums stay steady | 0.8.1 |
 | None | Shape a Build | 9 | Open a filter with one line, select its points and copy them along the song | 0.23.0 |
 
 Each lesson has a separate practice song and bookmark. **Save** keeps the edits and the current step. **Resume** returns to saved work. **Review** starts the instructions again with the player's song intact. **Start over** moves that song to the Trash and begins with a new one. For 0.8.1 we saved Automation and Mixing at different steps, reopened both in a fresh process and verified their editors, edits and distinct audio renders. Tests also cover undo, completion and review.
@@ -239,7 +240,7 @@ Use the [playtest guide](learn-playtest.md) for every session. Fix the earliest 
 
 `blood run app.coverage.main` prints every feature with its Quick Help topics and its lesson, gaps first. The list is in `app/features.blood`. MIDI Learn can wait, because its lesson needs a controller.
 
-Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, and put an effect on a bus. The Learn screen is full, so a new lesson needs the [new layout](#2-learn-by-making-something) first.
+Lessons that exist could also go further: accent single hits, build bass lines and chords from scales, layer parts, build transitions, and put an effect on a bus. The Learn screen has room for a few more: see the [architecture notes](ARCHITECTURE.md).
 
 The [architecture notes](ARCHITECTURE.md#what-has-help-and-a-lesson) say what a new control, feature or lesson needs.
 
