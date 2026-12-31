@@ -164,9 +164,9 @@ uint64_t daw_name_midi(const uint8_t *home, size_t home_len, const uint8_t *name
 static NSString *asked_for;
 
 // The window shows no title bar, but macOS still treats a strip along the top as one: a drag there moves the
-// window, and a double-click zooms it. The top row of buttons reaches into that strip, so pressing Undo twice
-// zoomed. A window that can't be moved does neither, so it is one while the pointer is on that row. The bare
-// space around the row, in points, stays a title bar.
+// window, and a double-click zooms it. That strip is thinner than the top row of buttons, and knows nothing about
+// them, so pressing Undo twice zoomed. A window that can't be moved does neither, so it is one while the pointer is
+// on that row, and `mind_top_row` does both instead. The bare space around the row, in points, stays with macOS.
 //
 // `MIDDLE` is how far down the middle of that row is: `TRANSPORT_H` in app/view.blood, and the margin above it.
 static const CGFloat MARGIN = 13, LIGHTS = 74, MIDDLE = 30;
@@ -197,14 +197,79 @@ static void level_lights(NSWindow *w) {
   }
 }
 
+// Whether the pointer is on the row or right beside it, where macOS doesn't look after the window.
+static BOOL on_top_row(NSWindow *w, NSPoint p) {
+  CGFloat down = w.frame.size.height - p.y;
+  return down > MARGIN && down <= 2 * MIDDLE && p.x > LIGHTS;
+}
+
 static void mind_title_bar(NSEvent *e) {
   NSWindow *w = e.window;
   if (!ours(w)) return;
-  NSPoint p = e.locationInWindow;
-  BOOL strip = p.y >= MIN(NSMaxY(w.contentLayoutRect), w.frame.size.height - 2 * MIDDLE);
-  BOOL bare = w.frame.size.height - p.y <= MARGIN || p.x <= LIGHTS;
-  BOOL movable = !strip || bare;
+  BOOL movable = !on_top_row(w, e.locationInWindow);
   if (w.movable != movable) w.movable = movable;
+}
+
+// What the page has under the pointer: nothing, something to press, or something with a use of its own for a drag.
+enum { OVER_NOTHING, OVER_BUTTON, OVER_DRAG };
+static uint32_t under_pointer = OVER_BUTTON;
+
+// Main thread. The page says what is under the pointer, as one of those three.
+void daw_pointer_over(uint32_t what) { under_pointer = what; }
+
+// What a double-click on a title bar does, which is a choice in System Settings.
+static void double_click_title(NSWindow *w) {
+  NSString *does = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+  if ([does isEqual:@"None"]) return;
+  if ([does isEqual:@"Minimize"]) [w performMiniaturize:nil];
+  // There is no public call for Fill, and zooming comes closest.
+  else [w performZoom:nil];
+}
+
+// Makes the top row work like the toolbar of any Mac window. Dragging it moves the window, by a button too, and
+// a double-click between the buttons zooms. The page gets every press, so a plain click is a click. Returns what the
+// page should still see of the event.
+static NSEvent *mind_top_row(NSEvent *e) {
+  // The press that may become a drag, and whether it and the one before were on nothing.
+  static NSEvent *press;
+  static BOOL bare, bare_before;
+  // How far a press on a button may slip and still be a click, in points.
+  static const CGFloat SLIP = 4;
+  NSWindow *w = e.window;
+  if (e.type == NSEventTypeLeftMouseDown) {
+    press = nil;
+    if (!ours(w) || w.styleMask & NSWindowStyleMaskFullScreen || !on_top_row(w, e.locationInWindow)) {
+      bare = NO;
+      return e;
+    }
+    // Home opens another page, so the second of two quick clicks on it can land on nothing.
+    bare_before = e.clickCount > 1 && bare;
+    bare = under_pointer == OVER_NOTHING;
+    press = e;
+  } else if (e.type == NSEventTypeLeftMouseDragged && press && w == press.window) {
+    NSPoint from = press.locationInWindow, to = e.locationInWindow;
+    if (under_pointer == OVER_DRAG) {
+      press = nil;
+      return e;
+    }
+    if (!bare && hypot(to.x - from.x, to.y - from.y) < SLIP) return e;
+    NSEvent *start = press;
+    press = nil;
+    bare = NO;
+    // macOS keeps the release to itself, so the page gets one far away from the button, which doesn't click it.
+    [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:NSMakePoint(-100, -100) modifierFlags:0
+                                       timestamp:e.timestamp windowNumber:w.windowNumber context:nil eventNumber:e.eventNumber
+                                      clickCount:0 pressure:0]
+             atStart:YES];
+    // Until the pointer next moves over the row.
+    w.movable = YES;
+    [w performWindowDragWithEvent:start];
+    return nil;
+  } else if (e.type == NSEventTypeLeftMouseUp && press) {
+    press = nil;
+    if (e.clickCount == 2 && bare && bare_before) double_click_title(w);
+  }
+  return e;
 }
 
 // The first file last dropped on the window, where that was, and how many there were, until the window takes it. Main
@@ -291,8 +356,11 @@ static void catch_drops(NSWindow *w) {
 @implementation DawOpens
 - (void)ready:(NSNotification *)n {
   (void)n;
-  [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved | NSEventMaskLeftMouseDown
-                                        handler:^NSEvent *(NSEvent *e) { mind_title_bar(e); return e; }];
+  [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved | NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp
+                                        handler:^NSEvent *(NSEvent *e) {
+                                          if (e.type == NSEventTypeMouseMoved || e.type == NSEventTypeLeftMouseDown) mind_title_bar(e);
+                                          return mind_top_row(e);
+                                        }];
   for (NSNotificationName name in @[ NSWindowDidUpdateNotification, NSWindowDidResizeNotification, NSWindowDidExitFullScreenNotification ])
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(level:) name:name object:nil];
   [NSAppleEventManager.sharedAppleEventManager setEventHandler:self
@@ -316,7 +384,7 @@ static void catch_drops(NSWindow *w) {
 @end
 
 // Main thread, before the window opens. From then on, songs double-clicked in Finder wait in `daw_opened`, files
-// dropped on the window wait in `daw_dropped`, and quick presses on the top row of buttons don't zoom the window.
+// dropped on the window wait in `daw_dropped`, and the top row of buttons moves the window.
 void daw_catch_opens(void) {
   static DawOpens *it;
   if (it) return;

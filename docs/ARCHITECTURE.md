@@ -303,6 +303,10 @@ One window shows one song after another, and each gets an engine of its own.
 
 The file dialogs, songs double-clicked in Finder and sounds dropped on the window are in `device/panel_mac.m`.
 
+### Moving the window
+
+The page is drawn under a title bar that nobody sees, and macOS only treats a thin strip at the top as one. `mind_top_row` in `device/panel_mac.m` makes the whole top row work like a toolbar: a drag moves the window, by a button too, and a double-click between the buttons zooms it. After each event, `sync_focus` tells it what is under the pointer. A control on that row with a use of its own for drags, like the tempo, has to be named in `pointer_over` in `app/access.blood`.
+
 ### Dropped files
 
 The UI library doesn't take drops, so `OssoDrops` does: a view of ours that lies under the library's. AppKit looks for a view that accepts files wherever the pointer is, so it needs nothing drawn, and it turns away every click. It has to stay under the page. The library takes a view on top for a sibling of its own and sends keys there.

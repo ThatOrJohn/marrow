@@ -1,6 +1,7 @@
-// A standalone macOS smoke test of the window buttons, dropped files and the export dialog's choices. It opens a window for a moment.
+// A standalone macOS smoke test of the window buttons, the top row, dropped files and the export dialog's choices. It opens a window for a moment.
 #import "../device/panel_mac.m"
 #include <assert.h>
+#import <objc/runtime.h>
 #include <stdio.h>
 
 static void settle(void) { [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]]; }
@@ -25,6 +26,70 @@ static void check(NSWindow *w) {
             assert([hit isDescendantOf:w.contentView]);
         }
     }
+}
+
+static int drags, zooms;
+static void count_drag(id w, SEL s, NSEvent *e) { (void)w; (void)s; assert(e.type == NSEventTypeLeftMouseDown && [w isMovable]); ++drags; }
+static void count_zoom(id w, SEL s, id from) { (void)w; (void)s; (void)from; ++zooms; }
+
+static NSEvent *mouse(NSWindow *w, NSEventType type, CGFloat x, CGFloat down, NSInteger clicks) {
+    NSEvent *e = [NSEvent mouseEventWithType:type location:NSMakePoint(x, w.frame.size.height - down) modifierFlags:0 timestamp:0
+                                windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:clicks pressure:1];
+    if (type == NSEventTypeLeftMouseDown) mind_title_bar(e);
+    return mind_top_row(e);
+}
+
+// Presses, slips `by` points to the side and lets go. Returns whether that moved the window.
+static BOOL slides(NSWindow *w, CGFloat x, CGFloat down, CGFloat by) {
+    int was = drags;
+    assert(mouse(w, NSEventTypeLeftMouseDown, x, down, 1));
+    NSEvent *seen = mouse(w, NSEventTypeLeftMouseDragged, x + by, down, 1);
+    // The page sees either the drag or, in its place, a release that clicks nothing.
+    assert((drags > was) == !seen);
+    if (!seen) {
+        NSEvent *up = [NSApp nextEventMatchingMask:NSEventMaskLeftMouseUp untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES];
+        assert(up && up.window == w && up.locationInWindow.x < 0);
+        // One drag is one move.
+        assert(mouse(w, NSEventTypeLeftMouseDragged, x + 2 * by, down, 1) && drags == was + 1);
+    }
+    assert(mouse(w, NSEventTypeLeftMouseUp, x + by, down, 1));
+    return drags > was;
+}
+
+static BOOL zooms_twice(NSWindow *w, uint32_t first, uint32_t second) {
+    int was = zooms;
+    for (NSInteger i = 1; i <= 2; ++i) {
+        daw_pointer_over(i == 1 ? first : second);
+        mouse(w, NSEventTypeLeftMouseDown, 400, MIDDLE, i);
+        mouse(w, NSEventTypeLeftMouseUp, 400, MIDDLE, i);
+    }
+    return zooms > was;
+}
+
+// The top row moves and zooms the window as a toolbar does, and leaves its buttons and the tempo alone.
+static void check_top_row(NSWindow *w) {
+    Method drag = class_getInstanceMethod(NSWindow.class, @selector(performWindowDragWithEvent:));
+    Method zoom = class_getInstanceMethod(NSWindow.class, @selector(performZoom:));
+    IMP real_drag = method_setImplementation(drag, (IMP)count_drag), real_zoom = method_setImplementation(zoom, (IMP)count_zoom);
+    // Only for this run of the test.
+    [NSUserDefaults.standardUserDefaults setVolatileDomain:@{@"AppleActionOnDoubleClick" : @"Maximize"} forName:NSArgumentDomain];
+    for (CGFloat down = 15; down <= 45; down += 10) {
+        daw_pointer_over(OVER_NOTHING);
+        assert(slides(w, 400, down, 1));
+        daw_pointer_over(OVER_BUTTON);
+        assert(!slides(w, 400, down, 2) && slides(w, 400, down, 6));
+        daw_pointer_over(OVER_DRAG);
+        assert(!slides(w, 400, down, 20));
+    }
+    // The page below, the edge above and the window's own buttons.
+    daw_pointer_over(OVER_NOTHING);
+    assert(!slides(w, 400, 100, 20) && !slides(w, 400, 5, 20) && !slides(w, 30, MIDDLE, 20));
+    assert(zooms_twice(w, OVER_NOTHING, OVER_NOTHING));
+    assert(!zooms_twice(w, OVER_BUTTON, OVER_BUTTON) && !zooms_twice(w, OVER_BUTTON, OVER_NOTHING));
+    [NSUserDefaults.standardUserDefaults setVolatileDomain:@{@"AppleActionOnDoubleClick" : @"None"} forName:NSArgumentDomain];
+    assert(!zooms_twice(w, OVER_NOTHING, OVER_NOTHING));
+    method_setImplementation(drag, real_drag);
+    method_setImplementation(zoom, real_zoom);
 }
 
 // Stands in for a drag from Finder.
@@ -112,6 +177,7 @@ int main(void) {
         [w update];
         settle();
         check(w);
+        check_top_row(w);
         check_drops(w);
         // Any other window keeps its buttons where macOS puts them.
         NSWindow *plain = [[NSWindow alloc] initWithContentRect:NSMakeRect(80, 80, 400, 300) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
