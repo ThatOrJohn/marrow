@@ -98,6 +98,14 @@ priv fn drive(song: engine.Project, lanes: engine.Lanes) needs { device.Sys } {
     }
 }
 
+/// Tells the other threads what an update left for them, and hears from them.
+priv fn pass_on(mut s: State, lanes: engine.Lanes, exporter: Exporter, scout: Scout) needs { device.Sys } {
+    hand_over(mut s, lanes)
+    mind_hits(mut s, scout)
+    mind_export(mut s, exporter)
+    mind_notice(mut s, false)
+}
+
 /// Runs the window until it closes or `s.leaving`. Returns the exit status.
 priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: engine.Lanes, exporter: Exporter, scout: Scout) -> u8 needs { ui.WindowHost, device.Sys, std.sys.Fs } {
     let opened = r.is_open(ui.app.MAIN)
@@ -123,15 +131,19 @@ priv fn run_window(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, lanes: 
                 if menu_message(s) is .Some(action) { update(mut s, action, mut c) }
             }
             update(mut s, m, mut c)
-            hand_over(mut s, lanes)
-            mind_hits(mut s, scout)
-            mind_export(mut s, exporter)
-            mind_notice(mut s, false)
+            pass_on(mut s, lanes, exporter, scout)
         },
     ) {
         if r.is_open(ui.app.MAIN) { opened = true } else if !opened { return 2 }
         sync_help(mut r, mut s)
         sync_focus(mut r, mut s)
+        watch_drag(mut r, mut s)
+        if catch_drop(mut r, s) is .Some(m) {
+            let _ = r.send(mut s, ui.app.MAIN, m) { mut s, move m, mut c =>
+                update(mut s, m, mut c)
+                pass_on(mut s, lanes, exporter, scout)
+            }
+        }
         if said != s.said {
             said = s.said
             // The grid says it by itself while it has the focus. A notice that says more comes next.

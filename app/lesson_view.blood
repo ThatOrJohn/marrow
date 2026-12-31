@@ -21,8 +21,9 @@ priv fn box_in(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, shade: ui.C
 }
 
 /// An empty box in the color that says "here".
-priv fn outline(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32) {
-    let shade = ink(AIM)
+fn outline(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32) { box_around(mut c, x, y, w, h, ink(AIM)) }
+
+priv fn box_around(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, shade: ui.Color) {
     box_in(mut c, x, y, w, 2.0, shade)
     box_in(mut c, x, y + h - 2.0, w, 2.0, shade)
     box_in(mut c, x, y, 2.0, h, shade)
@@ -42,11 +43,19 @@ fn aim_notes(mut c: ui.canvas.Ctx, s: State, g: Sheet) {
         let x = engine.clamp(roll_x(s, g, from), 0.0, g.w)
         outline(mut c, x, row_down(s, g, row + tall - 1) * row_h, g.w - x, tall.to_f32() * row_h)
     }
+    // A note to move is outlined first, and where it goes only once it is on its way: elsewhere, an outline means "press here".
+    let taken = s.early_kick()
+    let waits = task == .LofiMove && taken is .Some(_) && !(s.gesture is .Move { .. })
+    if waits && taken is .Some(n) {
+        let (a, b) = (engine.clamp(roll_x(s, g, n.start), 0.0, g.w), engine.clamp(roll_x(s, g, n.start + n.len), 0.0, g.w))
+        let down = row_down(s, g, s.row_of(n))
+        if b > a && down >= 0.0 && down < rows.to_f32() { outline(mut c, a - 1.0, down * row_h - 1.0, b - a + 2.0, row_h + 1.0) }
+    }
     for n in s.notes_left() {
         let (a, b) = (engine.clamp(roll_x(s, g, n.start), 0.0, g.w), engine.clamp(roll_x(s, g, n.start + n.len), 0.0, g.w))
         let down = row_down(s, g, s.row_of(n))
         if b <= a || down < 0.0 || down >= rows.to_f32() { continue }
-        outline(mut c, a + 1.0, down * row_h, b - a - 1.0, row_h - 1.0)
+        box_around(mut c, a + 1.0, down * row_h, b - a - 1.0, row_h - 1.0, ink(if waits { DIM } else { AIM }))
     }
 }
 
@@ -59,8 +68,8 @@ fn aim_bars(mut c: ui.canvas.Ctx, s: State) {
         let .Some(down) = s.row_of_track(t) else { continue }
         outline(mut c, s.bar_w() * a.to_f32(), s.row_height() * down.to_f32(), s.bar_w() * (b - a).to_f32(), s.row_height())
     }
-    // An ending can be any of the rows, so all of them are outlined.
-    let whole = if task == .OwnEnding { OWN_TRACKS.to_vec().map { kind => (kind, ENDING, ARRANGED_BARS) } } else { fills_of(task) }
+    // An ending can be any of the rows, and so can what rests before the drums return, so all of them are outlined.
+    let whole = if task == .OwnEnding { OWN_TRACKS.to_vec().map { kind => (kind, ENDING, ARRANGED_BARS) } } else if task == .LofiReturn { [BASS, BELLS].to_vec().map { kind => (kind, GAP_BAR, RETURN_BAR) } } else { fills_of(task) }
     if !whole.is_empty() && !s.step_done() && s.detour() is .None {
         for (kind, a, b) in whole {
             let .Some(t) = s.track_of(kind) else { continue }
@@ -246,6 +255,9 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
         .SoundIntro | .Darken => picture_filter(mut c, now)
         .Swell | .Ring | .SoundFinish => picture_envelope(mut c, now)
         .OpenNotes | .Kick | .Loop | .ClapAndHat | .AddDrums => picture_beat(mut c, now)
+        .LofiIntro | .LofiHear | .LofiSwing => picture_beat(mut c, now)
+        .LofiMove => picture_slices(mut c, now)
+        .LofiBass => picture_drag(mut c, now)
         .OwnBeat | .OwnKit => picture_beat(mut c, now)
         .OwnBass | .OwnTune | .OwnVoice => picture_drag(mut c, now)
         .AddBass | .BassLine | .AddBells | .Melody => picture_drag(mut c, now)
@@ -303,7 +315,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         if !s.capturing {
             v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
                 let last = l.step + 1 == l.course.count()
-                let read = task == .OwnIntro || task == .TakeIntro || task == .TempoIntro || task == .CurveIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+                let read = task == .OwnIntro || task == .LofiIntro || task == .TakeIntro || task == .TempoIntro || task == .CurveIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
                 chip(mut v, s, "next", if last { FINISH } else if read { NEXT } else { "Skip this step" }, 132.0, .None, .NextStep)
                 v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                     if l.step > 0 { chip(mut v, s, "back", BACK, 50.0, .None, .LastStep) }

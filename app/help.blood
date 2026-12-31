@@ -313,7 +313,7 @@ priv fn tool_help(s: State, ed: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
     if h == tools.child("fewer") { return "Fewer slices  ·  Cut only at the plainer hits. Good when one drum has been cut in two." }
     if h == tools.child("more") { return "More slices  ·  Cut at quieter hits too. Good when a slice holds two drums." }
     if h == tools.child("fit") { return "Loop fills  ·  Change how many bars the loop takes. Press it if the loop sounds twice as fast or slow as it should." }
-    if h == inputs.child("import") { return "${IMPORT_AUDIO}  ·  Press I to bring a WAV or M4A file, such as a voice memo, into the selected track." }
+    if h == inputs.child("import") { return "${IMPORT_AUDIO}  ·  Press I to bring a WAV or M4A file, such as a voice memo, into the selected track. You can also drop one from Finder." }
     if h == inputs.child("input") { return "Input  ·  Choose which channels to record. The microphone is named on the right. Change it in System Settings, Sound." }
     if h == tools.child("gain") { return "Clip gain  ·  Drag up or down, or use arrows, to balance this clip against the others. Option-arrow for fine control." }
     if h == tools.child("follow") { return "${FOLLOW_TEMPO}  ·  Have this clip speed up and slow down with the song, at its own pitch. Turn it off to keep its original speed." }
@@ -379,7 +379,7 @@ priv fn rack_help(s: State, rack: ui.Id, h: ui.Id, mut v: ui.View<Msg>) -> str {
         if h == head.child("back") { return "Move earlier  ·  Move this effect one place earlier. Try comparing echo before and after distortion." }
         if h == head.child("inside") { return "Mod  ·  Show modulators for this device. Assign one to a knob on the same card." }
         if h == head.child("remove") { return DELETE_HELP }
-        if h == head.child("sound") { return "${IMPORT_AUDIO}  ·  Import a WAV or M4A file into the sampler. Use Start and End to choose the part each note plays." }
+        if h == head.child("sound") { return "${IMPORT_AUDIO}  ·  Import a WAV or M4A file into the sampler, or drop one here. Use Start and End to choose the part each note plays." }
         if h == head.child("slice") { return if s.sliced() { "${SLICE_LOOP}  ·  Put the sound back together. Cmd-Z brings the slices back." } else { "${SLICE_LOOP}  ·  Cut a drum loop at its hits. Each slice gets a key, from C2 up, and a pattern plays them in order." } }
         for k in 0..engine.KNOBS {
             let p = engine.param(s.track, slot, k)

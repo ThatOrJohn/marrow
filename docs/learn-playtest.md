@@ -18,6 +18,14 @@ This needs Osso 0.24.0 or later. Say “Use A song of your own to make something
 - At the steps with several good answers, note whether they try more than one, and whether they know to press Next.
 - Afterwards, ask them to change one thing and export again without help. Ask which version they prefer, and why.
 
+## A lo-fi beat
+
+This needs Osso 0.25.0 or later. Say “Use Lo-Fi Beat, and play me two ways of bringing the drums back.”
+
+- Record whether they compare A and B before they set the swing.
+- Ask which version they would keep, and why. Any reason they can hear counts.
+- Afterwards, close the instructions and ask them to make the drums drop out and return in a different song.
+
 ## Returning to two lessons
 
 On day one, say “Try Automation and Mixing. Make a change in each and leave both unfinished so you can continue tomorrow.” Let the player decide when to switch and save. Before quitting, privately note each lesson's last edit, step and last observed save.

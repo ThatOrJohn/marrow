@@ -10,6 +10,7 @@ Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) 
 blood run --release app.main                  # opens song.osso, or the demo if there isn't one
 blood run --release app.main -- my.osso     # opens or creates my.osso
 blood run --release app.bounce.main -- my.osso out.wav    # renders a WAV without a window
+blood run --release app.bounce.main -- my.osso out.m4a    # the same as a smaller M4A file
 blood run --release app.bounce.main -- my.osso out.mid    # writes the notes as a MIDI file
 blood run --release app.probe.main            # silent check for MIDI input, recording, automation and audio dropouts (it never opens the microphone); add "-- full" for 32 busy tracks, "-- full 16" for sixteen, or "-- clips" for slowed audio clips too
 blood run --release app.mic.main              # opens the microphone for ten seconds and reports how late you hear yourself
@@ -23,7 +24,7 @@ blood run --release app.learn.main
 
 The song is saved as `first-song.osso` in the folder you ran it from. If you stop early, press **Save** first. Then run the same command to carry on where you left off, or add another name, such as `-- second.osso`, to start again. To send the song to people, see [Sending a song to someone](GUIDE.md#sending-a-song-to-someone).
 
-`app.bounce.main` can also bring a WAV file to a [loudness](GUIDE.md#loudness), from -36 to -6 LUFS:
+`app.bounce.main` can also bring a WAV or M4A file to a [loudness](GUIDE.md#loudness), from -36 to -6 LUFS:
 
 ```sh
 blood run --release app.bounce.main -- --lufs -14 my.osso out.wav

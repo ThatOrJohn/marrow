@@ -219,7 +219,7 @@ pub fn save_as(mut s: State, path: str) needs { std.sys.Fs } {
 
 /// Opens what was double-clicked in Finder, if anything was.
 fn mind_finder(mut s: State) needs { device.Sys, std.sys.Fs } {
-    // It waits there until the WAV file is finished.
+    // It waits there until an export is finished.
     if s.export is .Some(_) { return }
     if path_from({ mut buf => device.Sys.opened(mut buf) }) is .Some(path) {
         s.exported = .None

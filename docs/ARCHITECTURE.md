@@ -25,7 +25,7 @@ audio input ──ring──> CoreAudio callback
 - **Window:** draws the song and turns gestures into `Cmd`s. `update` in `app/state.blood` is the only place that edits its copy.
 - **Engine thread:** applies commands between blocks of 64 frames, decides which notes start when, shares out the tracks, and mixes.
 - **Helpers:** render tracks. While a block renders, tracks share nothing, so the result is the same samples whichever thread renders what.
-- **Export thread:** renders WAV files, with an engine and helpers of its own. See "Exporting".
+- **Export thread:** renders WAV and M4A files, with an engine and helpers of its own. See "Exporting".
 - **Scout thread:** finds the hits in recordings. See "Clips that follow the tempo".
 - **CoreMIDI:** calls us on its own thread, which only queues notes, the pedal and all-notes-off, and keeps the latest position of every other controller. The engine thread reads them itself, so the window can't delay a note. Changes to what is plugged in are only reported while the main thread runs its run loop, so `midi_start` belongs there.
 - **CoreAudio callback:** copies finished audio, and mixes in the input when the player asked to hear it. It is C only.
@@ -301,17 +301,27 @@ One window shows one song after another, and each gets an engine of its own.
 2. `run_songs` in `app/main.blood` then stops the engine and waits for it, calls `Sys.reset`, and makes the next `State`.
 3. `daw_reset` empties every queue between the two threads. Anything `device_mac.c` keeps from one block to the next has to be cleared there.
 
-The file dialogs, and songs double-clicked in Finder, are in `device/panel_mac.m`.
+The file dialogs, songs double-clicked in Finder and sounds dropped on the window are in `device/panel_mac.m`.
+
+### Dropped files
+
+The UI library doesn't take drops, so `OssoDrops` does: a view of ours that lies under the library's. AppKit looks for a view that accepts files wherever the pointer is, so it needs nothing drawn, and it turns away every click. It has to stay under the page. The library takes a view on top for a sibling of its own and sends keys there.
+
+`daw_dropped` hands over the first path, how many files there were, and the place in points from the top left. After each event, `catch_drop` in `app/drops.blood` asks for it. `landing_of` finds what is there from the scene's own rectangles, and the result goes to `update` as `.Drop`, so tests need no window. `drop_sound` then uses the same `import_at` as the dialog.
+
+While files are over the window, `OssoDrops` notes where and posts an empty event, because the window sleeps when nothing happens. `watch_drag` then keeps what is there in `State.over`, and `drop_aim` says what to outline. It and `drop_sound` share `drop_target`, so a sound goes where the outline was.
 
 ## Exporting
 
-`State.export` holds the WAV file being made, and while it does, the window shows only that. So the song can't change, and playing is stopped to leave the processor to the export.
+`State.export` holds the file being made, and while it does, the window shows only that. So the song can't change, and playing is stopped to leave the processor to the export.
 
 1. `start_export` in `app/export.blood` only sets it. `mind_export` runs after every `update`, like `hand_over`, and passes a copy of the song to `run_exporter` on a thread of its own.
 2. That copies the sounds out of the `Lanes` that are playing, so the file has what the player hears, saved or not, and calls `engine.bounce_while`. `app.bounce.main` does the same, so both make the same file.
 3. `bounce_while` shares out each block's tracks between four threads, through the `Crew` in `engine/crew.blood`. The jobs in `device_mac.c` are for the live engine, which keeps running meanwhile. `bounce_with` renders on one thread, and a test checks that both give the same samples.
 4. `bounce_while` asks after each slice whether to go on. The file is only written once all of it is there, so stopping leaves nothing behind.
 5. When it is done, `State.exported` holds where it went, and the window offers to show it in Finder with `daw_reveal` in `device/panel_mac.m`. MIDI files take only this step.
+
+The name's ending says which kind of file to make. For M4A, `encode_m4a` in `app/encode.blood` passes the finished mix to macOS through `device/encode_mac.c`, at 256 kbps. That works in memory, so stopping it leaves no file either.
 
 A track is never split between threads, so an export takes at least as long as its busiest track. In the demo that is Strings, with two thirds of the work.
 
@@ -339,7 +349,7 @@ When the format changes, raise the version, keep a copy of the old struct in `en
 2. `lesson_aim` gives the `Msg` to send next. A button outlines itself if that is the one it sends, so nothing has to know where buttons are. Notes and bars get outlines from `notes_of` and `bars_of`.
 3. `detour` notices when the player is on the wrong track, page or pattern, and aims at the way back.
 
-The other lessons are in `app/courses.blood`. `COURSES` there lists every lesson in the order of the Learn screen, with its title, folder, bookmark, topic and what its card says. Its place gives its key: 1 to 9, then 0. Add a new one after the others of its topic. The numbers after it move along by one. To add a lesson, add a `Course`, its entry, and its steps in `Course.count` and `Lesson.current`. `Course.song` gives the song it starts from. The slicing lesson also needs a sound: `supply_loop` in `app/slicing_lesson.blood` renders it when `open_next` finds it missing, and writes it to the song's `audio` folder. A lesson's strip takes the row where the modulators and macros are. The macros lesson needs both, so `State.macros_fit` allows them there on Arrange, and `State.middle_h` makes the timeline lower to fit them. Never change a folder or bookmark name, or players lose their place. A step that leaves its mark on the song belongs in `practice_trace`, so that a lesson can find its place without a bookmark.
+The other lessons are in `app/courses.blood`. `COURSES` there lists every lesson in the order of the Learn screen, with its title, folder, bookmark, topic and what its card says. `lesson_key` gives each a key: letters for the songs, and 1 to 9, then 0, for the other lessons in order. Add a new one after the others of its topic. A new song leaves the numbers alone. To add a lesson, add a `Course`, its entry, and its steps in `Course.count` and `Lesson.current`. `Course.song` gives the song it starts from. The slicing lesson also needs a sound: `supply_loop` in `app/slicing_lesson.blood` renders it when `open_next` finds it missing, and writes it to the song's `audio` folder. A lesson's strip takes the row where the modulators and macros are. The macros lesson needs both, so `State.macros_fit` allows them there on Arrange, and `State.middle_h` makes the timeline lower to fit them. Never change a folder or bookmark name, or players lose their place. A step that leaves its mark on the song belongs in `practice_trace`, so that a lesson can find its place without a bookmark.
 
 To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If the finished step shows in the song, leave it out of the exceptions in `leaves_a_trace`. The first test in `app/lesson_tests.blood` follows every step by pressing what is outlined.
 
@@ -350,7 +360,7 @@ A new lesson follows the slicing, macros, takes and curves ones, which each have
 - Its `Topic` puts it in a group on the Learn screen. `Songs`, along the top, is for whole songs and has room for three cards. Below, each topic has a column, and the last column holds two. The first two columns have room for six cards each, and the last for five in all. A test fills every place.
 - `follow_step` in `app/lesson.blood` does a step for the tests and pictures. It turns knobs, writes and erases notes and lays bars. `State.lesson_drag` tells it how far to drag a knob, and which way, and `State.tempo_drag` does the same for the tempo. It also chooses from takes, selects clips and drags in the lane.
 - A practice song can come with recordings. `practice_sound` in `app/takes_lesson.blood` renders each by its file name, and `supply_sounds` writes the ones that the song's folder doesn't have. It never writes over a file.
-- A step with several good answers belongs in `takes_a_choice` in `app/own_lesson.blood`, so that it waits for Next. `own_example` does those steps for the tests and pictures.
+- A step with several good answers belongs in `takes_a_choice` in `app/own_lesson.blood`, so that it waits for Next. `own_example` does those steps for the tests and pictures, and `lofi_example` those of the lo-fi beat.
 - `Lesson.exported` is the one thing a step is judged by that isn't in the song or on the screen. `mind_export` sets it, and it goes when the step does.
 - Add its folder and bookmark to the test that keeps those names.
 

@@ -257,6 +257,8 @@ pub enum Msg {
     FocusClipDial(ui.Id)
     /// Ask for a sound file for the selected track.
     Import
+    /// Files that were dropped on the window: the first one, how many there were, and what it was dropped on.
+    Drop { path: str, files: u64, to: Landing }
     /// Cut the selected sampler's sound at its hits, or put it back together.
     Slice
     /// Find more hits, or fewer.
@@ -352,7 +354,7 @@ pub enum Msg {
     /// Make a new song from a MIDI file.
     OpenMidi
     Go(Next)
-    /// Ask where to put a WAV file of the song, then make it. Or stop making it.
+    /// Ask where to put a WAV or M4A file of the song, then make it. Or stop making it.
     Export
     StopExport
     /// Show what was exported in Finder. Or go back to the song without.
@@ -509,7 +511,7 @@ pub struct State {
     pub restart: Option<Course> = .None
     /// Where the player's songs are kept, unless they choose another place.
     pub home: str = ""
-    /// The WAV file being made. Nothing else can be done until it is finished or stopped.
+    /// The file being made. Nothing else can be done until it is finished or stopped.
     pub export: Option<Export> = .None
     /// What was just exported. Nothing else can be done until the player looks at it in Finder or goes on.
     pub exported: Option<Exported> = .None
@@ -607,6 +609,8 @@ pub struct State {
     pub pitches: u64 = 24
     /// How much higher the window is than the smallest one: see `State.spare`.
     pub tall: f32 = 0.0
+    /// What is under a file that is being dragged over the window: see `watch_drag`.
+    pub over: Option<Landing> = .None
     /// The note cursor, for writing notes with the keyboard: see `State.cursor`.
     pub cursor_on: bool = false
     priv cursor_tick: u64 = 0
@@ -1495,6 +1499,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
             s.notice = "Drag the number up or down, or use the arrow keys. Option-arrow makes smaller changes."
         }
         .Import => ask_for_sound(mut s)
+        .Drop { path, files, to } => drop_sound(mut s, path, files, to)
         .Slice => slice(mut s)
         .MoreSlices(more) => change_sense(mut s, more)
         .NextLoopBars => next_loop_bars(mut s)
@@ -1695,7 +1700,7 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .OpenSong => ask_for_song(mut s)
         .OpenMidi => ask_for_midi_song(mut s)
         .Go(to) => go(mut s, to.clone())
-        .Export => ask_for_wav(mut s)
+        .Export => ask_for_export(mut s)
         .ShowExported => show_exported(mut s)
         .LeaveExported => s.exported = .None
         .StopExport => if s.export is .Some(x) { s.export = .Some(Export { lufs: x.lufs, stems: x.stems, alone: x.alone, path: x.path.clone(), made: x.made, sent: x.sent, stopping: true }) }

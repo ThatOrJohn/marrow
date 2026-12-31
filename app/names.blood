@@ -41,7 +41,7 @@ const FOLLOW_TEMPO: str = "Follow tempo"
 const OWN_TEMPO: str = "Own tempo"
 const HALF: str = "Half"
 const DOUBLE: str = "Double"
-const EXPORT_WAV: str = "Export WAV"
+const EXPORT_SONG: str = "Export song"
 /// Cuts a sampler's loop at its hits.
 const SLICE_LOOP: str = "Slice"
 /// The lane under the notes that shows the whole loop.

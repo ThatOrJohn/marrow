@@ -1,13 +1,13 @@
 /// Renders a song to a WAV file without opening a window:
 /// `blood run --release app.bounce.main -- [--lufs N] [SONG.osso] OUT.wav`
-/// If OUT ends in `.mid`, it gets the song's notes as a MIDI file instead.
+/// If OUT ends in `.m4a`, it is a smaller, compressed file. If it ends in `.mid`, it gets the song's notes as a MIDI file instead.
 namespace app.bounce
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } { provide { device.Sys, std.tasks.PoolTasks } { bounce()? } }
 
 priv fn bounce() -> u8 needs { device.Sys, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
     let .Some(asked) = read_args(std.os.args()) else {
-        std.sys.Stdio.eprintln("usage: app.bounce.main [--lufs N] [SONG.osso] OUT.wav, with N from -36 to -6, or [SONG.osso] OUT.mid")
+        std.sys.Stdio.eprintln("usage: app.bounce.main [--lufs N] [SONG.osso] OUT.wav or OUT.m4a, with N from -36 to -6, or [SONG.osso] OUT.mid")
         return 2
     }
     let song = engine.Project.demo()
@@ -49,11 +49,19 @@ priv fn bounce() -> u8 needs { device.Sys, std.sys.Stdio, std.sys.Env, std.sys.F
         buf = move got.buf
     }
     let out = asked.out
-    try { std.sys.Fs.write(out, audio.encode_wav_i24(buf)?)? } catch {
-        _ => {
-            std.sys.Stdio.eprintln("couldn't write $out")
-            return 1
-        }
+    let wrote = try {
+        if app.is_m4a(out) {
+            let .Some(bytes) = app.encode_m4a(buf, { => true }) else {
+                std.sys.Stdio.eprintln("macOS couldn't make $out")
+                return 1
+            }
+            std.sys.Fs.write(out, bytes)?
+        } else { std.sys.Fs.write(out, audio.encode_wav_i24(buf)?)? }
+        true
+    } catch { _ => false }
+    if !wrote {
+        std.sys.Stdio.eprintln("couldn't write $out")
+        return 1
     }
     let loud = audio.measure_lufs(buf.samples, buf.sample_rate)
     if asked.lufs is .Some(target) && std.f32.abs(loud.integrated_lufs - target) > 0.5 {

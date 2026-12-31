@@ -436,7 +436,8 @@ priv fn track_line(mut v: ui.View<Msg>, s: State, strip: u64) {
     let master = strip == engine.MASTER
     let h = if master { 28.0 } else { s.row_height() }
     let tall = h >= 46.0
-    let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(PANEL), ink(rgb), if on { 0.21 } else { 0.075 })), radius: 6.0, pad: ui.Insets.xy(6.0, 0.0), border_w: if on { 1.0 } else { 0.0 }, border: .Some(ink(rgb)) })
+    let catches = s.drop_aim() is .Some(x) && x.t == .Some(strip)
+    let st = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(ink(PANEL), ink(rgb), if on { 0.21 } else { 0.075 })), radius: 6.0, pad: ui.Insets.xy(6.0, 0.0), border_w: if catches { 2.0 } else if on { 1.0 } else { 0.0 }, border: .Some(ink(if catches { AIM } else { rgb })) })
     let edge = v.style(ui.Style { bg: .Some(ink(rgb)), radius: 1.0 })
     let aim = s.aims_at(.Track(strip))
     let name = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(3.0, 2.0), radius: 3.0, border_w: if aim { 2.0 } else { 0.0 }, border: .Some(ink(AIM)), hover_border: .Some(ink(rgb)), ..words(if tall { 14.0 } else { 12.0 }, ui.FACE_SEMIBOLD, if master || s.song.audible(strip) { rgb } else { DIM }) })
@@ -476,9 +477,15 @@ priv fn tracks(mut v: ui.View<Msg>, s: State) {
             v.text("title", s.rows_text() ?? "Tracks ${track_count(s.song)}", dim)
             v.space()
             if s.track < engine.MASTER { dot(mut v, s, "delete", "Delete", 46.0, .None, .RemoveTrack) }
-            if s.free_track() is .Some(_) { dot(mut v, s, "add", "+ ${ADD_TRACK}", 70.0, if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) } else { v.spacer("full", .Fixed(70.0), .Fixed(1.0)) }
+            if s.free_track() is .Some(_) { dot(mut v, s, "add", "+ ${ADD_TRACK}", 70.0, if s.drop_aim() is .Some(x) && x.t is .None { .Some(AIM) } else if s.picking == .Some(.NewTrack) { .Some(MASTER_INK) } else { .None }, .Ask(.NewTrack)) } else { v.spacer("full", .Fixed(70.0), .Fixed(1.0)) }
         }
         for t in s.rows() { track_line(mut v, s, t) }
+        if s.drop_slot() {
+            let slot = v.style(ui.Style { radius: 6.0, border_w: 2.0, border: .Some(ink(AIM)) })
+            v.row("coming", ui.Box { h: .Fixed(s.row_height()), pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
+                v.row("slot", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: slot }) { mut v => v.text("name", "New ${AUDIO_NAME} track", dim) }
+            }
+        }
         v.space()
         track_line(mut v, s, engine.MASTER)
     }
@@ -566,6 +573,7 @@ fn ruler(mut v: ui.View<Msg>, s: State, left: u64, span: u64) {
                 let major = (left + i) % (4 * fine) == 0
                 c.line(ui.canvas.Pt.new(x, if major { 15.0 } else { 20.0 }), ui.canvas.Pt.new(x, 26.0), ui.canvas.StrokeStyle { width: 1.0, ink: ink(if major { DIM } else { LINE }) })
             }
+            if s.drop_aim() is .Some(x) && x.bar is .Some(bar) && bar >= left && bar < left + span { outline(mut c, bar_w * (bar - left).to_f32(), 0.0, bar_w, HEAD_H) }
             if left == 0 && s.ruler_aim() is .Some((from, to)) { outline(mut c, bar_w * from.to_f32(), 0.0, bar_w * (to - from).to_f32(), HEAD_H) }
             if s.cue >= left && s.cue < left + span {
                 let x = bar_w * (s.cue - left).to_f32()
@@ -872,6 +880,7 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
                     if x >= 0.0 && x <= w { playline(mut c, x, h, TEXT) }
                 }
                 aim_bars(mut c, s)
+                aim_drop(mut c, s, left, span, bar_w, row_h)
                 paint_bar_cursor(mut c, s, left, span, bar_w, row_h)
             }
             if rows > 0 {
@@ -896,6 +905,9 @@ priv fn timeline(mut v: ui.View<Msg>, s: State) {
                     _ => .Pass
                 }
             }
+        }
+        if s.drop_slot() && s.drop_aim() is .Some(x) && x.bar is .Some(bar) && bar >= left && bar < left + span {
+            v.canvas("coming", ui.Size { w, h: row_h }) { mut c, _ => outline(mut c, bar_w * (bar - left).to_f32(), 2.0, bar_w, row_h - 4.0) }
         }
         v.space()
         if rows == 0 {
@@ -1453,7 +1465,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
             way(mut v, s, "demo", "Demo", "waveform", INKS[3], "Explore a finished song and its instruments.", "", if s.welcome { .Cancel } else { .Go(.Demo("${s.home}/Demo.osso")) })
             if !s.welcome {
                 way(mut v, s, "stems", "Export stems", "slider.horizontal.3", INKS[4], "Save the parts as WAV files that add up to your mix.", "", .Stems)
-                way(mut v, s, "export", EXPORT_WAV, "square.and.arrow.up", MASTER_INK, "Render the current song to an audio file.", "⌘ E", .Export)
+                way(mut v, s, "export", EXPORT_SONG, "square.and.arrow.up", MASTER_INK, "Make a WAV file, or a smaller M4A to send to people.", "⌘ E", .Export)
                 v.row("answers", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                     let name = s.song_name()
                     v.text("song", if name.len() > 40 { "${name[0..name.floor_char_boundary(38)]}..." } else { name.clone() }, dim)
@@ -1467,7 +1479,7 @@ priv fn show_songs(mut v: ui.View<Msg>, s: State) {
 }
 
 /// The card of lesson `i` in `COURSES`.
-priv fn course_card(mut v: ui.View<Msg>, s: State, i: u64, x: Listing) {
+priv fn course_card(mut v: ui.View<Msg>, s: State, i: u64, x: Listing, key: Option<u32>) {
     let color = x.topic.color()
     let title = v.style(words(15.0, ui.FACE_SEMIBOLD, TEXT))
     let small = v.style(words(12.0, ui.FACE_REGULAR, DIM))
@@ -1478,9 +1490,9 @@ priv fn course_card(mut v: ui.View<Msg>, s: State, i: u64, x: Listing) {
             v.text("title", x.title, title)
             v.text("goal", x.goal, small)
             v.row("facts", ui.Box { gap: 7.0, align: .Center }) { mut v =>
-                if lesson_key(i) is .Some(_) {
+                if key is .Some(ch) {
                     let cap = v.style(ui.Style { bg: .Some(ink(WELL)), radius: 4.0, pad: ui.Insets.xy(0.0, 0.0) })
-                    v.row("key", ui.Box { w: .Fixed(18.0), justify: .Center, style: cap }) { mut v => v.text("number", "${(i + 1) % 10}", fact) }
+                    v.row("key", ui.Box { w: .Fixed(18.0), justify: .Center, style: cap }) { mut v => v.text("number", lesson_key_name(ch), fact) }
                 }
                 v.text("needs", if x.needs.is_empty() { "${x.course.count()} steps" } else { "${x.course.count()} steps  ·  ${x.needs}" }, fact)
             }
@@ -1515,7 +1527,7 @@ fn learn_screen(mut v: ui.View<Msg>, s: State, courses: [Listing]) {
             v.col("songs", ui.Box { gap: 7.0 }) { mut v =>
                 topic_title(mut v, .Songs)
                 v.row("cards", ui.Box { gap: 12.0 }) { mut v =>
-                    for i in 0..courses.len() { if courses[i].topic == .Songs { course_card(mut v, s, i, courses[i]) } }
+                    for i in 0..courses.len() { if courses[i].topic == .Songs { course_card(mut v, s, i, courses[i], lesson_key(courses, i)) } }
                 }
             }
             v.row("lessons", ui.Box { gap: 12.0 }) { mut v =>
@@ -1525,13 +1537,13 @@ fn learn_screen(mut v: ui.View<Msg>, s: State, courses: [Listing]) {
                             if topic.column() != c { continue }
                             v.col(topic.id(), ui.Box { gap: 7.0 }) { mut v =>
                                 topic_title(mut v, topic)
-                                for i in 0..courses.len() { if courses[i].topic == topic { course_card(mut v, s, i, courses[i]) } }
+                                for i in 0..courses.len() { if courses[i].topic == topic { course_card(mut v, s, i, courses[i], lesson_key(courses, i)) } }
                             }
                         }
                     }
                 }
             }
-            v.text("keys", "Press the number on a card, or Tab and Enter, to open a lesson. Follow the yellow outlines at your own pace.", dim)
+            v.text("keys", "Press the letter or number on a card, or Tab and Enter, to open a lesson. Follow the yellow outlines at your own pace.", dim)
         }
     }
 }
@@ -1576,7 +1588,7 @@ priv fn starts_screen(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// How far a WAV file has got. It takes the whole window, so that the song can't change under it.
+/// How far an export has got. It takes the whole window, so that the song can't change under it.
 priv fn show_export(mut v: ui.View<Msg>, s: State, x: Export) {
     let root = v.style(ui.Style { bg: .Some(ink(BG)) })
     let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 6.0, pad: ui.Insets.all(20.0) })
@@ -1611,7 +1623,7 @@ priv fn exported_screen(mut v: ui.View<Msg>, s: State, x: Exported) {
     let body = v.style(words(13.0, ui.FACE_REGULAR, TEXT))
     let dim = v.style(words(12.0, ui.FACE_REGULAR, DIM))
     let (what, next) = match x.kind {
-        .Wav => ("Your song is ready", "Now hear it away from Osso. Show it in Finder, then press Space to play it. Try other headphones or speakers too.")
+        .Mix => ("Your song is ready", "Now hear it away from Osso. Show it in Finder, then press Space to play it. Try other headphones or speakers too.")
         .Parts => ("Your files are ready", "Show the folder in Finder to listen to the files or send them to someone.")
         .Midi => ("Your MIDI file is ready", "It holds notes, not sound. Show it in Finder, then open it in another music program.")
     }
@@ -1687,7 +1699,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     if s.songs && s.learning {
         v.key(.Escape, NONE, .BackHome)
         for i in 0..COURSES.len() {
-            if lesson_key(i) is .Some(ch) { v.key(.Char { ch }, NONE, .Go(COURSES[i].course.destination(s.home))) }
+            if lesson_key(COURSES, i) is .Some(ch) { v.key(.Char { ch }, NONE, .Go(COURSES[i].course.destination(s.home))) }
         }
         learn_screen(mut v, s, COURSES)
         return

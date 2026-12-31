@@ -11,7 +11,7 @@ Most of Osso can be played and edited without a mouse. The [guide](GUIDE.md) exp
 | Cmd-T | Choose an instrument or preset for a new track |
 | Cmd-Delete | Delete the selected track. Cmd-Z restores it |
 | Cmd-O | Open a song |
-| Cmd-E | Export the song as a WAV file |
+| Cmd-E | Export the song as a WAV or M4A file |
 | Space | Play or stop |
 | R | Record into the selected track, or stop |
 | I | Import a WAV or M4A file into the selected audio or sampler track |

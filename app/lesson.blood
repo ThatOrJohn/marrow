@@ -17,6 +17,15 @@ pub enum Task {
     OwnEnding
     OwnExport
     OwnFinish
+    LofiIntro
+    LofiHear
+    LofiMove
+    LofiSwing
+    LofiBass
+    LofiBreak
+    LofiHearBreak
+    LofiReturn
+    LofiFinish
     TakeIntro
     HearNewest
     OpenTakes
@@ -226,13 +235,58 @@ pub fn words_of(task: Task) -> (str, str, str) {
         )
         .OwnExport => (
             "Turn it into a file",
-            "Press ${HOME}, the house at the top left. Then press ${EXPORT_WAV} and choose where to keep it.",
+            "Press ${HOME}, the house at the top left. Then press ${EXPORT_SONG} and choose where to keep it.",
             "So far your song only plays in Osso. A WAV file plays almost anywhere. Osso then offers to show it in Finder, so that you can hear it away from here."
         )
         .OwnFinish => (
             "It's your song",
             "Press ${FINISH}. Then change one thing, such as a few drum hits, and export it again under another name.",
             "Play the two files one after the other. Which would you send to a friend, and why? To start another song from nothing, press ${HOME}, then New song."
+        )
+        .LofiIntro => (
+            "A beat to lean back to",
+            "Press ${NEXT}. The drums, bass and chords are there already. You’ll loosen the beat, finish the bass and give the song a moment to breathe.",
+            "The drums are a loop that Osso cut into slices, so each hit is a note. Lo-fi beats are slow, soft and a little late, and it takes only a few changes to get there."
+        )
+        .LofiHear => (
+            "Hear where it starts",
+            "Press ${SONG} if needed, then ${PLAY} or Space. Listen to the drums under the chords.",
+            "Every hit is exactly on time, so it sounds a little stiff. Leave it playing: you’ll hear each change as you make it."
+        )
+        .LofiMove => (
+            "Let one kick come late",
+            "Press ${NOTES}. In the Slice ${LATE_SLICE + 1} row, press on the note in the yellow outline. Hold, and drag it right into the gray one.",
+            "The kick was right on beat 3. Now that beat is empty, and the kick lands after you expect it. That small surprise is what makes a beat feel relaxed."
+        )
+        .LofiSwing => (
+            "Straight or swung?",
+            "Press A, then B, above, to compare. Then press Master in the track list, drag ${SWING_NAME} to where you like it, and press ${NEXT}.",
+            "${SWING_NAME} makes the hats between the main hits a little late. Around 50 is a gentle sway, and 100 almost limps. If you like it straight, skip this step."
+        )
+        .LofiBass => (
+            "Finish the bass line",
+            "Press ${BASS_NAME}, then ${NOTES}. In bar 4, press at the left end of the outline and drag to its right end.",
+            "The bass steps down, F, E, D, and then stops. This C is home for the song’s key, so the line sounds finished when it gets there."
+        )
+        .LofiBreak => (
+            "Drop the drums",
+            "Press ${ARRANGE}. In the ${SAMPLER_NAME} row, drag across bars 7 and 8 to clear them.",
+            "The chords and bass carry on alone. Two bars are enough for the listener to miss the beat, and too short to forget it."
+        )
+        .LofiHearBreak => (
+            "Hear them come back",
+            "Press ${STOP} if it is playing. Click bar number 5, press ${PLAY}, and listen until bar 9.",
+            "The drums stop at bar 7 and return at bar 9. Listen to how that first kick feels. Next, you decide whether it could feel bigger."
+        )
+        .LofiReturn => (
+            "Make the return feel bigger",
+            "Try one way: clear ${BASS_NAME}, ${BELLS_NAME} (the chords) or both in one or two of the outlined bars. Play it from bar 5, then press ${NEXT}.",
+            "The less there is before the drums, the more they bring. ${UNDO} plays the version before, and ${REDO} the new one. Listen to both, and keep the one you can give a reason for."
+        )
+        .LofiFinish => (
+            "There is more than one good answer",
+            "How else could the drums come back bigger? A new part from bar 9? A busier beat? One bar of silence? Press ${FINISH} and try one.",
+            "Play two versions to a friend. Say which one you would keep, and why. There is no right answer, only what you want the listener to feel."
         )
         .TakeIntro => (
             "Three tries, one good tune",
@@ -853,7 +907,7 @@ pub fn words_of(task: Task) -> (str, str, str) {
         .Finish => (
             "You've made a song",
             "Press ${FINISH} to have the whole window to yourself. Try this next: press ${DRUMS_NAME}, then ${NOTES}, then pattern 2, write a busier beat, and lay it over the last bars.",
-            "${FINISH} also brings back the four modulators, which move knobs for you. To send your song to someone, press ${HOME}, the house at the top left, then ${EXPORT_WAV}. The guide on Osso's GitHub page explains the rest."
+            "${FINISH} also brings back the four modulators, which move knobs for you. To send your song to someone, press ${HOME}, the house at the top left, then ${EXPORT_SONG}. The guide on Osso's GitHub page explains the rest."
         )
     }
 }
@@ -869,6 +923,7 @@ fn instrument_of(task: Task) -> u64 {
     match task {
         .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => BASS
         .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => engine.SAMPLER
+        .LofiMove | .LofiBreak => engine.SAMPLER
         .OpenLane | .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => STRINGS
         .Darken | .Swell | .Ring | .AddChorus => STRINGS
         .OpenCurve | .DrawRise | .PickRise | .CopyRise => STRINGS
@@ -880,7 +935,7 @@ fn instrument_of(task: Task) -> u64 {
         .HearNewest | .OpenTakes | .HearFirst | .PickThird | .PickFourth => engine.AUDIO
         .HearTogether | .SlowDown | .PickClip | .TurnFollow | .SpeedUp => engine.AUDIO
         .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums | .OwnBeat | .OwnKit => engine.DRUMS
-        .AddBass | .BassLine | .LayBass | .OwnBass => BASS
+        .AddBass | .BassLine | .LayBass | .OwnBass | .LofiBass => BASS
         .AddBells | .Melody | .LayBells | .AddEcho | .Level | .Pan | .OwnTune | .OwnVoice => BELLS
         _ => 0
     }
@@ -912,6 +967,8 @@ fn notes_of(task: Task) -> Vec<engine.Note> {
             row
         }
         .BassLine => [(2, 1, 36), (6, 1, 36), (10, 1, 39), (14, 1, 43)]
+        .LofiMove => [(LATE_STEP, 1, engine.FIRST_SLICE + LATE_SLICE)]
+        .LofiBass => [(48, 8, 36)]
         .OwnBass => [(0, 4, 36), (6, 2, 43), (8, 2, 36), (11, 2, 39), (14, 2, 41)]
         .OwnTune => [(0, 3, 72), (3, 3, 75), (6, 4, 74), (10, 2, 70), (12, 4, 67)]
         .Melody => [(0, 4, 67), (4, 2, 72), (6, 2, 70), (8, 6, 67), (14, 2, 63)]
@@ -1005,7 +1062,8 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
-        .OwnIntro | .OwnFinish => false
+        .OwnIntro | .OwnFinish | .LofiIntro | .LofiFinish => false
+        .LofiHear | .LofiMove | .LofiSwing | .LofiBass | .LofiBreak | .LofiHearBreak | .LofiReturn => s.lofi_done(task)
         .OwnBeat | .OwnKit | .OwnVoice | .OwnLay | .OwnEnding | .OwnExport => s.own_done(task)
         .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish | .CurveIntro | .CurveFinish => false
         .OpenCurve | .DrawRise | .PickRise | .CopyRise => s.curves_done(task)
@@ -1081,6 +1139,13 @@ priv fn leaves_a_trace(task: Task) -> bool {
     }
 }
 
+/// The way to the Swing knob.
+fn State.swing_detour(s: State) -> Option<(Msg, str)> {
+    if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see ${SWING_NAME}.")) }
+    if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
+    if !s.playing { .Some((.TogglePlay, "Press ${PLAY} to hear the swing as you add it.")) } else { .None }
+}
+
 /// What the player has to press to get back to where the step can be done, and why, if they have strayed.
 fn State.detour(s: State) -> Option<(Msg, str)> {
     let .Some(task) = s.task() else { return .None }
@@ -1092,11 +1157,8 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     if s.lesson is .Some(l) && l.course == .Takes { return s.takes_detour(task) }
     if s.lesson is .Some(l) && l.course == .Tempo { return s.tempo_detour(task) }
     if s.lesson is .Some(l) && l.course == .Curves { return s.curves_detour(task) }
-    if task == .Swing {
-        if s.track != engine.MASTER { return .Some((.Track(engine.MASTER), "Press Master at the bottom of the track list to see ${SWING_NAME}.")) }
-        if s.picking is .Some(_) { return .Some((.Cancel, "Close the picker to see the Master card.")) }
-        return if !s.playing { .Some((.TogglePlay, "Press ${PLAY} to hear the swing as you add it.")) } else { .None }
-    }
+    if s.lesson is .Some(l) && l.course == .Lofi { return s.lofi_detour(task) }
+    if task == .Swing { return s.swing_detour() }
     if s.arranging() {
         if s.page != .Arrange { return .Some((.Show(.Arrange), "This is done on the timeline. Press ${ARRANGE}.")) }
         if task == .OwnEnding { return s.ending_detour() }
@@ -1174,8 +1236,9 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
     if s.macros_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.takes_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.curves_warning(task) is .Some(why) { return .Some(why.clone()) }
+    if s.lofi_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.own_warning(task) is .Some(why) { return .Some(why.clone()) }
-    if (task == .HearNewest || task == .HearTogether || task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if (task == .HearNewest || task == .HearTogether || task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .LofiHear || task == .LofiHearBreak || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press ${PATTERN}.") }
@@ -1208,6 +1271,7 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     let t = s.track_of(instrument_of(task)) ?? 0
     match task {
         .OwnIntro | .OwnKit | .OwnVoice | .OwnExport | .OwnFinish => s.own_aim(task)
+        .LofiIntro | .LofiHear | .LofiSwing | .LofiHearBreak | .LofiFinish => s.lofi_aim(task)
         .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish | .CurveIntro | .CurveFinish => .Some(.NextStep)
         .HearNewest | .HearTogether => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }
         .OpenTakes => .Some(.ToggleTakes)
@@ -1343,6 +1407,7 @@ pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
         update(mut s, .Release, mut cmds)
     }
     own_example(mut s, task)
+    lofi_example(mut s, task)
     // Presses whatever is outlined, as a player would, until that isn't a button.
     for _ in 0..6u64 {
         if s.step_done() { return }

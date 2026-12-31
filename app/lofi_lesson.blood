@@ -1,0 +1,176 @@
+/// The lo-fi lesson's song and how its steps are judged. The words are in `app/lesson.blood`. The drums are the slicing
+/// lesson's loop, already cut up, so that the player can start from a beat and ask what each change does to it.
+namespace app
+
+/// The slice that the player moves, counted from 0: a kick. It starts on beat 3 of the second bar and goes to the
+/// eighth after it.
+const LATE_SLICE: u64 = 13
+const EARLY_STEP: u64 = 24
+const LATE_STEP: u64 = 26
+/// The bars without drums, and the one where they come back, counted from 0.
+const GAP_BAR: u64 = 6
+const RETURN_BAR: u64 = 8
+/// Where to listen from, to hear the drums before they stop.
+const LEAD_IN_BAR: u64 = 4
+
+/// Sixteen bars at the loop's own tempo: a beat made of its slices, a bass line that stops short, and soft chords.
+fn lofi_song() -> engine.Project {
+    let p = engine.Project.empty()
+    p.apply(.Setting { i: engine.LIMIT, v: 1 })
+    p.tempo = LOOP_TEMPO
+    p.scale = 1
+    for cmd in p.add_track(0, engine.SAMPLER) { p.apply(cmd) }
+    p.sounds = [LOOP_FILE.clone()]
+    for cmd in p.resample(0, 1) { p.apply(cmd) }
+    let cuts: Vec<u64> = []
+    // Each starts just ahead of its hit, so that none loses its attack.
+    for i in 0..LOOP_SLICES { cuts.push(if i == 0 { 0 } else { i * (LOOP_FRAMES / LOOP_SLICES) - 100 }) }
+    for cmd in p.recut(0, cuts) { p.apply(cmd) }
+    // A little of the top taken off, as if from an old record.
+    p.apply(.Param { p: engine.param(0, 1, 5), v: 0.8 })
+    // The step, its length in steps, and the slice. Swing can only be heard on the odd steps.
+    let beat: [(u64, u64, u64); 18] = [
+        (0, 2, 0), (2, 1, 1), (3, 1, 7), (4, 2, 2), (6, 1, 1), (7, 1, 3), (8, 2, 4), (10, 2, 5), (12, 2, 6), (15, 1, 11)
+        (16, 2, 8), (18, 1, 1), (19, 1, 7), (20, 2, 10), (22, 1, 1), (23, 1, 7), (EARLY_STEP, 1, LATE_SLICE), (28, 2, 14)
+    ]
+    p.apply(.Length { at: engine.clip_slot(0, 0), bars: 2 })
+    for (step, len, slice) in beat { p.apply(.Note { at: engine.clip_slot(0, 0), n: engine.Note { start: step * engine.STEP, len: len * engine.STEP, pitch: engine.FIRST_SLICE + slice, vel: 100 } }) }
+    // Round Bass and Electric Keys.
+    for (t, sound, level) in [(1u64, 4u64, 0.72f32), (2, 17, 0.74)] {
+        let what = engine.starter_sound(sound)
+        for cmd in p.add_track(t, what.devices[0].kind) { p.apply(cmd) }
+        for cmd in p.use_rack(t, what, 0) { p.apply(cmd) }
+        p.apply(.Param { p: engine.param(t, 0, 0), v: level })
+        p.apply(.Length { at: engine.clip_slot(t, 0), bars: LOOP_BARS })
+    }
+    p.apply(.Param { p: engine.param(2, 0, 2), v: 0.2 })
+    // F, E, D and then nothing: the last note is the player's.
+    for (step, len, pitch) in [(0u64, 7u64, 41u64), (10, 4, 41), (16, 7, 40), (26, 4, 40), (32, 7, 38), (42, 4, 38)] {
+        p.apply(.Note { at: engine.clip_slot(1, 0), n: engine.Note { start: step * engine.STEP, len: len * engine.STEP, pitch, vel: 96 } })
+    }
+    // Fmaj9, Em7, Dm9 and Cmaj9, each struck again softly.
+    let chords: [[u64; 4]; 4] = [[57, 60, 64, 67], [55, 59, 62, 64], [53, 57, 60, 64], [52, 55, 59, 62]]
+    for bar in 0..LOOP_BARS { for pitch in chords[bar] {
+        for (step, len, vel) in [(0u64, 9u64, 78u64), (10, 5, 58)] {
+            p.apply(.Note { at: engine.clip_slot(2, 0), n: engine.Note { start: (bar * 16 + step) * engine.STEP, len: len * engine.STEP, pitch, vel } })
+        }
+    } }
+    for t in 0..3u64 { for bar in 0..ARRANGED_BARS { p.apply(.Clip { t, bar, v: 1 }) } }
+    p
+}
+
+/// The kick to move, while it is still where it was. It is one step long, so that it doesn't touch the place it goes to:
+/// side by side, the two would look like one long note.
+fn State.early_kick(s: State) -> Option<engine.Note> {
+    let .Some(t) = s.track_of(engine.SAMPLER) else { return .None }
+    for n in s.song.notes[engine.clip_slot(t, 0)] {
+        if n.pitch == engine.FIRST_SLICE + LATE_SLICE && n.start < LATE_STEP * engine.STEP && n.start + engine.STEP > EARLY_STEP * engine.STEP { return .Some(n) }
+    }
+    .None
+}
+
+/// The pattern that track `t` plays in `bar`, counted from 1, or 0 for none.
+priv fn State.plays_at(s: State, t: u64, bar: u64) -> u64 { s.song.timeline[t * engine.BARS + bar] }
+
+/// Whether something makes the drums' return bigger: a part that rests before it and plays after it, which can be a
+/// new one, or drums that come back with another pattern.
+priv fn State.big_return(s: State) -> bool {
+    let .Some(drums) = s.track_of(engine.SAMPLER) else { return false }
+    if s.plays_at(drums, RETURN_BAR) == 0 { return false }
+    if s.plays_at(drums, RETURN_BAR) != s.plays_at(drums, LEAD_IN_BAR) { return true }
+    for t in 0..engine.TRACKS {
+        if t == drums || !s.song.used(t) || s.plays_at(t, RETURN_BAR) == 0 { continue }
+        for bar in GAP_BAR..RETURN_BAR { if s.plays_at(t, bar) == 0 { return true } }
+    }
+    false
+}
+
+/// Whether the drums stop for the gap and play on both sides of it.
+priv fn State.gapped(s: State) -> bool {
+    s.song.length() >= ARRANGED_BARS && s.busy_bars(engine.SAMPLER, GAP_BAR, RETURN_BAR) == 0
+        && s.busy_bars(engine.SAMPLER, LEAD_IN_BAR, GAP_BAR) == GAP_BAR - LEAD_IN_BAR && s.busy_bars(engine.SAMPLER, RETURN_BAR, RETURN_BAR + 1) == 1
+}
+
+fn State.lofi_done(s: State, task: Task) -> bool {
+    match task {
+        .LofiHear => s.playing && s.follow
+        .LofiMove => s.track_of(engine.SAMPLER) is .Some(_) && s.notes_left().is_empty() && s.early_kick() is .None
+        .LofiSwing => s.song.params[SWING_KNOB] >= 0.15
+        .LofiBass => s.track_of(BASS) is .Some(_) && s.notes_left().is_empty()
+        .LofiBreak => s.gesture == .None && s.gapped()
+        .LofiHearBreak => s.playing && s.follow && s.section() is .None && s.tel[engine.TEL_BAR] >= RETURN_BAR.to_f32()
+        .LofiReturn => s.gesture == .None && s.gapped() && s.big_return()
+        _ => false
+    }
+}
+
+fn State.lofi_detour(s: State, task: Task) -> Option<(Msg, str)> {
+    match task {
+        .LofiMove | .LofiBass => {
+            let kind = instrument_of(task)
+            let name = engine.INSTRUMENT_NAMES[kind].clone()
+            let .Some(t) = s.track_of(kind) else { return .Some((.Undo, "The $name track isn't there. Press ${UNDO} until it comes back.")) }
+            if s.track != t { return .Some((.Track(t), "Another track is selected. Press $name in the track list.")) }
+            if s.page != .Notes { return .Some((.Show(.Notes), "The notes are on another page. Press ${NOTES}.")) }
+            if s.pattern[t] != 0 { return .Some((.Pattern(0), "This is pattern ${s.pattern[t] + 1}. Press 1, at the top, to go back to the one that is playing.")) }
+            // A press beside the note writes another, and one at its right edge stretches it.
+            if task == .LofiMove && s.gesture is .None && s.early_kick() is .Some(n) {
+                if s.song.notes[engine.clip_slot(t, 0)].filter({ x => x.pitch == n.pitch }).len() > 1 { return .Some((.Undo, "That wrote a second note. Press ${UNDO} until only the first is left. Then press on that note itself and drag it.")) }
+                if n.len > 2 * engine.STEP { return .Some((.Undo, "That made the note longer. Press ${UNDO}, then take the note by its left half.")) }
+            }
+        }
+        .LofiSwing => return s.swing_detour()
+        .LofiBreak | .LofiHearBreak | .LofiReturn => {
+            if s.page != .Arrange { return .Some((.Show(.Arrange), "This is done on the timeline. Press ${ARRANGE}.")) }
+            if !(s.gesture is .None) { return .None }
+            if s.track_of(engine.SAMPLER) is .None { return .Some((.Undo, "The ${SAMPLER_NAME} track isn't there. Press ${UNDO} until it comes back.")) }
+            if s.song.length() < ARRANGED_BARS { return .Some((.Undo, "The song is shorter than it was. Press ${UNDO} until it has sixteen bars again.")) }
+            if task != .LofiBreak && !s.gapped() { return .Some((.LastStep, "The drums don't rest in just bars 7 and 8 now. Press ${BACK} until the lesson asks you to clear them.")) }
+            if task == .LofiHearBreak {
+                if s.section() is .Some((from, to)) { return .Some((.Command(22), "${bars_name(from, to)} would loop. Press ${CLEAR}, below the tracks, to hear the whole song.")) }
+                if !s.follow { return .Some((.Follow(true), "Press ${SONG} to hear the timeline.")) }
+            }
+        }
+        _ => ()
+    }
+    .None
+}
+
+fn State.lofi_warning(s: State, task: Task) -> Option<str> {
+    if s.step_done() { return .None }
+    if task == .LofiReturn {
+        for kind in [BASS, BELLS] {
+            if s.track_of(kind) is .Some(t) && s.pattern[t] != 0 { return .Some("Pattern ${s.pattern[t] + 1} is chosen for ${engine.INSTRUMENT_NAMES[kind]}, so a drag writes it instead of clearing. Choose pattern 1.") }
+        }
+    }
+    .None
+}
+
+/// What to press next in a step of this lesson.
+fn State.lofi_aim(s: State, task: Task) -> Option<Msg> {
+    match task {
+        .LofiIntro | .LofiFinish => .Some(.NextStep)
+        .LofiHear => .Some(if !s.follow { .Follow(true) } else { .TogglePlay })
+        .LofiSwing => .Some(.KnobDown(SWING_KNOB))
+        // To start from another bar, it has to stop first. Playing on to bar 9 will do too.
+        .LofiHearBreak => if if s.playing { s.cue != LEAD_IN_BAR } else { s.ruler_aim() is .None } { .Some(.TogglePlay) } else { .None }
+        _ => .None
+    }
+}
+
+/// Does what the player would in the steps that take a drag of their own. For `follow_step`.
+fn lofi_example(mut s: State, task: Task) needs { device.Sys, std.sys.Fs } {
+    let cmds = ui.Cmds.new<Msg>()
+    if s.step_done() { return }
+    if task == .LofiMove {
+        let row = engine.FIRST_SLICE + LATE_SLICE
+        let tick = EARLY_STEP * engine.STEP + 60
+        update(mut s, .RollDown { tick, row, grab: 10, how: .Plain }, mut cmds)
+        update(mut s, .RollMove { tick: tick + (LATE_STEP - EARLY_STEP) * engine.STEP, row }, mut cmds)
+        update(mut s, .Release, mut cmds)
+    }
+    if task == .LofiReturn && s.track_of(BASS) is .Some(t) {
+        for bar in GAP_BAR..RETURN_BAR { update(mut s, if bar == GAP_BAR { .ClipDown { t, bar } } else { .ClipMove { t, bar } }, mut cmds) }
+        update(mut s, .Release, mut cmds)
+    }
+}

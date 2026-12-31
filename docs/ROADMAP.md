@@ -41,7 +41,7 @@ Osso is for someone who has never made music first. They should be able to finis
 
 Two milestones to try with new players, in the [playtests](#p0--check-what-players-can-do-unaided): a beat they like within ten minutes, and a song they have arranged, saved, exported and played outside Osso within thirty. Time spent exploring is fine. Time lost working out what to do next is not.
 
-Voice memos and other M4A files can now be [imported](GUIDE.md#audio-tracks). After an export, Osso offers to [show the file in Finder](GUIDE.md#sending-a-song-to-someone) and invites the player to listen to it elsewhere. This is the order for the rest. What stops players in a playtest can change it.
+Everything planned for this is built. Voice memos and other M4A files can be [imported](GUIDE.md#audio-tracks), or [dropped on the song from Finder](GUIDE.md#dropping-a-sound-from-finder). A song can be exported as a [smaller M4A file](GUIDE.md#sending-a-song-to-someone), and Osso offers to show it in Finder. What is left is to watch new players use it. What stops them decides what comes next.
 
 ### 1. Find the song after exporting it
 
@@ -51,16 +51,13 @@ The screen for this is built. What is left is to watch a new player use it.
 
 ### 2. Learn by making something
 
-Learn groups its lessons by topic. At the top, after Make your first song, **A song of your own** now keeps one song from the first beat to a file. The player chooses the beat, the sounds and the ending. What is left is to watch new players use it, and to add the second project.
-
-- **[Starter]** One project, a lo-fi beat, starting from the loop that Osso generates for Slice a Loop. The player moves a slice, compares straight and swung drums, adds a bass note and drops the drums for a short break. It ends with a question that has more than one good answer, such as "How would you make the drums coming back feel bigger?"
+Learn groups its lessons by topic. At the top, after Make your first song, **A song of your own** now keeps one song from the first beat to a file. The player chooses the beat, the sounds and the ending. In **Lo-Fi Beat**, the player moves a slice, compares straight and swung drums, adds a bass note and drops the drums for a short break. It ends by asking how the drums could come back bigger, which has more than one good answer. What is left is to watch new players use both.
 
 **Done when** a new player exports a song with two contrasting sections, then changes one thing and exports again without help. After the lo-fi beat, they can play two versions to explain a choice, and use the technique in a different song with the instructions closed.
 
 ### 3. Share it more easily
 
-- **[Core]** Export a smaller M4A copy for sending to people. WAV stays for full quality, stems for mixing elsewhere and MIDI for moving notes.
-- **[Core]** Drop a sound from Finder onto a track or the Sampler. Choosing it in a dialog keeps working.
+Both parts are built: a smaller M4A copy for sending to people, and dropping a sound from Finder onto a track or the Sampler. What is left is to check them by hand.
 
 **Done when** the smaller copy plays on a phone, and a dropped file does the same as one chosen in the dialog.
 
@@ -93,6 +90,8 @@ These are built and pass their tests, but they still need a full check by ear, b
 
 **Try the dialogs**
 
+- Export a song as M4A, send it to a phone and play it there.
+- Drop a voice memo on an audio track, a Sampler, a drum track and the space below the tracks, in a small window and a big one.
 - Choose a song in **Open a song**, and a WAV file in the import dialog.
 - Start a song from a MIDI file made by another program, from the File menu and from Home.
 
@@ -102,7 +101,7 @@ These are built and pass their tests, but they still need a full check by ear, b
 
 ## Done so far
 
-The [release notes](https://github.com/ThatOrJohn/osso/releases) say what came when, and the [architecture notes](ARCHITECTURE.md) how it works. In short: an app to download, live playing and recording from MIDI keyboards, a piano roll, automation, audio tracks, a sampler that slices loops, a rack with branches, groups, macros and presets, MIDI Learn, buses, a limiter, stems, MIDI file export, a Live grid, fifteen lessons, audio that follows the tempo, and combining takes.
+The [release notes](https://github.com/ThatOrJohn/osso/releases) say what came when, and the [architecture notes](ARCHITECTURE.md) how it works. In short: an app to download, live playing and recording from MIDI keyboards, a piano roll, automation, audio tracks, a sampler that slices loops, a rack with branches, groups, macros and presets, MIDI Learn, buses, a limiter, stems, MIDI file export, a Live grid, sixteen lessons, audio that follows the tempo, and combining takes.
 
 What those left out, in case someone needs it:
 
@@ -183,20 +182,21 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 
 #### Done so far
 
-**Home → Learn** has fifteen independent lessons. They are grouped by topic, and none has to come first. Open any lesson with its button, or with the number on its card if it has one. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
+**Home → Learn** has sixteen independent lessons. They are grouped by topic, and none has to come first. Open any lesson with its button, or with the letter or number on its card if it has one. Yellow outlines and animated examples guide each step. Osso checks the song as you work, so undoing an edit can reopen a step. Players can go back, skip ahead or leave at any time.
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
 | 1 | Make your first song | 20 | Write drums, bass and a tune, arrange them, add echo, mix and save | 0.8.0 |
 | 2 | A song of your own | 21 | Write their own beat, choose the sounds and the ending, mix and export | 0.24.0 |
-| 3 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
-| 4 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
-| 5 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | 0.11.0 |
-| 6 | Slice a Loop | 12 | Slice a drum loop into time, repeat a clap, change the tempo and lay the new beat along the timeline | 0.20.0 |
-| 7 | Mixing | 9 | Balance two tracks, pan the strings and send them to reverb | 0.8.1 |
-| 8 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
-| 9 | EQ, Compression & Buses | 13 | Cut the strings with EQ, compress the drums and move two tracks on one bus fader | 0.12.0 |
-| 0 | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
+| 3 | Lo-Fi Beat | 10 | Move a kick, choose the swing, finish the bass, drop the drums and bring them back bigger | 0.25.0 |
+| 4 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
+| 5 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
+| 6 | Live Performance | 13 | Launch a Lead pad, switch scenes, capture a take and hear it in Song mode | 0.11.0 |
+| 7 | Slice a Loop | 12 | Slice a drum loop into time, repeat a clap, change the tempo and lay the new beat along the timeline | 0.20.0 |
+| 8 | Mixing | 9 | Balance two tracks, pan the strings and send them to reverb | 0.8.1 |
+| 9 | Sound Design | 9 | Shape strings into a pad with cutoff, attack, release and chorus | 0.8.2 |
+| 0 | EQ, Compression & Buses | 13 | Cut the strings with EQ, compress the drums and move two tracks on one bus fader | 0.12.0 |
+| None | Macros | 10 | Group a filter and a drive, then turn both with one knob, in opposite directions | 0.20.0 |
 | None | Record audio | 8 | Choose an input, record over a drum beat and listen back | 0.8.0 |
 | None | Combine Takes | 9 | Build one good tune from three takes that each go wrong somewhere | 0.22.0 |
 | None | Follow the Tempo | 9 | Slow a song down, hear a recording drift, and have it follow the tempo | 0.22.0 |

@@ -5,7 +5,7 @@ How to do things in Osso, by task. New to music software? Start with **Learn →
 Many sections have steps to try on the demo, which is on the Home screen. For shortcuts, working without a mouse and VoiceOver, see [Keyboard and VoiceOver](KEYBOARD.md).
 
 - [Finding your way](#finding-your-way): [Starter songs](#starter-songs), [Starting from a MIDI file](#starting-from-a-midi-file), [Starter sounds](#starter-sounds)
-- [Learn](#learn): [Make your first song](#make-your-first-song), [A song of your own](#a-song-of-your-own), [Compare two sounds](#compare-two-sounds)
+- [Learn](#learn): [Make your first song](#make-your-first-song), [A song of your own](#a-song-of-your-own), [Lo-Fi Beat](#lo-fi-beat), [Compare two sounds](#compare-two-sounds)
 - [Quick Help](#quick-help): [No sound?](#no-sound)
 - [Tracks and patterns](#tracks-and-patterns): [Working with tracks](#working-with-tracks), [Many tracks](#many-tracks)
 - [Notes](#notes): [Slides](#slides), [Velocity and pan](#velocity-and-pan), [Playing and recording a MIDI keyboard](#playing-and-recording-a-midi-keyboard)
@@ -64,10 +64,11 @@ The sound you have now is lit. **Plain** is the instrument with its starting set
 
 ## Learn
 
-**Learn** on the Home screen lists the lessons by topic, with whole songs to make at the top. Start anywhere. To open a lesson from the keyboard, press the number on its card. Cards without a number open with their button.
+**Learn** on the Home screen lists the lessons by topic, with whole songs to make at the top. Start anywhere. To open one from the keyboard, press the key on its card: a letter for a song, or a number for another lesson. Cards without a key open with their button.
 
 - **Make your first song** takes 20 steps, with no instrument needed.
 - **A song of your own** takes 21 steps, with no instrument needed. You keep one song from the first beat to a WAV file, and choose its beat, its sounds and its ending.
+- **Lo-Fi Beat** takes 10 steps, with no instrument needed. You loosen up a beat, drop the drums and choose how to bring them back.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
 - **Automation** takes 8 steps. Place two points on the Strings level lane to fade the chords over a steady drum beat. Listen back in Song mode.
 - **Mixing** takes 9 steps. Balance the strings against the drums, pan them to the right and send some of their sound to reverb. Use headphones or stereo speakers to hear the placement.
@@ -97,9 +98,20 @@ This lesson starts from an empty song, so you can begin here or after **Make you
 1. Write a beat of your own over a steady kick, and choose a drum kit while it plays.
 2. Fill in a bass line and a tune, then choose who plays the tune.
 3. Lay the parts along sixteen bars, take the drums away for four of them, and decide what plays last.
-4. Set the level of the tune, save, and export a WAV file.
+4. Set the level of the tune, save, and export the song.
 
 At the end, change one thing and export it again under another name. Play the two files one after the other to hear what the change did.
+
+### Lo-Fi Beat
+
+The drums, bass and chords are ready, so you can hear what each change does. The drums are a loop that Osso has already cut into slices.
+
+1. Move one kick so that it lands late.
+2. Compare straight and swung drums, and set the swing you like.
+3. Add the last note of the bass line.
+4. Take the drums away for two bars, then decide how to make their return feel bigger.
+
+The last choice has more than one good answer. **Undo** and **Redo** switch between your version and the one before. Play both, and say why you would keep one.
 
 ### Compare two sounds
 
@@ -107,6 +119,7 @@ Click **A** or **B** in the lesson strip to start a listening example. Switch ba
 
 - In **Record audio** after a take, or in **Mixing** on Strings, compare dry sound with reverb.
 - In **Beats & Rhythm**, compare light and heavy master compression. From the Swing step onward, compare straight and swung sixteenths.
+- In **Lo-Fi Beat**, at the step on swing, compare straight and swung drums.
 - In **EQ, Compression & Buses**, compare flat strings with an EQ cut, then light and heavy compression on the drums.
 - In **Sound Design**, compare bright and dark filter settings on Strings.
 
@@ -251,6 +264,22 @@ On an audio track, the Notes page becomes the Audio page. Recording and importin
 
 **To use a voice memo from your iPhone**, send it to your Mac, with AirDrop for example. Then press **I** on an audio or Sampler track and choose it. Osso keeps a WAV copy in the song, so you can move or delete the original. A sound can be up to ten minutes long. If a file can't be used, Osso says why and leaves the song alone. M4A files can hold AAC, which is what Voice Memos normally makes, or Apple Lossless.
 
+### Dropping a sound from Finder
+
+You can also drag a WAV or M4A file from Finder and drop it on the song:
+
+| Drop it on | What happens |
+| --- | --- |
+| An audio track, on the **Arrange** page | It starts at the bar where you let go |
+| An audio track's name | It starts at the green mark on the ruler |
+| A Sampler track, or its name | The Sampler plays it |
+| The empty space below the tracks | It gets an audio track of its own. On the timeline, it starts at the bar where you let go |
+| Any other page | It goes to the selected track if that is an audio or Sampler track. Otherwise it gets an audio track of its own |
+
+While you drag, a yellow outline shows the track and bar where the sound will go. No outline means that it can't go there. Then Osso says where the sound went, and **Undo** takes it back. Drop one file at a time. Tracks that play notes, such as Drums, can't take a sound, so nothing changes if you drop one there.
+
+**Try it:** put a voice memo on your desktop, and make the Osso window small enough to see both. Open **Arrange**, drag the memo below the last track, and let go under bar 3. A new audio track appears with your recording at bar 3. Press Space to hear it with the song.
+
 | Do this | To |
 |---|---|
 | Drag a clip, or press Left or Right | Move it |
@@ -348,7 +377,7 @@ Turning **Follow tempo** off and on again keeps the tempo you set.
 
 ## The Sampler
 
-The Sampler plays any WAV or M4A file across the keyboard. Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
+The Sampler plays any WAV or M4A file across the keyboard. Choose one with **I**, or [drop it from Finder](#dropping-a-sound-from-finder). Middle C is its original pitch. Its card shows the waveform, with where Start and End are.
 
 ### Slicing a drum loop
 
@@ -525,10 +554,10 @@ Choose **Song** and press Play to hear the result, or open Arrange and Automate 
 
 ## Sending a song to someone
 
-A song's folder only opens in Osso. A WAV file plays anywhere, so make one of those to send:
+A song's folder only opens in Osso. To send a song to someone, export it as a sound file:
 
-1. Press **Home**, then **Export WAV**. Cmd-E does the same.
-2. Choose a name and a place. Leave **Loudness** at **Keep mix level** or select a target from -36 to -6 LUFS, then press **Export**. The music stops while the file is made. That can take from seconds to a few minutes, depending on the song and the Mac, and **Cancel** gives up without leaving a file.
+1. Press **Home**, then **Export song**. Cmd-E does the same.
+2. Choose a name and a place. For **File type**, choose **M4A** to send it to people, or **WAV** for full quality. Leave **Loudness** at **Keep mix level** or select a target from -36 to -6 LUFS, then press **Export**. The music stops while the file is made. That can take from seconds to a few minutes, depending on the song and the Mac, and **Cancel** gives up without leaving a file.
 3. When the song is ready, press **Show in Finder**, or Enter. The file is selected there, so press Space to hear it. **Back to song**, or Escape, returns without leaving Osso.
 
 Listen away from Osso as well, on other headphones or speakers. What is too loud or too quiet is easier to notice there.
@@ -537,7 +566,7 @@ Osso offers to show stems, separate tracks and MIDI files in the same way.
 
 The file holds the timeline from bar 1 to the last bar with something in it, and two more seconds for echoes to fade. It has whatever you would hear with **Song**, so check that no track is muted or soloed by mistake. The metronome is left out. If Osso says that the timeline is empty, your patterns aren't laid out along it yet: drag along a track on the **Arrange** page. Exporting doesn't save the song.
 
-WAV files are 24-bit.
+**Which file type?** An M4A file is about a ninth the size of a WAV file, so it is quick to send, and phones and computers play it. It leaves out detail that is hard to hear. Choose WAV, which is 24-bit and leaves nothing out, to keep a copy, to upload the song to a music service, or to work on it in another program.
 
 ### Loudness
 
