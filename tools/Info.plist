@@ -25,7 +25,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright (C) 2026 John Walley. Free software under the GNU GPL, version 3 or later.</string>
+	<string>Copyright (C) 2026-2027 John Walley. Free software under the GNU GPL, version 3 or later.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Osso uses the microphone to record audio tracks, and to let you hear yourself while you do.</string>
 	<key>CFBundleDocumentTypes</key>

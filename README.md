@@ -59,6 +59,6 @@ For developers and testers:
 
 Osso is free software: you can use, change and share it under the [GNU General Public License](LICENSE), version 3 or, if you prefer, any later version. It comes with no warranty.
 
-Copyright (C) 2026 John Walley
+Copyright (C) 2026-2027 John Walley
 
 The license covers the program. Songs and recordings you make with it are yours.
