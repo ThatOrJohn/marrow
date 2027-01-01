@@ -357,14 +357,14 @@ The other lessons are in `app/courses.blood`. `COURSES` there lists every lesson
 
 To add a step, add it to `Task` and `TASKS`, then to each `match` on `Task`. If the finished step shows in the song, leave it out of the exceptions in `leaves_a_trace`. The first test in `app/lesson_tests.blood` follows every step by pressing what is outlined.
 
-A new lesson follows the slicing, macros, takes and curves ones, which each have a file for how their steps are judged, the way back and the warnings:
+A new lesson follows the slicing, macros, takes, curves, lo-fi and bossa nova ones, which each have a file for how their steps are judged, the way back and the warnings:
 
 - Without a song of its own in `Course.song`, it starts from the practice song. `resume_course` decides which page and track it resumes on.
 - Tests keep a step's words short: under 200 letters for what to do, and under 260 for why. About 35 letters of a goal fit on one line of the Learn screen, and two lines fit.
-- Its `Topic` puts it in a group on the Learn screen. `Songs`, along the top, is for whole songs and has room for three cards. Below, each topic has a column, and the last column holds two. The first two columns have room for six cards each, and the last for five in all. A test fills every place.
+- Its `Topic` puts it in a group on the Learn screen. `Songs`, along the top, is for whole songs, in two rows of two. Below, each topic has a column, and the last column holds two. The first two columns have room for five cards each, and the last for five in all. A test fills every place. A fifth song would need a third row, and the columns would lose a card each.
 - `follow_step` in `app/lesson.blood` does a step for the tests and pictures. It turns knobs, writes and erases notes and lays bars. `State.lesson_drag` tells it how far to drag a knob, and which way, and `State.tempo_drag` does the same for the tempo. It also chooses from takes, selects clips and drags in the lane.
 - A practice song can come with recordings. `practice_sound` in `app/takes_lesson.blood` renders each by its file name, and `supply_sounds` writes the ones that the song's folder doesn't have. It never writes over a file.
-- A step with several good answers belongs in `takes_a_choice` in `app/own_lesson.blood`, so that it waits for Next. `own_example` does those steps for the tests and pictures, and `lofi_example` those of the lo-fi beat.
+- A step with several good answers belongs in `takes_a_choice` in `app/own_lesson.blood`, so that it waits for Next. `own_example` does those steps for the tests and pictures, and `lofi_example` and `bossa_example` those of the lo-fi beat and the bossa nova.
 - The steps of A song of your own are goals, judged by what is in the song and never by which instrument or button was used. `role_of` says whether a track is the beat, the low part or the top one, and `contrasts` compares stretches of four bars by what is heard in them. They have no detours and outline nothing. `own_hint` works out one next move from where the player is, and `own_aim` outlines its button only while the hint is open.
 - `Lesson.exported` and `Lesson.edited` are the only things a step is judged by that aren't in the song or on the screen. `mind_export` sets the first and `mind_lesson` the second, and both go when the step does.
 - Add its folder and bookmark to the test that keeps those names.

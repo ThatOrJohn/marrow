@@ -1,0 +1,156 @@
+namespace app
+
+/// The lesson at the step `task`, with what comes before it done by following it.
+priv fn bossa_at(task: Task) -> State needs { device.Sys, std.sys.Fs } {
+    let s = reopened(.Bossa)
+    while s.task() != .Some(task) {
+        follow_detour(mut s)
+        follow_step(mut s)
+        act(mut s, [.NextStep])
+    }
+    follow_detour(mut s)
+    move s
+}
+
+/// Drags along the timeline row of `kind`.
+priv fn drag_bars(mut s: State, kind: u64, from: u64, to: u64) needs { device.Sys, std.sys.Fs } {
+    let t = s.track_of(kind) ?? 0
+    for bar in from..to { act(mut s, [if bar == from { .ClipDown { t, bar } } else { .ClipMove { t, bar } }]) }
+    act(mut s, [.Release])
+}
+
+test "pressing what is outlined takes the bossa nova to its end" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = reopened(.Bossa)
+        let start = s.song.clone()
+        assert s.song.valid() && s.song.length() == ARRANGED_BARS && !s.dirty
+        assert lesson_label(.Bossa, "home") == "Start"
+        for i in 0..Course.Bossa.count() {
+            let .Some(l) = s.lesson else { assert false; return }
+            let task = l.current()
+            assert l.step == i
+            if task != .BossaIntro && task != .BossaFinish {
+                assert !s.step_done()
+                follow_detour(mut s)
+                assert s.detour() is .None && s.lesson_warning() is .None
+                follow_step(mut s)
+                assert s.step_done() && s.aims_at(.NextStep)
+            }
+            act(mut s, [.NextStep])
+        }
+        assert s.lesson is .None && !s.dirty && s.song.valid() && s.song != start && lesson_label(.Bossa, "home") == "Review"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+/// The start of a song, two bars of it, with only `kind` playing.
+priv fn two_bars(p: engine.Project, kind: u64) -> Vec<f32> {
+    let q = p.clone()
+    for t in 0..engine.TRACKS { for bar in 0..engine.BARS { if q.timeline[t * engine.BARS + bar] > 0 && (bar >= 2 || q.device(t, 1) != kind) { q.apply(.Clip { t, bar, v: 0 }) } } }
+    engine.bounce(q).samples.clone()
+}
+
+test "the rim and the guitar change what is heard, and the rim is alone in pattern 2" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (task, kind) in [(Task.BossaRim, engine.DRUMS), (.BossaGuitar, PLUCK)] {
+            let s = bossa_at(task)
+            let before = two_bars(s.song, kind)
+            follow_step(mut s)
+            assert s.step_done() && apart(before, two_bars(s.song, kind)) > 0.001
+        }
+        let p = bossa_song()
+        let alone = p.notes[engine.clip_slot(0, RIM_PATTERN)]
+        assert alone.len() == RIM_STEPS.len()
+        for i in 0..alone.len() { assert alone[i].pitch == engine.DRUM_PITCH[RIM] && alone[i].start == RIM_STEPS[i] * engine.STEP }
+        // The player writes the same five into the other pattern, which has none.
+        for n in p.notes[engine.clip_slot(0, 0)] { assert n.pitch != engine.DRUM_PITCH[RIM] }
+        assert engine.STARTER_NAMES[NYLON] == "Nylon Pluck"
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "any guitar sound will do, and the choice waits for Next" {
+    provide { device.Sys, std.sys.MemFs } {
+        for i in 0..engine.STARTERS_EACH {
+            let s = bossa_at(.BossaGuitar)
+            let .Some(ask) = s.lesson_aim() else { assert false; return }
+            act(mut s, [ask.clone()])
+            assert s.aims_at(.UseStarter(NYLON)) && !s.step_done()
+            act(mut s, [.UseStarter(NYLON + i)])
+            assert s.step_done()
+            for _ in 0..PAUSE * 3 { act(mut s, [.Tick]) }
+            assert s.task() == .Some(.BossaGuitar)
+            act(mut s, [.NextStep])
+            assert s.task() == .Some(.BossaThin) && s.picking is .None
+        }
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "clearing too much bass, or the wrong drum pattern, leads back" {
+    provide { device.Sys, std.sys.MemFs } {
+        let s = bossa_at(.BossaThin)
+        drag_bars(mut s, BASS, QUIET_BAR, ARRANGED_BARS)
+        assert !s.step_done() && s.aims_at(.Undo) && s.lesson_warning() is .Some(_)
+        act(mut s, [.Undo])
+        assert s.detour() is .None
+        drag_bars(mut s, BASS, QUIET_BAR, QUIET_END)
+        assert s.step_done()
+
+        let q = bossa_at(.BossaQuiet)
+        act(mut q, [.Pattern(0)])
+        assert q.aims_at(.Pattern(RIM_PATTERN))
+        follow_detour(mut q)
+        drag_bars(mut q, engine.DRUMS, QUIET_BAR, QUIET_END - 1)
+        assert !q.step_done() && q.lesson_count() == (3, 4)
+        drag_bars(mut q, engine.DRUMS, QUIET_END - 1, QUIET_END)
+        assert q.step_done()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the bossa nova can end in several ways, but not in silence" {
+    provide { device.Sys, std.sys.MemFs } {
+        let ways: Vec<Vec<u64>> = [[engine.DRUMS], [BASS], [PLUCK], [engine.DRUMS, BASS], [BASS, PLUCK], [engine.DRUMS, PLUCK]]
+        for way in ways {
+            let s = bossa_at(.BossaEnding)
+            assert !s.step_done() && s.lesson_warning() is .None
+            for kind in way { drag_bars(mut s, kind, LAST_BARS, ARRANGED_BARS) }
+            assert s.step_done() && s.aims_at(.NextStep)
+            // The rim was left chosen, so the drums fall back to it.
+            if way[0] == engine.DRUMS { assert s.plays_at(0, LAST_BARS) == RIM_PATTERN + 1 }
+            for _ in way { act(mut s, [.Undo]) }
+            assert !s.step_done()
+        }
+        let s = bossa_at(.BossaEnding)
+        act(mut s, [.Pattern(0)])
+        for kind in [engine.DRUMS, BASS, PLUCK] { drag_bars(mut s, kind, LAST_BARS, ARRANGED_BARS) }
+        assert !s.step_done() && s.aims_at(.Undo)
+        act(mut s, [.Undo])
+        assert s.step_done()
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}
+
+test "the bossa nova says how far the player got, and a review leaves it alone" {
+    provide { device.Sys, std.sys.MemFs } {
+        for (task, then) in [(Task.BossaRim, Task.BossaBass), (.BossaBass, .BossaGuitar), (.BossaGuitar, .BossaThin), (.BossaThin, .BossaQuiet), (.BossaQuiet, .BossaEnding), (.BossaEnding, .SaveIt)] {
+            let s = bossa_at(task)
+            follow_step(mut s)
+            let again = State.new(s.song.clone(), "home/Another.osso")
+            resume_course(mut again, .Bossa)
+            assert again.task() == .Some(then)
+            // The ending's words count on the rim being chosen.
+            if then == .BossaEnding { assert again.pattern[again.track] == RIM_PATTERN && again.drums() }
+        }
+        let s = bossa_at(.BossaFinish)
+        let was = s.song.clone()
+        for i in 0..Course.Bossa.count() {
+            s.lesson = .Some(Lesson { course: .Bossa, step: i })
+            follow_detour(mut s)
+            if s.task() is .Some(task) && practice_trace(task) { assert s.step_done() && s.aims_at(.NextStep) }
+        }
+        assert s.song == was
+        while device.Sys.cmd_pop() != 0 {}
+    }
+}

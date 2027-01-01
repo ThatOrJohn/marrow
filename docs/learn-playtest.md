@@ -28,6 +28,15 @@ This needs Osso 0.25.0 or later. Say “Use Lo-Fi Beat, and play me two ways of 
 - Ask which version they would keep, and why. Any reason they can hear counts.
 - Afterwards, close the instructions and ask them to make the drums drop out and return in a different song.
 
+## A bossa nova
+
+This needs Osso 0.27.0 or later. Say “Use Bosso Nova, and play me the ending you chose.”
+
+- After they add the rim, ask what changed. Any answer about how it moves counts.
+- Record whether they can tell which pattern a drag on the timeline will write.
+- Ask why they chose that ending, and whether they tried another.
+- Afterwards, close the instructions and ask them to put the rim's rhythm in a different song.
+
 ## Returning to two lessons
 
 On day one, say “Try Automation and Mixing. Make a change in each and leave both unfinished so you can continue tomorrow.” Let the player decide when to switch and save. Before quitting, privately note each lesson's last edit, step and last observed save.

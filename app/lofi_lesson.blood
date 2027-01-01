@@ -70,7 +70,7 @@ fn State.early_kick(s: State) -> Option<engine.Note> {
 }
 
 /// The pattern that track `t` plays in `bar`, counted from 1, or 0 for none.
-priv fn State.plays_at(s: State, t: u64, bar: u64) -> u64 { s.song.timeline[t * engine.BARS + bar] }
+fn State.plays_at(s: State, t: u64, bar: u64) -> u64 { s.song.timeline[t * engine.BARS + bar] }
 
 /// Whether something makes the drums' return bigger: a part that rests before it and plays after it, which can be a
 /// new one, or drums that come back with another pattern.

@@ -5,7 +5,7 @@ How to do things in Osso, by task. New to music software? Start with **Learn →
 Many sections have steps to try on the demo, which is on the Home screen. For shortcuts, working without a mouse and VoiceOver, see [Keyboard and VoiceOver](KEYBOARD.md).
 
 - [Finding your way](#finding-your-way): [Starter songs](#starter-songs), [Starting from a MIDI file](#starting-from-a-midi-file), [Starter sounds](#starter-sounds)
-- [Learn](#learn): [Make your first song](#make-your-first-song), [A song of your own](#a-song-of-your-own), [Lo-Fi Beat](#lo-fi-beat), [Compare two sounds](#compare-two-sounds)
+- [Learn](#learn): [Make your first song](#make-your-first-song), [A song of your own](#a-song-of-your-own), [Lo-Fi Beat](#lo-fi-beat), [Bosso Nova](#bosso-nova), [Compare two sounds](#compare-two-sounds)
 - [Quick Help](#quick-help): [No sound?](#no-sound)
 - [Tracks and patterns](#tracks-and-patterns): [Working with tracks](#working-with-tracks), [Many tracks](#many-tracks)
 - [Notes](#notes): [Slides](#slides), [Velocity and pan](#velocity-and-pan), [Playing and recording a MIDI keyboard](#playing-and-recording-a-midi-keyboard)
@@ -69,6 +69,7 @@ The sound you have now is lit. **Plain** is the instrument with its starting set
 - **Make your first song** takes 21 steps, with no instrument needed. It shows you each click, from the first beat to a file you can send.
 - **A song of your own** takes 9 steps, with no instrument needed. Each is a goal, such as a beat or a second part, and how you get there is up to you.
 - **Lo-Fi Beat** takes 10 steps, with no instrument needed. You loosen up a beat, drop the drums and choose how to bring them back.
+- **Bosso Nova** takes 10 steps, with no instrument needed. You add the rim that makes a bossa nova sway, then strip the song back to a guitar.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
 - **Automation** takes 8 steps. Place two points on the Strings level lane to fade the chords over a steady drum beat. Listen back in Song mode.
 - **Mixing** takes 9 steps. Balance the strings against the drums, pan them to the right and send some of their sound to reverb. Use headphones or stereo speakers to hear the placement.
@@ -115,6 +116,18 @@ The drums, bass and chords are ready, so you can hear what each change does. The
 4. Take the drums away for two bars, then decide how to make their return feel bigger.
 
 The last choice has more than one good answer. **Undo** and **Redo** switch between your version and the one before. Play both, and say why you would keep one.
+
+### Bosso Nova
+
+Soft drums, bass and chords are ready. What they lack is the rim, the dry click that gives a bossa nova its sway.
+
+1. Write the rim's five hits and hear the groove change.
+2. Finish the bass line.
+3. Choose a guitar sound for the chords.
+4. Rest the bass for four bars, and swap the drums for the rim alone.
+5. Decide which parts play the last two bars.
+
+The guitar and the ending are up to you, so those steps wait until you press **Next**.
 
 ### Compare two sounds
 

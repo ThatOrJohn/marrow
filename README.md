@@ -19,7 +19,7 @@ After that it opens normally. Each new version you download asks once more.
 
 ## Start here
 
-- **New to music software?** Press **Learn**, then **Make your first song**. It takes you from an empty window to a file of your first short song in 21 steps, with no instrument or music knowledge needed. Then **A song of your own** gives you goals in place of steps, with a hint whenever you want one, and **Lo-Fi Beat** gives you a beat to change. Thirteen more lessons follow.
+- **New to music software?** Press **Learn**, then **Make your first song**. It takes you from an empty window to a file of your first short song in 21 steps, with no instrument or music knowledge needed. Then **A song of your own** gives you goals in place of steps, with a hint whenever you want one, and **Lo-Fi Beat** and **Bosso Nova** each give you a groove to change. Thirteen more lessons follow.
 - **Want something to change?** **Home → Starter songs** has four short songs to make your own.
 - **Know your way around already?** Open the demo, and press **?** to have Quick Help explain whatever you point at.
 - **Can't hear anything?** Open **Help ? → No sound?**.
