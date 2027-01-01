@@ -1,127 +1,342 @@
-/// How the steps of the route to a song of the player's own are judged. The words are in `app/lesson.blood`. It starts
-/// from an empty song and keeps it to the end, so it shares many steps with the tutorial and the lesson on arranging.
-/// Where the choice is the player's, any answer that can be heard counts.
+/// A song of the player's own. Each step is a goal with any number of answers, so it is judged by what is in the song
+/// and outlines nothing. A hint, if the player asks for one, looks at where they are and gives the next thing to do.
+/// The words of the goals are in `app/lesson.blood`.
 namespace app
 
-/// How many hits the player adds to the kick.
-const OWN_HITS: u64 = 6
-/// The bars that the ending has to itself, counted from 0.
-const ENDING: u64 = 14
-/// The tracks of the song, by instrument.
-const OWN_TRACKS: [u64; 3] = [engine.DRUMS, BASS, BELLS]
+/// What a beat needs at least: hits, and different drums among them.
+const BEAT_HITS: u64 = 4
+const BEAT_DRUMS: u64 = 2
+const LOW_NOTES: u64 = 2
+const TOP_NOTES: u64 = 3
+/// Below this pitch, E3, any instrument counts as the low part.
+const LOW_PITCH: u64 = 52
+/// How long a part of the song is, in bars, and the shortest song with two.
+const PART_BARS: u64 = 4
+const TWO_PARTS: u64 = 2 * PART_BARS
+/// How low a Level lane has to go to count as a fade-out.
+const FADED: f32 = 0.15
+
+/// A feel to start from.
+struct Mood {
+    name: str
+    tempo: f32
+    key: u64
+    scale: u64
+}
+
+/// None is what an empty song has, so choosing one always shows.
+const MOODS: [Mood; 4] = [
+    Mood { name: "Sunny", tempo: 112.0, key: 0, scale: 1 }
+    Mood { name: "Dreamy", tempo: 76.0, key: 5, scale: 1 }
+    Mood { name: "Moody", tempo: 92.0, key: 9, scale: 0 }
+    Mood { name: "Restless", tempo: 132.0, key: 2, scale: 0 }
+]
 
 /// Whether a step has more than one good answer. It waits for Next, so that the player can go on trying.
-fn takes_a_choice(task: Task) -> bool { task == .OwnBeat || task == .OwnKit || task == .OwnVoice || task == .OwnEnding || task == .LofiSwing || task == .LofiReturn }
+fn takes_a_choice(task: Task) -> bool { is_goal(task) && task != .OwnExport && task != .OwnAgain || task == .LofiSwing || task == .LofiReturn }
 
-/// The bars that a step asks to be laid on several tracks: an instrument, the first bar and the one after the last.
-fn fills_of(task: Task) -> Vec<(u64, u64, u64)> {
-    if task == .OwnLay { [(engine.DRUMS, 0, ARRANGED_BARS), (BASS, 0, ARRANGED_BARS), (BELLS, 4, ARRANGED_BARS)] } else { [] }
-}
+/// Whether the step is a goal, which has a hint in place of outlines. Choosing a mood explains itself.
+fn has_hint(task: Task) -> bool { is_goal(task) && task != .OwnMood }
 
-/// The hits in the beat that aren't the kick.
-fn State.own_hits(s: State) -> u64 {
-    let .Some(t) = s.track_of(engine.DRUMS) else { return 0 }
-    let n: u64 = 0
-    for x in s.song.notes[engine.clip_slot(t, 0)] { if engine.DRUM_KEYS[x.pitch % 12] != 0 { n += 1 } }
-    n
-}
-
-/// How many of the song's tracks play in both bars of the ending, and how many in neither.
-priv fn State.ending(s: State) -> (u64, u64) {
-    let (stay, go): (u64, u64) = (0, 0)
-    for kind in OWN_TRACKS {
-        let n = s.busy_bars(kind, ENDING, ARRANGED_BARS)
-        if n == ARRANGED_BARS - ENDING { stay += 1 } else if n == 0 && s.track_of(kind) is .Some(_) { go += 1 }
-    }
-    (stay, go)
-}
-
-/// Whether the song was laid out and then had its break taken from it. Going back to the layout must not ask for those
-/// bars again: dragging over the rest of the row would clear it.
-priv fn State.carved(s: State) -> bool {
-    let drums = s.busy_bars(engine.DRUMS, 0, BREAK_BAR) == BREAK_BAR && s.busy_bars(engine.DRUMS, 12, ENDING) == ENDING - 12
-    let rest = s.busy_bars(BASS, 0, ENDING) == ENDING && s.busy_bars(BELLS, 4, ENDING) == ENDING - 4
-    drums && rest && s.thinned(.Breakdown)
-}
-
-fn State.own_done(s: State, task: Task) -> bool {
+priv fn is_goal(task: Task) -> bool {
     match task {
-        .OwnBeat => s.own_hits() >= OWN_HITS
-        .OwnKit | .OwnVoice => {
-            let kind = instrument_of(task)
-            let .Some(t) = s.track_of(kind) else { return false }
-            s.song.preset_of(t, 1) != .Some(engine.plain_sound(kind))
-        }
-        .OwnLay => {
-            let (got, all) = s.lesson_count()
-            got == all || s.carved()
-        }
-        .OwnEnding => {
-            let (stay, go) = s.ending()
-            s.gesture == .None && s.song.length() == ARRANGED_BARS && stay > 0 && go > 0
-        }
-        .OwnExport => { let .Some(l) = s.lesson else { return false }; l.exported }
+        .OwnMood | .OwnBeat | .OwnLow | .OwnTop | .OwnParts | .OwnEnding | .OwnExport | .OwnAgain => true
         _ => false
     }
 }
 
-/// The way back from an ending that is gone altogether, or a song that never got that far.
-fn State.ending_detour(s: State) -> Option<(Msg, str)> {
-    if s.song.length() >= ARRANGED_BARS || !(s.gesture is .None) { return .None }
-    if s.song.length() >= ENDING { return .Some((.Undo, "Nothing plays right to the end now. Press ${UNDO} to bring one part back.")) }
-    .Some((.LastStep, "The song is shorter than sixteen bars. Press ${BACK} until the lesson asks you to lay it out."))
+/// The mood that the song has now, if it is one of them.
+fn State.mood(s: State) -> Option<u64> {
+    for i in 0..MOODS.len() { if s.song.tempo == MOODS[i].tempo && s.song.key == MOODS[i].key && s.song.scale == MOODS[i].scale { return .Some(i) } }
+    .None
+}
+
+/// Takes on mood `i` in one step of undo.
+fn take_mood(mut s: State, i: u64) needs { device.Sys } {
+    if i >= MOODS.len() { return }
+    if s.tempo_held() { warn(mut s, TEMPO_HELD); return }
+    edit_all(mut s, [.Tempo(MOODS[i].tempo), .Key(MOODS[i].key), .Scale(MOODS[i].scale)])
+}
+
+/// What a track does for the song.
+@derive(Copy, Eq)
+enum Role { Beat, Low, Top }
+
+/// How many notes track `t` has in all its patterns, and whether every one is low.
+priv fn State.notes_in(s: State, t: u64) -> (u64, bool) {
+    let n: u64 = 0
+    let low = true
+    for k in 0..engine.PATTERNS { for x in s.song.notes[engine.clip_slot(t, k)] {
+        n += 1
+        if x.pitch >= LOW_PITCH { low = false }
+    } }
+    (n, low)
+}
+
+/// Whether track `t` is played as drums: a kit, or a loop cut into slices.
+priv fn State.hits_things(s: State, t: u64) -> bool {
+    let kind = s.song.device(t, 1)
+    kind == engine.DRUMS || (kind == engine.SAMPLER && !s.song.cuts[t].is_empty())
+}
+
+/// What track `t` does, going by what is in it, or nothing while it is empty.
+priv fn State.role_of(s: State, t: u64) -> Option<Role> {
+    let kind = s.song.device(t, 1)
+    if kind == 0 { return .None }
+    if kind == engine.AUDIO {
+        for r in s.song.regions { if r.track == t && r.heard() && r.len > 0 { return .Some(.Top) } }
+        return .None
+    }
+    let (n, low) = s.notes_in(t)
+    if n == 0 { return .None }
+    .Some(if s.hits_things(t) { .Beat } else if kind == BASS || low { .Low } else { .Top })
+}
+
+/// Whether one pattern of track `t` is a beat by itself.
+priv fn State.beat_in(s: State, t: u64) -> bool {
+    for k in 0..engine.PATTERNS {
+        let notes = s.song.notes[engine.clip_slot(t, k)]
+        if notes.len() < BEAT_HITS { continue }
+        let drums: Vec<u64> = []
+        for x in notes {
+            // Several keys play the same drum.
+            let drum = if s.song.device(t, 1) == engine.DRUMS { engine.DRUM_KEYS[x.pitch % 12] } else { x.pitch }
+            if !drums.contains(drum) { drums.push(drum) }
+        }
+        if drums.len() >= BEAT_DRUMS { return true }
+    }
+    false
+}
+
+priv fn State.has_role(s: State, role: Role) -> bool {
+    for t in 0..engine.TRACKS {
+        if s.role_of(t) != .Some(role) { continue }
+        let enough = match role {
+            .Beat => s.beat_in(t)
+            .Low => s.notes_in(t).0 >= LOW_NOTES
+            .Top => s.song.device(t, 1) == engine.AUDIO || s.notes_in(t).0 >= TOP_NOTES
+        }
+        if enough { return true }
+    }
+    false
+}
+
+/// What track `t` plays in each of the first `bars` bars: 0 for nothing, and the same number wherever it sounds the same.
+priv fn State.heard_in(s: State, t: u64, bars: u64) -> Vec<u64> {
+    let out: Vec<u64> = Vec.filled(bars, 0)
+    if s.song.device(t, 1) == engine.AUDIO {
+        for r in s.song.regions {
+            if r.track != t || !r.heard() || r.len == 0 { continue }
+            let end = s.song.region_end(r)
+            for bar in r.at / engine.BAR..bars {
+                // Less than a tick over the line isn't heard as another bar.
+                if (bar * engine.BAR).to_f64() + 1.0 >= end { break }
+                out[bar] = r.sound + 1
+            }
+        }
+        return out
+    }
+    // A copy of a pattern sounds like the first one, and an empty one like a rest.
+    let same: Vec<u64> = []
+    for k in 0..engine.PATTERNS {
+        let notes = s.song.notes[engine.clip_slot(t, k)]
+        let first = if notes.is_empty() { 0 } else { k + 1 }
+        for j in 0..k { if first == k + 1 && s.song.notes[engine.clip_slot(t, j)] == notes { first = j + 1 } }
+        same.push(first)
+    }
+    for bar in 0..bars {
+        let v = s.song.timeline[t * engine.BARS + bar]
+        if v > 0 { out[bar] = same[v - 1] }
+    }
+    out
+}
+
+/// Whether two stretches of four bars sound different: another part joins in, rests or plays something else.
+priv fn State.contrasts(s: State) -> bool {
+    let bars = s.song.length()
+    if bars < TWO_PARTS { return false }
+    let rows: Vec<Vec<u64>> = []
+    for t in 0..engine.TRACKS { if s.song.used(t) { rows.push(s.heard_in(t, bars)) } }
+    let first: Option<u64> = .None
+    for part in 0..bars / PART_BARS {
+        let at = part * PART_BARS
+        let silent = true
+        for row in rows { for i in 0..PART_BARS { if row[at + i] != 0 { silent = false } } }
+        if silent { continue }
+        // If they all sound like the first, none is different.
+        let .Some(from) = first else { first = .Some(at); continue }
+        for row in rows { for i in 0..PART_BARS {
+            let (here, there) = (false, false)
+            for k in 0..PART_BARS {
+                if row[from + k] == row[at + i] { there = true }
+                if row[at + k] == row[from + i] { here = true }
+            }
+            if !here || !there { return true }
+        } }
+    }
+    false
+}
+
+/// Whether the song ends on purpose: what plays changes in its last three bars, or it fades out.
+priv fn State.ends(s: State) -> bool {
+    let bars = s.song.length()
+    if bars < TWO_PARTS { return false }
+    for t in 0..engine.TRACKS {
+        if !s.song.used(t) { continue }
+        let row = s.heard_in(t, bars)
+        if row[bars - 1] != row[bars - PART_BARS] { return true }
+    }
+    for strip in 0..engine.STRIPS {
+        for x in s.song.lanes[engine.param(strip, 0, 0)] {
+            if x.at >= (bars - PART_BARS) * engine.BAR && x.at <= bars * engine.BAR && x.value() <= FADED { return true }
+        }
+    }
+    false
+}
+
+fn State.own_done(s: State, task: Task) -> bool {
+    match task {
+        .OwnMood => {
+            // Any other tempo, key or scale that the player sets is a choice too.
+            let plain = engine.Project.empty()
+            s.song.tempo != plain.tempo || s.song.key != plain.key || s.song.scale != plain.scale
+        }
+        .OwnBeat => s.has_role(.Beat)
+        .OwnLow => s.has_role(.Low)
+        .OwnTop => s.has_role(.Top)
+        .OwnParts => s.gesture == .None && s.contrasts()
+        .OwnEnding => s.gesture == .None && s.ends()
+        .OwnExport | .OwnAgain => { let .Some(l) = s.lesson else { return false }; l.exported && !s.dirty }
+        _ => false
+    }
 }
 
 fn State.own_warning(s: State, task: Task) -> Option<str> {
-    if s.step_done() || (task != .OwnLay && task != .OwnEnding) { return .None }
-    for kind in OWN_TRACKS {
-        let name = engine.INSTRUMENT_NAMES[kind]
-        let .Some(t) = s.track_of(kind) else { return .Some("The $name track isn't there. Press ${UNDO} to bring it back.") }
-        if task == .OwnEnding && s.pattern[t] != 0 { return .Some("Pattern ${s.pattern[t] + 1} is chosen for $name, so a drag writes it instead of clearing. Choose pattern 1.") }
+    let saves = task == .OwnExport || task == .OwnAgain
+    if saves && s.dirty && s.status.starts_with("Couldn't") { return .Some("${s.status}. Check that there is room on the disk, and that you may write to that folder.") }
+    if saves && s.dirty && s.lesson is .Some(l) && l.exported { return .Some("The file is made. Press ${SAVE} too, so that you can come back to the song.") }
+    .None
+}
+
+/// What to press next in a step of this lesson. A goal shows that only with its hint.
+fn State.own_aim(s: State, task: Task) -> Option<Msg> {
+    if task == .OwnFinish { return .Some(.NextStep) }
+    let .Some(l) = s.lesson else { return .None }
+    if !l.hint { return .None }
+    let .Some((_, next)) = s.own_hint() else { return .None }
+    next.clone()
+}
+
+/// The track that a goal about `role` is most likely about, which can still be empty.
+priv fn State.track_for(s: State, role: Role) -> Option<u64> {
+    for t in 0..engine.TRACKS { if s.role_of(t) == .Some(role) { return .Some(t) } }
+    for t in 0..engine.TRACKS {
+        let kind = s.song.device(t, 1)
+        if kind == 0 || s.role_of(t) is .Some(_) { continue }
+        let fits = match role {
+            .Beat => kind == engine.DRUMS
+            .Low => kind == BASS
+            .Top => kind != engine.DRUMS && kind != BASS && kind != engine.SAMPLER
+        }
+        if fits { return .Some(t) }
     }
     .None
 }
 
-/// What to press next in a step of this lesson.
-fn State.own_aim(s: State, task: Task) -> Option<Msg> {
-    match task {
-        .OwnIntro | .OwnFinish => .Some(.NextStep)
-        .OwnKit | .OwnVoice => {
-            let kind = instrument_of(task)
-            let .Some(t) = s.track_of(kind) else { return .None }
-            let here: Pick = .Slot { strip: t, slot: 1 }
-            if s.picking == .Some(here) { return .Some(.UseStarter((kind - 1) * engine.STARTERS_EACH)) }
-            // The track can be selected already with another choice open.
-            .Some(if s.picking is .Some(_) { .Cancel } else { .Ask(here) })
-        }
-        // Its button is on Home.
-        .OwnExport => .Some(if s.songs { .Export } else { .AskSongs })
-        _ => .None
+/// The way to the notes of the track for `role`, if the player isn't there.
+priv fn State.way_to(s: State, role: Role) -> Option<(str, Option<Msg>)> {
+    let .Some(t) = s.track_for(role) else {
+        if s.picking != .Some(.NewTrack) { return .Some(("Every part needs a track to play it. Press ${ADD_TRACK}, at the top left.", .Some(.Ask(.NewTrack)))) }
+        return .Some(match role {
+            .Beat => ("Press ${DRUMS_NAME}. Then try its sounds in the row below, and press Close on the one you like.", .Some(.Choose(engine.DRUMS)))
+            .Low => ("Press ${BASS_NAME}. Then try its sounds in the row below, and press Close on the one you like.", .Some(.Choose(BASS)))
+            .Top => ("Press any instrument except ${DRUMS_NAME} and ${BASS_NAME}. ${STRINGS_NAME} suit long chords, and ${BELLS_NAME} or ${LEAD_NAME} a tune. Then try its sounds in the row below.", .None)
+        })
     }
+    if s.track != t { return .Some(("Press ${engine.INSTRUMENT_NAMES[s.song.device(t, 1)]} in the track list to work on it.", .Some(.Track(t)))) }
+    if s.page != .Notes { return .Some(if s.tape() { ("Press ${AUDIO_PAGE} to record or import a sound.", .Some(.Show(.Notes))) } else { ("Press ${NOTES} to write what it plays.", .Some(.Show(.Notes))) }) }
+    .None
 }
 
-/// Whether `msg` chooses one of several sounds that are all as good.
-fn State.any_sound(s: State, msg: Msg) -> bool {
-    let .Some(task) = s.task() else { return false }
-    if task != .OwnKit && task != .OwnVoice { return false }
-    let .UseStarter(i) = msg else { return false }
-    s.lesson_aim() is .Some(.UseStarter(first)) && i >= first && i < first + engine.STARTERS_EACH
+/// The way to a file of the song.
+priv fn State.way_out(s: State) -> (str, Option<Msg>) {
+    if s.dirty { return ("Press ${SAVE}, at the top right. The star beside it means there are changes that aren't on disk yet.", .Some(.Save)) }
+    if !s.songs { return ("Press ${HOME}, the house at the top left.", .Some(.AskSongs)) }
+    ("Press ${EXPORT_SONG} and choose where to keep it.", .Some(.Export))
 }
 
-/// Does what the player would in the steps that leave it to them. For `follow_step`.
+/// The next thing to do towards the goal from where the player is, and what to press for it, if that is one button.
+fn State.own_hint(s: State) -> Option<(str, Option<Msg>)> {
+    let .Some(task) = s.task() else { return .None }
+    if !has_hint(task) || s.step_done() { return .None }
+    .Some(match task {
+        .OwnBeat => s.way_to(.Beat) ?? ("Try kicks on beats 1 and 3, claps on 2 and 4, and hats in between. Press ${PATTERN}, then Space, to hear it go round as you click. Move one hit at a time until it makes you nod.", .None)
+        .OwnLow => s.way_to(.Low) ?? ("Start on a low ${engine.KEY_NAMES[s.song.key]}, this song's home note. Put notes where the kicks are, or in the gaps between them. The lighter rows always fit. Two or three different notes are plenty.", .None)
+        .OwnTop => s.way_to(.Top) ?? (if s.tape() {
+            ("Press ${RECORD} to sing or play along, or ${IMPORT_AUDIO} to bring in a sound.", .None)
+        } else {
+            ("Write three notes or more in the lighter rows. Try going up, then coming back down to rest. Or stack three notes, with a row or two between them, and hold them for a chord.", .None)
+        })
+        .OwnParts => if s.page != .Arrange {
+            ("Press ${ARRANGE}. It shows the whole song, with a row for each track.", .Some(.Show(.Arrange)))
+        } else if s.song.length() < TWO_PARTS {
+            ("In each row, press in bar 1 and drag to bar 8 to lay its pattern down. That makes eight bars, all alike so far.", .None)
+        } else {
+            ("Now make bars 5 to 8 different. Drag across them in one row to clear it. Or choose pattern 2, at the top, write something new for that track in ${NOTES}, and lay it there instead.", .None)
+        }
+        .OwnEnding => if s.page != .Arrange {
+            ("Press ${ARRANGE} to see where the song stops.", .Some(.Show(.Arrange)))
+        } else if s.song.length() < TWO_PARTS {
+            ("The song needs eight bars or more before it can end. Press ${BACK} for how to lay them.", .None)
+        } else {
+            ("Drag across the last two bars of one or two rows to clear them, and leave one playing. If that writes blocks instead, choose the pattern that is there, at the top, and try again.", .None)
+        }
+        .OwnAgain => {
+            let .Some(l) = s.lesson else { return .None }
+            if !l.edited { ("Go back to the song and try another sound for one track: press the instrument's name on its card, at the bottom left. Or move a few hits in the beat.", .None) } else { s.way_out() }
+        }
+        _ => s.way_out()
+    })
+}
+
+/// Does what a player might in each goal. For `follow_step`.
 fn own_example(mut s: State, task: Task) needs { device.Sys, std.sys.Fs } {
+    if !is_goal(task) || s.step_done() { return }
     let cmds = ui.Cmds.new<Msg>()
-    if s.step_done() { return }
-    if task == .OwnBeat {
-        for (step, row) in [(4u64, 1u64), (12, 1), (2, 2), (6, 2), (10, 2), (14, 3)] {
-            update(mut s, .RollDown { tick: step * engine.STEP + 20, row, grab: 10, how: .Plain }, mut cmds)
+    if task == .OwnMood { update(mut s, .Mood(2), mut cmds) }
+    let (kind, notes): (u64, Vec<(u64, u64, u64)>) = match task {
+        .OwnBeat => (engine.DRUMS, [(0, 1, 36), (4, 1, 39), (8, 1, 36), (10, 1, 36), (12, 1, 39), (2, 1, 42), (6, 1, 42), (14, 1, 42)])
+        .OwnLow => (BASS, [(0, 4, 33), (6, 2, 40), (8, 2, 33), (10, 2, 36)])
+        .OwnTop => (BELLS, [(0, 3, 69), (3, 3, 72), (6, 4, 71), (12, 4, 64)])
+        _ => (0, [])
+    }
+    if kind != 0 {
+        for msg in [Msg.Ask(.NewTrack), .Choose(kind), .Cancel, .Show(.Notes)] { update(mut s, msg, mut cmds) }
+        for (step, len, pitch) in notes {
+            let n = engine.Note { start: step * engine.STEP, len: len * engine.STEP, pitch, vel: 100 }
+            let row = s.row_of(n)
+            update(mut s, .RollDown { tick: n.start + 20, row, grab: 10, how: .Plain }, mut cmds)
+            if len > 1 { update(mut s, .RollMove { tick: n.start + n.len - 20, row }, mut cmds) }
             update(mut s, .Release, mut cmds)
         }
     }
-    let drags: Vec<(u64, u64, u64)> = if task == .OwnEnding { [(engine.DRUMS, ENDING, ARRANGED_BARS), (BASS, ENDING, ARRANGED_BARS)] } else { fills_of(task) }
+    // The tune joins in halfway, and has the last two bars to itself.
+    let drags: Vec<(u64, u64, u64)> = match task {
+        .OwnParts => [(engine.DRUMS, 0, TWO_PARTS), (BASS, 0, TWO_PARTS), (BELLS, PART_BARS, TWO_PARTS)]
+        .OwnEnding => [(engine.DRUMS, TWO_PARTS - 2, TWO_PARTS), (BASS, TWO_PARTS - 2, TWO_PARTS)]
+        _ => []
+    }
+    if !drags.is_empty() { update(mut s, .Show(.Arrange), mut cmds) }
     for (kind, from, to) in drags {
         let .Some(t) = s.track_of(kind) else { continue }
         for bar in from..to { update(mut s, if bar == from { .ClipDown { t, bar } } else { .ClipMove { t, bar } }, mut cmds) }
         update(mut s, .Release, mut cmds)
+    }
+    if task == .OwnAgain && s.track_of(engine.DRUMS) is .Some(t) {
+        for msg in [Msg.Track(t), .Ask(.Slot { strip: t, slot: 1 }), .UseStarter(2), .Cancel] { update(mut s, msg, mut cmds) }
+    }
+    if task == .OwnExport || task == .OwnAgain {
+        update(mut s, .Save, mut cmds)
+        if !s.songs { update(mut s, .AskSongs, mut cmds) }
     }
 }

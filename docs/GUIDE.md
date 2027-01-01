@@ -66,8 +66,8 @@ The sound you have now is lit. **Plain** is the instrument with its starting set
 
 **Learn** on the Home screen lists the lessons by topic, with whole songs to make at the top. Start anywhere. To open one from the keyboard, press the key on its card: a letter for a song, or a number for another lesson. Cards without a key open with their button.
 
-- **Make your first song** takes 20 steps, with no instrument needed.
-- **A song of your own** takes 21 steps, with no instrument needed. You keep one song from the first beat to a WAV file, and choose its beat, its sounds and its ending.
+- **Make your first song** takes 21 steps, with no instrument needed. It shows you each click, from the first beat to a file you can send.
+- **A song of your own** takes 9 steps, with no instrument needed. Each is a goal, such as a beat or a second part, and how you get there is up to you.
 - **Lo-Fi Beat** takes 10 steps, with no instrument needed. You loosen up a beat, drop the drums and choose how to bring them back.
 - **Record audio** takes 8 steps. You record your voice, claps or an instrument over a four-bar drum beat, then listen back. You need a microphone and headphones. The microphone stays off until you press **Record** or turn on **Hear input**.
 - **Automation** takes 8 steps. Place two points on the Strings level lane to fade the chords over a steady drum beat. Listen back in Song mode.
@@ -89,18 +89,21 @@ To begin a lesson again with a new practice song, press **Start over** below **R
 
 ### Make your first song
 
-This lesson explains each step in a strip across the window, and outlines what to press in yellow. It notices when you have done a step and moves on, and says so if you stray. You write a beat, a bass line and a tune, lay them along the timeline, add an echo, mix a little, and save. No keyboard or music knowledge is needed, but headphones help.
+This lesson explains each step in a strip across the window, and outlines what to press in yellow. It notices when you have done a step and moves on, and says so if you stray. You write a beat, a bass line and a tune, lay them along the timeline, add an echo, mix a little, save, and export the song as a file. No keyboard or music knowledge is needed, but headphones help.
 
 ### A song of your own
 
-This lesson starts from an empty song, so you can begin here or after **Make your first song**. Some of its steps have several good answers. They wait until you press **Next**, so that you can try a few.
+**Make your first song** shows you every click. This lesson starts from an empty song and gives you goals instead, with nothing outlined. Any way of reaching a goal counts, and most wait until you press **Next**, so that you can go on trying things.
 
-1. Write a beat of your own over a steady kick, and choose a drum kit while it plays.
-2. Fill in a bass line and a tune, then choose who plays the tune.
-3. Lay the parts along sixteen bars, take the drums away for four of them, and decide what plays last.
-4. Set the level of the tune, save, and export the song.
+1. Pick a mood, which sets the tempo and the key.
+2. Make a beat, then add something low and something on top. Use any instruments, or a recording of your own.
+3. Make a second part that sounds different, and decide how the song ends.
+4. Save, and export the song.
+5. Change one thing, export it again under another name, and compare the two files.
 
-At the end, change one thing and export it again under another name. Play the two files one after the other to hear what the change did.
+Stuck? Press **Give me a hint**. It looks at where you are, tells you one thing to do next, and outlines the button if there is one.
+
+If you began this lesson before 0.27.0, your song is still there. **Resume** goes on from what it already has. To begin with an empty song, press **Start over**.
 
 ### Lo-Fi Beat
 

@@ -68,13 +68,12 @@ fn aim_bars(mut c: ui.canvas.Ctx, s: State) {
         let .Some(down) = s.row_of_track(t) else { continue }
         outline(mut c, s.bar_w() * a.to_f32(), s.row_height() * down.to_f32(), s.bar_w() * (b - a).to_f32(), s.row_height())
     }
-    // An ending can be any of the rows, and so can what rests before the drums return, so all of them are outlined.
-    let whole = if task == .OwnEnding { OWN_TRACKS.to_vec().map { kind => (kind, ENDING, ARRANGED_BARS) } } else if task == .LofiReturn { [BASS, BELLS].to_vec().map { kind => (kind, GAP_BAR, RETURN_BAR) } } else { fills_of(task) }
+    // What rests before the drums return can be any of the rows, so all of them are outlined.
+    let whole: Vec<(u64, u64, u64)> = if task == .LofiReturn { [BASS, BELLS].to_vec().map { kind => (kind, GAP_BAR, RETURN_BAR) } } else { [] }
     if !whole.is_empty() && !s.step_done() && s.detour() is .None {
         for (kind, a, b) in whole {
             let .Some(t) = s.track_of(kind) else { continue }
             let .Some(down) = s.row_of_track(t) else { continue }
-            if task == .OwnLay && s.busy_bars(kind, a, b) == b - a { continue }
             outline(mut c, s.bar_w() * a.to_f32(), s.row_height() * down.to_f32(), s.bar_w() * (b - a).to_f32(), s.row_height())
         }
     }
@@ -258,8 +257,8 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
         .LofiIntro | .LofiHear | .LofiSwing => picture_beat(mut c, now)
         .LofiMove => picture_slices(mut c, now)
         .LofiBass => picture_drag(mut c, now)
-        .OwnBeat | .OwnKit => picture_beat(mut c, now)
-        .OwnBass | .OwnTune | .OwnVoice => picture_drag(mut c, now)
+        .OwnBeat => picture_beat(mut c, now)
+        .OwnLow | .OwnTop => picture_drag(mut c, now)
         .AddBass | .BassLine | .AddBells | .Melody => picture_drag(mut c, now)
         .AutoIntro | .OpenLane | .FadeStart | .FadeEnd | .AutoFinish => picture_fade(mut c, now)
         .CurveIntro | .OpenCurve | .DrawRise | .PickRise | .CopyRise | .CurveFinish => picture_builds(mut c, now)
@@ -290,11 +289,12 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         what = pair.listen.clone()
         why = "Switch A and B while the loop plays. My mix returns to your settings."
     }
+    let hint: Option<(str, Option<Msg>)> = if l.hint { s.own_hint() } else { .None }
     let st = v.style(ui.Style { bg: .Some(ink(PANEL)), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(ink(if done { LESSON_GREEN } else { LINE })) })
     let title = v.style(words(13.5, ui.FACE_SEMIBOLD, TEXT))
     let count = v.style(words(12.0, ui.FACE_MEDIUM, if done { LESSON_GREEN } else { DIM }))
     let ask = v.style(words(13.0, ui.FACE_MEDIUM, TEXT))
-    let because = v.style(words(12.0, ui.FACE_REGULAR, if warning is .Some(_) && !done { AIM } else { DIM }))
+    let because = v.style(words(12.0, ui.FACE_REGULAR, if (warning is .Some(_) || hint is .Some(_)) && !done { AIM } else { DIM }))
     v.row("lesson", ui.Box { h: .Fixed(LESSON_H), gap: 16.0, align: .Center, style: st }) { mut v =>
         v.canvas("picture", ui.Size { w: PIC_W, h: PIC_H }) { mut c, _ => picture(mut c, task, l.clock) }
         v.col("words", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
@@ -303,6 +303,10 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
                 let (got, all) = s.lesson_count()
                 let where = "Step ${l.step + 1} of ${l.course.count()}"
                 v.text("count", if done { "Done" } else if all > 0 { "$where, $got of $all" } else { where }, count)
+                if task == .OwnMood {
+                    for i in 0..MOODS.len() { dot(mut v, s, "mood$i", MOODS[i].name, 76.0, if s.mood() == .Some(i) { .Some(LESSON_GREEN) } else { .None }, .Mood(i)) }
+                }
+                if has_hint(task) && !done { dot(mut v, s, "hint", if l.hint { "Hide the hint" } else { "Give me a hint" }, 96.0, .None, .ToggleHint) }
                 if example is .Some(pair) {
                     dot(mut v, s, "before", pair.a, 76.0, if s.preview_side == .Some(false) { .Some(LESSON_GREEN) } else { .None }, .CompareLoop(false))
                     dot(mut v, s, "after", pair.b, 76.0, if s.preview_side == .Some(true) { .Some(LESSON_GREEN) } else { .None }, .CompareLoop(true))
@@ -310,12 +314,13 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
                 }
             }
             v.text("what", what, ask)
-            v.text("why", if done && s.preview_side is .None { why } else { warning ?? why }, because)
+            let said = if hint is .Some((text, _)) { text.clone() } else { why.clone() }
+            v.text("why", if done && s.preview_side is .None { why } else { warning ?? said }, because)
         }
         if !s.capturing {
             v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
                 let last = l.step + 1 == l.course.count()
-                let read = task == .OwnIntro || task == .LofiIntro || task == .TakeIntro || task == .TempoIntro || task == .CurveIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+                let read = task == .LofiIntro || task == .TakeIntro || task == .TempoIntro || task == .CurveIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
                 chip(mut v, s, "next", if last { FINISH } else if read { NEXT } else { "Skip this step" }, 132.0, .None, .NextStep)
                 v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                     if l.step > 0 { chip(mut v, s, "back", BACK, 50.0, .None, .LastStep) }

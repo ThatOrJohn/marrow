@@ -12,10 +12,12 @@ Invite someone new to music software. Start at Home and say “Use Learn to make
 
 ## A song of their own
 
-This needs Osso 0.24.0 or later. Say “Use A song of your own to make something, and play it for me outside Osso.”
+This needs Osso 0.27.0 or later, where the lesson gives goals in place of outlines. Say “Use A song of your own to make something, and play it for me outside Osso.”
 
 - Record how long they take to get a beat they like, and to play the exported file.
-- At the steps with several good answers, note whether they try more than one, and whether they know to press Next.
+- Note each goal where they ask for a hint, and whether the hint was enough. If they sit still without asking, note that too.
+- Note whether they try more than one answer, and whether they know to press Next.
+- Compare the song with the one from Make your first song. If they sound alike, ask what the player wanted to do differently and couldn't.
 - Afterwards, ask them to change one thing and export again without help. Ask which version they prefer, and why.
 
 ## A lo-fi beat

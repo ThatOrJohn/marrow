@@ -188,7 +188,7 @@ priv fn shoot_menu(dir: str) -> bool needs { ui.WindowHost } {
     let menu = app.State.new(engine.Project.empty(), "song.osso")
     menu.songs = true
     menu.learning = true
-    menu.labels = ["Resume  ·  7 / 20", "Review", "Start", "Start", "Start", "Start", "Start", "Resume  ·  12 / 13"]
+    menu.labels = ["Resume  ·  7 / 21", "Review", "Start", "Start", "Start", "Start", "Start", "Resume  ·  12 / 13"]
     let ok = shoot("$dir/learn.png", move menu)
     // A file from Finder over a row, and below the tracks.
     for (name, to) in [("row", app.Landing.Row { t: 1, bar: .Some(5) }), ("below", .Bare { bar: .Some(3) })] {
@@ -202,7 +202,7 @@ priv fn shoot_menu(dir: str) -> bool needs { ui.WindowHost } {
         let on = app.State.new(engine.Project.empty(), "song.osso")
         on.songs = true
         on.learning = true
-        on.labels = ["Resume  ·  7 / 20"]
+        on.labels = ["Resume  ·  7 / 21"]
         if !shoot_focused("$dir/learn_focus_$name.png", move on, tabs) { ok = false }
     }
     ok
@@ -290,27 +290,23 @@ priv fn shoot_lane_lessons(dir: str) -> bool needs { ui.WindowHost, device.Sys, 
     ok
 }
 
-/// The route to a song of the player's own, where the steps are new.
+/// A song of the player's own: each goal as it is met, and with its hint from where the player would be.
 priv fn shoot_own(dir: str) -> bool needs { ui.WindowHost, device.Sys, std.sys.Fs } {
     let ok = true
-    for stop in [0u64, 5, 6, 8, 10, 11, 13, 14, 15, 17, 19, 20] {
-        // One of the steps saves, so each picture has a song of its own.
+    for stop in 0..app.Course.Own.count() {
+        // One of the goals saves, so each picture has a song of its own.
         let .Ok(s) = app.open_next(app.Course.Own.destination("home$stop")) else { return false }
         s.tel[engine.TEL_LOAD] = 0.12
         for step in 0..stop {
             s.lesson = .Some(app.Lesson { course: .Own, step })
-            app.follow_detour(mut s)
             app.follow_step(mut s)
         }
-        s.lesson = .Some(app.Lesson { course: .Own, step: stop, clock: 110 })
-        app.follow_detour(mut s)
-        s.picking = .None
-        // With the sounds open, and with Home open.
-        let cmds = ui.Cmds.new<app.Msg>()
-        if stop == 6 || stop == 11 { app.update(mut s, .Ask(.Slot { strip: s.track, slot: 1 }), mut cmds) }
-        s.songs = stop == 19
+        s.songs = false
         s.notice = ""
-        if !shoot("$dir/lesson_own_$stop.png", move s) { ok = false }
+        for hint in [false, true] {
+            s.lesson = .Some(app.Lesson { course: .Own, step: stop, clock: 110, hint })
+            if !shoot("$dir/lesson_own_${stop}${if hint { "_hint" } else { "" }}.png", s.clone()) { ok = false }
+        }
     }
     ok
 }
