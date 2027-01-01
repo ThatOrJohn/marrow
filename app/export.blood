@@ -301,6 +301,8 @@ pub fn mind_export(mut s: State, x: Exporter) {
 /// Tells the lesson, if there is one, that its song is a file now.
 priv fn note_export(mut s: State) {
     let .Some(l) = s.lesson else { return }
+    // Exporting the same song again isn't a second version.
+    if l.current() == .OwnAgain && !l.edited { return }
     l.exported = true
     s.lesson = .Some(l)
 }

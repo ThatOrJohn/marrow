@@ -339,6 +339,10 @@ pub enum Msg {
     NextStep
     LastStep
     EndLesson
+    /// Show what to do next towards the goal, or hide it again.
+    ToggleHint
+    /// Give the song the tempo, key and scale of `MOODS[i]`.
+    Mood(u64)
     /// Show the ways to another song, or go on with this one.
     AskSongs
     BrowseLessons
@@ -656,7 +660,7 @@ pub fn State.new(move song: engine.Project, path: str) -> State {
 }
 
 /// Whether the tempo's lane decides how fast the song goes now, and not the number.
-priv fn State.tempo_held(s: State) -> bool { s.song.tempo_moves() && (s.follow || s.launching) }
+fn State.tempo_held(s: State) -> bool { s.song.tempo_moves() && (s.follow || s.launching) }
 
 pub fn State.can_undo(s: State) -> bool { !s.undo.is_empty() }
 pub fn State.can_redo(s: State) -> bool { !s.redo.is_empty() }
@@ -1734,6 +1738,12 @@ priv fn respond(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { device.S
         .NextStep => turn_page(mut s, true)
         .LastStep => turn_page(mut s, false)
         .EndLesson => s.lesson = .None
+        .ToggleHint => if s.lesson is .Some(was) {
+            let l = was
+            l.hint = !l.hint
+            s.lesson = .Some(l)
+        }
+        .Mood(i) => take_mood(mut s, i)
         .Look => {
             mind_finder(mut s)
             mind_devices(mut s)

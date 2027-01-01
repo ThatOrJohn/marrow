@@ -35,6 +35,12 @@ test "pressing what is outlined finishes every step, and leaves a song" {
                 follow_step(mut s)
                 // No engine is running here to say which bar it is playing.
                 if task == .Listen { s.tel[engine.TEL_BAR] = 8.0 }
+                // Nor is there anyone to say where the file goes.
+                if task == .MakeFile {
+                    assert s.songs && s.aims_at(.Export)
+                    s.lesson = .Some(Lesson { step: TASKS.len() - 2, exported: true })
+                    send_all(mut s, [.AskSongs])
+                }
                 assert s.step_done()
             }
             send_all(mut s, [.NextStep])

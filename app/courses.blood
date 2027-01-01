@@ -42,10 +42,9 @@ const CURVE_STEPS: [Task; 9] = [
     .CurveIntro, .OpenCurve, .DrawRise, .PickRise, .CopyRise, .PlayPractice, .StopPractice, .SaveIt, .CurveFinish,
 ]
 
-/// One song from the first beat to a file. It borrows the steps whose words are as true here as where they come from.
-const OWN_STEPS: [Task; 21] = [
-    .OwnIntro, .AddDrums, .OpenNotes, .Kick, .Loop, .OwnBeat, .OwnKit, .AddBass, .OwnBass, .AddBells, .OwnTune, .OwnVoice,
-    .OpenArrange, .OwnLay, .Breakdown, .OwnEnding, .HearArrangement, .Level, .SaveIt, .OwnExport, .OwnFinish,
+/// A song of the player's own, as goals: what it should have, and never how.
+const OWN_STEPS: [Task; 9] = [
+    .OwnMood, .OwnBeat, .OwnLow, .OwnTop, .OwnParts, .OwnEnding, .OwnExport, .OwnAgain, .OwnFinish,
 ]
 
 /// A beat to try things on. It ends with a question that has more than one good answer.
@@ -136,12 +135,12 @@ pub struct Listing {
 pub const COURSES: [Listing; 16] = [
     Listing {
         course: .First, id: "first", title: "Make your first song", folder: "First song.osso", bookmark: ".first-song-step"
-        goal: "Write a beat and melody, arrange them and mix."
+        goal: "Be shown each click, from the first beat to a file."
         needs: "No gear needed", topic: .Songs
     }
     Listing {
-        course: .Own, id: "own", title: "A song of your own", folder: "A song of my own.osso", bookmark: ".own-song-step"
-        goal: "Choose the beat, the sounds and the ending, then export it."
+        course: .Own, id: "own", title: "A song of your own", folder: "A song of my own.osso", bookmark: ".own-goals-step"
+        goal: "Write every part yourself, with goals in place of steps."
         needs: "No gear needed", topic: .Songs
     }
     Listing {
@@ -437,7 +436,7 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         s.page = .Arrange
         s.span = ARRANGED_BARS
     }
-    // Each of its steps shows the way to its own page.
+    // Room to see two parts and an ending.
     if course == .Own { s.span = ARRANGED_BARS }
     if course == .Lofi {
         s.span = ARRANGED_BARS
@@ -508,7 +507,8 @@ priv fn practice_trace(task: Task) -> bool {
         .HearFirst | .PickThird | .PickFourth | .SlowDown | .TurnFollow | .SpeedUp => true
         .DrawRise | .CopyRise => true
         .LofiMove | .LofiSwing | .LofiBass | .LofiBreak | .LofiReturn => true
-        .AddDrums | .Kick | .OwnBeat | .OwnKit | .AddBass | .OwnBass | .AddBells | .OwnTune | .OwnVoice | .OwnLay | .OwnEnding | .Level => true
+        .AddDrums | .Kick | .AddBass | .AddBells | .Level => true
+        .OwnMood | .OwnBeat | .OwnLow | .OwnTop | .OwnParts | .OwnEnding => true
         .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
         _ => false
     }
@@ -658,7 +658,7 @@ fn State.shape_detour(s: State, task: Task) -> Option<(Msg, str)> {
 /// Whether the step works on sections, so that their buttons have to be on show.
 fn State.arranging(s: State) -> bool {
     match s.task() {
-        .Some(.ChooseLoop) | .Some(.CopyLoop) | .Some(.CopyAgain) | .Some(.ThinIntro) | .Some(.Breakdown) | .Some(.WindDown) | .Some(.HearArrangement) | .Some(.OwnLay) | .Some(.OwnEnding) | .Some(.LofiBreak) | .Some(.LofiHearBreak) | .Some(.LofiReturn) => true
+        .Some(.ChooseLoop) | .Some(.CopyLoop) | .Some(.CopyAgain) | .Some(.ThinIntro) | .Some(.Breakdown) | .Some(.WindDown) | .Some(.HearArrangement) | .Some(.LofiBreak) | .Some(.LofiHearBreak) | .Some(.LofiReturn) => true
         _ => false
     }
 }

@@ -51,7 +51,7 @@ The screen for this is built. What is left is to watch a new player use it.
 
 ### 2. Learn by making something
 
-Learn groups its lessons by topic. At the top, after Make your first song, **A song of your own** now keeps one song from the first beat to a file. The player chooses the beat, the sounds and the ending. In **Lo-Fi Beat**, the player moves a slice, compares straight and swung drums, adds a bass note and drops the drums for a short break. It ends by asking how the drums could come back bigger, which has more than one good answer. What is left is to watch new players use both.
+Learn groups its lessons by topic. At the top, **Make your first song** shows each click from the first beat to a file. **A song of your own** then gives goals and no outlines: a beat, something low, something on top, a second part, an ending, and two versions to compare. A hint is there for whoever asks. In **Lo-Fi Beat**, the player moves a slice, compares straight and swung drums, adds a bass note and drops the drums for a short break. It ends by asking how the drums could come back bigger, which has more than one good answer. What is left is to watch new players use both.
 
 **Done when** a new player exports a song with two contrasting sections, then changes one thing and exports again without help. After the lo-fi beat, they can play two versions to explain a choice, and use the technique in a different song with the instructions closed.
 
@@ -186,8 +186,8 @@ Ask an AI agent of your own choosing to change a song, such as "make the drums b
 
 | Key | Lesson | Steps | What players do | In Learn since |
 | --- | --- | ---: | --- | --- |
-| 1 | Make your first song | 20 | Write drums, bass and a tune, arrange them, add echo, mix and save | 0.8.0 |
-| 2 | A song of your own | 21 | Write their own beat, choose the sounds and the ending, mix and export | 0.24.0 |
+| 1 | Make your first song | 21 | Write drums, bass and a tune, arrange them, add echo, mix, save and export | 0.8.0 |
+| 2 | A song of your own | 9 | Reach goals their own way: a beat, a low part, a top part, two parts that differ, an ending and two exports | 0.24.0, as goals since 0.27.0 |
 | 3 | Lo-Fi Beat | 10 | Move a kick, choose the swing, finish the bass, drop the drums and bring them back bigger | 0.25.0 |
 | 4 | Beats & Rhythm | 12 | Fill in hats, soften them with velocity, add swing and write a drum fill | 0.8.2 |
 | 5 | Arrangement | 10 | Copy a loop to sixteen bars, then clear parts to make an intro, a breakdown and an ending | 0.9.0 |
