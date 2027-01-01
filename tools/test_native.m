@@ -119,6 +119,17 @@ int main(void) {
         NSApp.mainMenu = [NSMenu new];
         for (NSString *title in @[@"Osso", @"Edit", @"View", @"Window"])
             [NSApp.mainMenu addItemWithTitle:title action:nil keyEquivalent:@""];
+        NSMenu *own = [NSMenu new];
+        [own addItemWithTitle:@"Hide Osso" action:@selector(hide:) keyEquivalent:@"h"];
+        [NSApp.mainMenu itemAtIndex:0].submenu = own;
+        assert(daw_menu_next(7) == 0);
+        assert(daw_menu_next(7) == 0 && own.numberOfItems == 3);
+        assert([own.itemArray[0].title isEqual:@"About Osso"] && own.itemArray[1].isSeparatorItem);
+        NSUInteger windows = NSApp.windows.count;
+        [own performActionForItemAtIndex:0];
+        assert(NSApp.windows.count == windows + 1 && !NSApp.modalWindow);
+        [NSApp.windows.lastObject close];
+        // It is no command for the song.
         assert(daw_menu_next(7) == 0);
         assert([NSApp.mainMenu itemWithTitle:@"Arrange"].submenu != nil);
         NSMenuItem *duplicate = [tracks itemWithTag:12];

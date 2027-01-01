@@ -11,6 +11,16 @@ static NSArray<NSMenu *> *menus;
     if (NSApp.currentEvent.type != NSEventTypeKeyDown || !NSApp.currentEvent.isARepeat)
         [pending addObject:@(item.tag)];
 }
+// The panel reads the icon, version and copyright from Info.plist. It isn't modal, so a song plays on behind it.
+- (void)about:(id)sender {
+    NSMutableParagraphStyle *centered = [NSMutableParagraphStyle new];
+    centered.alignment = NSTextAlignmentCenter;
+    NSAttributedString *link = [[NSAttributedString alloc] initWithString:@"github.com/ThatOrJohn/osso" attributes:@{
+        NSLinkAttributeName: [NSURL URLWithString:@"https://github.com/ThatOrJohn/osso"],
+        NSFontAttributeName: [NSFont systemFontOfSize:NSFont.smallSystemFontSize],
+        NSParagraphStyleAttributeName: centered}];
+    [NSApp orderFrontStandardAboutPanelWithOptions:@{NSAboutPanelOptionCredits: link}];
+}
 @end
 static OssoActions *actions;
 
@@ -37,6 +47,10 @@ uint32_t daw_menu_next(uint32_t flags) {
     if (!actions) {
         actions = [OssoActions new];
         pending = [NSMutableArray new];
+        // The UI library makes the app's own menu, without this.
+        NSMenu *own = [NSApp.mainMenu itemAtIndex:0].submenu;
+        [own insertItemWithTitle:@"About Osso" action:@selector(about:) keyEquivalent:@"" atIndex:0].target = actions;
+        [own insertItem:NSMenuItem.separatorItem atIndex:1];
         NSMenu *file = makeMenu(@"File", 1, @[
             @[@1,@"New Song…",@"n"], @[@2,@"Open…",@"o"], @[@9,@"New Song from MIDI File…"], @[@3,@"Save",@"s"], @[@8,@"Save As…",@"S"], @[],
             @[@4,@"Export Song…",@"e"], @[@5,@"Export Stems…"], @[@7,@"Export Tracks Before Buses…"], @[@6,@"Export MIDI…"]]);
