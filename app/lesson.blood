@@ -25,6 +25,15 @@ pub enum Task {
     LofiHearBreak
     LofiReturn
     LofiFinish
+    BossaIntro
+    BossaHear
+    BossaRim
+    BossaBass
+    BossaGuitar
+    BossaThin
+    BossaQuiet
+    BossaEnding
+    BossaFinish
     TakeIntro
     HearNewest
     OpenTakes
@@ -286,6 +295,51 @@ pub fn words_of(task: Task) -> (str, str, str) {
             "There is more than one good answer",
             "How else could the drums come back bigger? A new part from bar 9? A busier beat? One bar of silence? Press ${FINISH} and try one.",
             "Play two versions to a friend. Say which one you would keep, and why. There is no right answer, only what you want the listener to feel."
+        )
+        .BossaIntro => (
+            "A groove that sways",
+            "Press ${NEXT}. Soft drums, bass and chords are ready. You’ll add the click that turns them into a bossa nova, then leave some room around it.",
+            "Bossa nova began in Rio de Janeiro in the 1950s, as samba played quietly enough for a small room. So everything here is soft, and the gaps matter as much as the notes."
+        )
+        .BossaHear => (
+            "Hear what is missing",
+            "Press ${SONG} if needed, then ${PLAY} or Space. Listen to a few bars.",
+            "The kick and hats are as steady as footsteps. The chords lean off the beat, but nothing ties the two together yet. Leave it playing: you’ll hear each change as you make it."
+        )
+        .BossaRim => (
+            "Add the rim",
+            "Press ${DRUMS_NAME}, then ${NOTES}. In the ${RIM_NAME} row, click the five outlined steps.",
+            "Tap it on a table, counting the steps between: 3, 3, 4, 3, 3. That one longer gap never lets the pattern settle, so it pulls against the steady kick. The pull is the sway."
+        )
+        .BossaBass => (
+            "Finish the bass line",
+            "Press ${BASS_NAME}, then ${NOTES}. In bar 4, press at the left end of each outline and drag to its right end.",
+            "The bass plays only two notes for each chord: the one the chord is named after, and its fifth. With so little moving down there, everything above has room."
+        )
+        .BossaGuitar => (
+            "Give the chords to a guitar",
+            "Press ${PLUCK_NAME}, the name on the card at the bottom left, and choose Nylon Pluck. Try the others too, then press ${NEXT} on the one you like.",
+            "Nylon strings start softly, so a guitar can play often without getting in the way. Listen for a sound that sits behind the rim and doesn't cover it."
+        )
+        .BossaThin => (
+            "Make some room",
+            "Press ${ARRANGE}. In the ${BASS_NAME} row, drag across bars 9 to 12 to clear them.",
+            "A quiet song doesn't have to get louder to change. It can get smaller for a while, and then the bass feels warm when it comes back."
+        )
+        .BossaQuiet => (
+            "Leave only the rim",
+            "Press ${DRUMS_NAME}, then pattern 2, below the tracks. In the ${DRUMS_NAME} row, drag across bars 9 to 12.",
+            "Pattern 2 is the rim alone. The kick and hats rest, and the guitar and rim carry four bars by themselves. The listener still feels the beat that isn't there."
+        )
+        .BossaEnding => (
+            "Choose how it ends",
+            "Drag across bars 15 and 16 in one or two rows. Leave at least one playing. To hear it, click bar number 9 and press ${PLAY}. Then press ${NEXT}.",
+            "With pattern 2 chosen, the drums drop to the rim. With pattern 1, they stop. End on the guitar and it hangs in the air. End on the rim and it walks away. ${UNDO} lets you try another."
+        )
+        .BossaFinish => (
+            "That's a Bosso Nova",
+            "Play it once more from the start, then press ${FINISH}. Try this next: add a track with Soft Lead or Electric Keys, and write a tune with long gaps.",
+            "The rim's 3, 3, 4, 3, 3 works in other songs too. Put it in a faster beat, or give the rhythm to another drum or a chord, and listen to what it does."
         )
         .TakeIntro => (
             "Three tries, one good tune",
@@ -928,6 +982,8 @@ fn instrument_of(task: Task) -> u64 {
         .AddPair | .GroupPair | .LowerCutoff | .OpenMacros | .AssignMacro | .TurnMacro => BASS
         .HearLoop | .CutLoop | .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => engine.SAMPLER
         .LofiMove | .LofiBreak => engine.SAMPLER
+        .BossaRim | .BossaQuiet => engine.DRUMS
+        .BossaGuitar => PLUCK
         .OpenLane | .FadeStart | .FadeEnd | .Balance | .Spread | .SendReverb => STRINGS
         .Darken | .Swell | .Ring | .AddChorus => STRINGS
         .OpenCurve | .DrawRise | .PickRise | .CopyRise => STRINGS
@@ -939,7 +995,7 @@ fn instrument_of(task: Task) -> u64 {
         .HearNewest | .OpenTakes | .HearFirst | .PickThird | .PickFourth => engine.AUDIO
         .HearTogether | .SlowDown | .PickClip | .TurnFollow | .SpeedUp => engine.AUDIO
         .AddDrums | .OpenNotes | .Kick | .ClapAndHat | .LayDrums => engine.DRUMS
-        .AddBass | .BassLine | .LayBass | .LofiBass => BASS
+        .AddBass | .BassLine | .LayBass | .LofiBass | .BossaBass | .BossaThin => BASS
         .AddBells | .Melody | .LayBells | .AddEcho | .Level | .Pan => BELLS
         _ => 0
     }
@@ -949,6 +1005,7 @@ fn instrument_of(task: Task) -> u64 {
 fn pattern_of(task: Task) -> u64 {
     match task {
         .Fill | .PlaceFill => 1
+        .BossaQuiet => RIM_PATTERN
         .HearSlices | .TrySlice | .ClearBeat | .Stutter | .NewTempo | .PlaceBeat => BEAT_PATTERN
         _ => 0
     }
@@ -973,6 +1030,8 @@ fn notes_of(task: Task) -> Vec<engine.Note> {
         .BassLine => [(2, 1, 36), (6, 1, 36), (10, 1, 39), (14, 1, 43)]
         .LofiMove => [(LATE_STEP, 1, engine.FIRST_SLICE + LATE_SLICE)]
         .LofiBass => [(48, 8, 36)]
+        .BossaRim => RIM_STEPS.to_vec().map { step => (step, 1, engine.DRUM_PITCH[RIM]) }
+        .BossaBass => LAST_BASS.to_vec()
         .Melody => [(0, 4, 67), (4, 2, 72), (6, 2, 70), (8, 6, 67), (14, 2, 63)]
         _ => []
     }
@@ -987,6 +1046,7 @@ fn bars_of(task: Task) -> (u64, u64) {
         .LayBells => (BELLS_IN, SONG_BARS)
         .PlaceFill => (FILL_BAR, FILL_BAR + 1)
         .PlaceBeat => (0, LOOP_BARS)
+        .BossaQuiet => (QUIET_BAR, QUIET_END)
         _ => (0, 0)
     }
 }
@@ -1038,7 +1098,7 @@ pub fn State.lesson_count(s: State) -> (u64, u64) {
         for bar in from..to {
             let v = s.song.timeline[t * engine.BARS + bar]
             // These bars already play another pattern.
-            if if task == .PlaceFill || task == .PlaceBeat { v == pattern_of(task) + 1 } else { v > 0 } { got += 1 }
+            if if task == .PlaceFill || task == .PlaceBeat || task == .BossaQuiet { v == pattern_of(task) + 1 } else { v > 0 } { got += 1 }
         }
     }
     (got, to - from)
@@ -1054,7 +1114,8 @@ priv fn State.bells_moved(s: State, knob: u64) -> bool {
 pub fn State.step_done(s: State) -> bool {
     let .Some(task) = s.task() else { return false }
     match task {
-        .OwnFinish | .LofiIntro | .LofiFinish => false
+        .OwnFinish | .LofiIntro | .LofiFinish | .BossaIntro | .BossaFinish => false
+        .BossaHear | .BossaRim | .BossaBass | .BossaGuitar | .BossaThin | .BossaQuiet | .BossaEnding => s.bossa_done(task)
         .LofiHear | .LofiMove | .LofiSwing | .LofiBass | .LofiBreak | .LofiHearBreak | .LofiReturn => s.lofi_done(task)
         .OwnMood | .OwnBeat | .OwnLow | .OwnTop | .OwnParts | .OwnEnding | .OwnExport | .OwnAgain => s.own_done(task)
         .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish | .CurveIntro | .CurveFinish => false
@@ -1153,6 +1214,7 @@ fn State.detour(s: State) -> Option<(Msg, str)> {
     if s.lesson is .Some(l) && l.course == .Tempo { return s.tempo_detour(task) }
     if s.lesson is .Some(l) && l.course == .Curves { return s.curves_detour(task) }
     if s.lesson is .Some(l) && l.course == .Lofi { return s.lofi_detour(task) }
+    if s.lesson is .Some(l) && l.course == .Bossa { return s.bossa_detour(task) }
     if task == .Swing { return s.swing_detour() }
     if s.arranging() {
         if s.page != .Arrange { return .Some((.Show(.Arrange), "This is done on the timeline. Press ${ARRANGE}.")) }
@@ -1230,8 +1292,9 @@ pub fn State.lesson_warning(s: State) -> Option<str> {
     if s.takes_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.curves_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.lofi_warning(task) is .Some(why) { return .Some(why.clone()) }
+    if s.bossa_warning(task) is .Some(why) { return .Some(why.clone()) }
     if s.own_warning(task) is .Some(why) { return .Some(why.clone()) }
-    if (task == .HearNewest || task == .HearTogether || task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .LofiHear || task == .LofiHearBreak || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
+    if (task == .HearNewest || task == .HearTogether || task == .TurnMacro || task == .HearLoop || task == .HearSlices || task == .NewTempo || task == .LiveBeat || task == .LiveStart || task == .LiveReplay || task == .HearArrangement || task == .PlayPractice || task == .LoopBeat || task == .HearFill || task == .CutTake || task == .HearTake || task == .LofiHear || task == .LofiHearBreak || task == .BossaHear || task == .Loop || task == .Listen) && s.tel[engine.TEL_LOAD] < 0.0 {
         return .Some("There is no audio output, so nothing can play. Connect headphones or speakers and start the app again.")
     }
     if task == .Loop && s.playing && s.follow { return .Some("That is the timeline, which is still empty, so it is silent. Press ${PATTERN}.") }
@@ -1265,6 +1328,7 @@ pub fn State.lesson_aim(s: State) -> Option<Msg> {
     match task {
         .OwnBeat | .OwnLow | .OwnTop | .OwnParts | .OwnEnding | .OwnExport | .OwnAgain | .OwnFinish => s.own_aim(task)
         .LofiIntro | .LofiHear | .LofiSwing | .LofiHearBreak | .LofiFinish => s.lofi_aim(task)
+        .BossaIntro | .BossaHear | .BossaGuitar | .BossaFinish => s.bossa_aim(task)
         .TakeIntro | .TakeFinish | .TempoIntro | .TempoFinish | .CurveIntro | .CurveFinish => .Some(.NextStep)
         .HearNewest | .HearTogether => if !s.follow { .Some(.Follow(true)) } else { .Some(.TogglePlay) }
         .OpenTakes => .Some(.ToggleTakes)
@@ -1347,7 +1411,7 @@ pub fn begin_lesson(mut s: State) {
 priv fn turn_page(mut s: State, on: bool) needs { std.sys.Fs } {
     let .Some(l) = s.lesson else { return }
     // The sounds stay open while the player tries them, and would hide the rack after that.
-    if l.current() == .OwnBeat || l.current() == .OwnLow || l.current() == .OwnTop { s.picking = .None }
+    if l.current() == .OwnBeat || l.current() == .OwnLow || l.current() == .OwnTop || l.current() == .BossaGuitar { s.picking = .None }
     if on && l.step + 1 == l.course.count() {
         s.lesson = .None
         return
@@ -1404,6 +1468,7 @@ pub fn follow_step(mut s: State) needs { device.Sys, std.sys.Fs } {
     }
     own_example(mut s, task)
     lofi_example(mut s, task)
+    bossa_example(mut s, task)
     // Presses whatever is outlined, as a player would, until that isn't a button.
     for _ in 0..6u64 {
         if s.step_done() { return }

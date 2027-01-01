@@ -439,7 +439,7 @@ test "the new lessons change what is heard" {
 
 test "every lesson fits on the Learn screen and answers to its key" {
     provide { device.Sys, std.sys.MemFs } {
-        let keys: [u32; 13] = ['a', 'b', 'c', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
+        let keys: [u32; 14] = ['a', 'b', 'c', 'd', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
         for i in 0..COURSES.len() {
             let menu = HelpWindow { state: State.new(engine.Project.empty(), "untouched.osso") }
             menu.state.home = "home"
@@ -458,12 +458,18 @@ test "every lesson fits on the Learn screen and answers to its key" {
     }
 }
 
-/// Where a lesson's card is on the Learn screen.
-priv fn lesson_card(x: Listing) -> ui.Id {
+/// Where a lesson's card is on the Learn screen that lists `courses`.
+priv fn card_among(courses: [Listing], x: Listing) -> ui.Id {
     let learn = ui.key("root").child("learn")
-    if x.topic == .Songs { return learn.child("songs").child("cards").child(x.id) }
+    if x.topic == .Songs {
+        let i: u64 = 0
+        while courses[i].id != x.id { i += 1 }
+        return learn.child("songs").child("r${i / SONGS_ACROSS}").child(x.id)
+    }
     learn.child("lessons").child("c${x.topic.column()}").child(x.topic.id()).child(x.id)
 }
+
+priv fn lesson_card(x: Listing) -> ui.Id { card_among(COURSES, x) }
 
 /// Every lesson has a card inside the window, clear of the others, with its words and buttons inside it.
 priv fn check_lessons(w: ui.Scene<Msg>, courses: [Listing]) {
@@ -474,7 +480,7 @@ priv fn check_lessons(w: ui.Scene<Msg>, courses: [Listing]) {
     assert head.y >= 0.0 && keys.bottom() <= WIN_H
     let seen: Vec<ui.Rect> = []
     for x in courses {
-        let at = lesson_card(x)
+        let at = card_among(courses, x)
         let .Some(card) = w.rect_of(at) else { assert false; return }
         let .Some(button) = w.rect_of(at.child("ways").child("open")) else { assert false; return }
         let .Some(title) = w.rect_of(at.child("description").child("title")) else { assert false; return }
@@ -504,8 +510,8 @@ test "the lessons are listed in the order of the Learn screen, so that their num
     for i in 1..TOPICS.len() { assert TOPICS[i - 1].column() <= TOPICS[i].column() }
 }
 
-test "the Learn screen has room for three songs and seventeen lessons" {
-    let room: [(Topic, u64); 5] = [(.Songs, 3), (.Writing, 6), (.Sound, 6), (.Recording, 3), (.Automating, 2)]
+test "the Learn screen has room for four songs and fifteen lessons" {
+    let room: [(Topic, u64); 5] = [(.Songs, 4), (.Writing, 5), (.Sound, 5), (.Recording, 3), (.Automating, 2)]
     let many: Vec<Listing> = []
     let s = State.new(engine.Project.empty(), "untouched.osso")
     for (topic, n) in room {
@@ -522,7 +528,7 @@ test "the Learn screen has room for three songs and seventeen lessons" {
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}) { s, mut v => learn_screen(mut v, s, many) }
-    assert many.len() == 20
+    assert many.len() == 19
     check_lessons(w, many)
 }
 
@@ -614,7 +620,7 @@ test "Start over shows only beside a lesson that was begun, and Escape goes back
 }
 
 test "the lesson list keeps the names that players' files have" {
-    let kept: [(Course, str, str); 16] = [
+    let kept: [(Course, str, str); 17] = [
         (.First, "h/First song.osso", "f/.first-song-step"), (.Recording, "h/Recording audio.osso", "f/.recording-step")
         (.Automation, "h/Automation.osso", "f/.automation-step"), (.Mixing, "h/Mixing.osso", "f/.mixing-step")
         (.Beats, "h/Beats and rhythm.osso", "f/.beats-step"), (.Sound, "h/Sound design.osso", "f/.sound-step")
@@ -622,7 +628,8 @@ test "the lesson list keeps the names that players' files have" {
         (.Shaping, "h/EQ and buses.osso", "f/.eq-step"), (.Slicing, "h/Slicing.osso", "f/.slicing-step")
         (.Macros, "h/Macros.osso", "f/.macros-step"), (.Takes, "h/Combining takes.osso", "f/.takes-step")
         (.Tempo, "h/Following the tempo.osso", "f/.tempo-step"), (.Curves, "h/Shaping a build.osso", "f/.curves-step")
-        (.Own, "h/A song of my own.osso", "f/.own-goals-step"), (.Lofi, "h/Lo-fi beat.osso", "f/.lofi-step"),
+        (.Own, "h/A song of my own.osso", "f/.own-goals-step"), (.Lofi, "h/Lo-fi beat.osso", "f/.lofi-step")
+        (.Bossa, "h/Bosso nova.osso", "f/.bossa-step"),
     ]
     for (course, folder, marker) in kept { assert course.folder("h") == folder && course.marker("f") == marker }
     // A course that isn't listed would get the first one's place.

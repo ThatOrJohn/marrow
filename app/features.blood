@@ -39,7 +39,7 @@ pub const FEATURES: [Feature; 67] = [
     Feature { name: "Rename, reorder, duplicate and delete tracks", topics: "Delete track", place: "the Track menu", lesson: .NotNeeded("These are plain menu commands.") }
     Feature { name: "Choose a track to work on", topics: "Tracks, Track, Channel, More tracks", lesson: .NotNeeded("Clicking a name is enough, and its hint gives the keys.") }
     Feature { name: "Mute and solo", topics: "Mute, Solo", lesson: .Gap }
-    Feature { name: "Choose a starter sound", topics: "Plain, Sound, Saved presets", lesson: .Taught { course: .Own, step: .OwnTop } }
+    Feature { name: "Choose a starter sound", topics: "Plain, Sound, Saved presets", lesson: .Taught { course: .Bossa, step: .BossaGuitar } }
     Feature { name: "Write notes", topics: NOTES, lesson: .Taught { course: .First, step: .Kick } }
     Feature { name: "Move notes", place: "the notes themselves, which can be dragged", lesson: .Taught { course: .Lofi, step: .LofiMove } }
     Feature { name: "Choose and loop patterns", topics: "Pattern, Same pattern", lesson: .Taught { course: .Beats, step: .LoopBeat } }
@@ -49,7 +49,7 @@ pub const FEATURES: [Feature; 67] = [
     Feature { name: "Add swing", topics: "Swing", lesson: .Taught { course: .Beats, step: .Swing } }
     Feature { name: "Quantize notes", topics: "Quantize, Quantize as I record", lesson: .Gap }
     Feature { name: "Slide between notes", topics: "Slide", lesson: .Gap }
-    Feature { name: "Choose a key and scale", topics: "Key and scale", lesson: .Gap }
+    Feature { name: "Choose a key and scale", topics: "Key and scale", lesson: .Taught { course: .Own, step: .OwnMood } }
     Feature { name: "Change the tempo", topics: "Tempo, Slower, Faster", lesson: .Taught { course: .Tempo, step: .SlowDown } }
     Feature { name: "Record a keyboard", topics: "Record notes, Click", lesson: .Gap }
     Feature { name: "Lay patterns along the timeline", topics: "${ARRANGE}, Timeline", lesson: .Taught { course: .First, step: .LayDrums } }

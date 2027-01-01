@@ -33,7 +33,7 @@ const MOODS: [Mood; 4] = [
 ]
 
 /// Whether a step has more than one good answer. It waits for Next, so that the player can go on trying.
-fn takes_a_choice(task: Task) -> bool { is_goal(task) && task != .OwnExport && task != .OwnAgain || task == .LofiSwing || task == .LofiReturn }
+fn takes_a_choice(task: Task) -> bool { is_goal(task) && task != .OwnExport && task != .OwnAgain || task == .LofiSwing || task == .LofiReturn || task == .BossaGuitar || task == .BossaEnding }
 
 /// Whether the step is a goal, which has a hint in place of outlines. Choosing a mood explains itself.
 fn has_hint(task: Task) -> bool { is_goal(task) && task != .OwnMood }

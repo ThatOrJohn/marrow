@@ -68,8 +68,8 @@ fn aim_bars(mut c: ui.canvas.Ctx, s: State) {
         let .Some(down) = s.row_of_track(t) else { continue }
         outline(mut c, s.bar_w() * a.to_f32(), s.row_height() * down.to_f32(), s.bar_w() * (b - a).to_f32(), s.row_height())
     }
-    // What rests before the drums return can be any of the rows, so all of them are outlined.
-    let whole: Vec<(u64, u64, u64)> = if task == .LofiReturn { [BASS, BELLS].to_vec().map { kind => (kind, GAP_BAR, RETURN_BAR) } } else { [] }
+    // What rests before the drums return, or at the end, can be any of the rows, so all of them are outlined.
+    let whole: Vec<(u64, u64, u64)> = if task == .LofiReturn { [BASS, BELLS].to_vec().map { kind => (kind, GAP_BAR, RETURN_BAR) } } else if task == .BossaEnding { [engine.DRUMS, BASS, PLUCK].to_vec().map { kind => (kind, LAST_BARS, ARRANGED_BARS) } } else { [] }
     if !whole.is_empty() && !s.step_done() && s.detour() is .None {
         for (kind, a, b) in whole {
             let .Some(t) = s.track_of(kind) else { continue }
@@ -239,6 +239,20 @@ priv fn picture_live(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
     }
 }
 
+/// The rim over an even kick, lighting up as it plays.
+priv fn picture_rim(mut c: ui.canvas.Ctx, clock: u64) {
+    let cell = PIC_W / 16.0
+    let at = clock / 8 % 16
+    for step in 0..16u64 {
+        let x = cell * step.to_f32()
+        let rim = false
+        for x in RIM_STEPS { if x == step { rim = true } }
+        let now = step == at
+        box_in(mut c, x, 14.0, cell - 2.0, 22.0, ink(if rim { if now { TEXT } else { INKS[0] } } else { WELL }))
+        box_in(mut c, x, 46.0, cell - 2.0, 22.0, ink(if step % 4 == 0 { if now { TEXT } else { INKS[1] } } else { WELL }))
+    }
+}
+
 /// The picture for a step. It rests after a while, so it doesn't pull at the eye.
 priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
     let now = std.num.min(clock, PICTURE_TICKS - 1)
@@ -255,6 +269,8 @@ priv fn picture(mut c: ui.canvas.Ctx, task: Task, clock: u64) {
         .Swell | .Ring | .SoundFinish => picture_envelope(mut c, now)
         .OpenNotes | .Kick | .Loop | .ClapAndHat | .AddDrums => picture_beat(mut c, now)
         .LofiIntro | .LofiHear | .LofiSwing => picture_beat(mut c, now)
+        .BossaRim | .BossaIntro | .BossaHear | .BossaFinish => picture_rim(mut c, now)
+        .BossaBass => picture_drag(mut c, now)
         .LofiMove => picture_slices(mut c, now)
         .LofiBass => picture_drag(mut c, now)
         .OwnBeat => picture_beat(mut c, now)
@@ -320,7 +336,7 @@ priv fn lesson_strip(mut v: ui.View<Msg>, s: State, l: Lesson) {
         if !s.capturing {
             v.col("ways", ui.Box { w: .Fixed(132.0), gap: 6.0 }) { mut v =>
                 let last = l.step + 1 == l.course.count()
-                let read = task == .LofiIntro || task == .TakeIntro || task == .TempoIntro || task == .CurveIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
+                let read = task == .BossaIntro || task == .LofiIntro || task == .TakeIntro || task == .TempoIntro || task == .CurveIntro || task == .MacroIntro || task == .SliceIntro || task == .ShapeIntro || task == .AutoIntro || task == .MixIntro || task == .BeatIntro || task == .SoundIntro || task == .ArrangeIntro || task == .Welcome || task == .MicIntro || task == .InputCheck || last || done
                 chip(mut v, s, "next", if last { FINISH } else if read { NEXT } else { "Skip this step" }, 132.0, .None, .NextStep)
                 v.row("less", ui.Box { gap: 6.0 }) { mut v =>
                     if l.step > 0 { chip(mut v, s, "back", BACK, 50.0, .None, .LastStep) }

@@ -1,0 +1,162 @@
+/// The Bosso Nova lesson's song and how its steps are judged. The words are in `app/lesson.blood`. It is a quiet groove
+/// that turns on the rim, which the player adds.
+namespace app
+
+/// Slow on the counter, because each bar here holds two of the two-beat bars a bossa is counted in.
+const BOSSA_TEMPO: f32 = 68.0
+const RIM: u64 = 4
+/// The steps of the rim, counted from 0. The gaps are 3, 3, 4, 3 and 3, and the longer one keeps it from settling.
+const RIM_STEPS: [u64; 5] = [0, 3, 6, 10, 13]
+/// The drums' pattern that is the rim alone, counted from 0.
+const RIM_PATTERN: u64 = 1
+/// The root and fifth that the bass doesn't have yet, in the last of its four bars: step, steps long, pitch.
+const LAST_BASS: [(u64, u64, u64); 4] = [(48, 3, 45), (52, 3, 40), (56, 3, 45), (60, 3, 40)]
+/// The bars of the quiet part, counted from 0.
+const QUIET_BAR: u64 = 8
+const QUIET_END: u64 = 12
+/// Where the ending starts.
+const LAST_BARS: u64 = 14
+/// The first of Pluck's starter sounds, Nylon Pluck.
+const NYLON: u64 = (PLUCK - 1) * engine.STARTERS_EACH
+
+priv fn add_notes(mut p: engine.Project, t: u64, pattern: u64, notes: [(u64, u64, u64, u64)]) {
+    for (step, len, pitch, vel) in notes {
+        p.apply(.Note { at: engine.clip_slot(t, pattern), n: engine.Note { start: step * engine.STEP, len: len * engine.STEP, pitch, vel } })
+    }
+}
+
+/// Sixteen bars of soft drums, bass and chords. The rim is only in the drums' second pattern, where it is alone.
+fn bossa_song() -> engine.Project {
+    let p = engine.Project.empty()
+    p.apply(.Setting { i: engine.LIMIT, v: 1 })
+    p.tempo = BOSSA_TEMPO
+    p.scale = 1
+    // Deep Kit, Round Bass and a plain Pluck.
+    let sounds: [(engine.Preset, f32, f32, f32); 3] = [
+        (engine.starter_sound(1), 0.50, 0.5, 0.06), (engine.starter_sound(4), 0.64, 0.5, 0.0), (engine.plain_sound(PLUCK), 0.56, 0.44, 0.14)
+    ]
+    for t in 0..3u64 {
+        let (what, level, pan, reverb) = sounds[t]
+        for c in p.add_track(t, what.devices[0].kind) { p.apply(c) }
+        for c in p.use_rack(t, what, 0) { p.apply(c) }
+        p.apply(.Param { p: engine.param(t, 0, 0), v: level })
+        p.apply(.Param { p: engine.param(t, 0, 1), v: pan })
+        p.apply(.Param { p: engine.param(t, 0, 2), v: reverb })
+    }
+    // Hardly any swing: a bossa is nearly straight.
+    p.apply(.Param { p: SWING_KNOB, v: 0.08 })
+    p.apply(.Length { at: engine.clip_slot(1, 0), bars: LOOP_BARS })
+    p.apply(.Length { at: engine.clip_slot(2, 0), bars: LOOP_BARS })
+
+    // The kick rocks softly, heavier on the second of each pair. The hats are a brush that never stops.
+    for (step, vel) in [(0u64, 62u64), (3, 40), (4, 84), (7, 40), (8, 62), (11, 40), (12, 84), (15, 40)] { add_notes(mut p, 0, 0, [(step, 1, engine.DRUM_PITCH[0], vel)]) }
+    for step in 0..16u64 { add_notes(mut p, 0, 0, [(step, 1, engine.DRUM_PITCH[HAT_ROW], if step % 4 == 2 { 50 } else if step % 2 == 0 { 38 } else { 26 })]) }
+    for step in RIM_STEPS { add_notes(mut p, 0, RIM_PATTERN, [(step, 1, engine.DRUM_PITCH[RIM], 92)]) }
+
+    // Dm9, G13, Cmaj9 and A7 with a flat ninth, which pulls back to the start.
+    let chords: [[u64; 4]; 4] = [[53, 57, 60, 64], [53, 57, 59, 64], [52, 55, 59, 62], [55, 58, 61, 64]]
+    let roots: [(u64, u64); 3] = [(38, 45), (43, 38), (36, 43)]
+    for bar in 0..LOOP_BARS {
+        let at = bar * 16
+        // Early and late, and hardly ever on the beat.
+        for (step, len, vel) in [(0u64, 2u64, 70u64), (2, 3, 82), (5, 3, 88), (9, 3, 84), (12, 3, 74)] {
+            for pitch in chords[bar] { add_notes(mut p, 2, 0, [(at + step, len, pitch, vel)]) }
+        }
+        if bar < 3 {
+            let (root, fifth) = roots[bar]
+            add_notes(mut p, 1, 0, [(at, 3, root, 96), (at + 4, 3, fifth, 88), (at + 8, 3, root, 92), (at + 12, 3, fifth, 88)])
+        }
+    }
+    for t in 0..3u64 { for bar in 0..ARRANGED_BARS { p.apply(.Clip { t, bar, v: 1 }) } }
+    p
+}
+
+fn State.bossa_done(s: State, task: Task) -> bool {
+    match task {
+        .BossaHear => s.playing && s.follow
+        .BossaRim | .BossaBass => s.track_of(instrument_of(task)) is .Some(_) && s.notes_left().is_empty()
+        .BossaGuitar => {
+            let .Some(t) = s.track_of(PLUCK) else { return false }
+            s.song.preset_of(t, 1) != .Some(engine.plain_sound(PLUCK))
+        }
+        .BossaThin => s.gesture == .None && s.song.length() >= ARRANGED_BARS && s.busy_bars(BASS, QUIET_BAR, QUIET_END) == 0 && s.bass_returns()
+        .BossaQuiet => {
+            let (got, all) = s.lesson_count()
+            s.gesture == .None && s.song.length() >= ARRANGED_BARS && got == all
+        }
+        .BossaEnding => {
+            // Something has to change for the last bar, and something has to play in it.
+            if s.gesture != .None || s.song.length() < ARRANGED_BARS { return false }
+            for t in 0..engine.TRACKS { if s.plays_at(t, ARRANGED_BARS - 1) != s.plays_at(t, LAST_BARS - 1) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+/// Whether the bass plays on both sides of the quiet part.
+priv fn State.bass_returns(s: State) -> bool { s.busy_bars(BASS, QUIET_BAR - 1, QUIET_BAR) == 1 && s.busy_bars(BASS, QUIET_END, QUIET_END + 1) == 1 }
+
+fn State.bossa_detour(s: State, task: Task) -> Option<(Msg, str)> {
+    let kind = instrument_of(task)
+    let name = engine.INSTRUMENT_NAMES[kind].clone()
+    let t = s.track_of(kind) ?? 0
+    if kind != 0 && s.track_of(kind) is .None { return .Some((.Undo, "The $name track isn't there. Press ${UNDO} until it comes back.")) }
+    match task {
+        .BossaRim | .BossaBass | .BossaGuitar => {
+            if s.track != t { return .Some((.Track(t), "Another track is selected. Press $name in the track list.")) }
+            if task == .BossaGuitar { return .None }
+            if s.page != .Notes { return .Some((.Show(.Notes), "The notes are on another page. Press ${NOTES}.")) }
+            if s.pattern[t] != 0 { return .Some((.Pattern(0), "This is pattern ${s.pattern[t] + 1}. Press 1, at the top, to go back to the one that is playing.")) }
+        }
+        .BossaThin | .BossaQuiet | .BossaEnding => {
+            if !(s.gesture is .None) { return .None }
+            if s.song.length() < ARRANGED_BARS {
+                return .Some((.Undo, if s.song.length() >= LAST_BARS { "Nothing plays right to the end now. Press ${UNDO} to bring one part back." } else { "The song is shorter than it was. Press ${UNDO} until it has sixteen bars again." }))
+            }
+            if task == .BossaThin && s.busy_bars(BASS, QUIET_BAR, QUIET_END) == 0 { return .Some((.Undo, "The bass has to play on both sides of the gap. Press ${UNDO}, then clear only bars 9 to 12.")) }
+            if s.page != .Arrange { return .Some((.Show(.Arrange), "This is done on the timeline. Press ${ARRANGE}.")) }
+            if task == .BossaQuiet {
+                if s.track != t { return .Some((.Track(t), "Press $name in the track list, to choose which of its patterns to write.")) }
+                if s.pattern[t] != RIM_PATTERN { return .Some((.Pattern(RIM_PATTERN), "The rim is alone in pattern 2. Press 2, below the tracks, to choose it.")) }
+            }
+        }
+        _ => ()
+    }
+    .None
+}
+
+fn State.bossa_warning(s: State, task: Task) -> Option<str> {
+    if task != .BossaEnding || s.step_done() { return .None }
+    for kind in [BASS, PLUCK] {
+        if s.track_of(kind) is .Some(t) && s.pattern[t] != 0 { return .Some("Pattern ${s.pattern[t] + 1} is chosen for ${engine.INSTRUMENT_NAMES[kind]}, so a drag writes it instead of clearing. Choose pattern 1.") }
+    }
+    .None
+}
+
+/// What to press next in a step of this lesson.
+fn State.bossa_aim(s: State, task: Task) -> Option<Msg> {
+    match task {
+        .BossaIntro | .BossaFinish => .Some(.NextStep)
+        .BossaHear => .Some(if !s.follow { .Follow(true) } else { .TogglePlay })
+        .BossaGuitar => {
+            let .Some(t) = s.track_of(PLUCK) else { return .None }
+            let here: Pick = .Slot { strip: t, slot: 1 }
+            if s.picking == .Some(here) { return .Some(.UseStarter(NYLON)) }
+            // Another choice can be open already.
+            .Some(if s.picking is .Some(_) { .Cancel } else { .Ask(here) })
+        }
+        _ => .None
+    }
+}
+
+/// Ends on the guitar and the rim, as a player might. For `follow_step`.
+fn bossa_example(mut s: State, task: Task) needs { device.Sys, std.sys.Fs } {
+    if task != .BossaEnding || s.step_done() { return }
+    let cmds = ui.Cmds.new<Msg>()
+    for kind in [engine.DRUMS, BASS] {
+        let .Some(t) = s.track_of(kind) else { continue }
+        for bar in LAST_BARS..ARRANGED_BARS { update(mut s, if bar == LAST_BARS { .ClipDown { t, bar } } else { .ClipMove { t, bar } }, mut cmds) }
+        update(mut s, .Release, mut cmds)
+    }
+}

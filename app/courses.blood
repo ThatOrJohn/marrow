@@ -2,7 +2,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros, Takes, Tempo, Curves, Own, Lofi }
+pub enum Course { First, Recording, Automation, Mixing, Beats, Sound, Arranging, Performance, Shaping, Slicing, Macros, Takes, Tempo, Curves, Own, Lofi, Bossa }
 
 const LIVE_RETURN_STEP: u64 = 5
 const LIVE_REPLAY_STEP: u64 = 9
@@ -50,6 +50,11 @@ const OWN_STEPS: [Task; 9] = [
 /// A beat to try things on. It ends with a question that has more than one good answer.
 const LOFI_STEPS: [Task; 10] = [
     .LofiIntro, .LofiHear, .LofiMove, .LofiSwing, .LofiBass, .LofiBreak, .LofiHearBreak, .LofiReturn, .SaveIt, .LofiFinish,
+]
+
+/// A groove that turns on one small part. It ends with a choice too.
+const BOSSA_STEPS: [Task; 10] = [
+    .BossaIntro, .BossaHear, .BossaRim, .BossaBass, .BossaGuitar, .BossaThin, .BossaQuiet, .BossaEnding, .SaveIt, .BossaFinish,
 ]
 
 const RECORD_STEPS: [Task; 8] = [
@@ -132,7 +137,7 @@ pub struct Listing {
 ///
 /// A new lesson needs a `Course`, an entry here, and its steps in `Course.count` and `Lesson.current`. Without a song of
 /// its own in `Course.song`, it starts from the practice song.
-pub const COURSES: [Listing; 16] = [
+pub const COURSES: [Listing; 17] = [
     Listing {
         course: .First, id: "first", title: "Make your first song", folder: "First song.osso", bookmark: ".first-song-step"
         goal: "Be shown each click, from the first beat to a file."
@@ -146,6 +151,11 @@ pub const COURSES: [Listing; 16] = [
     Listing {
         course: .Lofi, id: "lofi", title: "Lo-Fi Beat", folder: "Lo-fi beat.osso", bookmark: ".lofi-step"
         goal: "Loosen up a beat, drop the drums and bring them back bigger."
+        needs: "Headphones help", topic: .Songs
+    }
+    Listing {
+        course: .Bossa, id: "bossa", title: "Bosso Nova", folder: "Bosso nova.osso", bookmark: ".bossa-step"
+        goal: "Set a rim against the beat, then strip it back to a guitar."
         needs: "Headphones help", topic: .Songs
     }
     Listing {
@@ -253,6 +263,7 @@ fn Course.count(c: Course) -> u64 {
         .Curves => CURVE_STEPS.len()
         .Own => OWN_STEPS.len()
         .Lofi => LOFI_STEPS.len()
+        .Bossa => BOSSA_STEPS.len()
     }
 }
 
@@ -274,6 +285,7 @@ fn Lesson.current(l: Lesson) -> Task {
         .Curves => CURVE_STEPS[l.step]
         .Own => OWN_STEPS[l.step]
         .Lofi => LOFI_STEPS[l.step]
+        .Bossa => BOSSA_STEPS[l.step]
     }
 }
 
@@ -301,7 +313,7 @@ fn practice_song() -> engine.Project {
 }
 
 /// The song that a course starts from.
-fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else if c == .Macros { macro_song() } else if c == .Takes { takes_song() } else if c == .Tempo { tempo_song() } else if c == .Own { engine.Project.empty() } else if c == .Lofi { lofi_song() } else { practice_song() } }
+fn Course.song(c: Course) -> engine.Project { if c == .Performance { engine.Project.demo() } else if c == .Beats { beat_song() } else if c == .Arranging { engine.loop_song() } else if c == .Shaping { shape_song() } else if c == .Slicing { slice_song() } else if c == .Macros { macro_song() } else if c == .Takes { takes_song() } else if c == .Tempo { tempo_song() } else if c == .Own { engine.Project.empty() } else if c == .Lofi { lofi_song() } else if c == .Bossa { bossa_song() } else { practice_song() } }
 
 /// The recording lesson's beat, with a second pattern that stops short to leave room for a fill.
 fn beat_song() -> engine.Project {
@@ -443,6 +455,15 @@ fn resume_course(mut s: State, course: Course) needs { std.sys.Fs } {
         if s.track_of(engine.SAMPLER) is .Some(t) { s.track = t }
         show_notes(mut s)
     }
+    if course == .Bossa {
+        s.span = ARRANGED_BARS
+        if s.track_of(engine.DRUMS) is .Some(t) {
+            s.track = t
+            // The step before it leaves the rim chosen, and the ending's words count on that.
+            if s.task() == .Some(.BossaEnding) { s.pattern[t] = RIM_PATTERN }
+        }
+        show_notes(mut s)
+    }
     if s.lesson is .Some(l) && l.step >= 2 && (course == .Automation || course == .Mixing || course == .Sound) {
         s.page = if course == .Automation { .Automate } else if course == .Mixing { .Mixer } else { s.page }
         if s.track_of(STRINGS) is .Some(t) {
@@ -507,6 +528,7 @@ priv fn practice_trace(task: Task) -> bool {
         .HearFirst | .PickThird | .PickFourth | .SlowDown | .TurnFollow | .SpeedUp => true
         .DrawRise | .CopyRise => true
         .LofiMove | .LofiSwing | .LofiBass | .LofiBreak | .LofiReturn => true
+        .BossaRim | .BossaBass | .BossaGuitar | .BossaThin | .BossaQuiet | .BossaEnding => true
         .AddDrums | .Kick | .AddBass | .AddBells | .Level => true
         .OwnMood | .OwnBeat | .OwnLow | .OwnTop | .OwnParts | .OwnEnding => true
         .LiveEnd | .CopyLoop | .CopyAgain | .ThinIntro | .Breakdown | .WindDown => true
@@ -658,7 +680,7 @@ fn State.shape_detour(s: State, task: Task) -> Option<(Msg, str)> {
 /// Whether the step works on sections, so that their buttons have to be on show.
 fn State.arranging(s: State) -> bool {
     match s.task() {
-        .Some(.ChooseLoop) | .Some(.CopyLoop) | .Some(.CopyAgain) | .Some(.ThinIntro) | .Some(.Breakdown) | .Some(.WindDown) | .Some(.HearArrangement) | .Some(.LofiBreak) | .Some(.LofiHearBreak) | .Some(.LofiReturn) => true
+        .Some(.ChooseLoop) | .Some(.CopyLoop) | .Some(.CopyAgain) | .Some(.ThinIntro) | .Some(.Breakdown) | .Some(.WindDown) | .Some(.HearArrangement) | .Some(.LofiBreak) | .Some(.LofiHearBreak) | .Some(.LofiReturn) | .Some(.BossaThin) | .Some(.BossaQuiet) | .Some(.BossaEnding) => true
         _ => false
     }
 }
@@ -669,6 +691,7 @@ fn clears_of(task: Task) -> Vec<(u64, u64, u64)> {
         .ThinIntro => [(STRINGS, 0, 4), (BELLS, 0, 4)]
         .Breakdown => [(engine.DRUMS, BREAK_BAR, 12)]
         .LofiBreak => [(engine.SAMPLER, GAP_BAR, RETURN_BAR)]
+        .BossaThin => [(BASS, QUIET_BAR, QUIET_END)]
         .WindDown => [(engine.DRUMS, 14, ARRANGED_BARS), (BASS, 14, ARRANGED_BARS)]
         _ => []
     }
