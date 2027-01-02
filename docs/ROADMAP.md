@@ -159,11 +159,22 @@ Knobs on a controller can move knobs in Osso. Its pads and buttons can't launch 
 
 ### Work with an agent
 
-Ask an AI agent of your own choosing to change a song, such as "make the drums busier in bar 8", over the Model Context Protocol (MCP). Osso includes no AI and sends nothing anywhere itself. Added on 2026-12-28. Nothing is built.
+Ask an AI agent of your own choosing to change a song, such as "make the drums busier in bar 8", over the Model Context Protocol (MCP). Osso includes no AI and sends nothing anywhere itself. Added on 2026-12-28, and looked into on 2027-01-01. Nothing is built.
 
 - **[Core]** First, a command-line server that works on copies: read a song in musical terms, make checked edits, save the result as a new song and export a WAV. It never writes over a song, because an open one lives in the window and saving there would replace the agent's changes. If what comes out isn't musically useful, stop here.
+  - Four tools to begin with: `read_song` for the tempo, key, tracks and which pattern plays in each bar; `read_bars` for one track's notes, by name and beat; `write_bars` to replace the notes in some bars of one track; and `save_copy` for the new song and its WAV.
+  - To judge it, ask for about five things, such as a drum fill, a busier bar 8 and a bass line that follows the chords. Then listen, because the agent can't.
 - **[Core]** Then the open song. It needs a way into the running app that doesn't touch the audio thread. Each request becomes ordinary `Cmd`s in one undo step, and is refused during a recording or a capture. The window shows that an agent is connected and what it changed. Off until the player turns it on, reachable only from the same Mac, and with no access to files outside the song.
+  - The player may edit the song after the agent has read it. Refuse a request made from an older state of the song, and let the agent read it again.
+  - Cmd-Z takes back the newest step, which may be the player's own. The window should make clear which step was the agent's.
 - **[Starter]** More tools, one at a time, for mixing, arranging and sound design, once the first few set the pattern.
+
+What to know before starting:
+
+- **A bar has no notes of its own.** The timeline points at patterns, and a track has eight. Changing the pattern in bar 8 changes every bar that plays it, so `write_bars` has to put a copy in a free pattern and point bar 8 at that. If none is free, it says so. A pattern starts where its run of bars does, so a cut through a longer one can shift the bars after it: see "Section edits" in the [architecture notes](ARCHITECTURE.md#section-edits).
+- **All of a request, or none of it.** `edit_all` in `app/state.blood` makes one undo step, but skips an edit that doesn't fit and carries on. Try the whole request on a copy of the song first.
+- **Most of the first step exists.** `app/bounce.blood` already opens a song, checks it and writes a WAV without a window.
+- **The protocol.** Blood 0.0.30 has an `mcp.stdio` package, marked early. The MCP revision of 2026-07-28 replaced the `initialize` handshake with `server/discover`, and older clients still need the handshake. Check that the package works with the clients people use before depending on it.
 
 **Done when** you can ask an agent for a drum fill, hear it in the open song, and take it back with one Cmd-Z.
 
